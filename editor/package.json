@@ -1,0 +1,27 @@
+{
+  "name": "whomadethis-editor",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check-setup": "node scripts/check-setup.mjs",
+    "dev": "pnpm --filter template dev",
+    "dev:all": "node scripts/dev-all.mjs",
+    "dev:mock": "pnpm --filter template dev:mock",
+    "new-variant": "node scripts/new-variant.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "pnpm --filter @whomade/editor-sdk test",
+    "e2e": "node scripts/e2e.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "check-rules": "node scripts/check-rules.mjs",
+    "sdk-hash": "node scripts/sdk-hash.mjs",
+    "verify-sessions": "tsx scripts/verify-sessions.mts"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15",
+    "yaml": "^2.9.1"
+  }
+}

@@ -1,0 +1,132 @@
+import { ApiError, api, getToken, setToken } from "./api";
+import { schemaVersion } from "./schema";
+
+export const SDK_VERSION = "0.1.0";
+/** Tree hash of packages/editor-sdk, injected at build time later; "dev" locally. */
+export const SDK_TREE_SHA256 = process.env.NEXT_PUBLIC_SDK_TREE_SHA256 ?? "dev";
+
+/** This build's variant (folder name, set in the variant's next.config.ts). */
+export const VARIANT = process.env.NEXT_PUBLIC_VARIANT ?? "";
+// Per variant: every variant shares one origin, so a shared key would reopen another variant's session.
+const CURRENT_SID_KEY = `cowrite:current_sid:${VARIANT}`;
+
+/** Check the token with the server and keep it for later requests. */
+export async function login(token: string): Promise<{ memberId: string }> {
+  const { member_id } = await api.me(token.trim());
+  setToken(token.trim());
+  return { memberId: member_id };
+}
+
+export function logout(): void {
+  setToken(null);
+  setCurrentSessionId(null);
+}
+
+/** Member id of the saved token, or null when there is none or it is no longer valid. */
+export async function restoreLogin(): Promise<string | null> {
+  if (!getToken()) return null;
+  try {
+    return (await api.me()).member_id;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) setToken(null);
+    return null;
+  }
+}
+
+export async function createSession(opts: { variant: string; topic: string }): Promise<{ sessionId: string }> {
+  const created = await api.createSession({
+    variant: opts.variant,
+    topic: opts.topic,
+    sdk_version: SDK_VERSION,
+    sdk_tree_sha256: SDK_TREE_SHA256,
+    schema_version: schemaVersion(),
+  });
+  setCurrentSessionId(created.session_id);
+  return { sessionId: created.session_id };
+}
+
+export function getCurrentSessionId(): string | null {
+  try {
+    return localStorage.getItem(CURRENT_SID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setCurrentSessionId(sid: string | null): void {
+  try {
+    if (sid) localStorage.setItem(CURRENT_SID_KEY, sid);
+    else localStorage.removeItem(CURRENT_SID_KEY);
+  } catch {
+    /* storage unavailable: resume by URL only */
+  }
+}
+
+/** Per-tab writer id (SPEC 5.5): survives a refresh of this tab, differs between tabs. */
+export function tabClientId(sid: string): string {
+  const key = `cowrite:client:${sid}`;
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(key, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+/** Remove saved queues of sessions this browser no longer needs (SPEC 5.4.1). */
+export function cleanupOldQueues(keepSid: string | null): void {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith("cowrite:queue:") && key !== `cowrite:queue:${keepSid}`) {
+        const raw = localStorage.getItem(key);
+        if (!raw || raw === "[]") localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** First time a moment was recorded in this tab (results shown, POST opened). Never overwritten. */
+export function markOnce(key: string): string {
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    sessionStorage.setItem(key, now);
+    return now;
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+export function readMark(key: string): string | undefined {
+  try {
+    return sessionStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const survey = {
+  submitPre: (sid: string, v: { selfPct: number; reason: string }) =>
+    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason }),
+  getMetrics: (sid: string) => api.metrics(sid),
+  submitPost: (
+    sid: string,
+    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string },
+  ) =>
+    api.surveyPost(sid, {
+      changed: v.changed,
+      new_pct: v.newPct,
+      reason: v.reason,
+      liked: v.liked,
+      disliked: v.disliked,
+      results_shown_at: readMark(`cowrite:shown:${sid}`),
+      post_opened_at: readMark(`cowrite:post_opened:${sid}`),
+    }),
+};

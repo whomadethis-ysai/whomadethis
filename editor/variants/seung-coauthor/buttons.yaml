@@ -1,0 +1,19 @@
+# CoAuthor (Lee, Liang, Yang. CHI 2022): one way to get AI help — press Tab for up to five
+# continuations of the text before the cursor; pick one with ↑↓ + Enter, or keep typing.
+# Paper settings (appendix A.2): 5 queries, ~30 word pieces, temperature 0.2–0.9. We use one of
+# the paper's "high randomness" settings (0.75). Only the first sentence of each answer is shown.
+version: 1
+buttons:
+  - id: continue
+    label: AI 이어쓰기
+    stage: sentence
+    input: document
+    output: continue
+    candidates: 5
+    temperature: 0.75
+    max_tokens: 80
+    prompt: |
+      아래는 "{{topic}}"에 대한 짧은 한국어 글의 앞부분입니다. 이 글 바로 뒤에 이어질 문장 하나만 쓰세요.
+      앞부분을 반복하지 말고, 설명이나 따옴표 없이 이어질 문장만 쓰세요.
+
+      {{document}}

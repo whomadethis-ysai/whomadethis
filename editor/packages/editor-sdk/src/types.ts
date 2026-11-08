@@ -1,0 +1,167 @@
+export type Stage = "idea" | "structure" | "sentence" | "revision";
+
+export type EventType =
+  | "human_input"
+  | "undo"
+  | "redo"
+  | "paste_internal"
+  | "paste_blocked"
+  | "drop_blocked"
+  | "blur"
+  | "focus"
+  | "ai_accept"
+  | "ai_reject"
+  | "ai_stale"
+  | "ai_error"
+  | "ai_reopen"
+  | "outline_copy"
+  | "label_mark"
+  | "client_recovery";
+
+/** Events that change the document (SPEC 7.2). */
+export const DOC_CHANGING: ReadonlySet<string> = new Set([
+  "human_input",
+  "undo",
+  "redo",
+  "paste_internal",
+  "ai_accept",
+  "outline_copy",
+  "label_mark",
+]);
+
+/** One recorded event (shared contract, SPEC 7.2). */
+export interface CowriteEvent {
+  event_id: string;
+  session_id: string;
+  seq: number;
+  ts: string;
+  type: EventType | `x_${string}`;
+  payload: Record<string, unknown>;
+  content_sha256: string;
+}
+
+export interface Button {
+  id: string;
+  label: string;
+  stage: Stage;
+  input: "selection" | "topic" | "document";
+  /** continue: candidates that continue the text at the cursor (CoAuthor-style, Tab key). */
+  output: "replace" | "panel" | "continue";
+  /** output continue only: how many candidates to ask for (1–5). */
+  candidates?: number;
+}
+
+/** One continue candidate; `text` is exactly what gets inserted (may start with a space). */
+export interface Candidate {
+  text: string;
+  sha256: string;
+}
+
+export interface Suggestion {
+  suggestion_id: string;
+  button_id: string;
+  stage: Stage;
+  output: "replace" | "panel" | "continue";
+  original: string;
+  proposed: string;
+  proposed_sha256: string;
+  base_seq: number;
+  /** output continue: the candidates (proposed_sha256 is then the hash of the whole set). */
+  candidates?: Candidate[];
+}
+
+/** One AI request of a session (GET /sessions/{sid}/ai), oldest first. */
+export interface AiRecord {
+  suggestion_id: string;
+  button_id: string;
+  stage: Stage;
+  output: "replace" | "panel" | "continue";
+  /** processing, pending, accepted, rejected, dismissed, empty, stale, panel, failed, ... */
+  status: string;
+  base_seq: number;
+  started_at: string;
+  resolved_seq: number | null;
+  /** Selected text sent with the request ("" for topic/document buttons). */
+  context: string;
+  /** The answer, once there is one. */
+  suggestion: Suggestion | null;
+}
+
+export type SessionStatus = "writing" | "submitted" | "pre_done" | "revealed" | "post_done";
+
+export interface SessionState {
+  session_id: string;
+  variant: string;
+  topic: string;
+  status: SessionStatus;
+  last_seq: number;
+  lease_client: string | null;
+  lease_until: string | null;
+  buttons_sha256: string;
+  active_suggestion: {
+    suggestion_id: string;
+    status: string;
+    button_id: string;
+    base_seq: number;
+    proposed_sha256: string | null;
+  } | null;
+  replay_status: "unverified" | "verified" | "failed";
+  integrity_flags: string[];
+  pre_submitted_at: string | null;
+  metrics_first_served_at: string | null;
+  post_submitted_at: string | null;
+}
+
+export type WordOrigin = "human" | "ai" | "ai_edited";
+
+/** Server metrics (SPEC 7.6). */
+export interface Metrics {
+  formula_version: string;
+  label: string;
+  verification: "unverified" | "verified" | "failed";
+  text_source: {
+    human_pct: number | null;
+    words_total: number;
+    words: { text: string; origin: WordOrigin; stage?: Stage }[];
+  };
+  residual: { human_chars: number; ai_chars: number };
+  direct_edit: { inserted_chars: number; deleted_chars: number };
+  history: { undo_chars: number; redo_chars: number };
+  paste: { internal_chars: number };
+  post_ai_edit: { ai_chars_edited: number; human_chars_after_ai: number };
+  /** The writer's own labels: human-written characters marked "AI-influenced". */
+  self_label: { ai_influenced_chars: number };
+  ai_suggestions: {
+    requested: number;
+    accepted: number;
+    rejected: number;
+    /** Continue (CoAuthor) candidate sets closed without choosing one. */
+    dismissed: number;
+    /** Continue requests that produced no usable candidate. */
+    empty: number;
+    stale: number;
+    failed: number;
+    abandoned: number;
+    panel: number;
+    accept_rate: number | null;
+  };
+  by_stage: {
+    ai_chars: Record<Stage, number>;
+    panel_responses: number;
+    outline_copies: number;
+  };
+}
+
+export type SyncState = "synced" | "pending" | "offline" | "readonly" | "conflict";
+
+/** Optional per-variant behaviour (SPEC 5.2). */
+export interface VariantHooks {
+  /** Change the AI text before it is shown. The original and processed text are recorded as x_postprocess. */
+  postprocess?(proposed: string, ctx: { buttonId: string; stage: Stage; original: string }): string;
+  /** Extra metrics shown next to the server's on the results screen ("변형 자체 지표"). */
+  computeMetrics?(doc: unknown, events: CowriteEvent[]): { formula_version: string; [k: string]: unknown };
+}
+
+/** Submittable length (SPEC 7.1): characters of the text, spaces in, paragraph breaks out (like `charCount`). The server checks the same range. */
+export const SUBMIT_MIN_CHARS = 120;
+export const SUBMIT_MAX_CHARS = 200;

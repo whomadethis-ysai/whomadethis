@@ -1,0 +1,421 @@
+"""Sessions, lease, document recovery, snapshots and submit (SPEC 5.0, 5.3, 5.4, 5.6, 5.8, 5.10)."""
+
+import re
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app import blobs
+from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
+from app.config import BACKEND_VERSION, CONTRACT_VERSION
+from app.deps import current_member, load_session_meta, require_lease, require_writing
+from app.errors import ApiError
+from app.hashing import INITIAL_DOC, json_sha256
+from app.store import (
+    add_flag,
+    ai_req_sk,
+    aiactive_sk,
+    cancel_codes,
+    committed_events,
+    flags_of,
+    get_client,
+    get_item,
+    is_cancelled,
+    key,
+    meta_sk,
+    n,
+    now_iso,
+    opt_s,
+    query_prefix,
+    s,
+    snap_sk,
+    table,
+)
+
+router = APIRouter()
+
+LEASE_SEC = 60
+MAX_FINAL_TEXT = 8 * 1024
+# Submittable length (SPEC 7.1): characters of the document text, spaces included,
+# paragraph breaks not counted. Same count as the SDK's `charCount`.
+SUBMIT_CHARS = (120, 200)
+# <owner>-<idea>: lowercase letters/digits, at least one hyphen. The folder must also exist
+# (editor/variants/<variant>/buttons.yaml), otherwise session creation fails with 422.
+VARIANT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
+
+
+def _uuid(v: str) -> str:
+    uuid.UUID(v)
+    return v
+
+
+class CreateSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    variant: str
+    topic: str = Field(max_length=100)
+    sdk_version: str = Field(max_length=100)
+    sdk_tree_sha256: str = Field(max_length=100)
+    schema_version: str | int = Field()
+
+    @field_validator("topic")
+    @classmethod
+    def strip_topic(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("topic is required")
+        return v
+
+    @field_validator("variant")
+    @classmethod
+    def check_variant(cls, v: str) -> str:
+        if v == "_template":
+            return v
+        if not VARIANT_RE.match(v):
+            raise ValueError("variant must be _template or <owner>-<idea>")
+        return v
+
+
+@router.get("/me")
+def me(member_id: str = Depends(current_member)):
+    return {"member_id": member_id}
+
+
+@router.post("/sessions")
+def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
+    raw = load_variant_yaml(body.variant)
+    parse_buttons(raw)
+    sid = str(uuid.uuid4())
+    b_sha = buttons_sha256(raw)
+    doc_sha = json_sha256(INITIAL_DOC)
+    blob_key = blobs.snapshot_key(member_id, sid, 0, doc_sha)
+    size = blobs.put_json(blob_key, INITIAL_DOC)
+    now = now_iso()
+    get_client().transact_write_items(
+        TransactItems=[
+            {
+                "Put": {
+                    "TableName": table(),
+                    "Item": {
+                        **key(member_id, meta_sk(sid)),
+                        "variant": s(body.variant),
+                        "topic": s(body.topic),
+                        "status": s("writing"),
+                        "last_seq": n(0),
+                        "buttons_yaml": s(raw.decode("utf-8")),
+                        "buttons_sha256": s(b_sha),
+                        "sdk_version": s(body.sdk_version),
+                        "sdk_tree_sha256": s(body.sdk_tree_sha256),
+                        "schema_version": s(str(body.schema_version)),
+                        "contract_version": s(CONTRACT_VERSION),
+                        "backend_version": s(BACKEND_VERSION),
+                        "replay_status": s("unverified"),
+                        "created_at": s(now),
+                    },
+                    "ConditionExpression": "attribute_not_exists(SK)",
+                }
+            },
+            {
+                "Put": {
+                    "TableName": table(),
+                    "Item": {
+                        **key(member_id, snap_sk(sid, 0)),
+                        "seq": n(0),
+                        "s3_key": s(blob_key),
+                        "doc_sha256": s(doc_sha),
+                        "size": n(size),
+                        "sdk_version": s(body.sdk_version),
+                    },
+                }
+            },
+        ]
+    )
+    return {"session_id": sid, "status": "writing", "last_seq": 0, "buttons_sha256": b_sha}
+
+
+def active_suggestion(member_id: str, sid: str) -> dict | None:
+    active = get_item(member_id, aiactive_sk(sid))
+    if active is None:
+        return None
+    sug_id = active["suggestion_id"]["S"]
+    req = get_item(member_id, ai_req_sk(sid, sug_id))
+    if req is None:
+        return None
+    return {
+        "suggestion_id": sug_id,
+        "status": req["status"]["S"],
+        "button_id": req["button_id"]["S"],
+        "base_seq": int(req["base_seq"]["N"]),
+        "proposed_sha256": opt_s(req, "proposed_sha256"),
+    }
+
+
+@router.get("/sessions/{sid}")
+def get_session(sid: str, member_id: str = Depends(current_member)):
+    meta = load_session_meta(member_id, sid)
+    return {
+        "session_id": sid,
+        "variant": meta["variant"]["S"],
+        "topic": meta["topic"]["S"],
+        "status": meta["status"]["S"],
+        "last_seq": int(meta["last_seq"]["N"]),
+        "lease_client": opt_s(meta, "lease_client"),
+        "lease_until": opt_s(meta, "lease_until"),
+        "buttons_sha256": meta["buttons_sha256"]["S"],
+        "active_suggestion": active_suggestion(member_id, sid),
+        "replay_status": meta.get("replay_status", {}).get("S", "unverified"),
+        "integrity_flags": flags_of(meta),
+        "pre_submitted_at": opt_s(meta, "pre_submitted_at"),
+        "metrics_first_served_at": opt_s(meta, "metrics_first_served_at"),
+        "post_submitted_at": opt_s(meta, "post_submitted_at"),
+    }
+
+
+@router.get("/sessions/{sid}/doc")
+def get_doc(sid: str, from_start: bool = False, member_id: str = Depends(current_member)):
+    """Latest snapshot + committed events after it. `?from_start=true` starts at the
+    initial document (seq 0) so the response holds every event."""
+    meta = load_session_meta(member_id, sid)
+    last = int(meta["last_seq"]["N"])
+    snaps = query_prefix(member_id, f"S#{sid}#SNAP#")
+    if from_start:
+        snaps = [i for i in snaps if int(i["seq"]["N"]) == 0] or snaps
+    latest = (min if from_start else max)(snaps, key=lambda i: int(i["seq"]["N"]))
+    snap_seq = int(latest["seq"]["N"])
+    return {
+        "snapshot_seq": snap_seq,
+        "doc": blobs.get_json(latest["s3_key"]["S"]),
+        "doc_sha256": latest["doc_sha256"]["S"],
+        "events": committed_events(member_id, sid, snap_seq, last),
+    }
+
+
+@router.get("/sessions/{sid}/buttons")
+def get_buttons(sid: str, member_id: str = Depends(current_member)):
+    meta = load_session_meta(member_id, sid)
+    buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
+    return {"buttons": public_buttons(buttons)}
+
+
+class LeaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+
+    _check = field_validator("client_id")(_uuid)
+
+
+@router.post("/sessions/{sid}/lease")
+def take_lease(sid: str, body: LeaseRequest, member_id: str = Depends(current_member)):
+    meta = load_session_meta(member_id, sid)
+    require_writing(meta)
+    now = now_iso()
+    until = now_iso(LEASE_SEC)
+    try:
+        get_client().update_item(
+            TableName=table(),
+            Key=key(member_id, meta_sk(sid)),
+            UpdateExpression="SET lease_client = :c, lease_until = :u",
+            ConditionExpression="#st = :w AND (attribute_not_exists(lease_until) "
+            "OR lease_until <= :now OR lease_client = :c)",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":c": s(body.client_id),
+                ":u": s(until),
+                ":now": s(now),
+                ":w": s("writing"),
+            },
+        )
+    except get_client().exceptions.ConditionalCheckFailedException as e:
+        meta = load_session_meta(member_id, sid)
+        require_writing(meta)
+        details = {"lease_until": opt_s(meta, "lease_until")}
+        raise ApiError(409, "lease_held", "another tab holds the lease", details) from e
+    return {"lease_until": until}
+
+
+class SnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    seq: int = Field(ge=0)
+    doc: dict[str, Any]
+    doc_sha256: str
+
+    _check = field_validator("client_id")(_uuid)
+
+
+def _check_doc_hash(doc: dict, sent: str) -> str:
+    try:
+        actual = json_sha256(doc)
+    except Exception as e:  # floats or unsupported values
+        raise ApiError(400, "invalid_request", f"doc cannot be canonicalized: {e}") from e
+    if actual != sent:
+        details = {"expected": actual}
+        raise ApiError(400, "invalid_request", "doc_sha256 does not match doc", details)
+    return actual
+
+
+def _snap_put(member_id: str, sid: str, seq: int, blob_key: str, doc_sha: str, size: int) -> dict:
+    return {
+        "Put": {
+            "TableName": table(),
+            "Item": {
+                **key(member_id, snap_sk(sid, seq)),
+                "seq": n(seq),
+                "s3_key": s(blob_key),
+                "doc_sha256": s(doc_sha),
+                "size": n(size),
+            },
+            "ConditionExpression": "attribute_not_exists(SK) OR doc_sha256 = :h",
+            "ExpressionAttributeValues": {":h": s(doc_sha)},
+        }
+    }
+
+
+@router.post("/sessions/{sid}/snapshots")
+def post_snapshot(sid: str, body: SnapshotRequest, member_id: str = Depends(current_member)):
+    doc_sha = _check_doc_hash(body.doc, body.doc_sha256)
+    meta = load_session_meta(member_id, sid)
+    require_writing(meta)
+    require_lease(meta, body.client_id, now_iso())
+    if body.seq > int(meta["last_seq"]["N"]):
+        raise ApiError(400, "invalid_request", "seq is beyond last_seq")
+    blob_key = blobs.snapshot_key(member_id, sid, body.seq, doc_sha)
+    size = blobs.put_json(blob_key, body.doc)
+    try:
+        get_client().transact_write_items(
+            TransactItems=[_snap_put(member_id, sid, body.seq, blob_key, doc_sha, size)]
+        )
+    except Exception as e:
+        if not is_cancelled(e):
+            raise
+        add_flag(member_id, sid, "seq_conflict")
+        raise ApiError(
+            409, "seq_conflict", "a different snapshot is stored at this seq", {"seq": body.seq}
+        ) from e
+    return {"ok": True}
+
+
+def doc_char_count(doc: dict) -> int:
+    """Characters in the document's text nodes (code points, spaces included)."""
+    if doc.get("type") == "text":
+        return len(doc.get("text", ""))
+    return sum(
+        doc_char_count(child) for child in doc.get("content") or [] if isinstance(child, dict)
+    )
+
+
+class SubmitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    final_seq: int = Field(ge=0)
+    doc: dict[str, Any]
+    doc_sha256: str
+    text: str
+
+    _check = field_validator("client_id")(_uuid)
+
+
+@router.post("/sessions/{sid}/submit")
+def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_member)):
+    doc_sha = _check_doc_hash(body.doc, body.doc_sha256)
+    if len(body.text.encode("utf-8")) > MAX_FINAL_TEXT:
+        raise ApiError(400, "invalid_request", "text is larger than 8 KB")
+    chars = doc_char_count(body.doc)
+    low, high = SUBMIT_CHARS
+    if not low <= chars <= high:
+        raise ApiError(
+            400,
+            "invalid_request",
+            f"document must be {low}-{high} characters to submit",
+            {"chars": chars, "min": low, "max": high},
+        )
+
+    for _ in range(2):
+        meta = load_session_meta(member_id, sid)
+        status = meta["status"]["S"]
+        if status != "writing":
+            if opt_s(meta, "final_doc_sha256") == doc_sha:
+                return {"status": "submitted"}  # retry of the same submit
+            raise ApiError(409, "conflict", "session was already submitted")
+        now = now_iso()
+        require_lease(meta, body.client_id, now)
+        last = int(meta["last_seq"]["N"])
+        if last != body.final_seq:
+            raise ApiError(409, "unsynced_events", "events are not all stored", {"last_seq": last})
+
+        blob_key = blobs.snapshot_key(member_id, sid, body.final_seq, doc_sha)
+        size = blobs.put_json(blob_key, body.doc)
+        items: list[dict] = [
+            {
+                "Update": {
+                    "TableName": table(),
+                    "Key": key(member_id, meta_sk(sid)),
+                    "UpdateExpression": "SET #st = :sub, final_seq = :fs, final_doc_s3_key = :k, "
+                    "final_doc_sha256 = :h, final_text = :t, submitted_at = :now, "
+                    "replay_status = :unv",
+                    "ConditionExpression": "#st = :w AND last_seq = :fs AND lease_client = :c "
+                    "AND lease_until > :now",
+                    "ExpressionAttributeNames": {"#st": "status"},
+                    "ExpressionAttributeValues": {
+                        ":sub": s("submitted"),
+                        ":w": s("writing"),
+                        ":fs": n(body.final_seq),
+                        ":k": s(blob_key),
+                        ":h": s(doc_sha),
+                        ":t": s(body.text),
+                        ":now": s(now),
+                        ":unv": s("unverified"),
+                        ":c": s(body.client_id),
+                    },
+                }
+            },
+            _snap_put(member_id, sid, body.final_seq, blob_key, doc_sha, size),
+        ]
+        active = get_item(member_id, aiactive_sk(sid))
+        if active is not None:
+            sug_id = active["suggestion_id"]["S"]
+            req = get_item(member_id, ai_req_sk(sid, sug_id))
+            if req is not None and req["status"]["S"] == "pending":
+                items += [
+                    {
+                        "Update": {
+                            "TableName": table(),
+                            "Key": key(member_id, ai_req_sk(sid, sug_id)),
+                            "UpdateExpression": "SET #st = :ab, resolved_at = :now",
+                            "ConditionExpression": "#st = :p",
+                            "ExpressionAttributeNames": {"#st": "status"},
+                            "ExpressionAttributeValues": {
+                                ":ab": s("abandoned"),
+                                ":p": s("pending"),
+                                ":now": s(now),
+                            },
+                        }
+                    },
+                    {
+                        "Delete": {
+                            "TableName": table(),
+                            "Key": key(member_id, aiactive_sk(sid)),
+                            "ConditionExpression": "suggestion_id = :id",
+                            "ExpressionAttributeValues": {":id": s(sug_id)},
+                        }
+                    },
+                ]
+        try:
+            get_client().transact_write_items(TransactItems=items)
+        except Exception as e:
+            if not is_cancelled(e):
+                raise
+            codes = cancel_codes(e)
+            if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
+                add_flag(member_id, sid, "seq_conflict")
+                raise ApiError(
+                    409, "seq_conflict", "a different snapshot is stored at final_seq"
+                ) from e
+            continue  # meta or suggestion changed meanwhile: decide again
+        return {"status": "submitted"}
+    raise ApiError(503, "retry_later", "concurrent update, retry the same request")

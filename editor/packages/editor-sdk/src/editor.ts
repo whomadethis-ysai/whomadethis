@@ -1,0 +1,1113 @@
+"use client";
+
+import { Extension } from "@tiptap/core";
+import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { useEditor, type Editor } from "@tiptap/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, NetworkError, api } from "./api";
+import { sha256Json, sha256Text } from "./hash";
+import { COWRITE_META, type ProvAttrs } from "./prov";
+import { EventQueue, loadSavedQueue, queueKey, type QueueStatus } from "./queue";
+import { EventRecorder, recorderExtension } from "./recorder";
+import { SuggestionReview, suggestionKey, type SuggestionView } from "./suggestion";
+import { replay } from "./replay";
+import { baseExtensions, editorSchema } from "./schema";
+import { VARIANT, tabClientId } from "./session";
+import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import type { Button, CowriteEvent, SessionState, Suggestion, VariantHooks } from "./types";
+
+export const MAX_CHARS = 2000;
+const DRAIN_BEFORE_AI_MS = 5000;
+const DRAIN_BEFORE_SUBMIT_MS = 30_000;
+const SNAPSHOT_EVERY = 50;
+const AI_BLOCK_UNSENT = 50;
+const EDIT_STOP_UNSENT = 500;
+const LEASE_RENEW_MS = 30_000;
+const AI_RETRY_MS = 3000;
+const AI_RETRY_FOR_MS = 45_000;
+
+/** Text of a selection or document: paragraphs joined by "\n" (same as the server sees). */
+export function docText(doc: PMNode, from = 0, to = doc.content.size): string {
+  return doc.textBetween(from, to, "\n");
+}
+
+/**
+ * "\n"-separated text as a slice whose open ends join the paragraphs around the
+ * insertion point, so multi-paragraph text keeps its shape.
+ */
+function paragraphSlice(schema: Schema, text: string, mark: Mark): Slice {
+  const paragraphs = text
+    .split("\n")
+    .map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line, [mark]) : null));
+  return new Slice(Fragment.from(paragraphs), 1, 1);
+}
+
+/** Document position at a string offset of docText(doc, from, to). */
+function posAtOffset(doc: PMNode, from: number, to: number, offset: number): number {
+  let lo = from;
+  let hi = to;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (docText(doc, from, mid).length < offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Common prefix/suffix lengths, never splitting a surrogate pair. */
+function commonEnds(a: string, b: string): { pre: number; suf: number } {
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  if (pre > 0 && /[\uD800-\uDBFF]/.test(a[pre - 1])) pre--;
+  let suf = 0;
+  while (
+    suf < a.length - pre &&
+    suf < b.length - pre &&
+    a[a.length - 1 - suf] === b[b.length - 1 - suf]
+  )
+    suf++;
+  if (suf > 0 && /[\uDC00-\uDFFF]/.test(a[a.length - suf])) suf--;
+  return { pre, suf };
+}
+
+let lastCopied: { sid: string; text: string } | null = null;
+const squash = (s: string) => s.replace(/\s+/g, "");
+
+export type AiState =
+  | { status: "idle"; error?: string; /** Button whose request failed (show the error next to it). */ buttonId?: string }
+  /** `continuing`: a continue (Tab) request; the writer can keep typing, which cancels it. */
+  | { status: "requesting"; continuing?: boolean }
+  /** Continue candidates shown at the cursor (CoAuthor-style). Editing stays on. */
+  | {
+      status: "choosing";
+      suggestion: Suggestion;
+      /** Text inserted for each candidate (after the variant's postprocess hook). */
+      texts: string[];
+      index: number;
+      label: string;
+    }
+  | {
+      status: "reviewing";
+      suggestion: Suggestion;
+      /** Text that will be applied: the server's proposal after the variant's postprocess hook. */
+      applied: string;
+      /** Label of the button that asked, e.g. "어휘 변경". */
+      label: string;
+      from: number;
+      to: number;
+    };
+
+export type LoadState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "closed"; session: SessionState } // not writing any more
+  | { status: "ready"; session: SessionState };
+
+export interface CowriteEditor {
+  load: LoadState;
+  editor: Editor | null;
+  sync: QueueStatus;
+  localSeq: number;
+  ai: AiState;
+  /** Characters in the document (code points, whitespace included). */
+  charCount: number;
+  /** Selected text if it can be sent to an AI button. */
+  selectionText: string | null;
+  /** Why AI buttons are off right now, or null. */
+  aiBlocked: string | null;
+  outlines: Suggestion[];
+  submitting: boolean;
+  requestAI(button: Button): Promise<void>;
+  acceptSuggestion(): void;
+  rejectSuggestion(): void;
+  /** Continue: insert a candidate at the cursor (default: the highlighted one). */
+  chooseCandidate(index?: number): void;
+  /** Continue: move the highlight (+1 down, -1 up); recorded as x_ai_navigate. */
+  moveCandidate(delta: number): void;
+  /** Continue: close the candidates without choosing (recorded, can be reopened). */
+  dismissCandidates(reason: "esc" | "typed" | "cursor_moved" | "click_outside" | "new_request"): void;
+  /** Continue: show the last dismissed candidates again (Shift+Tab). */
+  reopenCandidates(): void;
+  /** True when there is a dismissed candidate set that can be reopened. */
+  canReopen: boolean;
+  /** Insert a panel answer (card) at the cursor as AI text. */
+  insertOutline(suggestionId: string): void;
+  /**
+   * Label the selected human-written text "AI-influenced" (the writer's own judgement,
+   * HaLLMark). Optionally links an AI request. AI-written text is left as it is. Recorded as
+   * a `label_mark` event; ⌘Z undoes it. Returns false if nothing was labelled.
+   */
+  markInfluence(suggestionId?: string | null): boolean;
+  /** Remove the "AI-influenced" label from the selection. Returns false if there was none. */
+  clearInfluence(): boolean;
+  /** Select the first occurrence of `text` in the document (e.g. to ask again with the same context). */
+  selectText(text: string): boolean;
+  /** Changes on every document change (text or labels), for live displays. */
+  docVersion: number;
+  /** Listen to every recorded event (live timelines). Returns an unsubscribe function. */
+  onEvent(listener: (event: CowriteEvent) => void): () => void;
+  /** Send every edit, then submit. Resolves true when the server accepted it. */
+  submit(): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Short confirmation after accept/reject/insert, cleared after a few seconds. */
+  notice: string | null;
+  /** Record a variant-defined event `x_<name>` (name ^[a-z0-9_]{1,40}$, payload up to 8 KB). */
+  logEvent(name: string, payload: Record<string, unknown>): void;
+}
+
+interface Boot {
+  doc: unknown;
+  session: SessionState;
+  seq: number;
+}
+
+export function useCowriteEditor({
+  sessionId,
+  hooks,
+  continueButton,
+}: {
+  sessionId: string;
+  hooks?: VariantHooks;
+  /**
+   * A button with output "continue". When given, the editor handles the CoAuthor keys:
+   * Tab asks, ↑↓ move, Enter inserts, Esc closes, Shift+Tab reopens. Esc then Tab leaves the editor.
+   */
+  continueButton?: Button | null;
+}): CowriteEditor {
+  const [clientId] = useState(() => tabClientId(sessionId));
+  const [load, setLoad] = useState<LoadState>({ status: "loading" });
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const [sync, setSync] = useState<QueueStatus>({
+    state: "synced",
+    ackedSeq: 0,
+    unsent: 0,
+    error: null,
+    leaseUntil: null,
+  });
+  const [localSeq, setLocalSeq] = useState(0);
+  const [ai, setAi] = useState<AiState>({ status: "idle" });
+  // Latest values for key and transaction handlers (the editor is created once per session).
+  const aiRef = useRef<AiState>(ai);
+  aiRef.current = ai;
+  const setAiNow = useCallback((next: AiState) => {
+    aiRef.current = next;
+    setAi(next);
+  }, []);
+  /** In-flight continue request; typing marks it cancelled. */
+  const contReq = useRef<{ id: string; cancelled: boolean } | null>(null);
+  /** Last dismissed continue set (Shift+Tab). */
+  const lastSet = useRef<{ suggestion: Suggestion; texts: string[]; label: string } | null>(null);
+  const [canReopen, setCanReopen] = useState(false);
+  const continueRef = useRef<Button | null>(continueButton ?? null);
+  continueRef.current = continueButton ?? null;
+  const keyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  /** Esc (with nothing open) lets the next Tab leave the editor as usual. */
+  const escaped = useRef(false);
+  const [selectionText, setSelectionText] = useState<string | null>(null);
+  const [charCount, setCharCount] = useState(0);
+  const [outlines, setOutlines] = useState<Suggestion[]>([]);
+  const [rateLimitedUntil, setRateLimitedUntil] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announce = useCallback((text: string) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = setTimeout(() => setNotice(null), 6000);
+  }, []);
+  const [now, setNow] = useState(() => Date.now());
+  const lastSnapshotSeq = useRef(0);
+  const lastVisibility = useRef<"blur" | "focus" | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+
+  const leaseRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Created once per mounted session (useState, not useMemo: Fast Refresh re-runs memos,
+  // which would give the editor and the AI request different recorders).
+  const [eventListeners] = useState(() => new Set<(event: CowriteEvent) => void>());
+  const [docVersion, setDocVersion] = useState(0);
+  const [{ queue, recorder }] = useState(() => {
+    const recorder = new EventRecorder(sessionId, (event: CowriteEvent) => {
+      queue.push(event);
+      setLocalSeq(event.seq);
+      eventListeners.forEach((l) => l(event));
+    });
+    const queue: EventQueue = new EventQueue(
+      sessionId,
+      clientId,
+      setSync,
+      (leaseUntil) => {
+        recorder.setEnabled(false);
+        scheduleLeaseRetry(leaseUntil);
+      },
+      () => recorder.add("client_recovery", { reason: "storage_full", detail: "localStorage quota" }),
+    );
+    return { queue, recorder };
+  });
+
+  const acquireLease = useCallback(async (): Promise<boolean> => {
+    try {
+      await api.lease(sessionId, clientId);
+      if (queue.state === "readonly") {
+        // Another tab may have written meanwhile: start again from the server's document.
+        window.location.reload();
+        return false;
+      }
+      recorder.setEnabled(true);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "lease_held") {
+        const until = (e.details.lease_until as string) ?? null;
+        recorder.setEnabled(false);
+        queue.setReadonly(until);
+        scheduleLeaseRetry(until);
+      }
+      return false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, clientId, queue, recorder]);
+
+  const acquireRef = useRef(acquireLease);
+  acquireRef.current = acquireLease;
+  function scheduleLeaseRetry(until: string | null) {
+    if (leaseRetry.current) clearTimeout(leaseRetry.current);
+    const wait = until ? Math.max(1000, new Date(until).getTime() - Date.now() + 500) : 5000;
+    leaseRetry.current = setTimeout(() => void acquireRef.current(), wait);
+  }
+
+  // Load: server document (latest snapshot + committed events), then this tab's unsent events.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const session = await api.getSession(sessionId);
+        // Never record a session started in another variant: its events would carry this screen's behaviour.
+        if (VARIANT && session.variant !== VARIANT) {
+          throw new Error(`이 글은 다른 에디터(${session.variant})에서 시작했어요. 그 에디터에서 이어 써 주세요.`);
+        }
+        if (session.status !== "writing") {
+          if (!cancelled) setLoad({ status: "closed", session });
+          return;
+        }
+        const server = await api.getDoc(sessionId);
+        const schema = editorSchema();
+        const base = replay(server.events, schema, server.doc, server.snapshot_seq);
+        if (base.failedSeq !== null) {
+          throw new Error(`서버 기록을 다시 그리지 못했어요 (seq ${base.failedSeq}).`);
+        }
+        let doc = base.doc;
+        const lastSeq = session.last_seq;
+        let pending: CowriteEvent[] = [];
+        let recovery: { reason: string; detail: string } | null = null;
+        const saved = loadSavedQueue(sessionId);
+        if (saved === "corrupt") {
+          localStorage.removeItem(queueKey(sessionId));
+          recovery = { reason: "queue_corrupt", detail: "saved queue failed hash check" };
+        } else if (saved && saved.length) {
+          const unsent = saved.filter((e) => e.seq > lastSeq);
+          if (unsent.length && unsent[0].seq !== lastSeq + 1) {
+            recovery = {
+              reason: "queue_lost",
+              detail: `saved queue starts at ${unsent[0].seq}, server last_seq ${lastSeq}`,
+            };
+          } else if (unsent.length) {
+            const local = replay(unsent, schema, doc.toJSON(), lastSeq);
+            if (local.failedSeq === null) {
+              doc = local.doc;
+              pending = unsent;
+            } else {
+              recovery = { reason: "queue_corrupt", detail: `unsent seq ${local.failedSeq} failed` };
+            }
+          }
+        }
+        if (cancelled) return;
+        const seq = pending.length ? pending[pending.length - 1].seq : lastSeq;
+        recorder.resumeFrom(seq);
+        setLocalSeq(seq);
+        queue.init(lastSeq, pending);
+        lastSnapshotSeq.current = server.snapshot_seq;
+        // Record nothing until this tab holds the lease.
+        const own = await acquireLease();
+        if (cancelled) return;
+        if (own && recovery) recorder.add("client_recovery", recovery);
+        // A suggestion left over from before the refresh cannot be shown again (SPEC 5.6).
+        const left = session.active_suggestion;
+        if (own && left?.status === "pending") {
+          recorder.add("ai_stale", {
+            suggestion_id: left.suggestion_id,
+            base_seq: left.base_seq,
+            proposed_sha256: left.proposed_sha256,
+            reason: "resumed",
+          });
+        }
+        setBoot({ doc: doc.toJSON(), session, seq });
+        setLoad({ status: "ready", session });
+        // Answers on cards (output panel) stay after a refresh, newest first.
+        api
+          .listAI(sessionId)
+          .then((list) => {
+            if (cancelled) return;
+            const panels = list.filter((r) => r.status === "panel" && r.suggestion).map((r) => r.suggestion!);
+            if (panels.length) setOutlines(panels.reverse());
+          })
+          .catch(() => undefined);
+        queue.start();
+      } catch (e) {
+        if (!cancelled)
+          setLoad({ status: "error", message: e instanceof Error ? e.message : String(e) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+      queue.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  // Keep the lease while the tab is open.
+  useEffect(() => {
+    if (load.status !== "ready") return;
+    const t = setInterval(() => {
+      if (queue.state !== "conflict") void acquireLease();
+    }, LEASE_RENEW_MS);
+    return () => clearInterval(t);
+  }, [load.status, queue, acquireLease]);
+
+  // Clock for the rate-limit countdown.
+  useEffect(() => {
+    if (rateLimitedUntil <= Date.now()) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [rateLimitedUntil]);
+
+  const guards = useMemo(
+    () =>
+      Extension.create({
+        name: "cowriteGuards",
+        addProseMirrorPlugins() {
+          return [
+            new Plugin({
+              key: new PluginKey("cowrite-limit"),
+              // The editor never holds more than MAX_CHARS characters (SPEC 7.1).
+              filterTransaction: (tr) =>
+                !tr.docChanged || Array.from(tr.doc.textContent).length <= MAX_CHARS,
+            }),
+          ];
+        },
+      }),
+    [],
+  );
+
+  const editor = useEditor(
+    {
+      extensions: [...baseExtensions(), recorderExtension(recorder), guards, SuggestionReview],
+      content: boot?.doc as never,
+      editable: false,
+      immediatelyRender: false,
+      editorProps: {
+        attributes: { spellcheck: "false" },
+        handleKeyDown: (_view, event) => keyRef.current(event),
+        handleDOMEvents: {
+          copy: (view) => {
+            const { from, to } = view.state.selection;
+            lastCopied = { sid: sessionId, text: docText(view.state.doc, from, to) };
+            return false;
+          },
+          cut: (view) => {
+            const { from, to } = view.state.selection;
+            lastCopied = { sid: sessionId, text: docText(view.state.doc, from, to) };
+            return false;
+          },
+        },
+        // Only text copied inside this session's editor may be pasted (SPEC 5.10).
+        handlePaste: (view, event, slice) => {
+          const text = event.clipboardData?.getData("text/plain") ?? "";
+          const internal =
+            lastCopied?.sid === sessionId && text && squash(text) === squash(lastCopied.text);
+          if (!internal) {
+            recorder.add("paste_blocked", { length: Array.from(text).length });
+            return true;
+          }
+          view.dispatch(
+            view.state.tr
+              .replaceSelection(slice)
+              .setMeta(COWRITE_META, { type: "paste_internal", payload: {} })
+              .scrollIntoView(),
+          );
+          recorder.close();
+          return true;
+        },
+        handleDrop: () => {
+          recorder.add("drop_blocked", {});
+          return true;
+        },
+      },
+      onCreate: ({ editor }) => {
+        editorRef.current = editor;
+        setCharCount(Array.from(editor.state.doc.textContent).length);
+      },
+      onUpdate: ({ editor }) => {
+        setCharCount(Array.from(editor.state.doc.textContent).length);
+        setDocVersion((v) => v + 1);
+      },
+      onSelectionUpdate: ({ editor }) => {
+        const { from, to } = editor.state.selection;
+        const text = docText(editor.state.doc, from, to);
+        setSelectionText(from < to && text.trim() ? text : null);
+      },
+    },
+    [boot],
+  );
+
+  const tooManyUnsent = sync.unsent > EDIT_STOP_UNSENT;
+  const aiAllowsEdit =
+    ai.status === "idle" || ai.status === "choosing" || (ai.status === "requesting" && !!ai.continuing);
+  const canEdit =
+    !!boot && aiAllowsEdit && !submitting && !tooManyUnsent &&
+    (sync.state === "synced" || sync.state === "pending" || sync.state === "offline");
+
+  useEffect(() => {
+    editor?.setEditable(canEdit);
+  }, [editor, canEdit]);
+
+  // Leaving the tab or window is recorded, not blocked (SPEC 5.10).
+  useEffect(() => {
+    if (!boot) return;
+    const record = (kind: "blur" | "focus") => {
+      if (lastVisibility.current === kind) return;
+      lastVisibility.current = kind;
+      recorder.add(kind, {});
+    };
+    const onVisibility = () => record(document.visibilityState === "hidden" ? "blur" : "focus");
+    const onBlur = () => record("blur");
+    const onFocus = () => record("focus");
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [boot, recorder]);
+
+  // Snapshot every SNAPSHOT_EVERY committed events, only when nothing is unsent (SPEC 5.8).
+  useEffect(() => {
+    if (!editor || !boot) return;
+    const acked = sync.ackedSeq;
+    if (acked - lastSnapshotSeq.current < SNAPSHOT_EVERY) return;
+    if (acked !== recorder.localSeq || sync.unsent > 0) return;
+    const doc = editor.state.doc.toJSON();
+    lastSnapshotSeq.current = acked;
+    api
+      .postSnapshot(sessionId, { client_id: clientId, seq: acked, doc, doc_sha256: sha256Json(doc) })
+      .catch(() => {
+        lastSnapshotSeq.current = acked - SNAPSHOT_EVERY; // try again next time
+      });
+  }, [sync.ackedSeq, sync.unsent, editor, boot, recorder, sessionId, clientId]);
+
+  const unlock = useCallback((error?: string, buttonId?: string) => {
+    setAiNow(error ? { status: "idle", error, buttonId } : { status: "idle" });
+  }, [setAiNow]);
+
+  /** Clear a suggestion the server still holds open (after ai_busy or a refresh). */
+  const settleLeftover = useCallback(async () => {
+    const s = await api.getSession(sessionId).catch(() => null);
+    const left = s?.active_suggestion;
+    if (left?.status === "pending") {
+      recorder.add("ai_stale", {
+        suggestion_id: left.suggestion_id,
+        base_seq: left.base_seq,
+        proposed_sha256: left.proposed_sha256,
+        reason: "resumed",
+      });
+      await queue.drain(DRAIN_BEFORE_AI_MS);
+    }
+  }, [sessionId, recorder, queue]);
+
+  const requestAI = useCallback(
+    async (button: Button) => {
+      const continuing = button.output === "continue";
+      if (!editor) return;
+      if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
+      else if (aiRef.current.status !== "idle") return;
+      const { from, to, head } = editor.state.selection;
+      const text = docText(editor.state.doc, from, to);
+      const needsSelection = button.input === "selection";
+      if (needsSelection && (from >= to || !text.trim())) return;
+
+      // Lock editing so the selected range cannot move while we wait (continue: typing cancels).
+      setAiNow({ status: "requesting", continuing });
+      recorder.close();
+      if (!(await queue.drain(DRAIN_BEFORE_AI_MS))) {
+        unlock("저장이 끝나지 않았어요. 잠시 후 다시 눌러 주세요.", button.id);
+        return;
+      }
+
+      const body = {
+        request_id: crypto.randomUUID(),
+        client_id: clientId,
+        button_id: button.id,
+        base_seq: recorder.localSeq,
+        // continue: the text before the cursor is what gets continued.
+        document: continuing ? docText(editor.state.doc, 0, head) : docText(editor.state.doc),
+        ...(needsSelection
+          ? { selection: { from, to, text }, selection_sha256: sha256Text(text) }
+          : {}),
+      };
+      if (continuing) contReq.current = { id: body.request_id, cancelled: false };
+      const deadline = Date.now() + AI_RETRY_FOR_MS;
+      for (;;) {
+        try {
+          const suggestion = await api.requestAI(sessionId, body);
+          if (suggestion.output === "continue") {
+            const cancelled = contReq.current?.cancelled ?? false;
+            contReq.current = null;
+            const cands = suggestion.candidates ?? [];
+            if (!cands.length) {
+              unlock();
+              announce("AI 제안이 없어요. 다시 Tab을 눌러 보세요.");
+              return;
+            }
+            const texts = cands.map((c) =>
+              hooks?.postprocess
+                ? hooks.postprocess(c.text, { buttonId: suggestion.button_id, stage: suggestion.stage, original: "" })
+                : c.text,
+            );
+            if (texts.some((t, i) => t !== cands[i].text)) {
+              recorder.add("x_postprocess", {
+                suggestion_id: suggestion.suggestion_id,
+                proposed: cands.map((c) => c.text),
+                processed: texts,
+              });
+            }
+            const set = { suggestion, texts, label: button.label };
+            if (cancelled) {
+              // The writer kept typing: the set is recorded as dismissed and can still be reopened.
+              recorder.add("ai_reject", {
+                suggestion_id: suggestion.suggestion_id,
+                base_seq: suggestion.base_seq,
+                proposed_sha256: suggestion.proposed_sha256,
+                reason: "typed_while_waiting",
+              });
+              lastSet.current = set;
+              setCanReopen(true);
+              unlock();
+              return;
+            }
+            setAiNow({ status: "choosing", ...set, index: 0 });
+            announce(`제안 ${texts.length}개. ↑↓로 고르고 Enter로 넣어요. Esc로 닫아요.`);
+            return;
+          }
+          if (suggestion.output === "panel") {
+            setOutlines((prev) => [suggestion, ...prev]);
+            unlock();
+            return;
+          }
+          // The selection must still be exactly what was sent (SPEC 5.6 step 3).
+          if (docText(editor.state.doc, from, to) !== suggestion.original) {
+            recorder.add("ai_stale", {
+              suggestion_id: suggestion.suggestion_id,
+              base_seq: suggestion.base_seq,
+              proposed_sha256: suggestion.proposed_sha256,
+              reason: "selection_changed",
+            });
+            unlock("글이 바뀌어서 이 제안은 쓸 수 없어요. 다시 눌러 주세요.", button.id);
+            return;
+          }
+          let applied = suggestion.proposed;
+          if (hooks?.postprocess) {
+            applied = hooks.postprocess(suggestion.proposed, {
+              buttonId: suggestion.button_id,
+              stage: suggestion.stage,
+              original: suggestion.original,
+            });
+            if (applied !== suggestion.proposed) {
+              recorder.add("x_postprocess", {
+                suggestion_id: suggestion.suggestion_id,
+                proposed: suggestion.proposed,
+                processed: applied,
+              });
+            }
+          }
+          setAiNow({ status: "reviewing", suggestion, applied, label: button.label, from, to });
+          return;
+        } catch (e) {
+          if (!(e instanceof NetworkError || (e instanceof ApiError && (e.code === "ai_in_progress" || e.status === 504))))
+            contReq.current = null;
+          const retryable =
+            e instanceof NetworkError ||
+            (e instanceof ApiError && (e.code === "ai_in_progress" || e.status === 504));
+          if (retryable && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, AI_RETRY_MS));
+            continue;
+          }
+          if (retryable) {
+            recorder.add("ai_error", {
+              request_id: body.request_id,
+              http_status: e instanceof ApiError ? e.status : 0,
+              code: e instanceof NetworkError ? "network" : "timeout",
+            });
+            unlock("AI 응답을 받지 못했어요. 다시 눌러 주세요.", button.id);
+            return;
+          }
+          if (e instanceof ApiError && e.code === "rate_limited") {
+            const sec = Number(e.details.retry_after_sec ?? 60);
+            setRateLimitedUntil(Date.now() + sec * 1000);
+            setNow(Date.now());
+            unlock(`AI를 너무 자주 불렀어요. ${sec}초 뒤에 다시 써 주세요.`, button.id);
+            return;
+          }
+          if (e instanceof ApiError && e.code === "ai_busy") {
+            await settleLeftover();
+            unlock("이전 제안을 정리했어요. 다시 눌러 주세요.", button.id);
+            return;
+          }
+          const code = e instanceof ApiError ? e.code : "unknown";
+          unlock(`AI 제안을 받지 못했어요 (${code}). 다시 눌러 주세요.`, button.id);
+          return;
+        }
+      }
+    },
+    [editor, recorder, queue, sessionId, clientId, unlock, settleLeftover, hooks, setAiNow, announce],
+  );
+
+  const acceptSuggestion = useCallback(() => {
+    if (!editor || ai.status !== "reviewing") return;
+    const { suggestion, applied, from, to } = ai;
+    const { state } = editor;
+    const attrs: ProvAttrs = {
+      origin: "ai",
+      suggestion_id: suggestion.suggestion_id,
+      stage: suggestion.stage,
+      edited: false,
+      after_ai: false,
+    };
+    // Only the characters that actually changed become AI text (SPEC 7.5 case 2).
+    const { pre, suf } = commonEnds(suggestion.original, applied);
+    const a = posAtOffset(state.doc, from, to, pre);
+    const b = posAtOffset(state.doc, from, to, suggestion.original.length - suf);
+    const middle = applied.slice(pre, applied.length - suf);
+    let tr = state.tr;
+    if (middle) tr = tr.replaceRange(a, b, paragraphSlice(state.schema, middle, state.schema.marks.prov.create(attrs)));
+    else if (b > a) tr = tr.delete(a, b);
+    tr.setMeta(COWRITE_META, {
+      type: "ai_accept",
+      payload: {
+        suggestion_id: suggestion.suggestion_id,
+        base_seq: suggestion.base_seq,
+        proposed_sha256: suggestion.proposed_sha256,
+        applied_sha256: sha256Text(applied),
+      },
+    });
+    // Accepting is its own undo step (SPEC 7.5 case 7).
+    if (tr.docChanged) editor.view.dispatch(closeHistory(tr));
+    else
+      recorder.add("ai_accept", {
+        suggestion_id: suggestion.suggestion_id,
+        base_seq: suggestion.base_seq,
+        proposed_sha256: suggestion.proposed_sha256,
+        applied_sha256: sha256Text(applied),
+        steps: [],
+        chars: { inserted: 0, deleted: 0 },
+      });
+    recorder.close();
+    unlock();
+    announce("바꿨어요. ⌘Z로 되돌릴 수 있어요.");
+    const end = a + (middle ? middle.length + (middle.split("\n").length - 1) : 0);
+    editor.commands.focus(Math.min(end, editor.state.doc.content.size));
+  }, [editor, ai, recorder, unlock, announce]);
+
+  const rejectSuggestion = useCallback(() => {
+    if (ai.status !== "reviewing") return;
+    recorder.add("ai_reject", {
+      suggestion_id: ai.suggestion.suggestion_id,
+      base_seq: ai.suggestion.base_seq,
+      proposed_sha256: ai.suggestion.proposed_sha256,
+    });
+    unlock();
+    announce("그대로 뒀어요.");
+    editor?.chain().focus().setTextSelection({ from: ai.from, to: ai.to }).run();
+  }, [ai, recorder, unlock, announce, editor]);
+
+  // ---------- continue (CoAuthor): choose / move / dismiss / reopen ----------
+
+  const setIds = (sug: Suggestion) => ({
+    suggestion_id: sug.suggestion_id,
+    base_seq: sug.base_seq,
+    proposed_sha256: sug.proposed_sha256,
+  });
+
+  const dismissCandidates = useCallback(
+    (reason: "esc" | "typed" | "cursor_moved" | "click_outside" | "new_request") => {
+      const cur = aiRef.current;
+      if (cur.status !== "choosing") return;
+      recorder.add("ai_reject", { ...setIds(cur.suggestion), reason });
+      lastSet.current = { suggestion: cur.suggestion, texts: cur.texts, label: cur.label };
+      setCanReopen(true);
+      setAiNow({ status: "idle" });
+      if (reason === "esc") announce("제안을 닫았어요. Shift+Tab으로 다시 열 수 있어요.");
+    },
+    [recorder, setAiNow, announce],
+  );
+  const dismissRef = useRef(dismissCandidates);
+  dismissRef.current = dismissCandidates;
+
+  const reopenCandidates = useCallback(() => {
+    const last = lastSet.current;
+    if (aiRef.current.status !== "idle" || !last) return;
+    recorder.add("ai_reopen", setIds(last.suggestion));
+    setAiNow({ status: "choosing", ...last, index: 0 });
+    announce(`제안 ${last.texts.length}개를 다시 열었어요.`);
+  }, [recorder, setAiNow, announce]);
+
+  const moveCandidate = useCallback(
+    (delta: number) => {
+      const cur = aiRef.current;
+      if (cur.status !== "choosing") return;
+      const n = cur.texts.length;
+      const index = (((cur.index + delta) % n) + n) % n;
+      recorder.add("x_ai_navigate", { suggestion_id: cur.suggestion.suggestion_id, index });
+      setAiNow({ ...cur, index });
+    },
+    [recorder, setAiNow],
+  );
+
+  const chooseCandidate = useCallback(
+    (index?: number) => {
+      const cur = aiRef.current;
+      if (!editor || cur.status !== "choosing") return;
+      const i = index ?? cur.index;
+      const text = cur.texts[i];
+      const cand = cur.suggestion.candidates?.[i];
+      if (text === undefined || !cand) return;
+      const { state } = editor;
+      const pos = state.selection.to;
+      const mark = state.schema.marks.prov.create({
+        origin: "ai",
+        suggestion_id: cur.suggestion.suggestion_id,
+        stage: cur.suggestion.stage,
+        edited: false,
+        after_ai: false,
+      } satisfies ProvAttrs);
+      let tr = state.tr.replaceRange(pos, pos, paragraphSlice(state.schema, text, mark));
+      const end = pos + text.length + (text.split("\n").length - 1);
+      tr = tr.setSelection(TextSelection.create(tr.doc, Math.min(end, tr.doc.content.size)));
+      tr.setMeta(COWRITE_META, {
+        type: "ai_accept",
+        payload: {
+          ...setIds(cur.suggestion),
+          candidate_index: i,
+          candidate_sha256: cand.sha256,
+          applied_sha256: sha256Text(text),
+        },
+      });
+      // Settle the state first so the transaction listener does not see "choosing".
+      setAiNow({ status: "idle" });
+      lastSet.current = null;
+      setCanReopen(false);
+      editor.view.dispatch(closeHistory(tr).scrollIntoView());
+      recorder.close();
+      editor.commands.focus();
+      announce("넣었어요. ⌘Z로 되돌릴 수 있어요.");
+    },
+    [editor, recorder, setAiNow, announce],
+  );
+
+  // Typing cancels a waiting continue request or closes the candidates; moving the cursor closes them.
+  useEffect(() => {
+    if (!editor) return;
+    const onTx = ({ transaction }: { transaction: import("@tiptap/pm/state").Transaction }) => {
+      if (transaction.getMeta(COWRITE_META)?.type === "ai_accept") return;
+      const cur = aiRef.current;
+      if (transaction.docChanged) {
+        if (cur.status === "requesting" && contReq.current) contReq.current.cancelled = true;
+        else if (cur.status === "choosing") dismissRef.current("typed");
+      } else if (transaction.selectionSet && cur.status === "choosing") {
+        dismissRef.current("cursor_moved");
+      }
+    };
+    editor.on("transaction", onTx);
+    return () => {
+      editor.off("transaction", onTx);
+    };
+  }, [editor]);
+
+  const requestRef = useRef(requestAI);
+  requestRef.current = requestAI;
+
+  // CoAuthor keys (only when the variant passes a continue button).
+  keyRef.current = (event: KeyboardEvent): boolean => {
+    const btn = continueRef.current;
+    if (!btn || event.isComposing || event.keyCode === 229) return false;
+    const cur = aiRef.current;
+    if (cur.status === "choosing") {
+      if (event.key === "ArrowDown") moveCandidate(1);
+      else if (event.key === "ArrowUp") moveCandidate(-1);
+      else if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) chooseCandidate();
+      else if (event.key === "Escape") dismissCandidates("esc");
+      else if (event.key === "Tab" && !event.shiftKey) void requestRef.current(btn);
+      else if (event.key === "Tab") return true;
+      else return false;
+      return true;
+    }
+    if (event.key === "Escape") {
+      escaped.current = true;
+      return false;
+    }
+    if (event.key === "Tab") {
+      if (escaped.current) {
+        escaped.current = false;
+        return false; // Esc then Tab: leave the editor (keyboard users are never trapped)
+      }
+      if (cur.status === "requesting") return true;
+      if (event.shiftKey) {
+        if (!lastSet.current) return false;
+        reopenCandidates();
+        return true;
+      }
+      if (cur.status === "idle") void requestRef.current(btn);
+      return true;
+    }
+    escaped.current = false;
+    return false;
+  };
+
+  // Show the suggestion in place while it is reviewed; clear it otherwise.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    let view: SuggestionView | null = null;
+    if (ai.status === "reviewing") {
+      const { suggestion, applied, from, to } = ai;
+      const { pre, suf } = commonEnds(suggestion.original, applied);
+      const doc = editor.state.doc;
+      view = {
+        id: suggestion.suggestion_id,
+        delFrom: posAtOffset(doc, from, to, pre),
+        delTo: posAtOffset(doc, from, to, suggestion.original.length - suf),
+        insert: applied.slice(pre, applied.length - suf),
+        label: ai.label,
+        onAccept: acceptSuggestion,
+        onReject: rejectSuggestion,
+      };
+    }
+    if (suggestionKey.getState(editor.state) === null && view === null) return;
+    const tr = editor.state.tr.setMeta(suggestionKey, view);
+    // While reviewing, the old selection highlight would cover the diff and the buttons:
+    // collapse it to the end of the change (the range is kept in `ai` for accept/reject).
+    if (view) tr.setSelection(TextSelection.create(editor.state.doc, view.delTo));
+    editor.view.dispatch(tr);
+    if (view) {
+      requestAnimationFrame(() => {
+        window.getSelection()?.removeAllRanges();
+        (editor.view.dom.querySelector(".cw-review-accept") as HTMLElement | null)?.focus();
+      });
+    }
+  }, [editor, ai, acceptSuggestion, rejectSuggestion]);
+
+  // ⌘/Ctrl+Enter accepts, Esc keeps the text as it is (only while reviewing).
+  useEffect(() => {
+    if (ai.status !== "reviewing") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        rejectSuggestion();
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        acceptSuggestion();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ai.status, acceptSuggestion, rejectSuggestion]);
+
+  const insertOutline = useCallback(
+    (suggestionId: string) => {
+      if (!editor || !canEdit) return;
+      const outline = outlines.find((o) => o.suggestion_id === suggestionId);
+      if (!outline) return;
+      const { state } = editor;
+      const mark = state.schema.marks.prov.create({
+        origin: "ai",
+        suggestion_id: outline.suggestion_id,
+        stage: outline.stage,
+        edited: false,
+        after_ai: false,
+      } satisfies ProvAttrs);
+      const tr = state.tr
+        .replaceSelection(paragraphSlice(state.schema, outline.proposed, mark))
+        .setMeta(COWRITE_META, {
+          type: "outline_copy",
+          payload: { suggestion_id: outline.suggestion_id, text: outline.proposed },
+        });
+      editor.view.dispatch(closeHistory(tr).scrollIntoView());
+      recorder.close();
+      editor.commands.focus();
+      announce(
+        outline.stage === "idea" ? "개요를 넣었어요. ⌘Z로 되돌릴 수 있어요." : "AI 답을 넣었어요. ⌘Z로 되돌릴 수 있어요.",
+      );
+    },
+    [editor, canEdit, outlines, recorder, announce],
+  );
+
+  const changeInfluence = useCallback(
+    (add: boolean, suggestionId: string | null): boolean => {
+      if (!editor || !canEdit) return false;
+      const { state } = editor;
+      const { from, to } = state.selection;
+      if (from >= to) return false;
+      const type = state.schema.marks.influence;
+      const prov = state.schema.marks.prov;
+      const tr = state.tr;
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText) return;
+        const a = Math.max(from, pos);
+        const b = Math.min(to, pos + node.nodeSize);
+        const current = type.isInSet(node.marks);
+        if (!add) {
+          if (current) tr.removeMark(a, b, type);
+          return;
+        }
+        // AI-written text is already recorded as AI; the label is for the writer's own text.
+        if (prov.isInSet(node.marks)?.attrs.origin === "ai") return;
+        if (current?.attrs.suggestion_id === suggestionId) return;
+        if (current) tr.removeMark(a, b, type);
+        tr.addMark(a, b, type.create({ suggestion_id: suggestionId }));
+      });
+      if (!tr.docChanged) return false;
+      tr.setMeta(COWRITE_META, {
+        type: "label_mark",
+        payload: { action: add ? "add" : "remove", label: "ai_influenced", suggestion_id: add ? suggestionId : null },
+      });
+      editor.view.dispatch(closeHistory(tr));
+      recorder.close();
+      announce(add ? "AI 영향으로 표시했어요. ⌘Z로 되돌릴 수 있어요." : "AI 영향 표시를 지웠어요.");
+      return true;
+    },
+    [editor, canEdit, recorder, announce],
+  );
+  const markInfluence = useCallback(
+    (suggestionId: string | null = null) => changeInfluence(true, suggestionId),
+    [changeInfluence],
+  );
+  const clearInfluence = useCallback(() => changeInfluence(false, null), [changeInfluence]);
+
+  const selectText = useCallback(
+    (text: string): boolean => {
+      if (!editor || !text) return false;
+      const doc = editor.state.doc;
+      const size = doc.content.size;
+      const offset = docText(doc).indexOf(text);
+      if (offset < 0) return false;
+      const from = posAtOffset(doc, 0, size, offset);
+      const to = posAtOffset(doc, 0, size, offset + text.length);
+      editor.chain().focus().setTextSelection({ from, to }).run();
+      return docText(editor.state.doc, from, to) === text;
+    },
+    [editor],
+  );
+
+  const onEvent = useCallback(
+    (listener: (event: CowriteEvent) => void) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
+    [eventListeners],
+  );
+
+  const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
+    const chars = Array.from(editor.state.doc.textContent).length;
+    if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
+      return { ok: false, message: `${SUBMIT_MIN_CHARS}~${SUBMIT_MAX_CHARS}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
+    }
+    setSubmitting(true);
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        recorder.close();
+        if (!(await queue.drain(DRAIN_BEFORE_SUBMIT_MS))) {
+          return { ok: false, message: "저장되지 않은 기록이 있어 제출할 수 없어요. 잠시 후 다시 눌러 주세요." };
+        }
+        const doc = editor.state.doc.toJSON();
+        try {
+          await api.submit(sessionId, {
+            client_id: clientId,
+            final_seq: recorder.localSeq,
+            doc,
+            doc_sha256: sha256Json(doc),
+            text: docText(editor.state.doc),
+          });
+          queue.stop();
+          try {
+            localStorage.removeItem(queueKey(sessionId));
+          } catch {
+            /* ignore */
+          }
+          return { ok: true };
+        } catch (e) {
+          if (e instanceof ApiError && e.code === "unsynced_events" && attempt === 0) continue;
+          const code = e instanceof ApiError ? e.code : "network";
+          return { ok: false, message: `제출하지 못했어요 (${code}).` };
+        }
+      }
+      return { ok: false, message: "제출하지 못했어요." };
+    } finally {
+      setSubmitting(false);
+    }
+  }, [editor, recorder, queue, sessionId, clientId]);
+
+  const logEvent = useCallback(
+    (name: string, payload: Record<string, unknown>) => {
+      if (!/^[a-z0-9_]{1,40}$/.test(name)) throw new Error(`invalid event name: ${name}`);
+      if (new TextEncoder().encode(JSON.stringify(payload)).length > 8192) {
+        throw new Error("x_ event payload must be 8 KB or less");
+      }
+      recorder.add(`x_${name}`, payload);
+    },
+    [recorder],
+  );
+
+  const aiBlocked =
+    sync.state === "conflict"
+      ? "기록 문제로 AI를 쓸 수 없어요."
+      : sync.state === "readonly"
+        ? "다른 탭에서 쓰는 중이에요."
+        : sync.unsent > AI_BLOCK_UNSENT
+          ? "저장이 밀려 있어요. 연결을 확인해 주세요."
+          : rateLimitedUntil > now
+            ? `${Math.ceil((rateLimitedUntil - now) / 1000)}초 뒤에 다시 쓸 수 있어요.`
+            : null;
+
+  return {
+    load,
+    editor,
+    sync,
+    localSeq,
+    ai,
+    charCount,
+    selectionText,
+    aiBlocked,
+    outlines,
+    submitting,
+    requestAI,
+    acceptSuggestion,
+    rejectSuggestion,
+    chooseCandidate,
+    moveCandidate,
+    dismissCandidates,
+    reopenCandidates,
+    canReopen,
+    insertOutline,
+    markInfluence,
+    clearInfluence,
+    selectText,
+    docVersion,
+    onEvent,
+    submit,
+    logEvent,
+    notice,
+  };
+}

@@ -1,0 +1,56 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets (examples go in .env.example without values)
+.env
+.env.*
+!.env.example
+
+# Python (server/backend)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local S3 stand-in (server SPEC 8)
+.local-blobs/
+
+# Node / Next.js (editor)
+node_modules/
+.next/
+.next-*/
+out/
+.pnpm-store/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Terraform (server/infra) — .terraform.lock.hcl is committed (server SPEC 4.9)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Analysis exports (research data must not be committed)
+exports/
+
+# Next.js build output
+next-env.d.ts
+
+# DynamoDB Local data (server/docker-compose.yml)
+.dynamodb-data/
+
+# Claude Code worktrees (agent sandboxes)
+.claude/worktrees/

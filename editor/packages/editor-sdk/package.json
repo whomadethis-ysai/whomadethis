@@ -1,0 +1,38 @@
+{
+  "name": "@whomade/editor-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui.css": "./src/ui/styles.css",
+    "./testing": "./src/testing.ts",
+    "./build": {
+      "types": "./build/buttons-env.d.mts",
+      "default": "./build/buttons-env.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "@tiptap/core": "3.33.0",
+    "@tiptap/pm": "3.33.0",
+    "@tiptap/react": "3.33.0",
+    "@tiptap/starter-kit": "3.33.0",
+    "canonicalize": "3.0.0",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "jsdom": "^31.0.0",
+    "react": "^19.3.1",
+    "typescript": "~6.0.3",
+    "vitest": "5.1.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  }
+}

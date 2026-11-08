@@ -1,0 +1,4202 @@
+{
+  "doc": {
+    "content": [
+      {
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": false,
+                  "edited": false,
+                  "origin": "human",
+                  "stage": null,
+                  "suggestion_id": null
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "우리는 ",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": false,
+                  "edited": true,
+                  "origin": "ai",
+                  "stage": "revision",
+                  "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "[수",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": true,
+                  "edited": false,
+                  "origin": "human",
+                  "stage": null,
+                  "suggestion_id": null
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "수",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": false,
+                  "edited": true,
+                  "origin": "ai",
+                  "stage": "revision",
+                  "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "정정]",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": false,
+                  "edited": false,
+                  "origin": "human",
+                  "stage": null,
+                  "suggestion_id": null
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "가을에 한강 공원으로 소풍을 갔다. 돗자리를 펴고 김밥과 과일을 나눠 먹었다. 바람이 선선해서 오래 앉아 있어도 덛지 않았다.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "after_ai": false,
+                  "edited": false,
+                  "origin": "human",
+                  "stage": null,
+                  "suggestion_id": null
+                },
+                "type": "prov"
+              }
+            ],
+            "text": "해가 질 무렵 강물이 붉게 물들었다. 다음에는 친구들과 자전거를 타고 와서 더 멀리 가 보고 싶다.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      }
+    ],
+    "type": "doc"
+  },
+  "events": [
+    {
+      "type": "human_input",
+      "payload": {
+        "chars": {
+          "deleted": 0,
+          "inserted": 74
+        },
+        "steps": [
+          {
+            "from": 1,
+            "slice": {
+              "content": [
+                {
+                  "text": "우",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 1
+          },
+          {
+            "from": 1,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 2
+          },
+          {
+            "from": 2,
+            "slice": {
+              "content": [
+                {
+                  "text": "리",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 2
+          },
+          {
+            "from": 2,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 3
+          },
+          {
+            "from": 3,
+            "slice": {
+              "content": [
+                {
+                  "text": "는",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 3
+          },
+          {
+            "from": 3,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 4
+          },
+          {
+            "from": 4,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 4
+          },
+          {
+            "from": 4,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 5
+          },
+          {
+            "from": 5,
+            "slice": {
+              "content": [
+                {
+                  "text": "가",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 5
+          },
+          {
+            "from": 5,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 6
+          },
+          {
+            "from": 6,
+            "slice": {
+              "content": [
+                {
+                  "text": "을",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 6
+          },
+          {
+            "from": 6,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 7
+          },
+          {
+            "from": 7,
+            "slice": {
+              "content": [
+                {
+                  "text": "에",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 7
+          },
+          {
+            "from": 7,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 8
+          },
+          {
+            "from": 8,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 8
+          },
+          {
+            "from": 8,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 9
+          },
+          {
+            "from": 9,
+            "slice": {
+              "content": [
+                {
+                  "text": "한",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 9
+          },
+          {
+            "from": 9,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 10
+          },
+          {
+            "from": 10,
+            "slice": {
+              "content": [
+                {
+                  "text": "강",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 10
+          },
+          {
+            "from": 10,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 11
+          },
+          {
+            "from": 11,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 11
+          },
+          {
+            "from": 11,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 12
+          },
+          {
+            "from": 12,
+            "slice": {
+              "content": [
+                {
+                  "text": "공",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 12
+          },
+          {
+            "from": 12,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 13
+          },
+          {
+            "from": 13,
+            "slice": {
+              "content": [
+                {
+                  "text": "원",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 13
+          },
+          {
+            "from": 13,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 14
+          },
+          {
+            "from": 14,
+            "slice": {
+              "content": [
+                {
+                  "text": "으",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 14
+          },
+          {
+            "from": 14,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 15
+          },
+          {
+            "from": 15,
+            "slice": {
+              "content": [
+                {
+                  "text": "로",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 15
+          },
+          {
+            "from": 15,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 16
+          },
+          {
+            "from": 16,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 16
+          },
+          {
+            "from": 16,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 17
+          },
+          {
+            "from": 17,
+            "slice": {
+              "content": [
+                {
+                  "text": "소",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 17
+          },
+          {
+            "from": 17,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 18
+          },
+          {
+            "from": 18,
+            "slice": {
+              "content": [
+                {
+                  "text": "풍",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 18
+          },
+          {
+            "from": 18,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 19
+          },
+          {
+            "from": 19,
+            "slice": {
+              "content": [
+                {
+                  "text": "을",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 19
+          },
+          {
+            "from": 19,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 20
+          },
+          {
+            "from": 20,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 20
+          },
+          {
+            "from": 20,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 21
+          },
+          {
+            "from": 21,
+            "slice": {
+              "content": [
+                {
+                  "text": "갔",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 21
+          },
+          {
+            "from": 21,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 22
+          },
+          {
+            "from": 22,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 22
+          },
+          {
+            "from": 22,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 23
+          },
+          {
+            "from": 23,
+            "slice": {
+              "content": [
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 23
+          },
+          {
+            "from": 23,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 24
+          },
+          {
+            "from": 24,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 24
+          },
+          {
+            "from": 24,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 25
+          },
+          {
+            "from": 25,
+            "slice": {
+              "content": [
+                {
+                  "text": "돗",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 25
+          },
+          {
+            "from": 25,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 26
+          },
+          {
+            "from": 26,
+            "slice": {
+              "content": [
+                {
+                  "text": "자",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 26
+          },
+          {
+            "from": 26,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 27
+          },
+          {
+            "from": 27,
+            "slice": {
+              "content": [
+                {
+                  "text": "리",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 27
+          },
+          {
+            "from": 27,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 28
+          },
+          {
+            "from": 28,
+            "slice": {
+              "content": [
+                {
+                  "text": "를",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 28
+          },
+          {
+            "from": 28,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 29
+          },
+          {
+            "from": 29,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 29
+          },
+          {
+            "from": 29,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 30
+          },
+          {
+            "from": 30,
+            "slice": {
+              "content": [
+                {
+                  "text": "펴",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 30
+          },
+          {
+            "from": 30,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 31
+          },
+          {
+            "from": 31,
+            "slice": {
+              "content": [
+                {
+                  "text": "고",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 31
+          },
+          {
+            "from": 31,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 32
+          },
+          {
+            "from": 32,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 32
+          },
+          {
+            "from": 32,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 33
+          },
+          {
+            "from": 33,
+            "slice": {
+              "content": [
+                {
+                  "text": "김",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 33
+          },
+          {
+            "from": 33,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 34
+          },
+          {
+            "from": 34,
+            "slice": {
+              "content": [
+                {
+                  "text": "밥",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 34
+          },
+          {
+            "from": 34,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 35
+          },
+          {
+            "from": 35,
+            "slice": {
+              "content": [
+                {
+                  "text": "과",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 35
+          },
+          {
+            "from": 35,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 36
+          },
+          {
+            "from": 36,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 36
+          },
+          {
+            "from": 36,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 37
+          },
+          {
+            "from": 37,
+            "slice": {
+              "content": [
+                {
+                  "text": "과",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 37
+          },
+          {
+            "from": 37,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 38
+          },
+          {
+            "from": 38,
+            "slice": {
+              "content": [
+                {
+                  "text": "일",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 38
+          },
+          {
+            "from": 38,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 39
+          },
+          {
+            "from": 39,
+            "slice": {
+              "content": [
+                {
+                  "text": "을",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 39
+          },
+          {
+            "from": 39,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 40
+          },
+          {
+            "from": 40,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 40
+          },
+          {
+            "from": 40,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 41
+          },
+          {
+            "from": 41,
+            "slice": {
+              "content": [
+                {
+                  "text": "나",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 41
+          },
+          {
+            "from": 41,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 42
+          },
+          {
+            "from": 42,
+            "slice": {
+              "content": [
+                {
+                  "text": "눠",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 42
+          },
+          {
+            "from": 42,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 43
+          },
+          {
+            "from": 43,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 43
+          },
+          {
+            "from": 43,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 44
+          },
+          {
+            "from": 44,
+            "slice": {
+              "content": [
+                {
+                  "text": "먹",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 44
+          },
+          {
+            "from": 44,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 45
+          },
+          {
+            "from": 45,
+            "slice": {
+              "content": [
+                {
+                  "text": "었",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 45
+          },
+          {
+            "from": 45,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 46
+          },
+          {
+            "from": 46,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 46
+          },
+          {
+            "from": 46,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 47
+          },
+          {
+            "from": 47,
+            "slice": {
+              "content": [
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 47
+          },
+          {
+            "from": 47,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 48
+          },
+          {
+            "from": 48,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 48
+          },
+          {
+            "from": 48,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 49
+          },
+          {
+            "from": 49,
+            "slice": {
+              "content": [
+                {
+                  "text": "바",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 49
+          },
+          {
+            "from": 49,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 50
+          },
+          {
+            "from": 50,
+            "slice": {
+              "content": [
+                {
+                  "text": "람",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 50
+          },
+          {
+            "from": 50,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 51
+          },
+          {
+            "from": 51,
+            "slice": {
+              "content": [
+                {
+                  "text": "이",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 51
+          },
+          {
+            "from": 51,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 52
+          },
+          {
+            "from": 52,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 52
+          },
+          {
+            "from": 52,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 53
+          },
+          {
+            "from": 53,
+            "slice": {
+              "content": [
+                {
+                  "text": "선",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 53
+          },
+          {
+            "from": 53,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 54
+          },
+          {
+            "from": 54,
+            "slice": {
+              "content": [
+                {
+                  "text": "선",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 54
+          },
+          {
+            "from": 54,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 55
+          },
+          {
+            "from": 55,
+            "slice": {
+              "content": [
+                {
+                  "text": "해",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 55
+          },
+          {
+            "from": 55,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 56
+          },
+          {
+            "from": 56,
+            "slice": {
+              "content": [
+                {
+                  "text": "서",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 56
+          },
+          {
+            "from": 56,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 57
+          },
+          {
+            "from": 57,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 57
+          },
+          {
+            "from": 57,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 58
+          },
+          {
+            "from": 58,
+            "slice": {
+              "content": [
+                {
+                  "text": "오",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 58
+          },
+          {
+            "from": 58,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 59
+          },
+          {
+            "from": 59,
+            "slice": {
+              "content": [
+                {
+                  "text": "래",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 59
+          },
+          {
+            "from": 59,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 60
+          },
+          {
+            "from": 60,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 60
+          },
+          {
+            "from": 60,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 61
+          },
+          {
+            "from": 61,
+            "slice": {
+              "content": [
+                {
+                  "text": "앉",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 61
+          },
+          {
+            "from": 61,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 62
+          },
+          {
+            "from": 62,
+            "slice": {
+              "content": [
+                {
+                  "text": "아",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 62
+          },
+          {
+            "from": 62,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 63
+          },
+          {
+            "from": 63,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 63
+          },
+          {
+            "from": 63,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 64
+          },
+          {
+            "from": 64,
+            "slice": {
+              "content": [
+                {
+                  "text": "있",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 64
+          },
+          {
+            "from": 64,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 65
+          },
+          {
+            "from": 65,
+            "slice": {
+              "content": [
+                {
+                  "text": "어",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 65
+          },
+          {
+            "from": 65,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 66
+          },
+          {
+            "from": 66,
+            "slice": {
+              "content": [
+                {
+                  "text": "도",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 66
+          },
+          {
+            "from": 66,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 67
+          },
+          {
+            "from": 67,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 67
+          },
+          {
+            "from": 67,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 68
+          },
+          {
+            "from": 68,
+            "slice": {
+              "content": [
+                {
+                  "text": "덛",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 68
+          },
+          {
+            "from": 68,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 69
+          },
+          {
+            "from": 69,
+            "slice": {
+              "content": [
+                {
+                  "text": "지",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 69
+          },
+          {
+            "from": 69,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 70
+          },
+          {
+            "from": 70,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 70
+          },
+          {
+            "from": 70,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 71
+          },
+          {
+            "from": 71,
+            "slice": {
+              "content": [
+                {
+                  "text": "않",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 71
+          },
+          {
+            "from": 71,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 72
+          },
+          {
+            "from": 72,
+            "slice": {
+              "content": [
+                {
+                  "text": "았",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 72
+          },
+          {
+            "from": 72,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 73
+          },
+          {
+            "from": 73,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 73
+          },
+          {
+            "from": 73,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 74
+          },
+          {
+            "from": 74,
+            "slice": {
+              "content": [
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 74
+          },
+          {
+            "from": 74,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 75
+          }
+        ]
+      }
+    },
+    {
+      "type": "blur",
+      "payload": {}
+    },
+    {
+      "type": "human_input",
+      "payload": {
+        "chars": {
+          "deleted": 0,
+          "inserted": 55
+        },
+        "steps": [
+          {
+            "from": 75,
+            "slice": {
+              "content": [
+                {
+                  "type": "paragraph"
+                },
+                {
+                  "type": "paragraph"
+                }
+              ],
+              "openEnd": 1,
+              "openStart": 1
+            },
+            "stepType": "replace",
+            "structure": true,
+            "to": 75
+          },
+          {
+            "from": 77,
+            "slice": {
+              "content": [
+                {
+                  "text": "해",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 77
+          },
+          {
+            "from": 77,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 78
+          },
+          {
+            "from": 78,
+            "slice": {
+              "content": [
+                {
+                  "text": "가",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 78
+          },
+          {
+            "from": 78,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 79
+          },
+          {
+            "from": 79,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 79
+          },
+          {
+            "from": 79,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 80
+          },
+          {
+            "from": 80,
+            "slice": {
+              "content": [
+                {
+                  "text": "질",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 80
+          },
+          {
+            "from": 80,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 81
+          },
+          {
+            "from": 81,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 81
+          },
+          {
+            "from": 81,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 82
+          },
+          {
+            "from": 82,
+            "slice": {
+              "content": [
+                {
+                  "text": "무",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 82
+          },
+          {
+            "from": 82,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 83
+          },
+          {
+            "from": 83,
+            "slice": {
+              "content": [
+                {
+                  "text": "렵",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 83
+          },
+          {
+            "from": 83,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 84
+          },
+          {
+            "from": 84,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 84
+          },
+          {
+            "from": 84,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 85
+          },
+          {
+            "from": 85,
+            "slice": {
+              "content": [
+                {
+                  "text": "강",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 85
+          },
+          {
+            "from": 85,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 86
+          },
+          {
+            "from": 86,
+            "slice": {
+              "content": [
+                {
+                  "text": "물",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 86
+          },
+          {
+            "from": 86,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 87
+          },
+          {
+            "from": 87,
+            "slice": {
+              "content": [
+                {
+                  "text": "이",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 87
+          },
+          {
+            "from": 87,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 88
+          },
+          {
+            "from": 88,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 88
+          },
+          {
+            "from": 88,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 89
+          },
+          {
+            "from": 89,
+            "slice": {
+              "content": [
+                {
+                  "text": "붉",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 89
+          },
+          {
+            "from": 89,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 90
+          },
+          {
+            "from": 90,
+            "slice": {
+              "content": [
+                {
+                  "text": "게",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 90
+          },
+          {
+            "from": 90,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 91
+          },
+          {
+            "from": 91,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 91
+          },
+          {
+            "from": 91,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 92
+          },
+          {
+            "from": 92,
+            "slice": {
+              "content": [
+                {
+                  "text": "물",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 92
+          },
+          {
+            "from": 92,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 93
+          },
+          {
+            "from": 93,
+            "slice": {
+              "content": [
+                {
+                  "text": "들",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 93
+          },
+          {
+            "from": 93,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 94
+          },
+          {
+            "from": 94,
+            "slice": {
+              "content": [
+                {
+                  "text": "었",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 94
+          },
+          {
+            "from": 94,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 95
+          },
+          {
+            "from": 95,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 95
+          },
+          {
+            "from": 95,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 96
+          },
+          {
+            "from": 96,
+            "slice": {
+              "content": [
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 96
+          },
+          {
+            "from": 96,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 97
+          },
+          {
+            "from": 97,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 97
+          },
+          {
+            "from": 97,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 98
+          },
+          {
+            "from": 98,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 98
+          },
+          {
+            "from": 98,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 99
+          },
+          {
+            "from": 99,
+            "slice": {
+              "content": [
+                {
+                  "text": "음",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 99
+          },
+          {
+            "from": 99,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 100
+          },
+          {
+            "from": 100,
+            "slice": {
+              "content": [
+                {
+                  "text": "에",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 100
+          },
+          {
+            "from": 100,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 101
+          },
+          {
+            "from": 101,
+            "slice": {
+              "content": [
+                {
+                  "text": "는",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 101
+          },
+          {
+            "from": 101,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 102
+          },
+          {
+            "from": 102,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 102
+          },
+          {
+            "from": 102,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 103
+          },
+          {
+            "from": 103,
+            "slice": {
+              "content": [
+                {
+                  "text": "친",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 103
+          },
+          {
+            "from": 103,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 104
+          },
+          {
+            "from": 104,
+            "slice": {
+              "content": [
+                {
+                  "text": "구",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 104
+          },
+          {
+            "from": 104,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 105
+          },
+          {
+            "from": 105,
+            "slice": {
+              "content": [
+                {
+                  "text": "들",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 105
+          },
+          {
+            "from": 105,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 106
+          },
+          {
+            "from": 106,
+            "slice": {
+              "content": [
+                {
+                  "text": "과",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 106
+          },
+          {
+            "from": 106,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 107
+          },
+          {
+            "from": 107,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 107
+          },
+          {
+            "from": 107,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 108
+          },
+          {
+            "from": 108,
+            "slice": {
+              "content": [
+                {
+                  "text": "자",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 108
+          },
+          {
+            "from": 108,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 109
+          },
+          {
+            "from": 109,
+            "slice": {
+              "content": [
+                {
+                  "text": "전",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 109
+          },
+          {
+            "from": 109,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 110
+          },
+          {
+            "from": 110,
+            "slice": {
+              "content": [
+                {
+                  "text": "거",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 110
+          },
+          {
+            "from": 110,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 111
+          },
+          {
+            "from": 111,
+            "slice": {
+              "content": [
+                {
+                  "text": "를",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 111
+          },
+          {
+            "from": 111,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 112
+          },
+          {
+            "from": 112,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 112
+          },
+          {
+            "from": 112,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 113
+          },
+          {
+            "from": 113,
+            "slice": {
+              "content": [
+                {
+                  "text": "타",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 113
+          },
+          {
+            "from": 113,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 114
+          },
+          {
+            "from": 114,
+            "slice": {
+              "content": [
+                {
+                  "text": "고",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 114
+          },
+          {
+            "from": 114,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 115
+          },
+          {
+            "from": 115,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 115
+          },
+          {
+            "from": 115,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 116
+          },
+          {
+            "from": 116,
+            "slice": {
+              "content": [
+                {
+                  "text": "와",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 116
+          },
+          {
+            "from": 116,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 117
+          },
+          {
+            "from": 117,
+            "slice": {
+              "content": [
+                {
+                  "text": "서",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 117
+          },
+          {
+            "from": 117,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 118
+          },
+          {
+            "from": 118,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 118
+          },
+          {
+            "from": 118,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 119
+          },
+          {
+            "from": 119,
+            "slice": {
+              "content": [
+                {
+                  "text": "더",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 119
+          },
+          {
+            "from": 119,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 120
+          },
+          {
+            "from": 120,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 120
+          },
+          {
+            "from": 120,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 121
+          },
+          {
+            "from": 121,
+            "slice": {
+              "content": [
+                {
+                  "text": "멀",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 121
+          },
+          {
+            "from": 121,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 122
+          },
+          {
+            "from": 122,
+            "slice": {
+              "content": [
+                {
+                  "text": "리",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 122
+          },
+          {
+            "from": 122,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 123
+          },
+          {
+            "from": 123,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 123
+          },
+          {
+            "from": 123,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 124
+          },
+          {
+            "from": 124,
+            "slice": {
+              "content": [
+                {
+                  "text": "가",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 124
+          },
+          {
+            "from": 124,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 125
+          },
+          {
+            "from": 125,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 125
+          },
+          {
+            "from": 125,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 126
+          },
+          {
+            "from": 126,
+            "slice": {
+              "content": [
+                {
+                  "text": "보",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 126
+          },
+          {
+            "from": 126,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 127
+          },
+          {
+            "from": 127,
+            "slice": {
+              "content": [
+                {
+                  "text": "고",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 127
+          },
+          {
+            "from": 127,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 128
+          },
+          {
+            "from": 128,
+            "slice": {
+              "content": [
+                {
+                  "text": " ",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 128
+          },
+          {
+            "from": 128,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 129
+          },
+          {
+            "from": 129,
+            "slice": {
+              "content": [
+                {
+                  "text": "싶",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 129
+          },
+          {
+            "from": 129,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 130
+          },
+          {
+            "from": 130,
+            "slice": {
+              "content": [
+                {
+                  "text": "다",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 130
+          },
+          {
+            "from": 130,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 131
+          },
+          {
+            "from": 131,
+            "slice": {
+              "content": [
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 131
+          },
+          {
+            "from": 131,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 132
+          }
+        ]
+      }
+    },
+    {
+      "type": "ai_accept",
+      "payload": {
+        "applied_sha256": "e072ccedcb165d3772b889d86dbc67661f571ff7e3e805d23a5334126b8e4b0c",
+        "base_seq": 3,
+        "chars": {
+          "deleted": 0,
+          "inserted": 4
+        },
+        "proposed_sha256": "e072ccedcb165d3772b889d86dbc67661f571ff7e3e805d23a5334126b8e4b0c",
+        "steps": [
+          {
+            "from": 5,
+            "slice": {
+              "content": [
+                {
+                  "marks": [
+                    {
+                      "attrs": {
+                        "after_ai": false,
+                        "edited": false,
+                        "origin": "ai",
+                        "stage": "revision",
+                        "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+                      },
+                      "type": "prov"
+                    }
+                  ],
+                  "text": "[수정]",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 5
+          }
+        ],
+        "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+      }
+    },
+    {
+      "type": "human_input",
+      "payload": {
+        "chars": {
+          "deleted": 0,
+          "inserted": 1
+        },
+        "steps": [
+          {
+            "from": 8,
+            "slice": {
+              "content": [
+                {
+                  "marks": [
+                    {
+                      "attrs": {
+                        "after_ai": false,
+                        "edited": false,
+                        "origin": "ai",
+                        "stage": "revision",
+                        "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+                      },
+                      "type": "prov"
+                    }
+                  ],
+                  "text": "정",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 8
+          },
+          {
+            "from": 8,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "ai",
+                "stage": "revision",
+                "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+              },
+              "type": "prov"
+            },
+            "stepType": "removeMark",
+            "to": 9
+          },
+          {
+            "from": 8,
+            "mark": {
+              "attrs": {
+                "after_ai": true,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 9
+          },
+          {
+            "from": 5,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "ai",
+                "stage": "revision",
+                "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+              },
+              "type": "prov"
+            },
+            "stepType": "removeMark",
+            "to": 8
+          },
+          {
+            "from": 8,
+            "mark": {
+              "attrs": {
+                "after_ai": true,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "removeMark",
+            "to": 9
+          },
+          {
+            "from": 9,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": false,
+                "origin": "ai",
+                "stage": "revision",
+                "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+              },
+              "type": "prov"
+            },
+            "stepType": "removeMark",
+            "to": 10
+          },
+          {
+            "from": 5,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": true,
+                "origin": "ai",
+                "stage": "revision",
+                "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 10
+          }
+        ]
+      }
+    },
+    {
+      "type": "human_input",
+      "payload": {
+        "chars": {
+          "deleted": 0,
+          "inserted": 1
+        },
+        "steps": [
+          {
+            "from": 7,
+            "slice": {
+              "content": [
+                {
+                  "marks": [
+                    {
+                      "attrs": {
+                        "after_ai": false,
+                        "edited": true,
+                        "origin": "ai",
+                        "stage": "revision",
+                        "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+                      },
+                      "type": "prov"
+                    }
+                  ],
+                  "text": "수",
+                  "type": "text"
+                }
+              ]
+            },
+            "stepType": "replace",
+            "to": 7
+          },
+          {
+            "from": 7,
+            "mark": {
+              "attrs": {
+                "after_ai": false,
+                "edited": true,
+                "origin": "ai",
+                "stage": "revision",
+                "suggestion_id": "ade1c3ef-c613-40c4-9758-cefb32d77642"
+              },
+              "type": "prov"
+            },
+            "stepType": "removeMark",
+            "to": 8
+          },
+          {
+            "from": 7,
+            "mark": {
+              "attrs": {
+                "after_ai": true,
+                "edited": false,
+                "origin": "human",
+                "stage": null,
+                "suggestion_id": null
+              },
+              "type": "prov"
+            },
+            "stepType": "addMark",
+            "to": 8
+          }
+        ]
+      }
+    }
+  ],
+  "req_statuses": [
+    "accepted"
+  ],
+  "expected": {
+    "formula_version": "temp-2",
+    "label": "텍스트 출처 비율(임시 지표)",
+    "verification": "unverified",
+    "text_source": {
+      "human_pct": 98.6,
+      "words_total": 35,
+      "words": [
+        {
+          "text": "우리는",
+          "origin": "human"
+        },
+        {
+          "text": "[수수정정]가을에",
+          "origin": "ai_edited",
+          "stage": "revision"
+        },
+        {
+          "text": "한강",
+          "origin": "human"
+        },
+        {
+          "text": "공원으로",
+          "origin": "human"
+        },
+        {
+          "text": "소풍을",
+          "origin": "human"
+        },
+        {
+          "text": "갔다.",
+          "origin": "human"
+        },
+        {
+          "text": "돗자리를",
+          "origin": "human"
+        },
+        {
+          "text": "펴고",
+          "origin": "human"
+        },
+        {
+          "text": "김밥과",
+          "origin": "human"
+        },
+        {
+          "text": "과일을",
+          "origin": "human"
+        },
+        {
+          "text": "나눠",
+          "origin": "human"
+        },
+        {
+          "text": "먹었다.",
+          "origin": "human"
+        },
+        {
+          "text": "바람이",
+          "origin": "human"
+        },
+        {
+          "text": "선선해서",
+          "origin": "human"
+        },
+        {
+          "text": "오래",
+          "origin": "human"
+        },
+        {
+          "text": "앉아",
+          "origin": "human"
+        },
+        {
+          "text": "있어도",
+          "origin": "human"
+        },
+        {
+          "text": "덛지",
+          "origin": "human"
+        },
+        {
+          "text": "않았다.",
+          "origin": "human"
+        },
+        {
+          "text": "해가",
+          "origin": "human"
+        },
+        {
+          "text": "질",
+          "origin": "human"
+        },
+        {
+          "text": "무렵",
+          "origin": "human"
+        },
+        {
+          "text": "강물이",
+          "origin": "human"
+        },
+        {
+          "text": "붉게",
+          "origin": "human"
+        },
+        {
+          "text": "물들었다.",
+          "origin": "human"
+        },
+        {
+          "text": "다음에는",
+          "origin": "human"
+        },
+        {
+          "text": "친구들과",
+          "origin": "human"
+        },
+        {
+          "text": "자전거를",
+          "origin": "human"
+        },
+        {
+          "text": "타고",
+          "origin": "human"
+        },
+        {
+          "text": "와서",
+          "origin": "human"
+        },
+        {
+          "text": "더",
+          "origin": "human"
+        },
+        {
+          "text": "멀리",
+          "origin": "human"
+        },
+        {
+          "text": "가",
+          "origin": "human"
+        },
+        {
+          "text": "보고",
+          "origin": "human"
+        },
+        {
+          "text": "싶다.",
+          "origin": "human"
+        }
+      ]
+    },
+    "residual": {
+      "human_chars": 97,
+      "ai_chars": 5
+    },
+    "direct_edit": {
+      "inserted_chars": 131,
+      "deleted_chars": 0
+    },
+    "history": {
+      "undo_chars": 0,
+      "redo_chars": 0
+    },
+    "paste": {
+      "internal_chars": 0
+    },
+    "post_ai_edit": {
+      "ai_chars_edited": 5,
+      "human_chars_after_ai": 1
+    },
+    "self_label": {
+      "ai_influenced_chars": 0
+    },
+    "ai_suggestions": {
+      "requested": 1,
+      "accepted": 1,
+      "rejected": 0,
+      "dismissed": 0,
+      "empty": 0,
+      "stale": 0,
+      "failed": 0,
+      "abandoned": 0,
+      "panel": 0,
+      "accept_rate": 1.0
+    },
+    "by_stage": {
+      "ai_chars": {
+        "idea": 0,
+        "structure": 0,
+        "sentence": 0,
+        "revision": 5
+      },
+      "panel_responses": 0,
+      "outline_copies": 0
+    }
+  }
+}

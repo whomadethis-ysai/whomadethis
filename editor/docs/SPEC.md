@@ -1,0 +1,953 @@
+# whomadethis editor SPEC (v2.3)
+
+> 이 문서는 `editor/`(에디터 SDK + 팀원별 에디터 변형)를 Claude Code나 Codex로 구현하기 위한 스펙입니다.
+> 공용 백엔드 `server/`의 스펙은 `server/docs/SPEC.md`입니다. **7장 공통 계약은 두 문서에 같은 글로 들어 있습니다.** 설계상 기계가 읽는 원본은 `server/contract/`이지만 **아직 만들지 않았습니다**(10장 V0). 지금은 이 7장 글과 코드(서버 `server/backend/app/`, SDK `packages/editor-sdk/src/types.ts`)가 계약 역할을 하고, SDK의 계약 버전은 `src/api.ts`의 `CONTRACT_VERSION` 상수입니다.
+> **참고 문서입니다.** 작업 규칙과 확정된 결정은 저장소 루트 `AGENTS.md`(결정 기록)가 우선합니다.
+
+> **v2.3 (2026-11-09):** 처음 커밋 뒤로 바뀐 코드에 맞춰 고쳤습니다. 코드에 아직 없는 설계는 지우지 않고 **(아직 없음)** 또는 **(배포 단계)**로 표시합니다. 주요 변경: 변형 이름 = 폴더 이름(`<만든 사람>-<아이디어>`), 변형별 현재 세션, SDK 연구 흐름 `useResearchFlow`, `[연구]` 검사, `pnpm dev:all`, Astryx 기본 틀, `output: continue`(CoAuthor식 이어쓰기), 모든 단계의 `output: panel`(답 카드), `influence` mark와 `label_mark` 이벤트(HaLLMark식 AI 영향 표시), 지표 `self_label`.
+
+> **모노레포(v2.2):** 이 문서는 모노레포 `whomadethis`의 `editor/` 폴더를 기준으로 씁니다. 문서 안의 경로는 `editor/` 기준이며(예: `packages/editor-sdk/` → `editor/packages/editor-sdk/`), **`.github/workflows/`만 예외로 저장소 루트**에 둡니다. 백엔드 SPEC은 `server/docs/SPEC.md`입니다.
+
+## 0. 작업 규칙 (에이전트용)
+
+- 진행 방식은 루트 `AGENTS.md` 1장을 따릅니다(시작할 때 계획을 한 번 승인받고, 요청 범위를 끝까지 구현·테스트). 10장 마일스톤은 큰 순서입니다.
+- 스펙에 없는 결정은 합리적인 기본값으로 정하고 루트 `AGENTS.md` 결정 기록에 남깁니다(되돌리기 어려운 것만 질문).
+- `editor/`에는 서버 코드를 두지 않습니다. 서버 기능은 모노레포의 `server/`에서 만듭니다(팀원 변형은 변형 `AGENTS.md`의 "백엔드 요청"에 적음).
+- 계약(7장, 나중에 `server/contract/`)은 팀장만 고칩니다. 바꿀 때의 절차는 7장 머리말.
+- 실제 사람 이름을 계정·토큰·기록의 사용자 ID에 쓰지 않습니다. 팀원은 `member1`~`member4`, 팀장은 `lead`. 예외: 변형 이름은 `<만든 사람>-<아이디어>`로 만든 사람이 정한 이름을 쓸 수 있고 세션 기록에 남습니다(루트 `AGENTS.md` 2장).
+- 0~10장은 **팀장이 SDK·템플릿·CI를 만들 때** 쓰는 스펙입니다. 팀원 규칙은 `editor/AGENTS.md`(폴더 규칙)와 `editor/variants/AGENTS.md`(팀원용 안내, 8.3)에 따로 둡니다. 저장소 루트의 `AGENTS.md`·`CLAUDE.md`는 팀장 작업 규칙이므로 팀원 규칙으로 바꾸지 않습니다.
+- **연구 데이터 원칙:** SDK는 서버가 확인하지 않은 기록을 저장된 것으로 취급하지 않습니다. 기록이 어긋나면 화면에 알리고 이벤트로 남깁니다.
+- 테스트를 실행하지 않았거나 실패한 항목을 "완료"로 보고하지 않습니다.
+
+## 1. 목적과 범위
+
+인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(샌드박스)** 프론트 저장소입니다.
+
+- 팀장이 공통 SDK(`packages/editor-sdk`)와 기본 에디터(`variants/_template`)를 만듭니다.
+- 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
+- 변형은 Next.js 정적 파일로 빌드해 S3에 배포하고(배포 단계), 모든 API 호출은 공용 백엔드(`/api/v1`)로 갑니다. Next.js용 서버는 두지 않습니다.
+- 팀원끼리 변형을 써보고 같은 형식의 로그를 비교해 최종 실험 에디터를 고릅니다.
+- **지금 상태:** 로컬 범위(DynamoDB Local + 로컬 API + `next dev`/정적 빌드)에서 연구 흐름 전체가 동작합니다. AWS·GitHub Actions 배포(4장 일부, 8.5·8.6)는 아직 없습니다.
+- **지금 있는 변형:** `_template`(기본 틀, Astryx), `seung-wmt`(직접 CSS, 이전 디자인), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1).
+
+**범위 밖(2단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
+
+## 2. 저장소 구조
+
+```text
+editor/
+├── AGENTS.md                    # editor 폴더 규칙 원본 (Codex)
+├── CLAUDE.md                    # 한 줄: @AGENTS.md (Claude Code)
+├── docs/
+│   ├── SPEC.md                  # 이 문서
+│   └── UX-PROPOSAL.md           # 화면 원칙과 디자인 결정
+├── package.json                 # pnpm workspaces 루트, 공통 스크립트 (`dev`, `dev:all`, `dev:mock`, `check`, `test`, `e2e` 등, 9장)
+├── pnpm-workspace.yaml          # packages/*, variants/*, allowBuilds(설치 스크립트 차단 목록)
+├── .nvmrc                       # 24
+├── scripts/
+│   ├── new-variant.mjs          # _template 복사, 패키지 이름·OWNER·변형 노트 설정, (--branch) 브랜치를 만들고 바꿈 (8.2)
+│   ├── check.mjs                # pnpm check [<변형>]: 전체 또는 변형 하나만 검사
+│   ├── e2e.mjs                  # pnpm e2e [<변형>] [--mock]: 변형의 Playwright 테스트 (--mock은 3001번만)
+│   ├── check-setup.mjs          # pnpm check-setup: 이 컴퓨터의 준비물 확인 (pnpm 없이도 node로 실행)
+│   ├── dev-all.mjs              # pnpm dev:all <변형> [--mock]: DynamoDB Local + API + 변형을 한 번에 (5.12, 9장)
+│   ├── check-rules.mjs          # [연구] 조건, 정적 export 금지 항목, next.config, buttons.yaml 검사 (8.1)
+│   ├── sdk-hash.mjs             # packages/editor-sdk 트리 해시 계산
+│   └── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
+├── packages/
+│   └── editor-sdk/              # 공통 SDK `@whomade/editor-sdk` (팀장만 수정)
+│       ├── package.json         # exports: "." (src/index.ts), "./ui.css", "./build"
+│       ├── build/buttons-env.mjs # next.config.ts용: buttons.yaml → NEXT_PUBLIC_BUTTONS (프롬프트 제외)
+│       ├── src/
+│       │   ├── index.ts         # 공개 API (5.1)
+│       │   ├── api.ts           # fetch 클라이언트, CONTRACT_VERSION, 토큰 저장, 401 알림
+│       │   ├── types.ts         # 계약 타입(이벤트, 버튼, 제안, 세션, 지표)과 DOC_CHANGING
+│       │   ├── session.ts       # 로그인, 세션 생성, 변형별 현재 세션, 탭 client_id, markOnce, 설문
+│       │   ├── flow.ts          # useResearchFlow: 화면 순서 (5.13)
+│       │   ├── editor.ts        # useCowriteEditor: 복구, lease, AI 상태 기계, 입력 가드, 스냅샷, 제출
+│       │   ├── recorder.ts      # 트랜잭션 → 이벤트 (seq, 300ms 묶음, payload.chars)
+│       │   ├── queue.ts         # 이벤트 큐 (localStorage 보관, 배치, ack, 재전송)
+│       │   ├── prov.ts          # prov mark + 출처 추적 플러그인, influence mark
+│       │   ├── suggestion.ts    # 인라인 diff와 결정 막대(decoration)
+│       │   ├── schema.ts        # TipTap/ProseMirror 스키마, INITIAL_DOC, schemaVersion (재현 검증과 공유)
+│       │   ├── hash.ts          # RFC 8785 정규화 JSON + SHA-256 (@noble/hashes, canonicalize)
+│       │   ├── replay.ts        # 이벤트 → 문서 재생 (복구와 verify-sessions가 사용)
+│       │   ├── metrics.ts       # 7.6 계산(표시·비교·mock용), provenanceCounts
+│       │   ├── mock.ts          # mock 모드 메모리 서버 (5.12)
+│       │   └── ui/              # components.tsx(공통 UI), styles.css(--cw-* 토큰) (5.14)
+│       └── test/                # Vitest (sdk.test.ts, fixtures/: 서버가 만든 지표 기대값)
+└── variants/
+    ├── AGENTS.md                # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
+    ├── _template/               # 기본 틀 (팀장 관리, Astryx). pnpm new-variant가 복사
+    │   ├── OWNER                # GitHub 사용자명 한 줄
+    │   ├── buttons.yaml         # 7.3 기본 버튼 5개
+    │   ├── next.config.ts       # 변형 이름 = 폴더 이름 (8.1)
+    │   ├── playwright.config.ts # mock(:3001)·live(:3000) 프로젝트, 설치된 Chrome
+    │   ├── package.json
+    │   ├── app/                 # page.tsx(화면 전환), Login, Topic, Writer, Surveys, Results, ui, providers, hooks.ts, globals.css
+    │   └── e2e/                 # Playwright: labels.ts(SCREEN/FIXED), helpers.ts, mock.spec.ts, live.spec.ts
+    └── <만든 사람>-<아이디어>/    # 팀원 변형 (사람당 여러 개). 위 구조 + AGENTS.md(변형 노트, 8.4)·CLAUDE.md
+```
+
+- `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
+- **아직 없음:** `editor/README.md`(팀원 시작 안내는 `variants/AGENTS.md`가 대신함), `.github/workflows/`(`check.yml`, `deploy-variant.yml`, `deploy-template.yml`, `sdk-allowlist.yml`; 저장소 루트에 둘 예정, paths 필터 `editor/**`), `scripts/upload-variant.mjs`·`scripts/smoke-routes.mjs`(배포 단계, 8.6), `server/contract/`를 읽는 타입 생성·Ajv 검사.
+
+GitHub Free 비공개 저장소에서는 CODEOWNERS·브랜치 보호를 강제할 수 없으므로 CODEOWNERS 파일은 두지 않습니다(8.5).
+
+## 3. 기술 스택과 버전
+
+| 항목 | 버전/도구 |
+|---|---|
+| Node.js | 24 LTS (`.nvmrc`, `engines: >=24`) |
+| 패키지 관리 | pnpm 12 workspaces (lock 고정). minimumReleaseAge 예외 없음, 실행하지 않는 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds: false`로 명시 |
+| 프레임워크 | Next.js 16.4.5, App Router, `output: 'export'` |
+| 에디터 | TipTap 3.33.0 (`@tiptap/core`·`pm`·`react`·`starter-kit`, ProseMirror 기반). 버전은 고정하고 스키마 정의 해시를 `schema_version`에 기록 |
+| 언어 | TypeScript ~6.0 strict |
+| 해시 | `@noble/hashes`(SHA-256), `canonicalize`(RFC 8785) |
+| 기본 틀 UI | Astryx 0.7.10(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, 버전 고정) + `@stylexjs/stylex` 0.19.1, 글꼴 Pretendard 1.3.9(npm으로 포함). `seung-wmt`는 Astryx 없이 직접 CSS |
+| 단위 테스트 | Vitest 5.1 + jsdom (SDK) |
+| E2E | Playwright 1.65, 이 컴퓨터에 설치된 Chrome(`channel: chrome`, 브라우저 내려받지 않음) |
+| 스크립트 실행 | Node ESM(`.mjs`), TypeScript 스크립트는 `tsx` |
+| Lint/Format | ESLint + Prettier **(아직 없음)** |
+| API 타입 | 지금은 손으로 쓴 `src/types.ts`. 계획: `../server/contract/openapi.json` → `openapi-typescript` (생성 결과 커밋, CI가 최신 여부 검사) **(아직 없음)** |
+| 스키마 검증 | 계획: `../server/contract/schemas/*.json` → Ajv (테스트·CI에서 fixture 검증) **(아직 없음)**. 지금은 서버 `metrics.py`가 만든 기대값 fixture(`test/fixtures/`)로 지표만 비교 |
+
+## 4. 인프라 계약 (팀장이 Terraform으로 구축)
+
+| 값 | 쓰는 곳 | 설명 |
+|---|---|---|
+| `NEXT_PUBLIC_API_BASE` | 빌드·로컬 개발 | `https://xxxx.cloudfront.net/api/v1`. 없으면 SDK 기본값 `http://localhost:8010/api/v1`(로컬 API 포트 8010). 백엔드 `CORS_ALLOW_ORIGINS`에 `http://localhost:3000` 필요(변형 두 개를 동시에 띄울 때는 `:3002`도, 루트 `AGENTS.md` 6장) |
+| `NEXT_PUBLIC_AI_MODE` | 로컬 개발 | `mock`이면 백엔드 호출 없음(5.12), 그 밖의 값·없음은 live. `pnpm dev:mock`이 넣음 |
+| `NEXT_PUBLIC_VARIANT` | 빌드·개발 (자동) | 변형 이름 = 폴더 이름. `next.config.ts`가 `basename(process.cwd())`로 넣음(8.1) |
+| `NEXT_PUBLIC_BUTTONS` | 빌드·개발 (자동) | 변형 `buttons.yaml`의 공개 필드 JSON(프롬프트 제외). `next.config.ts`가 SDK `publicButtonsJson()`으로 넣음. mock 모드가 씀 |
+| `NEXT_PUBLIC_SDK_TREE_SHA256` | 빌드 (자동) | 변형 `build` 스크립트가 `scripts/sdk-hash.mjs`로 넣음. 개발 서버에서는 없고 SDK가 `"dev"`를 보냄 |
+| `NEXT_DIST_DIR` | 로컬 개발 (자동) | mock 개발 서버의 빌드 폴더 `.next-mock`(일반 서버와 동시 실행) |
+| `SITE_BUCKET` | 배포 CI | `s3://$SITE_BUCKET/v/<variant>/` |
+| `CONFIG_BUCKET` | 배포 CI | `s3://$CONFIG_BUCKET/config/<variant>/buttons.yaml` |
+| `CLOUDFRONT_DISTRIBUTION_ID` | 팀장 전용 | 긴급 무효화만. 변형 배포는 무효화하지 않음(server SPEC 4.4) |
+| `SITE_BASE_URL` | 배포 CI smoke | `https://xxxx.cloudfront.net` |
+| `DEPLOY_ROLE_ARN_<MEMBER_ID>` | 배포 CI | 팀원별 OIDC 역할(8.5). 예: `DEPLOY_ROLE_ARN_MEMBER1`, `DEPLOY_ROLE_ARN_LEAD` |
+| `SDK_ALLOWLIST_KEY` | `sdk-allowlist.yml` | `config/_sdk/allowlist.json` |
+| `MEMBER_GITHUB_USERS` | 배포 CI | `{"member1":"<github user>", ...}` (JSON, 실수 방지 검사용) |
+
+`SITE_BUCKET` 이하는 GitHub Actions 변수(Variables)로 넣습니다 **(배포 단계, 아직 없음)**. 팀원에게 AWS 자격 증명은 주지 않습니다.
+
+**정적 라우팅(인프라가 보장하는 동작, server SPEC 4.3·4.4, 배포 단계):** 로컬에서는 `next dev`가 `/v/<variant>/`를 그대로 제공합니다.
+
+- `/v/<variant>/...`는 S3(OAC)로 갑니다. CloudFront Function이 `.../`로 끝나면 `index.html`을 붙이고, 확장자 없는 경로는 `/`를 붙여 301로 보냅니다.
+- 없는 경로는 S3 404를 그대로 돌려줍니다(배포 전역 오류 페이지 없음).
+- 그래서 변형은 반드시 `trailingSlash: true`로 빌드하고, 모든 페이지가 `<경로>/index.html` 형태로 나와야 합니다.
+
+## 5. SDK (`@whomade/editor-sdk`)
+
+### 5.1 공개 API
+
+처음 설계(`useAuth`, `resumeSession`, `useProvenanceEditor`, `callAI` 등 낱개 함수)는 아래처럼 **연구 흐름 훅 + 에디터 훅 하나**로 정리됐습니다. 변형은 `@whomade/editor-sdk`(`src/index.ts`)에서만 가져옵니다(SDK 내부 파일 import는 `[연구]` 검사 오류, 8.1).
+
+```ts
+// 인증 (session.ts)
+login(token: string): Promise<{ memberId: string }>   // GET /me 확인 후 localStorage에 저장
+logout(): void                                        // 토큰과 이 변형의 현재 세션을 지움
+restoreLogin(): Promise<string | null>                // 저장된 토큰을 /me로 확인 (401이면 지움)
+
+// 연구 흐름 (flow.ts, 5.13) — 모든 변형의 page.tsx가 반드시 사용
+useResearchFlow(): {
+  screen: { name: 'booting' | 'login' | 'topic' } | { name: 'write' | 'pre' | 'results' | 'post' | 'done'; sid: string };
+  memberId: string | null;
+  signedIn(memberId): void; signOut(): void;
+  started(sid): void;          // 주제 화면에서 createSession 직후
+  submitted(): void;           // 글쓰기 → PRE
+  preDone(): void;             // PRE → 결과
+  reassess(): void;            // 결과의 [재평가하기] → POST (결과 화면에서만)
+  postDone(): Promise<void>;   // POST → 서버 상태로 (done)
+  closedTo(s: SessionState): void;  // 이미 닫힌 세션: 서버 상태의 화면으로
+  newWriting(): void;          // [새 글 쓰기] → 주제
+}
+
+// 세션 (session.ts)
+VARIANT: string                                       // NEXT_PUBLIC_VARIANT (폴더 이름)
+createSession(opts: { variant: string; topic: string }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사)
+getCurrentSessionId() / setCurrentSessionId(sid | null)  // localStorage cowrite:current_sid:<변형>
+cleanupOldQueues(keepSid): void
+markOnce(key: string): string                         // sessionStorage에 처음 시각만 기록 (cowrite:shown:<sid>, cowrite:post_opened:<sid>)
+survey.submitPre(sid, { selfPct, reason })
+survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
+survey.submitPost(sid, { changed, newPct, reason, liked, disliked })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임
+api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
+                                                      //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, metrics, surveyPost
+getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
+ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
+
+// 에디터 (editor.ts)
+useCowriteEditor(opts: { sessionId: string; hooks?: VariantHooks; continueButton?: Button | null }): {
+  load: { status: 'loading' } | { status: 'error'; message } | { status: 'closed'; session } | { status: 'ready'; session };
+  editor: Editor | null;       // TipTap Editor. 화면에는 SDK가 다시 내보내는 <EditorContent editor={...}>로 그림
+  sync: { state: 'synced' | 'pending' | 'offline' | 'readonly' | 'conflict'; ackedSeq; unsent; error; leaseUntil };
+  localSeq: number;            // 마지막으로 만든 이벤트 seq
+  charCount: number;           // 코드 포인트 수(공백 포함)
+  selectionText: string | null;  // AI 버튼에 보낼 수 있는 선택 글
+  aiBlocked: string | null;    // AI 버튼을 막는 이유 (충돌, 읽기 전용, 미확인 50개 초과, rate limit 카운트다운)
+  ai: AiState;                 // idle | requesting(continuing?) | reviewing | choosing (5.6)
+  requestAI(button: Button): Promise<void>;
+  acceptSuggestion(): void; rejectSuggestion(): void;       // replace 검토 중인 제안
+  chooseCandidate(i?), moveCandidate(±1), dismissCandidates(reason), reopenCandidates(), canReopen  // continue (5.6.1)
+  outlines: Suggestion[];      // panel 답 카드 (최신이 앞), 새로고침 뒤 listAI로 복원
+  insertOutline(suggestionId): void;                        // 카드 → 커서 위치(선택이 있으면 그 자리)에 AI 글로
+  markInfluence(suggestionId?): boolean; clearInfluence(): boolean;  // AI 영향 표시 (influence mark, 7.5.1)
+  selectText(text): boolean;   // 문서에서 처음 나오는 text를 선택 (같은 맥락으로 다시 묻기 등)
+  docVersion: number;          // 문서(글·표시)가 바뀔 때마다 증가 (실시간 표시용)
+  onEvent(listener): () => void;  // 기록되는 모든 이벤트 구독 (타임라인용)
+  submit(): Promise<{ ok: true } | { ok: false; message }>;  // 큐 비우기 → 제출 (5.7)
+  submitting: boolean;
+  notice: string | null;       // 수락·거절·넣기 뒤 잠깐 보이는 안내
+  logEvent(name, payload): void;  // type = "x_" + name, name ^[a-z0-9_]{1,40}$, 8 KB 이하
+}
+MAX_CHARS (2000), docText(doc, from?, to?), ACCEPT_SHORTCUT ("⌘↵" / "Ctrl+Enter")
+
+// 공통 UI (ui/components.tsx, 5.14) + CSS: import "@whomade/editor-sdk/ui.css"
+SyncStatus, ProvenanceText, ProvenanceLegend, VerificationBadge, PercentField, EditorContent
+
+// 기록·검증 도구
+replay(events, schema, start?, startSeq?), editorSchema(), baseExtensions(), INITIAL_DOC, schemaVersion()
+Prov, Influence (mark 정의), sha256Text, sha256Json, eventContentHash
+
+// 표시·비교용 (서버와 같은 식, 서버가 만든 fixture로 테스트)
+computeMetrics(doc, events, reqStatuses?: string[], verification?): Metrics   // 7.6 전체 모양. AI 제안 수는 reqStatuses가 있을 때만(mock)
+provenanceCounts(doc): { human; ai; influenced; total }                       // 쓰는 동안 출처 비율 (공백 제외)
+```
+
+- SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, 지금 `2.1.0`) 헤더를 붙입니다.
+- 세션 생성 시 `sdk_version`(지금은 SDK `package.json` 버전 `0.1.0` 상수. 빌드 git SHA를 붙이는 것은 **아직 없음**), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다.
+- SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
+- 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 아무 토큰이나 `member1`.
+
+### 5.2 변형 훅
+
+```ts
+interface VariantHooks {
+  postprocess?(proposed: string, ctx: { buttonId: string; stage: Stage; original: string }): string;
+  computeMetrics?(doc: ProvDoc, events: Event[]): { formula_version: string; [k: string]: unknown };
+}
+```
+
+- 위치: 변형의 `app/hooks.ts`가 `variantHooks`를 내보내고, `Writer.tsx`가 `useCowriteEditor({ sessionId, hooks: variantHooks })`로 넘깁니다. `_template`은 빈 객체입니다.
+- `postprocess`는 diff를 그리기 전에 적용합니다(continue 후보에는 후보마다, `original: ""`). 결과가 원래 응답과 다를 때만 `x_postprocess {suggestion_id, proposed, processed}` 이벤트를 남기며, `ai_accept`의 `proposed_sha256`은 **서버가 준 원래 응답** 기준입니다(서버 검증과 일치시키기 위해). 실제로 적용된 내용은 `ai_accept.steps`에 남고, 적용된 텍스트의 해시를 `applied_sha256`으로 보냅니다(후처리가 없으면 `proposed_sha256`과 같음, continue는 고른 후보의 `candidate_sha256`과 같음).
+- `computeMetrics`가 있으면 결과 화면이 `api.getDoc(sid, true)`(초기 문서 + 모든 이벤트)를 재생한 문서로 계산해 서버 값 옆에 "변형 자체 지표"로 보여줍니다. `x_client_metrics` 이벤트로 남기는 것은 **아직 없음**(제출 뒤에는 이벤트를 받지 않으므로 방식을 다시 정해야 함).
+- 변형 정의 이벤트는 훅 대신 `useCowriteEditor`의 `logEvent(name, payload)` → `x_<name>`으로 남깁니다.
+
+### 5.3 출처 추적
+
+- 7.5 규칙을 TipTap mark(`prov.ts`의 `Prov`) + ProseMirror 플러그인으로 구현합니다.
+- `prov`는 `inclusive: true`입니다. 사람 글 뒤에 이어 친 글자는 표시를 물려받아 추가 step이 없습니다(한 글자당 step 1개).
+- 사람 입력은 `appendTransaction`에서 새로 들어간 범위를 `origin: human`으로 고치고(AI 글 옆에 쳐서 AI mark를 물려받은 경우 포함), 입력 위치가 AI 구간 안이나 경계면 `after_ai: true`와 해당 AI 구간 `edited: true`를 설정합니다. 삭제 위치에 붙은 AI 구간도 `edited: true`. undo/redo와 SDK가 만든 트랜잭션(수락·넣기·내부 붙여넣기)은 건드리지 않습니다.
+- AI 수락 시 원문과 적용할 글의 앞뒤 공통 부분을 빼고(서로게이트 쌍은 나누지 않음) 바뀐 가운데 부분에만 AI mark를 붙입니다(같은 트랜잭션). 글자 단위 diff 전체가 아니라 공통 접두·접미 기준입니다.
+- 작가가 정하는 "AI 영향" 표시는 `prov`와 별개인 `influence` mark입니다(7.5.1).
+- 모든 문서 변경 트랜잭션을 이벤트로 기록합니다(`recorder.ts`): 사람 입력은 300ms 단위로 묶은 `human_input`, 그 밖에는 `undo`/`redo`/`paste_internal`/`ai_accept`/`outline_copy`/`label_mark`. 플러그인이 덧붙인 트랜잭션의 step은 원인이 된 이벤트에 함께 넣습니다. **mark 변경도 step에 포함되므로 재생하면 mark까지 재현됩니다.**
+- 문서를 바꾸는 이벤트의 payload에는 `chars: {inserted, deleted}`(replace step의 삽입·삭제 코드 포인트 수, mark step은 0)를 SDK가 넣습니다. 서버(Python)는 step을 재생할 수 없어서 지표의 입력·삭제 글자 수를 이 값으로 합산합니다.
+- 수락·넣기·AI 영향 표시는 각각 하나의 되돌리기 단위입니다(`closeHistory`).
+
+### 5.4 이벤트 큐와 동기화
+
+- `seq`는 세션별 1부터 증가합니다(`EventRecorder`). 이벤트를 만들면 즉시 localStorage `cowrite:queue:<sid>`에 저장합니다(새로고침 대비, `queue.ts`). 큐가 비면 키를 지웁니다.
+- `ts`는 브라우저 현지 시간대 오프셋이 붙은 ISO 문자열(밀리초 포함)입니다.
+- 2초마다 또는 50개가 쌓이면 `ackedSeq + 1`부터 보냅니다(`base_seq = ackedSeq`). 한 요청은 **최대 90개이면서 직렬화한 본문이 900 KB 이하**가 되도록 앞에서부터 자릅니다. 응답의 `last_seq`로 `ackedSeq`를 갱신하고 그 이하를 큐에서 지웁니다.
+- 응답별 처리:
+
+| 응답 | SDK 동작 |
+|---|---|
+| `200` | `ackedSeq` 갱신, 백오프·배치 크기 초기화 |
+| 네트워크 오류·5xx(`retry_later` 포함) | `sync: 'offline'`, 지수 백오프(1→30초)로 재전송 |
+| `413 payload_too_large` | 배치 최대 개수를 절반으로 줄여 재전송(1개짜리가 413이면 `conflict`로 멈춤) |
+| `401 unauthorized` | 큐는 유지한 채 `sync: 'offline'`("로그인이 필요해요"), 5초 뒤 다시 시도. 같은 401이 `onUnauthorized`로 알려져 `useResearchFlow`가 로그인 화면을 보여 줌. 다시 로그인하면 이어서 전송 |
+| `400` 등 위에 없는 오류 | 편집 중지, `sync: 'conflict'`, 오류 코드 표시(SDK 버그이므로 재전송하지 않음) |
+| `409 seq_gap` | 큐의 첫 이벤트가 `details.expected_base_seq + 1` 이하이면 `ackedSeq`를 그 값으로 맞추고 그 다음부터 재전송, 아니면(빠진 이벤트가 큐에 없음) `conflict` |
+| `409 seq_conflict` | 편집 중지, `sync: 'conflict'`, "기록 충돌: 이 글은 분석에서 제외될 수 있어요" 표시 |
+| `409 lease_held` | 편집 중지, `sync: 'readonly'`, 기록 중지, `details.lease_until` 이후 lease 재획득 시도(5.5) |
+| `409 session_closed` | 편집 중지, `sync: 'conflict'`("이미 제출된 글이에요"). 설계의 "서버 상태로 화면 이동"은 에디터를 처음 열 때만 함(`load.status: 'closed'` → `closedTo`) |
+| `429 rate_limited` | (AI 요청만 해당) `details.retry_after_sec` 동안 AI 버튼 비활성, 남은 초 표시 |
+
+- 이벤트 내용은 한 번 만들면 바꾸지 않습니다. 재전송 시 같은 `event_id`·`content_sha256`.
+- **새로고침 복구(에디터 진입 시):** `GET /sessions/{sid}`로 상태·`last_seq` 확인(다른 변형의 세션이면 열지 않고 오류, `writing`이 아니면 `closed`) → `GET /sessions/{sid}/doc`(최신 스냅샷 + 이후 커밋된 이벤트)을 `replay.ts`로 재생(실패하면 오류 화면) → 로컬 큐에서 `seq > last_seq`인 것을 이어서 재생해 복원하고 다시 보냄. 로컬 큐에 `last_seq` 이후 이벤트가 없으면(뒤처짐, 다른 기기 등) 서버 문서로 계속합니다. 큐 이상은 5.4.1. 그다음 lease를 얻은 탭만 기록을 시작합니다(5.5).
+
+### 5.4.1 브라우저 저장소의 한계와 복구
+
+**선택: localStorage 유지.** IndexedDB는 용량이 크고 비동기지만 트랜잭션·버전 관리 코드가 늘어납니다. 에디터 본문이 2000자로 제한되고(7.1) 확인된 이벤트는 바로 지우므로 큐가 수백 KB를 넘지 않을 것으로 보고, 1단계에서는 localStorage로 충분하다고 판단합니다. 단, 모든 변형이 같은 origin이라 localStorage 용량(브라우저별 origin당 수 MB)을 함께 쓴다는 점을 감안해 아래 규칙을 둡니다.
+
+| 상황 | 감지 | SDK 동작 | 연구 데이터 처리 |
+|---|---|---|---|
+| 저장 용량 초과 | `setItem`의 `QuotaExceededError` | 편집 중지(`conflict`), "브라우저 저장 공간이 부족해 편집을 멈췄어요" 표시. 메모리에 있는 기록은 계속 서버로 보냄(보내기가 완전히 실패하면 그때 멈춤). 처음 한 번만 처리하므로 기록을 남기다 다시 저장에 실패해도 반복되지 않음. 설계의 "다른 세션의 확인된 큐 키를 정리하고 1회 재시도"는 **아직 없음** | `client_recovery(reason: "storage_full")` 1회 기록, 위와 함께 서버로 보냄 |
+| 저장 도중 브라우저 강제 종료 | 이벤트는 큐에 먼저 쓰고 나서 화면 상태를 확정 | 큐에 없는 편집은 화면에도 남지 않음 | 서버 기록과 최종본이 일치하므로 영향 없음 |
+| 사용자가 브라우저 데이터 삭제 | 재접속 시 큐 없음 + 서버 `last_seq` < 마지막으로 알던 seq를 알 수 없음 | 서버 문서(`GET /doc`)로 복원, 이후 계속 작성 | 미전송분은 서버에 없고 최종본에도 없으므로 재현성은 유지. 행동 기록 일부가 빠질 수 있음(감지 불가) |
+| 큐 손상 | 항목 JSON 파싱 실패, `content_sha256` 재계산 불일치, 또는 미확인 이벤트 재생 실패 | 손상된 큐를 버리고 서버 문서로 복원 | `client_recovery(reason: "queue_corrupt")` 기록 → 서버 플래그 |
+| 큐가 서버보다 뒤처짐(다른 기기에서 이어 씀) | 큐에 `seq > last_seq`인 이벤트 없음 | 서버 문서로 복원 | 정상(서버가 원본) |
+| 큐가 서버보다 앞서지만 이어지지 않음 | 큐의 첫 미확인 seq ≠ 서버 `last_seq + 1` | 큐를 보내지 않고 서버 문서로 계속 작성(설계의 "편집 중지, `conflict`"와 다름) | `client_recovery(reason: "queue_lost")` 기록 → 서버 플래그 |
+| 네트워크 장시간 끊김 | 전송 실패 지속 | `offline` 표시, 미확인 50개 초과 시 AI 버튼 비활성, **미확인 500개 초과 시 편집 중지**(설계의 "2시간 초과 시 편집 중지"는 **아직 없음**), 제출은 동기화 후에만 | 재연결 후 순서대로 전송 |
+
+- 큐 키는 세션별(`cowrite:queue:<sid>`)입니다. 지금은 시작할 때(`useResearchFlow`) 현재 세션이 아닌 **빈** 큐 키만 지웁니다(`cleanupOldQueues`). 설계의 "`post_done` 세션과 7일 지난 세션의 키 정리"는 **아직 없음**. 제출에 성공하면 그 세션의 큐 키를 지웁니다.
+- `client_recovery`는 문서를 바꾸지 않는 이벤트입니다. lease를 얻은 뒤에 기록합니다. 이 이벤트가 있는 세션은 분석에서 따로 표시됩니다(server SPEC 5.11).
+
+**SDK가 쓰는 브라우저 저장소 키** (변형은 직접 건드리지 않음, `check-rules` 경고)
+
+| 키 | 저장소 | 내용 |
+|---|---|---|
+| `cowrite:token` | localStorage | 로그인 토큰 (5.11) |
+| `cowrite:current_sid:<변형>` | localStorage | 이 변형의 지금 쓰는 글. 모든 변형이 같은 origin이라 변형별로 둠 |
+| `cowrite:queue:<sid>` | localStorage | 미확인 이벤트 큐 |
+| `cowrite:client:<sid>` | sessionStorage | 탭별 `client_id` (5.5) |
+| `cowrite:shown:<sid>`, `cowrite:post_opened:<sid>` | sessionStorage | 결과를 처음 본 시각, POST를 처음 연 시각 (`markOnce`, 7.8) |
+| `cowrite:post_draft:<sid>` | sessionStorage | POST 입력 중인 값 (기본 틀 `Surveys.tsx`가 씀) |
+
+### 5.5 Lease와 여러 탭
+
+- 탭마다 `client_id`(UUID)를 `sessionStorage`(`cowrite:client:<sid>`)에 둡니다. 같은 탭을 새로고침하면 유지되고, 탭마다 다릅니다.
+- 에디터 진입 시 `POST /lease`. `lease_held`면 읽기 전용(`sync: 'readonly'`)으로 두고 **아무 이벤트도 기록하지 않으며**(두 탭의 seq가 겹치지 않게), 응답의 `lease_until`이 지나면 자동으로 다시 시도합니다(탭을 닫았다 다시 연 경우 최대 60초 대기).
+- 읽기 전용이던 탭이 lease를 다시 얻으면 페이지를 새로고침해 서버 문서로 새로 시작합니다(그사이 다른 탭이 썼을 수 있음).
+- 이벤트 배치가 성공하면 서버가 lease를 연장합니다. SDK는 에디터가 열려 있는 동안 30초마다 lease 갱신을 보냅니다(보낼 이벤트 유무와 관계없이, `conflict`이면 멈춤).
+
+### 5.6 AI 제안 흐름과 충돌 방지
+
+```text
+replace:   idle ──버튼 클릭──> requesting ──응답──> reviewing ──수락/거절──> idle
+                                 │ 오류·타임아웃 → ai_error 이벤트 → idle
+                                 └ (reviewing 진입 시 검증 실패) → ai_stale 이벤트 → idle
+panel:     idle ──버튼 클릭──> requesting ──응답──> (카드에 추가) idle
+continue:  idle ──Tab──> requesting(continuing, 편집 가능) ──응답──> choosing ──고르기/닫기──> idle   (5.6.1)
+```
+
+`ai.status`(`AiState`)는 `idle`(실패 시 `error`·`buttonId` 포함) / `requesting` / `reviewing` / `choosing`입니다. 아래 1~6은 `output: replace` 기준입니다.
+
+1. **버튼을 누르는 순간부터 본문 편집과 다른 AI 버튼을 잠급니다**(`requesting`). 응답을 기다리는 동안의 편집으로 선택 범위가 어긋나는 문제를 막기 위해서입니다. 요청을 보내기 전에 큐를 비웁니다(`ackedSeq === localSeq`가 될 때까지 최대 5초). 직전 제안의 해소 이벤트가 서버에 반영돼야 서버의 활성 제안이 풀리기 때문입니다. 비우지 못하면 잠금을 풀고 "저장이 끝나지 않았어요. 잠시 후 다시 눌러 주세요."를 표시합니다.
+2. 요청 값: `request_id`(새 UUID), `client_id`, `button_id`, `base_seq = localSeq`, `document`(현재 본문 텍스트, 문단 사이 `\n`), `input: selection` 버튼이면 `selection {from,to,text}`와 `selection_sha256`. 여러 문단 선택도 허용하며 문단 사이는 `\n`으로 보내고, 제안의 `\n`은 문단 나눔으로 되돌립니다.
+3. 응답이 오면 적용 전에 검증합니다. **설계:** `base_seq` 이후 **문서를 바꾸는 이벤트**(7.2)가 없고, 현재 문서의 `from..to` 텍스트 해시가 `selection_sha256`과 같을 것. 어긋나면 `ai_stale`(이유 `doc_changed` 또는 `selection_changed`, `proposed_sha256` 포함)을 기록하고 diff를 띄우지 않습니다. **지금 코드:** 현재 문서의 `from..to` 텍스트가 응답의 `original`과 같은지만 비교하고, 다르면 `ai_stale(reason: "selection_changed")`를 기록합니다(`doc_changed` 판정은 **아직 없음**). 잠금이 정상이라면 일어나지 않지만, 변형 코드가 잠금을 우회하는 경우를 대비합니다.
+4. `reviewing`: 선택 범위 안에 인라인 diff(지워질 글자 취소선, 들어갈 글자 밑줄, `suggestion.ts`의 decoration이라 문서는 바뀌지 않음) + 문단 아래 결정 막대 [바꾸기] [그대로 두기]. ⌘/Ctrl+Enter = 바꾸기, Esc = 그대로 두기, 포커스는 [바꾸기]에서 시작. 부분 수락 없음. 편집 잠금 유지.
+5. 수락: 변경을 한 트랜잭션(하나의 되돌리기 단위)으로 적용하고 `ai_accept {suggestion_id, base_seq, proposed_sha256, applied_sha256, steps, chars}` 기록. 바뀐 글자가 없으면 `steps: []`로 기록. 거절: `ai_reject {suggestion_id, base_seq, proposed_sha256}` 기록.
+6. 네트워크 오류·504로 응답을 못 받거나 `409 ai_in_progress`면 3초 간격으로 같은 `request_id`를 재시도합니다(최대 45초). 결과가 이미 저장됐으면 서버가 그 결과를 그대로 돌려줍니다. 서버 장애 복구 중에는 Bedrock이 한 번 더 호출될 수 있습니다(server SPEC 5.7 보장 수준). 그래도 실패하면 `ai_error`(네트워크 오류는 `http_status: 0`·`code: "network"`, 마지막이 HTTP 응답(504·`ai_in_progress`)이면 그 상태 코드와 `code: "timeout"`).
+- `502 llm_error`: 잠금 해제, "AI 제안을 받지 못했어요 (llm_error)" 표시(버튼 옆, `ai.buttonId`). 같은 `request_id`로 재시도하지 않고, 사용자가 다시 누르면 새 `request_id`로 요청합니다. 이 경우 `ai_error`는 보내지 않습니다(서버가 이미 `failed`로 기록).
+- `409 ai_busy`: 서버에 진행 중인 다른 제안이 있습니다. **항상** 큐를 비운 뒤 아래 "남은 제안 정리"를 하고, 그다음 사용자가 다시 누를 수 있게 잠금을 풉니다.
+- `429 rate_limited`: 잠금 해제, `retry_after_sec` 동안 버튼 비활성.
+- 미확인 이벤트(`localSeq - ackedSeq`)가 50개를 넘으면 AI 버튼을 막습니다(서버의 `base_seq` 허용 범위 안에 두기 위해).
+- **남은 제안 정리:** `GET /sessions/{sid}`의 `active_suggestion`을 봅니다. 에디터를 열 때(lease를 얻은 뒤)와 `ai_busy`를 받았을 때 합니다.
+  - `pending`: 그 응답의 `suggestion_id`·`base_seq`·`proposed_sha256`으로 `ai_stale(reason: "resumed")`를 보냅니다.
+  - `processing`: 그 `suggestion_id`를 `request_id`로 `POST /ai`를 다시 보내 결과를 받은 뒤 `ai_stale(reason: "resumed")`로 정리합니다. **아직 없음**: 지금 SDK는 `processing`을 건너뜁니다(서버가 만료 후 `failed`로 정리하거나, 다음 요청에서 `ai_busy`가 날 수 있음).
+  - 없음: 할 일 없음.
+7. `output: panel`(답 카드)은 **모든 단계(stage)에서** 쓸 수 있습니다. diff 없이 `outlines` 목록 맨 앞에 카드로 쌓고 바로 `idle`로 돌아갑니다(본문을 바꾸지 않으므로 잠금 해제). 응답의 `original`에는 보낸 선택 글(맥락)이 들어 있어 카드에 함께 보일 수 있습니다. 카드의 "커서 위치에 넣기"(`insertOutline`)는 커서 위치(선택한 글이 있으면 그 자리)에 넣고 `outline_copy {suggestion_id, text, steps, chars}` 기록 + AI mark(`stage`는 그 버튼의 단계). 하나의 되돌리기 단위입니다.
+8. **카드 복원:** 새로고침 뒤 에디터가 `api.listAI(sid)`(`GET /sessions/{sid}/ai`: 세션의 AI 요청 기록. 버튼, 단계, 상태, 맥락, 답; 프롬프트 원문 제외)에서 상태가 `panel`인 답을 다시 카드로 채웁니다(최신이 앞). 같은 기록으로 변형이 프롬프트 기록·타임라인을 그릴 수 있습니다.
+
+### 5.6.1 이어쓰기 후보 (`output: continue`, CoAuthor식)
+
+CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 쓰며, 다른 변형도 `buttons.yaml`에 넣어 쓸 수 있습니다.
+
+- 버튼: `input: document`, `output: continue`, `candidates: 1~5`(기본 1). 변형이 `useCowriteEditor({ ..., continueButton })`로 넘기면 SDK가 키보드를 처리합니다: **Tab** 요청, **↑↓** 후보 이동(`x_ai_navigate {suggestion_id, index}` 기록), **Enter** 넣기, **Esc** 닫기, **Shift+Tab** 마지막으로 닫은 후보 다시 열기. 아무것도 열려 있지 않을 때 Esc 다음 Tab은 에디터 밖으로 나갑니다(키보드 사용자를 가두지 않음). 한글 조합 중 키는 무시합니다. 후보 목록 모양은 변형이 `ai.status === "choosing"`일 때 `ai.texts`·`ai.index`로 그립니다.
+- 요청: `document`는 **커서 앞 글**, `selection` 없음. 요청 전 큐 비우기는 replace와 같습니다.
+- 요청 중(`requesting`, `continuing: true`)과 후보 선택 중(`choosing`)에는 **편집을 잠그지 않습니다.** 기다리는 동안 타이핑하면 그 요청은 결과가 와도 띄우지 않고 `ai_reject(reason: "typed_while_waiting")`로 기록합니다(다시 열 수 있음).
+- 응답: `candidates: [{text, sha256}]`(서버가 첫 문장만 남기고 빈 것·중복을 뺌. 커서 앞이 공백으로 끝나지 않으면 앞에 공백 하나). `proposed_sha256`은 후보 묶음 전체의 해시입니다. 후보가 없으면 안내만 하고 `idle`(서버 상태 `empty`).
+- 넣기(`chooseCandidate`): 고른 후보를 커서 위치에 AI 글로 넣고 `ai_accept {suggestion_id, base_seq, proposed_sha256, candidate_index, candidate_sha256, applied_sha256, steps, chars}` 기록. 커서 위치에 넣으므로 요청 뒤 글이 바뀌어도 유효합니다(stale 판정 없음). 하나의 되돌리기 단위.
+- 닫기(`dismissCandidates`): `ai_reject {suggestion_id, base_seq, proposed_sha256, reason}`, `reason`은 `esc` / `typed`(타이핑) / `cursor_moved`(커서 이동) / `click_outside` / `new_request`(선택 중 다시 Tab). 서버 상태는 `dismissed`이며 종료가 아닙니다.
+- 다시 열기(`reopenCandidates`): 마지막으로 닫은 묶음을 `ai_reopen {suggestion_id, base_seq, proposed_sha256}`로 기록하고 다시 보여 줍니다. 다시 연 묶음에서도 고를 수 있습니다.
+
+### 5.7 제출
+
+1. 편집 잠금.
+2. 큐를 모두 보내 `ackedSeq === localSeq`가 될 때까지 기다림(최대 30초, 실패 시 "저장되지 않은 기록이 있어 제출할 수 없습니다" 표시 후 잠금 해제).
+3. `POST /submit {client_id, final_seq: localSeq, doc, doc_sha256, text}`. 성공하면 큐 전송을 멈추고 그 세션의 큐 키를 지운 뒤 `{ok: true}`를 돌려줍니다. 화면은 `useResearchFlow().submitted()`로 PRE로 갑니다.
+4. `409 unsynced_events`면 2로 돌아감(1회), 그래도 실패하면 오류 표시.
+5. 글자 수가 120~200자가 아니면 제출 버튼 비활성. 이 범위는 변형 화면(기본 틀 `Writer.tsx`의 `MIN`·`MAX`)이 지키고, SDK는 2000자 상한(`MAX_CHARS`, 공백 포함 코드 포인트)만 강제합니다. SDK `submit()`도 같은 범위(`SUBMIT_MIN_CHARS`·`SUBMIT_MAX_CHARS`)를 검사해 범위 밖이면 보내지 않고 안내 문구를 돌려주며, 서버도 제출 때 다시 검사합니다(7.1).
+
+### 5.8 스냅샷
+
+- 커밋된 이벤트 50개마다, **`ackedSeq === localSeq`인 순간에만** `POST /snapshots {client_id, seq: ackedSeq, doc, doc_sha256}`을 보냅니다(문서가 정확히 그 seq까지의 상태여야 재현 검증이 맞음). 그 순간이 오지 않으면 다음 기회로 미룹니다. 실패해도 편집은 계속되며 다음 주기에 다시 보냅니다. 최종 스냅샷은 제출이 대신합니다.
+
+### 5.9 재현 검증 (`replay.ts`, `pnpm verify-sessions`)
+
+- `replay(events, schema, start = INITIAL_DOC, startSeq = 0)` → `{doc, failedSeq, error}`: 시작 문서(초기 문서 7.1 또는 스냅샷)에서 `startSeq` 다음 이벤트의 step을 `seq` 순서대로 적용합니다. 대상 타입은 `DOC_CHANGING`(`human_input`, `undo`, `redo`, `paste_internal`, `ai_accept`, `outline_copy`, `label_mark`). seq가 비면 그 seq를 `failedSeq`로 돌려줍니다. 에디터 복구(5.4)와 결과 화면의 변형 자체 지표(5.2)도 이 함수를 씁니다.
+- `pnpm verify-sessions --input <export 폴더> --output <결과 폴더>`(`scripts/verify-sessions.mts`, tsx): 입력은 server `scripts/export.py` 형식(`<member>/<session>/meta.json`·`events.jsonl`·`snapshots/<seq>.json`, server SPEC 5.11). `manifest.json` 파일 해시부터 확인한 뒤, 제출된 세션(`final_doc_sha256` 있음)마다 초기 문서에서 재생하며 → 각 이벤트의 `content_sha256` 재계산 → 각 스냅샷 seq에서 문서 해시 비교 → `ai_accept.applied_sha256`이 `proposed_sha256`(continue는 `candidate_sha256`)과 같은지(세션에 `x_postprocess`가 있으면 건너뜀) → 마지막 seq = `final_seq` → 최종 문서 해시 = `final_doc_sha256`. 결과는 세션마다 `<결과 폴더>/<session_id>.json` `{session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason}`. 하나라도 `failed`면 종료 코드 1.
+- seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(server SPEC 5.11).
+
+### 5.10 입력 가드
+
+- 외부 붙여넣기 차단: 에디터 안에서 복사·잘라내기할 때 SDK가 그 세션 ID와 텍스트를 메모리에 기억하고, 붙여넣는 `text/plain`이 그 텍스트와 같을 때(공백 차이 무시)만 허용(`paste_internal`, 원래 mark 유지). 나머지는 막고 `paste_blocked {length}`. (처음 설계의 "클립보드 `text/html`에 세션 표시 속성"은 쓰지 않음. 새로고침하면 기억이 사라짐)
+- 드래그 앤 드롭 텍스트 차단, `drop_blocked`.
+- 본문 2000자(공백 포함 코드 포인트) 초과 트랜잭션은 적용하지 않습니다(7.1).
+- 창·탭 이탈은 막지 않고 기록만 합니다. `visibilitychange`(hidden)·`blur`는 `blur` 이벤트로, `visibilitychange`(visible)·`focus`는 `focus` 이벤트로 기록합니다(7.2에 별도 타입 없음). 같은 상태가 연달아 나오면 하나만 기록합니다.
+
+### 5.11 인증 토큰 저장
+
+- 토큰은 localStorage(`cowrite:token`)에 둡니다.
+- **알려진 위험:** 모든 변형이 같은 CloudFront 도메인(같은 origin)에서 실행되므로, 한 변형의 스크립트가 다른 팀원의 토큰을 읽을 수 있습니다. 팀원끼리 서로의 변형을 써보는 1단계에서 이 위험을 받아들이는 대신, 토큰은 팀장이 SSM에서 언제든 교체·폐기할 수 있게 합니다. 외부 참가자를 받는 2단계에서는 HttpOnly 쿠키 방식으로 바꿉니다.
+- 배포된 변형에는 CloudFront 응답 헤더로 CSP가 붙습니다(server SPEC 4.3, 배포 단계). `connect-src 'self'` 등으로 **토큰이나 글을 외부 서버로 보내는 것**은 브라우저가 막지만, 같은 origin 안에서 다른 키를 읽는 것은 막지 못합니다. 변형 코드는 외부 스크립트·폰트·이미지를 쓸 수 없으므로 모두 변형 폴더 안에 둡니다.
+
+### 5.12 mock 모드
+
+`NEXT_PUBLIC_AI_MODE=mock`이면 SDK가 백엔드 없이 메모리 서버(`src/mock.ts`)로 동작합니다. AI 응답은 서버 `mock_ai.py`·`continuation.py`와 같은 규칙(replace·panel·continue), 버튼은 변형 자신의 `buttons.yaml`(`NEXT_PUBLIC_BUTTONS`, 없으면 기본 5개), `login`은 아무 토큰이나 `member1`로 처리, 이벤트는 콘솔에 출력, seq 검증(`seq_gap`·`seq_conflict`)·제안 해소(`ai_conflict`·`label_conflict` 플래그 포함)·세션 상태 전이·지표(`computeMetrics`)는 서버와 같은 규칙으로 흉내 냅니다. lease는 항상 허용합니다(두 탭 읽기 전용은 흉내 내지 않음). 새로고침하면 모두 사라집니다.
+
+- 실행: `pnpm dev:mock`(기본 틀) 또는 `pnpm dev:all <변형> --mock` → `http://localhost:3001/v/<변형>/`. 빌드 폴더는 `.next-mock`이라 일반 개발 서버(:3000)와 동시에 띄울 수 있습니다.
+- 인터넷·Docker 없이 화면 작업을 할 때 씁니다. **mock은 실제 저장·S3·인증·비밀 헤더를 확인하지 않으므로**, 연동 확인은 live E2E(로컬 API)로만 합니다.
+
+### 5.13 연구 흐름 (`useResearchFlow`, `flow.ts`)
+
+- 화면 순서(6장)는 SDK가 정하고 모든 변형의 `page.tsx`가 `useResearchFlow()`를 씁니다(`[연구]` 검사). 변형마다 흐름 코드를 복사하면 순서가 바뀔 수 있어서(자기평가 전 결과 공개 등) SDK로 옮겼습니다.
+- 시작: 저장된 토큰을 `/me`로 확인(`restoreLogin`) → 세션은 URL `?sid=`, 없으면 `cowrite:current_sid:<변형>` → `GET /sessions/{sid}`의 상태로 화면을 정함(`writing`→write, `submitted`→pre, `pre_done`·`revealed`→results, `post_done`→done). 세션을 찾지 못하면 주제 화면.
+- **변형별 세션:** 다른 변형에서 시작한 세션은 열지 않습니다. 흐름은 URL의 `sid`를 지우고 이 변형의 현재 세션(없으면 주제 화면)으로 갑니다. 에디터(`useCowriteEditor`)도 `session.variant !== VARIANT`면 기록하지 않고 오류를 보여 줍니다. 모든 변형이 같은 origin을 써서, 다른 변형의 글이 다른 화면으로 기록되는 것을 막기 위해서입니다.
+- 화면 전환은 순서를 지키는 함수(`started`, `submitted`, `preDone`, `reassess`, `postDone`, `closedTo`, `newWriting`)로만 합니다. POST는 결과 화면의 `reassess()`로만 열리고, 새로고침하면 결과 화면으로 돌아갑니다. `post_done`이 되면 현재 세션 저장값을 지웁니다.
+- 어느 요청이든 401이면 로그인 화면으로 갑니다(`onUnauthorized`).
+
+### 5.14 공통 UI와 디자인 토큰 (`ui/components.tsx`, `ui/styles.css`)
+
+모양·동작이 변형마다 같아야 하는 부분은 SDK가 제공하고, 변형은 배치만 바꿉니다. CSS는 `import "@whomade/editor-sdk/ui.css"`.
+
+| 컴포넌트 | 역할 |
+|---|---|
+| `<SyncStatus sync localSeq>` | 저장 상태(저장됨 / 저장하는 중 / 연결 끊김, 다시 보내는 중 / 다른 탭에서 쓰는 중 / 기록 문제로 멈춤). 글쓰기 화면 필수 |
+| 제안 검토 | 컴포넌트가 아니라 에디터 안 decoration(5.6 4단계). 변형 코드 없음 |
+| `<ProvenanceText words>` | 결과 화면 어절별 출처(사람 / AI / AI 글을 사람이 고침), 색과 밑줄 모양으로 구분, 스크린 리더용 요약(사람 n어절, AI n어절, …) |
+| `<ProvenanceLegend>` | 범례 |
+| `<VerificationBadge state>` | 검증 전 잠정 값 / 기록 재현 검증 완료 / 기록 재현 검증 실패 |
+| `<PercentField>` | 0~100 자기평가. **값 없이 시작**(손잡이·채움 없음), 첫 방향키는 값을 정하지 않고 안내, 숫자 입력 대안. 기준점 효과 방지 |
+| `<EditorContent>` | TipTap 그대로 다시 내보냄 |
+
+- 디자인 토큰은 `styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 **Astryx neutral 팔레트**: 주요 동작 `--cw-action` 거의 검정(#1B1B1B), AI `--cw-ai` 파랑(#0067CE), 주의 `--cw-alert` 빨강(#C0262C). 글꼴 Pretendard(npm). 대비는 WCAG 2.2 AA로 확인한 값입니다.
+- 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고 색 값은 변형이 정합니다(예: `seung-wmt`는 이전 SDK 값인 차가운 회색·남색·하늘색·주홍을 자기 `:root`에 고정). 일부 토큰은 바탕과 글자색 두 가지로 쓰이므로 바꿀 때 두 조합을 모두 확인합니다(`styles.css` 맨 위 설명).
+- 쓰는 동안 AI 색(`--cw-ai`)을 본문 글자에 쓰지 않습니다. 화면 원칙은 `docs/UX-PROPOSAL.md`.
+
+## 6. 기본 에디터 (`variants/_template`)
+
+기본 틀은 Astryx 0.7.10(neutral 테마)으로 만든 화면입니다(`seung-meta-template`과 같은 코드). 팀원은 `pnpm new-variant`로 복사해 화면을 마음대로 바꾸되, 아래 화면 순서·연구 조건은 SDK와 `[연구]` 검사(8.1)가 지킵니다. 화면별 파일: `page.tsx`(화면 전환, `useResearchFlow`), `Login.tsx`, `Topic.tsx`, `Writer.tsx`, `Surveys.tsx`(PRE·POST), `Results.tsx`, `ui.tsx`(상단 막대·도구 아이콘), `providers.tsx`(Astryx 테마·한국어), `globals.css`(클래스 `mt-`).
+
+**화면과 세션 상태 대응** (`useResearchFlow`, 5.13)
+
+| 화면 | 진입 조건(서버 상태) | 동작 |
+|---|---|---|
+| 1. 토큰 입력 | 로그인 안 됨 | `login` |
+| 2. 주제 입력 | URL `?sid=`도, localStorage `cowrite:current_sid:<변형>`도 없음(또는 다른 변형의 세션) | 주제 한 줄(1~100자) → `createSession({ variant: VARIANT, topic })` → URL `?sid=` |
+| 3. 글쓰기 | `writing` | 에디터(최대 2000자 입력), 글자 수(제출 120~200, 막대 눈금 220), 버튼(`api.getButtons`), 답 카드(panel), 저장 상태(`SyncStatus`), [제출하기]. 출처 색 **표시 안 함**(예외: `PROVENANCE_VISIBLE` 변형, 8.1) |
+| 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수) |
+| 5. 결과 공개 | `pre_done` 또는 `revealed` | `survey.getMetrics` → 어절별 출처 표시, 지표 카드(아래), 변형 자체 지표(훅이 있을 때, 5.2), [재평가하기] 버튼. 지표 카드가 처음 그려진 시각을 `markOnce("cowrite:shown:<sid>")`로 sessionStorage에 보관. 이미 값이 있으면 덮어쓰지 않음 |
+| 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관) |
+| 7. 완료 | `post_done` | [새 글 쓰기] → 2 |
+
+- 새로고침하면 `?sid=`(없으면 `cowrite:current_sid:<변형>`)로 서버 세션을 읽고 서버 상태에 맞는 화면으로 갑니다. 5·6 구분 외에는 화면을 클라이언트가 따로 결정하지 않습니다. 세션이 `post_done`이 되면 현재 세션 저장값을 지웁니다.
+- `input: selection` 버튼은 선택이 없으면 비활성("고칠 부분을 먼저 선택하세요."). `ai.status`가 `idle`이 아니거나 `aiBlocked`가 있으면 모든 버튼 비활성.
+- 화면 문구 중 E2E가 찾는 것은 `e2e/labels.ts`에 모읍니다: `SCREEN`(변형이 바꿔도 됨), `FIXED`(연구 조건·SDK 문구, 바꾸면 안 됨). 9장.
+
+**결과 공개 화면 문구와 구성**
+
+- 제목: "텍스트 출처 비율 (임시 지표)". 바로 아래 안내: "글자의 출처만 센 값입니다. 아이디어나 판단 같은 기여는 반영되지 않으며, 검증된 기여도 측정이 아닙니다."
+- `verification`이 `unverified`면 제목 옆에 "검증 전 잠정 값" 표시. `verified`면 "기록 재현 검증 완료"(검증은 기록의 정확성을 확인한 것이며 기여도의 타당성을 뜻하지 않음).
+- 어절 표시: 사람 / AI / AI·사람 수정을 색과 밑줄 모양으로 함께 구분(색만으로 구분하지 않음), 범례 포함.
+- 지표 카드(기본 틀은 8줄, E2E `FIXED.metricRows`): 텍스트 출처 비율(`human_pct`), 최종본에 남은 사람·AI 글자 수, AI 제안(요청·수락·거절, 수락률), 직접 입력·삭제 글자 수, 되돌리기 글자 수, AI 글을 고친 글자 수, 단계별 AI 글자 수, 개요(받은 답 카드 수·본문에 넣은 횟수). AI 영향 표시를 쓰는 변형(`seung-hallmark`)은 `self_label.ai_influenced_chars` 줄을 더합니다.
+- "기여도"라는 단어는 사용자의 자기평가 문항(PRE/POST)에만 씁니다.
+
+**접근성:** 버튼 키보드 조작, 포커스 표시, 슬라이더에 숫자 입력 대안.
+
+## 7. 공통 계약 (두 저장소 SPEC에 동일)
+
+> 기계 판독 원본: 모노레포의 `server/contract/` 하나뿐입니다. 프론트(SDK)는 복사본 없이 이 폴더를 직접 읽습니다. 계약 버전: **2.1.0**(서버 `app/config.py`, SDK `src/api.ts`의 `CONTRACT_VERSION`).
+> 바꿀 때: **한 PR에서** `server/contract/`, `server/docs/SPEC.md` 7장, `editor/docs/SPEC.md` 7장을 함께 고치고 `CONTRACT_VERSION`을 올립니다. `spec-sync-check.yml`이 두 7장이 글자 단위로 같은지 검사합니다. 호환이 깨지는 변경은 major를 올립니다.
+> `contract/` 파일은 P0에서 이 장을 그대로 옮겨 만듭니다. 그 전까지는 이 장이 유일한 원본입니다. **지금 `contract/`와 `spec-sync-check.yml`은 아직 없습니다.** 두 SPEC의 7장은 사람이 함께 맞춥니다.
+
+### 7.0 변경점
+
+**2.1.0 (2.0.1 대비, 2026-11-09):** 기존 필드를 바꾸지 않는 추가만이라 minor를 올림(서버·SDK `CONTRACT_VERSION` = `2.1.0`, 2.x 클라이언트와 호환).
+
+- `buttons.yaml`: `output: continue`(+ `candidates` 1~5) 추가, `output: panel`을 모든 `stage`에서 허용(7.3)
+- AI 응답: continue의 `candidates`, panel의 `original`에 선택 글(맥락)(server 5.7)
+- API: `GET /sessions/{sid}/ai`(server 5.7.2), `GET /sessions/{sid}/doc?from_start=true`
+- 이벤트: `ai_reopen`, `label_mark`(문서를 바꾸는 이벤트) 추가. `ai_accept`에 `candidate_index`·`candidate_sha256`(continue), `ai_reject`에 선택 `reason`(7.2)
+- 제안 상태: `dismissed`, `empty` 추가(7.7)
+- mark: `influence` 추가(7.5.1)
+- 지표: `self_label.ai_influenced_chars`, `ai_suggestions.dismissed`·`empty`, `accept_rate` 분모에 `dismissed` 추가. `formula_version`은 `temp-2` 그대로(`human_pct` 식은 같음)(7.6)
+- 무결성 플래그 `label_conflict` 추가. `outline_copy`가 이 세션의 panel 답이 아닌 요청을 가리키면 `ai_conflict`
+- 제출: 글자 수 120~200자를 서버도 검사(`400 invalid_request`, `details: {chars, min, max}`)(7.1)
+- `variant` 이름 규칙: `<member_id>-` 접두사 대신 `<만든 사람>-<아이디어>`(7.1)
+
+**2.0.1 (2.0.0 대비, 스키마 변경 없음):** 모노레포 전환으로 원본 위치와 변경 절차만 바뀜.
+
+**2.0.0 (1.0.0 대비)**
+
+- 이벤트: `ai_accept`에 `applied_sha256` 추가, `ai_stale.reason`에 `resumed` 추가, `client_recovery` 타입 추가
+- 배치 상한 99개 → 90개 + 본문 900 KB(SDK 기준)
+- 에러 코드 `ai_busy`, `rate_limited` 추가
+- AI 제안 상태 기계 확정(7.7): `error` → `failed`로 이름 변경, `abandoned` 추가
+- 지표 구조 변경(7.6), `formula_version` `temp-1` → `temp-2`(`human_pct` 계산식 자체는 같음)
+- 세션 시점 필드와 POST 설문 필드 추가(7.8)
+
+### 7.1 식별자와 공통 규칙
+
+- `member_id`: `member1`~`member4`, `lead`
+- `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `seung-wmt`, `seung-coauthor`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
+- `topic`: 앞뒤 공백을 뺀 1~100자(세션 생성 시 필수)
+- `session_id`, `event_id`, `request_id`(= `suggestion_id`), `client_id`: UUID v4
+- 해시: SHA-256 소문자 hex.
+  - JSON(문서, 이벤트): **RFC 8785(JCS, JSON Canonicalization Scheme)**로 정규화한 UTF-8 바이트를 해시. Python은 `rfc8785` 패키지, JS는 `canonicalize` 패키지. 이벤트·문서에는 실수(float)를 넣지 않습니다(정수·문자열·불리언만).
+  - 문자열(`selection_sha256`, `proposed_sha256`, `applied_sha256`): 문자열의 UTF-8 바이트를 그대로 해시. 유니코드 정규화(NFC 등)를 하지 않습니다.
+  - 두 저장소 테스트는 `contract/fixtures/hash/`의 같은 기대 해시를 씁니다.
+- 초기 문서: `{"type":"doc","content":[{"type":"paragraph"}]}`. 모든 세션은 이 문서에서 시작하며, 재현 검증도 여기서 시작합니다.
+- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 120~200자입니다. 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면, SDK `submit()`(`SUBMIT_MIN_CHARS`·`SUBMIT_MAX_CHARS`), 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 검사합니다.
+
+### 7.2 Event
+
+```json
+{
+  "event_id": "uuid",
+  "session_id": "uuid",
+  "seq": 12,
+  "ts": "2026-11-20T10:31:22.123+09:00",
+  "type": "human_input",
+  "payload": {},
+  "content_sha256": "hex"
+}
+```
+
+- `content_sha256` = `{event_id, session_id, seq, ts, type, payload}`의 RFC 8785 정규화 해시.
+- `seq`는 세션별 1부터 빈틈없이 증가합니다. 서버가 커밋한 열이 원본입니다(server 5.5).
+- 전송: 2초마다 또는 50개가 쌓이면. 한 요청은 **최대 90개이면서 본문 900 KB 이하**. 서버가 확인한 `last_seq` 다음부터 보냅니다. 실패하면 브라우저에 보관했다가 재전송합니다. 같은 이벤트는 같은 `event_id`·`content_sha256`으로 다시 보냅니다.
+- **문서를 바꾸는 이벤트:** `human_input`, `undo`, `redo`, `paste_internal`, `ai_accept`, `outline_copy`, `label_mark`. AI 제안 충돌 판정과 재현 검증은 이 집합을 기준으로 합니다(`label_mark`는 mark만 바꾸지만 step이 있으므로 이 집합에 들어감. 코드: SDK `types.ts`·서버 `routes/events.py`의 `DOC_CHANGING`).
+- 문서를 바꾸는 이벤트의 payload에는 SDK가 `"chars": {"inserted": n, "deleted": n}`를 넣습니다. 서버는 step을 재생할 수 없으므로 지표(7.6)의 글자 수는 이 값을 합산합니다. 아래 표에서는 `steps`와 함께 생략합니다.
+
+| type | payload | 비고 |
+|---|---|---|
+| `human_input` | `{"steps": [ProseMirror step JSON]}` | 입력·삭제. 300ms 단위로 묶음 |
+| `undo` / `redo` | `{"steps": [...]}` | |
+| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용 |
+| `paste_blocked` | `{"length": n}` | 외부 붙여넣기 차단 |
+| `drop_blocked` | `{}` | 드래그 앤 드롭 차단 |
+| `blur` / `focus` | `{}` | |
+| `ai_accept` | `{"suggestion_id", "base_seq", "proposed_sha256", "applied_sha256", "steps": [...]}`. continue는 `"candidate_index"`(0부터), `"candidate_sha256"`(고른 후보의 해시)도 | `applied_sha256`: 실제로 문서에 넣은 텍스트의 해시(후처리 훅이 없으면 `proposed_sha256`과 같고, continue는 `candidate_sha256`과 같음). continue 후보는 커서 위치에 들어감 |
+| `ai_reject` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason"(선택)}` | continue에서는 후보를 "닫기"(→ `dismissed`). `reason`: `esc` \| `typed` \| `cursor_moved` \| `click_outside` \| `new_request` \| `typed_while_waiting`(기다리는 동안 타이핑해 취소) |
+| `ai_reopen` | `{"suggestion_id", "base_seq", "proposed_sha256"}` | 닫았던 continue 후보를 다시 열기(Shift+Tab). 상태는 바꾸지 않음 |
+| `ai_stale` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason": "doc_changed" \| "selection_changed" \| "resumed"}` | 적용 불가로 자동 폐기. `resumed`: 새로고침 후 남은 제안 정리 |
+| `ai_error` | `{"request_id", "http_status", "code"}` | 응답을 받지 못함. 네트워크 오류는 `http_status: 0`, `code: "network"`, 타임아웃은 `code: "timeout"` |
+| `outline_copy` | `{"suggestion_id", "text", "steps": [...]}` | 패널 카드(`output: panel`, 모든 단계) → 본문. 커서 위치에, 선택한 글이 있으면 그 자리에 넣음. `suggestion_id`가 이 세션의 panel 답이 아니면 서버가 `ai_conflict` 플래그 |
+| `label_mark` | `{"action": "add" \| "remove", "label": "ai_influenced", "suggestion_id": "uuid" \| null, "steps": [...]}` | 작가가 직접 정하는 "AI 영향" 표시(`influence` mark, 7.5.1)를 붙이거나 지움. `suggestion_id`는 연결한 AI 요청(선택, `remove`면 `null`). 이 세션에 없는 요청이면 서버가 `label_conflict` 플래그. ⌘Z로 되돌릴 수 있음 |
+| `client_recovery` | `{"reason": "queue_lost" \| "queue_corrupt" \| "storage_full", "detail": "..."}` | 브라우저 보관 실패·손상으로 미전송 기록을 잃었음을 알림. 서버는 `client_recovery` 플래그를 남김 |
+| `x_<name>` | 자유(정규화 JSON 8 KB 이하) | 변형 정의 이벤트. `name`은 `^[a-z0-9_]{1,40}$`. SDK가 만드는 것: `x_postprocess {suggestion_id, proposed, processed}`, `x_ai_navigate {suggestion_id, index}`(continue 후보 이동) |
+
+- 위 목록 밖의 `type`은 서버가 `400`으로 거절합니다. `x_` 이벤트는 공통 지표 계산에 쓰지 않습니다.
+- 서버만 쓰는 기록(`AI#REQ`/`RES`, 스냅샷)은 이벤트가 아닙니다.
+
+### 7.3 `buttons.yaml`
+
+```yaml
+version: 1
+buttons:
+  - id: vocab                # ^[a-z0-9_]{1,32}$, 변형 안에서 유일
+    label: 어휘 변경          # 1~20자
+    stage: revision          # idea | structure | sentence | revision
+    input: selection         # selection | topic | document
+    output: replace          # replace(diff로 반영) | panel(카드로 보여 주고 본문에 넣을 수 있음) | continue(이어쓰기 후보)
+    temperature: 0.2         # 선택, 0~1, 기본 0.2
+    max_tokens: 600          # 선택, 1~2000, 기본 600
+    prompt: |
+      다음 문장에서 단어만 바꾸세요. 문장 구조와 의미는 유지합니다.
+      {{selection}}
+
+  - id: continue             # 예: seung-coauthor
+    label: AI 이어쓰기
+    stage: sentence
+    input: document          # continue는 document만. {{document}} = 커서 앞까지의 글
+    output: continue
+    candidates: 5            # 선택, 1~5 정수, 기본 1. output: continue에서만 쓸 수 있음
+    temperature: 0.75
+    max_tokens: 80
+    prompt: |
+      아래는 "{{topic}}"에 대한 짧은 한국어 글의 앞부분입니다. 이 글 바로 뒤에 이어질 문장 하나만 쓰세요.
+      {{document}}
+```
+
+- `version: 1` 필수. 버튼 1~10개, 파일 32 KB 이하. `prompt`는 비어 있으면 안 됨.
+- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용.
+- `output: panel`은 모든 `stage`에서 허용(답은 카드로 쌓이고, "커서 위치에 넣기"로 AI 글이 됨 → `outline_copy`, 단계는 그 버튼의 단계).
+- `output: replace`는 `input: selection`에서만 허용(바꿀 범위가 선택 범위로 정해짐).
+- `output: continue`는 `input: document`에서만 허용. Tab으로 요청하고, 후보 1~`candidates`개 중 하나를 골라 커서 위치에 넣음(server 5.7.1). `candidates`를 다른 `output`에 쓰면 오류.
+- 검사 위치: 서버는 세션 생성 시(`422 invalid_buttons_config`), 에디터는 `pnpm check`.
+- 변형 화면에 공개되는 필드는 `id`, `label`, `stage`, `input`, `output`(+`candidates`)뿐이고 프롬프트는 서버만 읽습니다.
+
+**기본 버튼 5개(`_template`)**
+
+| id | label | stage | input | output |
+|---|---|---|---|---|
+| `outline` | 개요 제안 | idea | topic | panel |
+| `storyline` | 스토리라인 변경 | structure | selection | replace |
+| `expand` | 문장으로 풀어쓰기 | sentence | selection | replace |
+| `logic` | 논리 검토 | revision | selection | replace |
+| `vocab` | 어휘 변경 | revision | selection | replace |
+
+### 7.4 에러 형식
+
+```json
+{"error": {"code": "seq_gap", "message": "...", "details": {"expected_base_seq": 41}}}
+```
+
+| HTTP | code | 의미 |
+|---|---|---|
+| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors` |
+| 400 | `contract_mismatch` | 계약 major 버전 불일치 |
+| 401 | `unauthorized` | |
+| 403 | `forbidden` | 비밀 헤더 불일치(배포 단계, 지금은 쓰지 않음) |
+| 404 | `not_found` | |
+| 409 | `conflict` | 상태 전이 위반 |
+| 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
+| 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |
+| 409 | `seq_gap` | `details.expected_base_seq` |
+| 409 | `seq_conflict` | 같은 seq에 다른 내용 |
+| 409 | `unsynced_events` | 제출 시 `final_seq ≠ last_seq`, `details.last_seq` |
+| 409 | `ai_in_progress` | 같은 `request_id` 처리 중 |
+| 409 | `ai_busy` | 이 세션에 진행 중인 다른 제안이 있음, `details.active_suggestion_id` |
+| 413 | `payload_too_large` | |
+| 422 | `invalid_buttons_config` | buttons.yaml 검증 실패 또는 변형 폴더에 파일 없음 |
+| 429 | `rate_limited` | AI 요청 한도 초과, `details.retry_after_sec` |
+| 502 | `llm_error` | AI 요청 실패(저장된 `failed` 결과 재요청 포함). 로컬에서 `BEDROCK_MODEL_ID`가 설정된 경우도 |
+| 503 | `retry_later` | 일시적 충돌·스로틀, 같은 요청 재시도 |
+
+### 7.5 `prov` mark
+
+```json
+{"type": "prov", "attrs": {
+  "origin": "human | ai",
+  "suggestion_id": "uuid | null",
+  "stage": "idea | structure | sentence | revision | null",
+  "edited": false,
+  "after_ai": false
+}}
+```
+
+- `origin`: 그 글자를 만든 쪽. AI 제안을 수락해 들어간 글자는 `ai`.
+- `edited`(AI 글자만): 수락 이후 같은 AI 구간 안에서 사람이 글자를 넣거나 지운 적이 있으면 `true`.
+- `after_ai`(사람 글자만): AI 구간 안이나 경계에 붙여 사람이 입력한 글자면 `true`(AI 글을 사람이 고친 흔적).
+- "AI 구간"은 같은 `suggestion_id`를 가진 연속한 글자들입니다.
+- `prov`는 `inclusive: true`입니다. 사람 글 뒤에 이어 친 글자는 표시를 물려받아 추가 step이 없고, AI 글 옆에 친 글자는 SDK 플러그인이 `human` + `after_ai: true`로 고칩니다.
+- HTML로는 `<span data-prov data-origin="human|ai" data-suggestion-id data-stage data-edited data-after-ai>`로 그려집니다. 쓰는 화면에서 `[data-origin]`에 스타일을 주지 않습니다(예외 변형만, editor 8.1).
+- 원래 누가 썼는지와 그 뒤 누가 고쳤는지는 mark와 이벤트 열로 함께 판단합니다. mark는 최종본의 상태, 이벤트 열은 과정입니다.
+
+| # | 상황 | 최종 mark |
+|---|---|---|
+| 1 | 사람이 입력 | `human` |
+| 2 | 사람 글을 AI가 바꾸고 수락 | 바뀐 글자만 `ai`(+`suggestion_id`, `stage`). 바뀌지 않은 앞뒤 글자는 `human` 유지 |
+| 3 | AI 글 중간에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 같은 AI 구간의 나머지 글자 `edited: true` |
+| 4 | AI 글 일부를 사람이 삭제 | 남은 AI 글자 `edited: true` |
+| 5 | AI 글을 다시 AI가 바꾸고 수락 | 바뀐 글자는 새 `suggestion_id`·`stage`의 `ai`, `edited: false` |
+| 6 | 패널 카드(개요 포함)에서 본문으로 넣기(`outline_copy`) | `ai`, `stage`는 그 버튼의 단계(개요는 `idea`), 해당 `suggestion_id` |
+| 7 | AI 수락 후 undo | 수락 전 mark로 되돌아감(ProseMirror history) |
+| 8 | 거절·stale | mark 변화 없음 |
+| 9 | 에디터 안에서 AI 글을 복사해 붙여넣기 | 붙여넣은 글자도 원래 mark 유지(`ai`, 같은 `suggestion_id`) |
+| 10 | 사람이 AI 글을 고친 뒤 undo | 고치기 전 상태로 되돌아가며 `edited`·`after_ai`도 함께 복원 |
+| 11 | AI 구간 바로 앞이나 뒤 경계에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 인접 AI 구간 `edited: true` |
+| 12 | 사람 글과 AI 글에 걸쳐 선택한 뒤 AI가 바꾸고 수락 | 바뀐 글자는 새 제안의 `ai`. 남은 옛 AI 글자는 원래 `suggestion_id` 유지, `edited`는 바꾸지 않음 |
+| 13 | continue 후보를 골라 넣기 | 커서 위치에 넣은 글자 전부 `ai`(+그 제안의 `suggestion_id`, 버튼의 `stage`). 기존 글자는 그대로 |
+| 14 | 사람 글에 "AI 영향" 표시(`label_mark`) | `prov`는 그대로 `human`. `influence` mark만 추가(아래) |
+
+### 7.5.1 `influence` mark (작가가 직접 정하는 "AI 영향" 표시, HaLLMark)
+
+```json
+{"type": "influence", "attrs": {"suggestion_id": "uuid | null"}}
+```
+
+- `prov`와 따로 둡니다. `prov`(기록된 출처)는 절대 바꾸지 않으며, 자기 보고를 기록된 출처와 섞지 않습니다(루트 `AGENTS.md` 2장).
+- `origin: ai` 글자에는 붙이지 않습니다(이미 AI로 기록됨). 사람 글에만 붙고, 선택 범위 안의 AI 글은 건너뜁니다.
+- `suggestion_id`: 영향을 준 AI 요청(선택). 없으면 `null`.
+- `inclusive: false`: 표시 끝에서 이어 친 글자는 표시를 물려받지 않습니다.
+- 붙이고 지우는 것은 SDK(`markInfluence(suggestionId?)`/`clearInfluence()`)만 하며 `label_mark` 이벤트(mark step)로 기록됩니다(7.2). 하나의 되돌리기 단위라 ⌘Z로 되돌릴 수 있고, 재생하면 재현됩니다.
+- HTML로는 `<span data-influence data-influence-id>`. 쓰는 화면에서 `[data-influence]`에 스타일을 주지 않습니다(예외 변형만, editor 8.1).
+- 지표는 `self_label`(7.6)로만 세고 텍스트 출처 비율에는 넣지 않습니다.
+
+### 7.6 지표 (임시, 텍스트 출처 기반)
+
+> 이 지표들은 **임시 텍스트 출처 기반 지표**입니다. 사람의 지적 기여도를 측정하는 검증된 공식이 아닙니다. 화면과 문서에서 "기여도"라고 단정하지 않고 "텍스트 출처 비율(임시 지표)"로 표기합니다. `formula_version: temp-2`.
+
+**공통 정의**
+
+- 글자: 최종 문서 텍스트의 유니코드 코드 포인트 1개. 공백은 세지 않습니다(줄바꿈 포함).
+- 어절: 공백으로 나눈 단위.
+- step 글자 수: `ReplaceStep`/`ReplaceAroundStep`의 삽입 글자 = `slice` 안 텍스트 노드 글자 수, 삭제 글자 = 적용 직전 문서에서 `from..to` 범위의 텍스트 글자 수. mark만 바꾸는 step(`AddMarkStep` 등, 예: `label_mark`)은 0. SDK가 이 값을 이벤트 payload의 `chars`로 넣고, 서버는 그 값을 합산합니다(7.2).
+- 문서 글자 순회: 블록 경계와 `hardBreak`는 공백 하나로 봅니다(어절 구분용).
+
+| 키 | 계산식 | 원천 | 계산 시점 | 제외 | 수집하지 못하는 것 |
+|---|---|---|---|---|---|
+| `direct_edit.inserted_chars` | `human_input` step 삽입 글자 합 | 커밋된 이벤트 | 지표 첫 조회 | `undo`/`redo`/`paste_internal`/`ai_accept`/`outline_copy`/`label_mark` | 에디터 밖에서 쓴 메모, 머릿속 구상 |
+| `direct_edit.deleted_chars` | `human_input` step 삭제 글자 합 | 커밋된 이벤트 | 같음 | 위와 같음 | |
+| `history.undo_chars` / `history.redo_chars` | `undo`·`redo` step의 삽입+삭제 글자 합(각각) | 커밋된 이벤트 | 같음 | | |
+| `paste.internal_chars` | `paste_internal` 삽입 글자 합 | 커밋된 이벤트 | 같음 | | |
+| `residual.human_chars` | 최종본에서 `origin: human` 글자 수 | 최종 스냅샷 mark | 같음 | 공백 | AI 제안을 보고 사람이 직접 옮겨 친 글자는 `human`으로 셈 |
+| `residual.ai_chars` | 최종본에서 `origin: ai` 글자 수 | 최종 스냅샷 mark | 같음 | 공백 | |
+| `post_ai_edit.ai_chars_edited` | 최종본에서 `origin: ai` AND `edited: true` 글자 수 | 최종 스냅샷 mark | 같음 | | 수정 후 다시 지워져 최종본에 없는 흔적 |
+| `post_ai_edit.human_chars_after_ai` | 최종본에서 `origin: human` AND `after_ai: true` 글자 수 | 최종 스냅샷 mark | 같음 | | |
+| `self_label.ai_influenced_chars` | 최종본에서 `origin`이 `ai`가 아니면서 `influence` mark가 있는 글자 수 | 최종 스냅샷 mark | 같음 | 공백 | 작가의 자기 보고. 텍스트 출처 비율·`residual`에 넣지 않음 |
+| `ai_suggestions` | 서버 제안 상태로만 집계: `requested`(REQ 수), `accepted`, `rejected`, `dismissed`, `empty`, `stale`, `failed`(`failed`+`client_error`), `abandoned`, `panel`. `accept_rate` = accepted ÷ (accepted + rejected + dismissed), 분모 0이면 `null`(소수 셋째 자리 반올림). 계산 시점에 아직 `processing`·`pending`인 제안은 `abandoned`로 셉니다(제출 이후이므로) | 서버 AI 기록 | 같음 | 입력 검증에서 거절돼 기록이 없는 요청 | 사용자가 제안을 읽기만 한 시간, 머릿속 반영 |
+| `by_stage.ai_chars` | 최종본 `origin: ai` 글자를 `stage`별로 | 최종 스냅샷 mark | 같음 | 공백 | |
+| `by_stage.panel_responses` | `panel` 상태 제안 수(모든 단계) | 서버 AI 기록 | 같음 | | 카드를 보고 사람이 직접 쓴 내용(사람 글자로 셈) |
+| `by_stage.outline_copies` | `outline_copy` 이벤트 수(모든 패널 카드 넣기) | 커밋된 이벤트 | 같음 | | |
+| `text_source.human_pct` | 아래 식 | 최종 스냅샷 mark | 같음 | | 위 "수집하지 못하는 것" 전부 |
+
+**`text_source.human_pct` 식 (temp-1과 같음)**
+
+- 어절 출처: 어절 안 글자 중 많은 쪽(동점이면 `human`). AI 어절에 `edited: true` 글자가 하나라도 있으면 `ai_edited`.
+- `human_pct` = (human 어절 + ai_edited 어절 × 0.5) ÷ 전체 어절 × 100, 소수 첫째 자리 반올림. 전체 0어절이면 `null`.
+
+```json
+{
+  "formula_version": "temp-2",
+  "label": "텍스트 출처 비율(임시 지표)",
+  "verification": "unverified",
+  "text_source": {"human_pct": 62.5, "words_total": 40,
+    "words": [{"text": "오늘은", "origin": "human"}, {"text": "새로운", "origin": "ai_edited", "stage": "revision"}]},
+  "residual": {"human_chars": 98, "ai_chars": 37},
+  "direct_edit": {"inserted_chars": 140, "deleted_chars": 22},
+  "history": {"undo_chars": 6, "redo_chars": 0},
+  "paste": {"internal_chars": 0},
+  "post_ai_edit": {"ai_chars_edited": 6, "human_chars_after_ai": 3},
+  "self_label": {"ai_influenced_chars": 0},
+  "ai_suggestions": {"requested": 5, "accepted": 2, "rejected": 1, "dismissed": 0, "empty": 0, "stale": 0, "failed": 1, "abandoned": 0, "panel": 1, "accept_rate": 0.667},
+  "by_stage": {"ai_chars": {"idea": 0, "structure": 10, "sentence": 18, "revision": 9}, "panel_responses": 1, "outline_copies": 0}
+}
+```
+
+- `verification`: 조회 시점의 세션 `replay_status`(`unverified` / `verified` / `failed`).
+- 자기평가 비교(PRE·POST)는 `/metrics` 응답에 넣지 않고 export 단계에서 계산합니다(server 5.13).
+- 서버 AI 기록이 필요한 값(`ai_suggestions`, `by_stage.panel_responses`)은 공식적으로 서버만 계산합니다. SDK `computeMetrics(doc, events, reqStatuses?, verification?)`는 같은 모양 전체를 돌려주지만 이 두 값은 넘겨받은 제안 상태 목록(`reqStatuses`, mock 모드가 넘김)으로만 셉니다. SDK 테스트는 서버 `metrics.py`가 만든 기대값 fixture(`test/fixtures/metrics-*.json`, 제안 상태 목록 포함)와 결과 전체를 비교합니다.
+- 쓰는 동안 출처를 보여 주는 변형용으로 SDK `provenanceCounts(doc)`가 같은 규칙(공백 제외)으로 `{human, ai, influenced, total}`을 셉니다(`influenced`는 AI 영향으로 표시한 사람 글자, `human`에서 뺌).
+- `/metrics` 결과는 첫 조회 때 계산해 저장하므로, 이 키들이 추가되기 전에 계산된 세션의 저장값에는 `self_label`·`dismissed`·`empty`가 없습니다.
+
+### 7.7 AI 제안 상태
+
+```text
+processing ──(Bedrock 성공, replace)──> pending ──ai_accept──> accepted
+     │                                     ├──ai_reject──> rejected
+     │                                     ├──ai_stale───> stale
+     │                                     ├──ai_error───> client_error
+     │                                     └──제출────────> abandoned
+     ├──(Bedrock 성공, panel)──> panel
+     ├──(Bedrock 성공, continue, 후보 0개)──> empty
+     ├──(Bedrock 성공했으나 세션이 이미 제출됨)──> abandoned
+     ├──(Bedrock 오류·타임아웃)──> failed
+     └──(processing_until 경과)
+            ├─ attempt = 1: 재요청이 넘겨받아 processing(attempt = 2)
+            └─ attempt = 2 또는 다른 제안 요청이 들어옴: failed (error_code = abandoned_processing)
+
+output: continue (후보 1개 이상)
+processing ──> pending ──ai_accept(후보 선택)──> accepted
+                  │  ├──ai_stale──> stale
+                  │  ├──ai_error──> client_error
+                  │  └──제출──────> abandoned
+                  └──ai_reject(닫기)──> dismissed ──ai_accept(후보 선택)──> accepted
+                                           │  ↺ ai_reject, ai_reopen (상태 그대로)
+```
+
+- 종료 상태: `accepted`, `rejected`, `stale`, `client_error`, `abandoned`, `panel`, `empty`, `failed`. 종료 상태는 다시 바뀌지 않습니다.
+- `dismissed`(continue만): 닫았지만 다시 열어(`ai_reopen`) 수락할 수 있는 상태입니다. `accepted`로만 바뀔 수 있고, 제출 때 `abandoned`로 바꾸지 않습니다(지표에서는 "수락 안 함"으로 셈, 7.6).
+- continue 수락은 고른 후보(`candidate_index`·`candidate_sha256`)로 검증하고, 커서 위치에 넣으므로 요청 뒤 글이 바뀌어도 유효합니다. 한 배치 안에서 같은 제안의 상태가 여러 번 바뀌면(닫기 → 다시 열기 → 수락) 한 번의 업데이트로 기록합니다(DynamoDB는 한 트랜잭션에서 같은 항목을 한 번만 바꿀 수 있음).
+- 상태 전이는 모두 DynamoDB 조건부 쓰기(`status = <이전 상태>`)로 합니다. 조건이 맞지 않는 해소 이벤트는 저장하되 상태를 바꾸지 않고 `ai_conflict` 플래그를 남깁니다.
+- 한 세션의 진행 중 제안(`processing`·`pending`)은 최대 1개입니다(`AIACTIVE` 항목). `panel`·`empty`·`dismissed`가 되면 AIACTIVE를 지웁니다.
+
+### 7.8 세션 상태와 시점
+
+```text
+writing ──submit──> submitted ──PRE──> pre_done ──GET metrics──> revealed ──POST──> post_done
+```
+
+| 필드 | 기록 시점 |
+|---|---|
+| `submitted_at` | 제출 성공 |
+| `pre_submitted_at` | PRE 저장 |
+| `metrics_first_served_at` | 지표 첫 조회(→ `revealed`) |
+| `results_shown_at`(클라이언트, 선택) | 지표 카드가 **처음** 화면에 그려진 시각, POST 본문으로 전달 |
+| `post_opened_at`(클라이언트, 선택) | POST 화면을 **처음** 연 시각, POST 본문으로 전달 |
+| `post_submitted_at` | POST 저장 |
+
+## 8. 변형 규칙, 배포, 보안
+
+### 8.1 Next.js 정적 export 규칙 (`scripts/check-rules.mjs`가 검사)
+
+- `next.config.ts`: **변형 이름은 폴더 이름 하나로 정합니다.** `const VARIANT = basename(process.cwd());` → `basePath: \`/v/${VARIANT}\``, `env.NEXT_PUBLIC_VARIANT`(SDK `VARIANT`, 세션 기록), 서버가 읽는 `variants/<이름>/buttons.yaml`, Playwright 주소가 모두 같은 값을 씁니다(예전에 이름이 코드에 고정돼 새 변형의 세션이 `_template`으로 기록되던 문제 때문). 그 밖에 `output: "export"`, `trailingSlash: true`, `images: { unoptimized: true }`, `env.NEXT_PUBLIC_BUTTONS: publicButtonsJson()`, `transpilePackages: ["@whomade/editor-sdk"]`, `agentRules: false`, `distDir: process.env.NEXT_DIST_DIR ?? ".next"`. `assetPrefix`는 쓰지 않습니다(basePath가 `_next` 경로에도 적용됨). `check-rules`는 이름·export·trailingSlash·basePath·unoptimized 설정 문자열이 있는지와 `assetPrefix`가 없는지 검사합니다.
+- `--built`: 빌드 결과(`out/`)에 `index.html`, `404.html`, `_next/static`이 있는지, HTML 안의 에셋 경로가 모두 `/v/<variant>/_next/`로 시작하는지 검사합니다. (페이지마다 `<경로>/index.html`인지 개별 검사는 아직 없음. 지금 변형은 한 페이지)
+- 금지(오류): `'use server'`, `app/api/`, `route.ts`, `middleware.ts`, `next/headers`, 동적 세그먼트 `[param]` 폴더, `getServerSideProps`, `revalidate`, `next/image`.
+- 페이지 컴포넌트(`app/**/page.tsx`) 맨 위에 `'use client'`.
+- 경고: `fetch`·`XMLHttpRequest` 직접 호출, `cowrite:` 저장소 키 직접 접근, `@tiptap/` 직접 import, 기여도 입력용 다른 슬라이더(`type="range"`, `Slider`).
+- `buttons.yaml`이 있어야 하고 7.3 규칙을 지켜야 합니다(서버와 같은 검사).
+- **`[연구]` 검사**(오류, 주석을 뺀 변형 `app/` 코드 전체 기준, 화면을 처음부터 새로 짜도 연구 조건이 지켜지는지 확인):
+  - 필수: `useResearchFlow()`, `useCowriteEditor()`, `<EditorContent>`, `<SyncStatus>`, `<PercentField>` 두 곳(PRE·POST), `<ProvenanceText>`, `<ProvenanceLegend>`, `<VerificationBadge>`, `createSession({ variant: VARIANT, ... })`, `markOnce`의 `cowrite:shown:`·`cowrite:post_opened:` 기록, 6장 결과 화면 문구 3개(제목, 안내, 검증 안내) 그대로.
+  - 금지: 출처 속성 `data-prov`·`data-origin`·`data-suggestion-id`·`data-stage`·`data-edited`·`data-after-ai`·`data-influence`(선택자·코드 모두)와 `dataset.<그 속성>` 접근(쓰는 동안 출처·AI 영향 표시를 보이게 하는 것), `@whomade/editor-sdk/src` 내부 import, `packages/`를 상대 경로로 가져오기.
+  - 필수(브라우저): `e2e/mock.spec.ts`에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`). 에디터 옆에 SDK가 그리는 출처별 span(사람, AI, AI 고침, AI 뒤 사람, AI 영향 표시)을 같은 CSS 아래 그려 색·투명도·굵기·밑줄·테두리·필터·`::before/::after` 등 보이는 스타일을 비교합니다. 코드 검사를 피하는 우회(CSS 이스케이프, JS로 붙인 클래스 등)도 잡습니다.
+  - 패키지: 기본 틀에 없는 의존성은 고정 버전이어야 하고(아니면 오류), 고정 버전이어도 "팀장 승인 확인" 경고.
+  - **출처 표시 예외:** `check-rules.mjs`의 `PROVENANCE_VISIBLE`(팀장만 추가, 지금 `seung-hallmark`만)에 있는 변형은 출처 속성 금지와 `expectProvenanceHidden` 필수를 건너뜁니다. 이 변형의 자기평가는 "출처를 보고 쓴" 다른 조건이므로 분석 때 다른 변형과 따로 봅니다.
+
+### 8.2 변형 만들기
+
+```bash
+pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # 예: pnpm new-variant seung-wmt
+```
+
+- 이름 형식은 서버와 같은 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(7.1). 이미 있는 폴더면 실패.
+- `_template` → `variants/<이름>/` 복사(`node_modules`, `.next*`, `out`, `test-results`, `OWNER` 등 생성물 제외), `package.json`의 `name`을 변형 이름으로. basePath는 폴더 이름에서 자동으로 정해지므로 고치지 않음.
+- `OWNER`에 GitHub 사용자명(`--owner`, 없으면 `gh api user`로 조회, 실패하면 빈 줄).
+- 변형 노트 `AGENTS.md`(8.4 틀)와 `CLAUDE.md`(`@AGENTS.md`)를 만듦.
+- `--branch`면 `variant/<이름>` 브랜치를 만듦(전환하지 않음).
+- 그다음 `pnpm install`(lock 파일에 한 줄 추가됨) → `pnpm dev:all <이름>`.
+
+### 8.3 팀원 규칙: `editor/AGENTS.md`(폴더 규칙)와 `editor/variants/AGENTS.md`(팀원용 안내)
+
+V3에서 쓰기로 했던 팀원 규칙은 앞당겨 작성했습니다. `editor/AGENTS.md`는 editor 폴더 전체 규칙(구조, 출처 숨김·SDK 전용 규칙, 실행 명령), `editor/variants/AGENTS.md`는 비개발자 팀원 기준 안내서(시작하기, 바꿔도 되는 것과 파일 위치, 연구 조건 9가지, 확인하기, 패키지 추가, 디자인 라이브러리 문제, 막혔을 때, 올리기)입니다. 내용 요약:
+
+- 수정해도 되는 곳: 자기 `variants/<variant>/`만. `packages/`, `scripts/`, `server/`, 루트 파일, 다른 변형 폴더 수정 금지
+- 쓸 수 있는 것: SDK 공개 API(5.1)와 공통 UI(5.14), 훅(5.2), `logEvent`, `buttons.yaml` 형식(7.3: replace·panel·continue)
+- 연구 조건: 8.1 `[연구]` 검사 항목 전부. 편집 잠금·이벤트 기록을 우회하지 않기
+- 실행: `pnpm install` → `pnpm dev:all <variant>`(또는 `--mock`)
+- 점검: 올리기 전에 항상 `pnpm check <variant>`와 `pnpm e2e <variant> --mock`. PR에서는 CI(`.github/workflows/check.yml`)가 전체 `pnpm check`와 모든 변형의 mock 테스트를 돌림. 실패하면 `e2e/labels.ts`의 `SCREEN`(내 문구) / `FIXED`(연구 조건)로 원인을 나눔
+- 새 패키지는 팀장 승인 후 그 변형에만 `--save-exact`로 설치
+- 배포: `variant/<variant>` 브랜치에서 작업, 팀장 리뷰 후 합침. 브랜치 push → 자동 배포(`https://xxxx.cloudfront.net/v/<variant>/`)와 CI Job Summary 안내는 **배포 단계(아직 없음)**
+- 서버 기능이 필요하면 변형 `AGENTS.md`의 "백엔드 요청"에 적기
+- 글에 이름·연락처 같은 개인 정보를 쓰지 않기
+
+### 8.4 변형 `AGENTS.md` 틀
+
+`new-variant`가 만들어 넣습니다(`_template`에는 없음). 옆에 `CLAUDE.md`(`@AGENTS.md`)도 만듭니다.
+
+```markdown
+# <variant>
+> 작업 규칙과 안내: `editor/variants/AGENTS.md` (…). 이 파일은 내 변형의 노트입니다.
+## 아이디어 (한두 줄)
+## 가설: 이 변형을 쓰면 사용자는 자기 기여를 어떻게 느낄 것인가
+## 바꾼 것 (화면 / 버튼 / 프롬프트 / 지표)
+## 써본 소감
+## 백엔드 요청
+```
+
+### 8.5 GitHub Free 비공개 저장소에서의 권한 경계
+
+> **배포 단계 설계(아직 없음).** 아래 IAM 경계는 변형 이름이 `<member_id>-`로 시작한다는 전제(prefix `variant/<member_id>-*`, `v/<member_id>-*`)로 썼습니다. 변형 이름이 `<만든 사람>-<아이디어>`로 바뀌었으므로(7.1), 배포를 만들 때 팀원별 prefix(예: 만든 사람 이름 → `member_id` 대응표)를 다시 정해야 합니다.
+
+**사실(GitHub 문서):** 비공개 저장소의 보호 브랜치, 필수 PR 리뷰, code owners는 GitHub Pro·Team 이상 기능입니다. 비공개 저장소의 배포 보호 규칙(environment protection rules)도 Free에서는 쓸 수 없습니다. 따라서 이 저장소에서는:
+
+- 쓰기 권한이 있는 팀원은 `main`을 포함한 모든 브랜치에 push할 수 있습니다.
+- 브랜치에서 워크플로 파일을 고치면 그 브랜치의 push는 **고친 워크플로로** 실행됩니다. 폴더 검사·OWNER 검사 같은 CI 단계는 건너뛸 수 있습니다.
+- 그래서 CI 검사는 **실수 방지용**이고, 보안 경계가 아닙니다. 이 문서는 CODEOWNERS·필수 리뷰를 보안 장치로 쓰지 않습니다.
+
+**실제 경계는 AWS IAM에 둡니다(server SPEC 4.6).**
+
+1. AWS 신뢰 정책은 GitHub OIDC 토큰의 `sub`와 `aud`만 조건으로 쓸 수 있으므로, 모노레포 `whomadethis`의 `sub`에 `actor`와 `event_name`을 넣도록 커스터마이징합니다(`include_claim_keys = ["repo", "context", "event_name", "actor"]`). 저장소 단위 설정이라 백엔드 배포 역할에도 같은 형식이 적용되며, 백엔드·인프라 역할은 `actor = 팀장`을 요구합니다(server SPEC 4.6).
+2. 팀원마다 배포 역할 `deploy-variant-<member_id>`를 두고, 신뢰 정책은 `sub`가 "이 저장소 + `variant/<member_id>-*` 브랜치 + `push` 이벤트 + 그 팀원의 `actor`"일 때만 허용합니다. 워크플로 파일을 고쳐도 토큰의 `actor`·`event_name`은 GitHub가 정하므로 바꿀 수 없습니다.
+3. 각 역할의 권한은 자기 prefix의 S3 쓰기뿐입니다: 사이트 버킷 `v/<member_id>-*`, 설정 버킷 `config/<member_id>-*`. **CloudFront 무효화 권한은 없습니다.** `CreateInvalidation`은 배포 단위까지만 리소스를 지정할 수 있고 경로로 제한할 수 없기 때문이며, 변형 배포에는 무효화가 필요 없습니다(server SPEC 4.4). 백엔드·DynamoDB·데이터 버킷 권한도 없습니다.
+4. 정확한 `sub` 형식(새 저장소는 소유자·저장소 불변 ID 포함)은 **I0 전에** 설정 후 실제 `sub`를 출력해 확인하고 신뢰 정책 패턴을 확정합니다. V3에서는 그 정책이 실제로 거부·허용하는지 시험합니다.
+5. 모노레포라 팀원 에이전트도 `server/` 코드를 읽을 수 있습니다. 수정 범위는 `editor/AGENTS.md` 규칙으로 제한하고, 실제 방어는 위 IAM 경계가 합니다.
+
+**SDK 버전과 빌드 추적**
+
+- 빌드 때 `scripts/sdk-hash.mjs`가 `packages/editor-sdk/` 트리 해시(`sdk_tree_sha256`: 파일 경로 순으로 `경로\0sha256(파일)\n`을 이어 붙인 SHA-256, `node_modules`·`dist` 제외)를 계산해 번들 상수(`NEXT_PUBLIC_SDK_TREE_SHA256`)로 넣습니다(**지금 동작**). `build-info.json`(`git_sha`, `sdk_tree_sha256`, `sdk_version`, `contract_version`, 빌드 시각)을 만들어 `v/<variant>/build-info.json`으로 함께 배포하는 것은 **아직 없음**.
+- `sdk-allowlist.yml`: `main`에서 SDK가 바뀌면 팀장 역할로 `config/_sdk/allowlist.json`에 새 해시를 추가합니다. 팀원 역할은 이 경로에 쓸 수 없습니다.
+- 백엔드는 세션 생성 시 받은 `sdk_tree_sha256`이 allowlist에 없으면 `sdk_unlisted` 플래그를 남깁니다(server SPEC 6.1). 클라이언트가 보고하는 값이므로 **실수로 다른 SDK를 쓴 경우는 잡지만, 일부러 조작한 경우는 잡지 못합니다.**
+- 실험 데이터에 쓰인 SDK는 세션 META의 `sdk_version`·`sdk_tree_sha256`·`schema_version`·`contract_version`으로 추적합니다.
+
+**위험 구분: 1단계에서 받아들이는 것과 2단계 전에 반드시 해결할 것**
+
+| 위험 | 1단계(팀원 샌드박스) | 2단계(실제 참가자) 전 필수 조치 |
+|---|---|---|
+| 팀원이 다른 팀원 prefix에 배포 | IAM에서 거부 | 유지 |
+| 워크플로 수정으로 다른 AWS 리소스 접근 | 역할 권한 밖이라 거부 | 유지 |
+| 팀원이 다른 팀원 브랜치에 커밋 push | 배포는 실패하지만 커밋은 남음. 수용 | 실험용 에디터는 팀장만 배포 |
+| 팀원이 `main`의 SDK를 고침 | 막을 수 없음. allowlist·`build-info.json`으로 사후 확인. 수용 | SDK를 팀장 전용 저장소나 유료 플랜(보호 브랜치)으로 분리, 또는 실험용 빌드는 팀장이 고정 SHA에서만 생성 |
+| 변형 코드가 같은 origin의 다른 토큰을 읽음 | CSP로 외부 유출은 막고, 같은 origin 안의 사용은 수용. 토큰 교체로 대응 | 실험용 에디터만 별도 경로·쿠키(HttpOnly, `Path` 제한)로 인증하고 팀원 변형과 분리 |
+| 변형이 편집 잠금·기록을 우회 | 서버 검증(seq·해소 규칙)과 재현 검증으로 탐지. 수용 | 실험에는 팀장이 검토한 단일 에디터만 사용 |
+
+**무료 플랜 유지 판단:** 1단계는 연구 데이터 저장소에 대한 권한이 CI에 전혀 없고, 팀원끼리의 신뢰를 전제로 하므로 무료 플랜으로 진행할 수 있습니다. 2단계는 위 표의 필수 조치가 있어야 하며, 그 조치 중 가장 단순한 것은 "실험용 에디터를 팀장 전용 저장소에서 빌드·배포"입니다.
+
+### 8.6 `deploy-variant.yml`
+
+> **배포 단계 설계(아직 없음).** 워크플로, `upload-variant.mjs`, `smoke-routes.mjs` 모두 아직 없습니다. 지금 있는 것은 5단계 `pnpm check`와 6단계의 `sdk-hash.mjs` → `next build`(변형 `build` 스크립트) → 빌드 결과 검사(`check-rules --built`)뿐입니다.
+
+1. 트리거: `variant/**` push. 권한 `id-token: write`, `contents: read`. `concurrency: { group: deploy-<variant>, cancel-in-progress: true }`.
+2. 브랜치에서 `<variant>` 추출, `variants/<variant>/` 존재 확인.
+3. (실수 방지) 이 브랜치가 `main`과 비교해 바꾼 파일이 모두 `editor/variants/<variant>/`(저장소 루트 기준) 안인지, `OWNER`·`MEMBER_GITHUB_USERS`와 `github.actor`가 맞는지 확인.
+4. `MEMBER_GITHUB_USERS`에서 `github.actor`에 해당하는 `member_id`를 찾아 `DEPLOY_ROLE_ARN_<MEMBER_ID>`로 OIDC 로그인. 실제 권한 판단은 AWS가 합니다.
+5. `pnpm check`(해당 변형 기준).
+6. `sdk-hash.mjs` → `next build` → 빌드 결과 검사(8.1) → `build-info.json` 생성.
+7. `upload-variant.mjs`: 두 번으로 나눠 올립니다.
+   - ① `out/_next/static/`을 먼저 `s3://$SITE_BUCKET/v/<variant>/_next/static/`에 **`--delete` 없이** 업로드(`public, max-age=31536000, immutable`). 이미 열려 있는 페이지가 옛 파일을 계속 불러올 수 있도록 옛 정적 파일은 지우지 않습니다. 파일 이름에 해시가 있어 덮어쓰기 충돌도 없습니다.
+   - ② 나머지(`*.html`, `build-info.json` 등)를 `--delete --exclude "_next/static/*"`로 sync(`*.html`은 `Cache-Control: no-cache`). 새 HTML이 새 정적 파일보다 먼저 보이는 일이 없도록 ①이 끝난 뒤에 실행합니다.
+   - 쌓이는 옛 정적 파일은 1단계 규모에서는 정리하지 않습니다(용량이 작음). 정리가 필요해지면 `build-info.json` 기록으로 최근 3개 빌드 외 파일을 지우는 스크립트를 따로 둡니다.
+8. `buttons.yaml`을 7.3 스키마로 검증 → `s3://$CONFIG_BUCKET/config/<variant>/buttons.yaml`.
+9. `smoke-routes.mjs`(배포 직후 HTML 캐시가 남아 있을 수 있어 최대 60초 재시도): `/v/<variant>/` 200 HTML, `/v/<variant>` 301 → `/v/<variant>/`, HTML이 참조하는 `_next/static` 파일 하나 200, `/v/<variant>/__nope__/` 404.
+10. 실패하면 어느 단계에서 왜 실패했는지 한국어로 Job Summary에 출력.
+
+`deploy-template.yml`은 `main` push 중 `variants/_template/` 변경 시 같은 5~9단계를 `DEPLOY_ROLE_ARN_LEAD`로 실행합니다. `sdk-allowlist.yml`은 `main` push 중 `packages/editor-sdk/` 변경 시 `DEPLOY_ROLE_ARN_LEAD`로 allowlist에 해시를 추가합니다.
+
+## 9. 테스트
+
+테스트는 실행 시점이 다릅니다. 정적 검증(스키마·fixture)은 V0, 단위·E2E(mock)는 V1, 연동은 V2, 배포·권한은 V3에서 실행합니다.
+
+**지금 있는 테스트와 명령** (`editor/`에서)
+
+| 명령 | 내용 |
+|---|---|
+| `pnpm check` | `pnpm typecheck`(모든 패키지 `tsc --noEmit`) → `pnpm test` → `pnpm check-rules` → `pnpm build`(모든 변형 정적 빌드) → `pnpm check-rules --built`. 올리기 전에 항상 |
+| `pnpm test` | SDK Vitest 21개(`packages/editor-sdk/test/sdk.test.ts`, `queue.test.ts`) |
+| `pnpm check <변형>` | 그 변형만: SDK·변형 타입 검사 → `pnpm test` → `check-rules --only` → 그 변형 빌드 → 빌드 결과 검사 (약 10초) |
+| `pnpm e2e [<변형>] [--mock]` | 그 변형의 Playwright E2E(기본 `_template`). `--mock`은 mock 프로젝트만, 개발 서버도 3001번만 띄움(`E2E_ONLY=mock`) |
+| `pnpm check-setup` | 준비물 확인(Node 24, pnpm 12, git 사용자, Chrome, 패키지 설치, gh 로그인, Docker, uv). `node scripts/check-setup.mjs`로도 |
+| `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
+| `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
+
+- **Vitest 21개(지금):** 저장 공간 초과(`queue.test.ts`: 한 번만 기록하고 반복되지 않음, 편집은 멈추고 메모리 기록은 보냄, 보내기가 완전히 실패하면 멈춤) · 해시가 서버와 같음(이벤트 내용 해시: 한글·이모지·중첩·null·bool / 문서 해시 키 순서 무관 / 문자열 해시는 정규화 없는 UTF-8) · 출처(입력은 human, AI 글 안 입력 = 사례 3, 일부 삭제 = 사례 4, undo 복원 = 사례 10) · 기록과 재생(이어 치기는 글자당 step 1개, AI 글 바로 뒤 입력은 human+after_ai, 기록 재생 = 같은 문서·mark, `payload.chars` 계산, seq 누락·잘못된 step은 재생 실패, 비활성(읽기 전용) recorder는 기록 안 함) · `computeMetrics` = 서버 지표(실제 기록 세션 1개 + fixture 사례들) · AI 영향 표시(`influence`는 별도 mark, origin 유지, 끝에 이어 쳐도 늘어나지 않음, 재생으로 재현, `provenanceCounts`).
+- **E2E(지금, 변형마다 10개 = mock 4 + live 6):** 모든 변형(`_template`, `seung-wmt`, `seung-meta-template`, `seung-coauthor`, `seung-hallmark`)이 같은 구조의 `e2e/`를 가집니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
+  - mock: 전체 흐름(입력 → AI 수락 중 편집 잠금 → 제출 → PRE → 결과 → POST) / 단축키(Esc 그대로 두기, ⌘·Ctrl+Enter 바꾸기, 포커스가 [바꾸기]에서 시작) / 기여도 입력은 값 없이 시작하고 방향키로 값이 정해지지 않음 / 모든 화면의 역할·접근성 이름
+  - live: 전체 흐름 후 `verify-sessions` = `verified` / 두 번째 탭은 읽기 전용 / 도중 새로고침 후 글과 seq 이어짐 / 오프라인 중 기록이 연결 복구 후 모두 저장 / 잃어버린 AI 응답을 같은 `request_id`로 재시도 / 새로고침으로 남은 제안 정리 후 AI 다시 사용 가능
+  - 각 변형은 자기 기능 테스트를 이 10개 안에서 바꿔 넣습니다(예: `seung-coauthor`는 Tab 이어쓰기, `seung-hallmark`는 답 카드·AI 영향 표시).
+
+아래는 처음 설계한 전체 목록입니다. 위 "지금"에 없는 항목은 **아직 없음**입니다.
+
+**Vitest (SDK)**
+
+- 출처 추적: 7.5 표 12가지 사례 각각, `contract/fixtures/prov/`와 결과 비교
+- 수락 시 바뀐 글자만 AI mark(앞뒤 공통 부분 유지)
+- 이벤트 큐: 413이면 배치 분할, 401이면 큐 유지 후 재로그인 시 이어서 전송, 400이면 중지 /
+- 이벤트 큐: 응답 유실 후 재전송 시 같은 `event_id`·해시 / `seq_gap` 후 올바른 seq부터 재전송 / `seq_conflict` 시 편집 중지 / 새로고침 후 큐 복구 / 90개 또는 900 KB 초과 시 배치 분할
+- lease: 두 탭(두 `client_id`) 시뮬레이션에서 하나만 편집 가능, `lease_until` 후 재획득
+- 브라우저 저장소(5.4.1): `QuotaExceededError` 주입 → 편집 중지 + `client_recovery(storage_full)` / 손상된 큐 → 폐기 + `client_recovery(queue_corrupt)` / 큐가 서버보다 뒤처짐 → 서버 문서로 복원 / 큐 seq가 이어지지 않음 → `conflict` + `client_recovery(queue_lost)` / 미확인 500개 → 편집 중지
+- 스냅샷: 미확인 이벤트가 있으면 보내지 않음, 보낸 스냅샷의 해시 = 그 seq까지 재생한 문서 해시
+- AI: 요청 중 편집 잠금 / 대기 중 `blur`가 생겨도 정상 수락 / 문서 변경·선택 변경 시 `ai_stale`(`proposed_sha256` 포함) / 수락 이벤트에 step·`applied_sha256` 포함, 후처리 훅이 있으면 `applied_sha256 ≠ proposed_sha256` / `502`면 같은 `request_id`로 재시도하지 않음 / `ai_busy`면 큐 비우기 + 남은 제안 정리 / `rate_limited` 처리 / AI 요청 전 큐 비우기, 못 비우면 요청하지 않음 / 새로고침 후 `processing` 제안을 재요청으로 받아 `stale` 정리 / 새로고침 후 `pending` 제안을 `ai_stale(resumed)`로 정리 / `ai_in_progress`·네트워크 오류 시 같은 `request_id` 재시도 / 미확인 50개 초과 시 버튼 비활성
+- 제출: 미확인 이벤트가 있으면 제출 전 전송, `unsynced_events` 처리
+- 해시: RFC 8785 정규화 결과가 `contract/fixtures/hash/` 기대값과 일치(한글·이모지 포함)
+- 지표: `contract/fixtures/metrics/`에서 문서·이벤트로 정해지는 값(7.6) 전부 server와 같은 기대값
+- 재생: `replay`가 기록된 이벤트로 최종 문서와 같은 해시를 만드는지 / step 하나를 빼면 `failed` / `ai_accept.steps`를 바꿔 `applied_sha256`과 어긋나게 하면 `failed` / seq 하나를 비우면 `failed`
+- undo/redo 출처: AI 수락 → undo → redo 후 mark가 수락 직후와 같은지, 사람 수정 → undo 후 `edited`·`after_ai`가 복원되는지
+- 입력 가드: 외부 붙여넣기 차단, 내부 붙여넣기 허용, `visibilitychange`가 `blur`/`focus`로 기록되고 연속 중복은 하나로
+- 시점: 결과 화면을 새로고침해도 `resultsShownAt`이 처음 값으로 유지
+- 계약: SDK의 `CONTRACT_VERSION` 상수 = `server/contract/CONTRACT_VERSION`(빌드 시 파일에서 읽어 주입), Ajv로 SDK가 만드는 이벤트가 `event.schema.json`을 통과
+
+**Playwright E2E**
+
+- (mock 모드) 토큰 → 주제 → 120자 이상 입력 → 선택 → [어휘 변경] → 요청 중 입력 시도가 막히는지 → diff 표시 → [수락] → 제출 → PRE → 결과 화면에 "임시 지표" 문구와 AI 어절 1개 이상 → POST → 완료
+- (live, V2) 로컬 백엔드 대상 같은 시나리오 + 같은 세션을 두 번째 탭으로 열면 읽기 전용 + 도중 새로고침 후 이어 쓰기 + 네트워크 차단(Playwright `route`)·복구 후 이벤트가 빠짐없이 저장되는지 → `verify-sessions`가 `verified`
+- (live, V2) AI 요청 직후 새로고침 → 남은 제안이 `stale`로 정리되고 새 AI 요청 가능 / AI 응답 대기 중 백엔드 재시작 → 재시도로 결과 수신 / 결과 화면 → POST에 `results_shown_at`·`post_opened_at` 저장
+
+**정적 빌드·라우팅**
+
+- `pnpm check` 안의 빌드 결과 검사(8.1)
+- 배포 후 `smoke-routes.mjs`(8.6 9단계)
+- 재배포 후 옛 HTML이 참조하던 `_next/static` 파일이 여전히 200인지
+- 배포된 변형에서 CSP 위반 콘솔 오류가 없는지(Playwright, V3)
+
+**권한 오용 (V3, 실제 AWS)**
+
+- 팀원 A 계정으로: 팀원 B prefix에 업로드 / `config/_sdk/`에 쓰기 / CloudFront 무효화 / 워크플로를 고쳐 `workflow_dispatch`로 실행해 역할 획득 → 모두 AWS에서 거부
+- 팀원 A가 팀원 B의 `variant/<B>-*` 브랜치에 push → A의 역할로 실행되어 B prefix 업로드 거부
+
+`pnpm check` = 타입 검사 + Vitest + `check-rules`(`[연구]`·정적 export·next.config·`buttons.yaml` 검사 포함) + 각 변형 `next build` + 빌드 결과 검사. ESLint는 **아직 없음**.
+
+## 10. 마일스톤
+
+**지금 상태(2026-11-09):** 로컬 범위의 V1·V2는 동작합니다(SDK, 6장 화면, mock 모드, live API 연동, 새로고침 복구, `verify-sessions`, Vitest 21개, 변형마다 E2E 10개). 남은 것: V0의 `server/contract/`·생성 타입·Ajv·ESLint·CI(`check.yml`), V1·V2 중 이 문서에 **아직 없음**으로 표시한 항목, V3의 배포 워크플로·스크립트·IAM·`README.md`. V3 중 `new-variant`, `editor/AGENTS.md`·`editor/CLAUDE.md`, 팀원 안내서 `editor/variants/AGENTS.md`는 앞당겨 만들었습니다. 그 밖에 계획에 없던 추가: `useResearchFlow`, `[연구]` 검사, `dev:all`, continue·panel 카드·AI 영향 표시, 변형 4개.
+
+| # | 범위 | 완료 기준(모두 실제 실행으로 확인) | 의존 |
+|---|---|---|---|
+| **V0** 뼈대 | 2장 구조, pnpm workspaces, Node 24, `_template` 빈 Next.js(정적 export), `server/contract/`를 읽는 타입 생성·스키마 검사 스크립트, `pnpm check` 골격, `check.yml` | `pnpm install`·`pnpm check` 통과, `server/contract/` fixture가 Ajv 검증 통과, 생성 타입이 최신, `_template` 빌드 결과가 8.1 구조, CI 녹색 | server P0 (`contract/`) |
+| **V1** SDK + 템플릿 (mock) | 5장 전부(mock 모드, 5.4.1 포함), 6장 화면 전부, `check-rules`, `replay.ts`, `sdk-hash.mjs` | 9장 Vitest 전부, mock E2E 통과 | V0 |
+| **V2** 백엔드 연동 | live API 클라이언트, 7.4 에러 처리, 새로고침 복구, `verify-sessions` | 로컬 백엔드(server P1) 대상 live E2E 전부 통과, 해당 세션 `verify-sessions` = `verified`, DynamoDB에 이벤트·스냅샷 참조·설문·시점 필드 존재 | V1, server P1 |
+| **V3** 배포 + 온보딩 | `deploy-variant.yml`, `deploy-template.yml`, `sdk-allowlist.yml`, `upload-variant.mjs`, `smoke-routes.mjs`, `new-variant`, `editor/AGENTS.md`·`editor/CLAUDE.md`·`editor/README.md`(저장소 루트 `AGENTS.md`·`CLAUDE.md`는 그대로 둠) | 테스트 변형 push → 2분 안에 배포 + `smoke-routes` 통과. OIDC `sub`에 `event_name`·`actor` 포함 확인 후 신뢰 정책 확정. 9장 권한 오용 테스트 전부 **AWS에서 거부**. CSP 위반 없음. 비개발자 팀원 1명이 README만 보고 변형 생성·배포 성공 | V2, I0, server P2 |
+
+## 11. TODO (팀장이 채울 값)
+
+- [ ] (server SPEC 11장의 저장소·OIDC 항목과 같음, I0 전)
+- [ ] 4장 값을 GitHub Actions 변수에 등록(`MEMBER_GITHUB_USERS` 포함)
+- [ ] 팀원별 토큰 발급(SSM은 server 쪽)
+- [x] `_template/OWNER`에 팀장 GitHub 사용자명
+- [ ] 배포 IAM prefix를 새 변형 이름 규칙(`<만든 사람>-<아이디어>`)에 맞게 다시 정하기(8.5)
+- [x] `CONTRACT_VERSION`을 2.1.0으로 올림(7.0)

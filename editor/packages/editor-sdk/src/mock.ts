@@ -1,0 +1,371 @@
+/**
+ * Mock mode (SPEC 5.12): NEXT_PUBLIC_AI_MODE=mock runs the whole flow in memory without
+ * the backend, for working on screens offline. Any token logs in as member1, AI answers
+ * follow the server's mock rules, and events are printed to the console.
+ * It does NOT check real storage, auth or the secret header: verify those against the
+ * local backend. Data is lost on refresh.
+ */
+import { sha256Json, sha256Text } from "./hash";
+import { computeMetrics } from "./metrics";
+import { INITIAL_DOC } from "./schema";
+import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import type { Button, CowriteEvent, SessionState, Stage } from "./types";
+
+type DocNode = { type?: string; text?: string; content?: DocNode[] };
+/** Characters in text nodes (same count as the server's submit check). */
+const docChars = (n: DocNode): number =>
+  n.type === "text" ? Array.from(n.text ?? "").length : (n.content ?? []).reduce((a, c) => a + docChars(c), 0);
+
+export const MOCK_MODE = process.env.NEXT_PUBLIC_AI_MODE === "mock";
+
+const DEFAULT_BUTTONS: Button[] = [
+  { id: "outline", label: "개요 제안", stage: "idea", input: "topic", output: "panel" },
+  { id: "storyline", label: "스토리라인 변경", stage: "structure", input: "selection", output: "replace" },
+  { id: "expand", label: "문장으로 풀어쓰기", stage: "sentence", input: "selection", output: "replace" },
+  { id: "logic", label: "논리 검토", stage: "revision", input: "selection", output: "replace" },
+  { id: "vocab", label: "어휘 변경", stage: "revision", input: "selection", output: "replace" },
+];
+
+/** The variant's own buttons (next.config.ts → NEXT_PUBLIC_BUTTONS), else the template's five. */
+function variantButtons(): Button[] {
+  try {
+    const list = JSON.parse(process.env.NEXT_PUBLIC_BUTTONS || "null");
+    if (Array.isArray(list) && list.length) return list as Button[];
+  } catch {
+    /* fall back */
+  }
+  return DEFAULT_BUTTONS;
+}
+const BUTTONS = variantButtons();
+
+/** Same as server/backend/app/mock_ai.py mock_continuations + app/continuation.py. */
+const CONTINUATIONS = [
+  "그 순간 마음 한쪽이 조용히 가벼워졌다.",
+  "돌아보면 그날의 작은 선택이 많은 것을 바꾸었다.",
+  "나는 잠시 멈춰 서서 주변을 천천히 둘러보았다.",
+  "생각보다 시간이 빠르게 흘러가고 있었다.",
+  "그래서 다음에는 조금 다르게 해 보기로 마음먹었다.",
+  "그 일은 오래도록 기억에 남을 것 같다.",
+  "누군가와 이 이야기를 나누고 싶어졌다.",
+  "결국 중요한 것은 끝까지 해 보는 마음이었다.",
+];
+function mockCandidates(before: string, n: number): string[] {
+  const size = CONTINUATIONS.length;
+  const start = Array.from(before).length % size;
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const sentence = CONTINUATIONS[(start + i) % size]; // first sentence of the two-sentence raw answer
+    if (out.some((t) => t.trim() === sentence)) continue;
+    out.push(before && !/\s$/u.test(before) ? ` ${sentence}` : sentence);
+  }
+  return out;
+}
+
+interface MockReq {
+  status: string;
+  stage: Stage;
+  started_at: string;
+  context: string;
+  button_id: string;
+  base_seq: number;
+  proposed_sha256: string;
+  output: string;
+  response: Record<string, unknown>;
+}
+
+interface MockSession {
+  state: SessionState;
+  events: CowriteEvent[];
+  reqs: Map<string, MockReq>;
+  finalDoc: unknown;
+  metrics: unknown;
+}
+
+const sessions = new Map<string, MockSession>();
+
+/** Same rules as server/backend/app/mock_ai.py. */
+function mockAnswer(stage: Stage, selection: string, topic: string): string {
+  if (stage === "revision") return selection.replace(/\S+/u, (w) => `[수정]${w}`);
+  if (stage === "sentence") return `${selection} (mock 문장)`;
+  if (stage === "structure") {
+    if (selection.trim().includes("\n")) return selection.split("\n").reverse().join("\n");
+    const sentences = selection.trim().split(/(?<=[.!?。])\s+/u).filter(Boolean);
+    return sentences.length > 1 ? sentences.reverse().join(" ") : selection;
+  }
+  return `[mock] 개요\n1. ${topic} 소개\n2. 경험\n3. 정리`;
+}
+
+/** Same as server/backend/app/mock_ai.py mock_panel (answers shown on a card). */
+function mockPanel(stage: Stage, text: string, topic: string): string {
+  if (stage === "idea" || stage === "revision") return mockAnswer(stage, text, topic);
+  if (stage === "structure") {
+    const first = text.trim() ? text.trim().split(/(?<=[.!?。])\s+/u)[0] : topic;
+    return `요약하면, ${first}`;
+  }
+  const size = CONTINUATIONS.length;
+  const start = Array.from(text).length % size;
+  return `${CONTINUATIONS[start]} ${CONTINUATIONS[(start + 1) % size]}`;
+}
+
+class MockError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(code);
+  }
+}
+
+function get(sid: string): MockSession {
+  const s = sessions.get(sid);
+  if (!s) throw new MockError(404, "not_found");
+  return s;
+}
+
+function writing(s: MockSession) {
+  if (s.state.status !== "writing") throw new MockError(409, "session_closed");
+}
+
+const now = () => new Date().toISOString();
+
+function route(method: string, path: string, body: Record<string, unknown>): unknown {
+  path = path.split("?")[0];
+  const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
+  if (method === "GET" && path === "/me") return { member_id: "member1" };
+
+  if (method === "POST" && path === "/sessions") {
+    const sid = crypto.randomUUID();
+    sessions.set(sid, {
+      state: {
+        session_id: sid,
+        variant: String(body.variant),
+        topic: String(body.topic),
+        status: "writing",
+        last_seq: 0,
+        lease_client: null,
+        lease_until: null,
+        buttons_sha256: "mock",
+        active_suggestion: null,
+        replay_status: "unverified",
+        integrity_flags: [],
+        pre_submitted_at: null,
+        metrics_first_served_at: null,
+        post_submitted_at: null,
+      },
+      events: [],
+      reqs: new Map(),
+      finalDoc: null,
+      metrics: null,
+    });
+    return { session_id: sid, status: "writing", last_seq: 0, buttons_sha256: "mock" };
+  }
+
+  const s = get(parts[1]);
+  const action = parts.slice(2).join("/");
+  const st = s.state;
+
+  switch (`${method} ${action}`) {
+    case "GET ":
+      return { ...st, active_suggestion: activeSuggestion(s) };
+    case "GET doc":
+      return { snapshot_seq: 0, doc: INITIAL_DOC, doc_sha256: sha256Json(INITIAL_DOC), events: s.events };
+    case "GET buttons":
+      return { buttons: BUTTONS };
+    case "GET ai":
+      return {
+        requests: [...s.reqs.entries()].map(([id, r]) => ({
+          suggestion_id: id,
+          button_id: r.button_id,
+          stage: r.stage,
+          output: r.output,
+          status: r.status,
+          base_seq: r.base_seq,
+          started_at: r.started_at,
+          resolved_seq: null,
+          context: r.context,
+          suggestion: r.response,
+        })),
+      };
+    case "POST lease":
+      writing(s);
+      st.lease_client = String(body.client_id);
+      st.lease_until = new Date(Date.now() + 60_000).toISOString();
+      return { lease_until: st.lease_until };
+    case "POST events": {
+      writing(s);
+      const base = Number(body.base_seq);
+      const events = body.events as CowriteEvent[];
+      if (st.last_seq < base) throw new MockError(409, "seq_gap", { expected_base_seq: st.last_seq });
+      for (const ev of events) {
+        if (ev.seq <= st.last_seq) {
+          if (s.events[ev.seq - 1]?.content_sha256 !== ev.content_sha256) throw new MockError(409, "seq_conflict");
+          continue;
+        }
+        console.log("[cowrite mock] event", ev.seq, ev.type, ev.payload);
+        s.events.push(ev);
+        st.last_seq = ev.seq;
+        resolve(s, ev);
+      }
+      return { last_seq: st.last_seq };
+    }
+    case "POST snapshots":
+      return { ok: true };
+    case "POST ai": {
+      writing(s);
+      const id = String(body.request_id);
+      const existing = s.reqs.get(id);
+      if (existing) return existing.response;
+      if (activeSuggestion(s)) throw new MockError(409, "ai_busy", { active_suggestion_id: activeSuggestion(s)!.suggestion_id });
+      const button = BUTTONS.find((b) => b.id === body.button_id);
+      if (!button) throw new MockError(400, "invalid_request");
+      if (button.output === "continue") {
+        const texts = mockCandidates(String(body.document ?? ""), button.candidates ?? 1);
+        const response = {
+          suggestion_id: id,
+          button_id: button.id,
+          stage: button.stage,
+          output: "continue",
+          original: "",
+          proposed: texts[0] ?? "",
+          candidates: texts.map((text) => ({ text, sha256: sha256Text(text) })),
+          proposed_sha256: sha256Text(texts.join("\n")),
+          base_seq: Number(body.base_seq),
+        };
+        s.reqs.set(id, {
+          status: texts.length ? "pending" : "empty",
+          stage: button.stage,
+          started_at: now(),
+          context: "",
+          button_id: button.id,
+          base_seq: response.base_seq,
+          proposed_sha256: response.proposed_sha256,
+          output: "continue",
+          response,
+        });
+        return response;
+      }
+      const selection = button.input === "selection" ? ((body.selection as { text: string } | undefined)?.text ?? "") : "";
+      const proposed =
+        button.output === "panel"
+          ? mockPanel(button.stage, selection || String(body.document ?? ""), st.topic)
+          : mockAnswer(button.stage, selection, st.topic);
+      const response = {
+        suggestion_id: id,
+        button_id: button.id,
+        stage: button.stage,
+        output: button.output,
+        original: selection,
+        proposed,
+        proposed_sha256: sha256Text(proposed),
+        base_seq: Number(body.base_seq),
+      };
+      s.reqs.set(id, {
+        status: button.output === "panel" ? "panel" : "pending",
+        stage: button.stage,
+        started_at: now(),
+        context: selection,
+        button_id: button.id,
+        base_seq: response.base_seq,
+        proposed_sha256: response.proposed_sha256,
+        output: button.output,
+        response,
+      });
+      return response;
+    }
+    case "POST submit":
+      writing(s);
+      if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
+      {
+        const chars = docChars(body.doc as DocNode);
+        if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
+          throw new MockError(400, "invalid_request", { chars, min: SUBMIT_MIN_CHARS, max: SUBMIT_MAX_CHARS });
+        }
+      }
+      for (const r of s.reqs.values()) if (r.status === "pending") r.status = "abandoned";
+      s.finalDoc = body.doc;
+      st.status = "submitted";
+      return { status: "submitted" };
+    case "POST survey/pre":
+      if (st.status !== "submitted") throw new MockError(409, "conflict");
+      st.status = "pre_done";
+      st.pre_submitted_at = now();
+      return { status: "pre_done" };
+    case "GET metrics":
+      if (!["pre_done", "revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
+      if (!s.metrics) {
+        s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));
+        st.metrics_first_served_at = now();
+        if (st.status === "pre_done") st.status = "revealed";
+      }
+      return s.metrics;
+    case "POST survey/post":
+      if (st.status !== "revealed") throw new MockError(409, "conflict");
+      console.log("[cowrite mock] POST survey", body);
+      st.status = "post_done";
+      st.post_submitted_at = now();
+      return { status: "post_done" };
+  }
+  throw new MockError(404, "not_found");
+}
+
+function activeSuggestion(s: MockSession): SessionState["active_suggestion"] {
+  for (const [id, r] of s.reqs) {
+    if (r.status === "pending") {
+      return { suggestion_id: id, status: r.status, button_id: r.button_id, base_seq: r.base_seq, proposed_sha256: r.proposed_sha256 };
+    }
+  }
+  return null;
+}
+
+/** Resolution events move a pending suggestion to its final state (SPEC 7.7). */
+function resolve(s: MockSession, ev: CowriteEvent) {
+  const conflict = () => (s.state.integrity_flags = [...new Set([...s.state.integrity_flags, "ai_conflict"])]);
+  if (ev.type === "label_mark") {
+    const linked = ev.payload.suggestion_id;
+    if (typeof linked === "string" && !s.reqs.has(linked)) {
+      s.state.integrity_flags = [...new Set([...s.state.integrity_flags, "label_conflict"])];
+    }
+    return;
+  }
+  if (ev.type === "outline_copy") {
+    // Same rule as the server: the card must be a panel answer of this session.
+    if (s.reqs.get(String(ev.payload.suggestion_id ?? ""))?.status !== "panel") conflict();
+    return;
+  }
+  const contReq = s.reqs.get(String(ev.payload.suggestion_id ?? ""));
+  if (contReq?.output === "continue" && ["ai_accept", "ai_reject", "ai_reopen", "ai_stale"].includes(ev.type)) {
+    // Continue (CoAuthor): dismissed sets can be reopened and still accepted.
+    const open = contReq.status === "pending" || contReq.status === "dismissed";
+    if (ev.type === "ai_reopen") {
+      if (contReq.status !== "dismissed") conflict();
+    } else if (ev.type === "ai_accept") {
+      if (open) contReq.status = "accepted";
+      else conflict();
+    } else if (ev.type === "ai_reject") {
+      if (open) contReq.status = "dismissed";
+      else conflict();
+    } else if (contReq.status === "pending") contReq.status = "stale";
+    else conflict();
+    return;
+  }
+  const next = { ai_accept: "accepted", ai_reject: "rejected", ai_stale: "stale", ai_error: "client_error" }[
+    ev.type as string
+  ];
+  if (!next) return;
+  const id = String(ev.payload.suggestion_id ?? ev.payload.request_id);
+  const req = s.reqs.get(id);
+  if (req?.status === "pending") req.status = next;
+  else if (ev.type !== "ai_error") s.state.integrity_flags = [...new Set([...s.state.integrity_flags, "ai_conflict"])];
+}
+
+/** Answer a request in memory, or throw {status, code, details} like the real API. */
+export async function mockRequest(method: string, path: string, body: unknown): Promise<unknown> {
+  await new Promise((r) => setTimeout(r, 120)); // feel like a network call
+  try {
+    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>));
+  } catch (e) {
+    if (e instanceof MockError) throw { status: e.status, code: e.code, details: e.details };
+    throw e;
+  }
+}

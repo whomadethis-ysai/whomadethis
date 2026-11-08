@@ -1,0 +1,10 @@
+// Next.js inlines NEXT_PUBLIC_* values at build time.
+declare const process: {
+  env: {
+    NEXT_PUBLIC_API_BASE?: string;
+    NEXT_PUBLIC_SDK_TREE_SHA256?: string;
+    NEXT_PUBLIC_AI_MODE?: string;
+    NEXT_PUBLIC_VARIANT?: string;
+    NEXT_PUBLIC_BUTTONS?: string;
+  };
+};

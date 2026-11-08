@@ -1,0 +1,65 @@
+# editor 작업 규칙
+
+저장소 루트 `AGENTS.md`의 규칙에 더해, `editor/` 안에서는 아래를 지킵니다. 둘이 다르면 이 문서가 우선합니다.
+
+## 범위
+
+- 글쓰기 에디터 화면과, 화면이 서버와 주고받는 공통 코드입니다.
+- 참고 설계: `editor/docs/SPEC.md`
+- 팀원별 에디터 변형은 `editor/variants/<변형>/`에 만듭니다. 팀원용 안내(바꿔도 되는 것, 연구 조건, 막혔을 때)는 `editor/variants/AGENTS.md`.
+
+## 구조
+
+```text
+editor/
+├── packages/editor-sdk/   # 공통 SDK (팀장만 수정)
+│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, testing(변형 E2E용 [연구] 검사)
+│   └── test/              # Vitest
+├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions
+└── variants/
+    ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
+    ├── _template/         # 기본 틀: Astryx(neutral)로 만든 에디터 (Next.js 정적 사이트, /v/_template/), buttons.yaml
+    └── <만든 사람>-<아이디어>/   # 각자의 변형 (pnpm new-variant로 _template 복사)
+```
+
+화면 순서: 로그인(토큰) → 주제 → 글쓰기 → 자기평가(PRE) → 결과 공개 → 재평가(POST) → 완료. 어느 화면을 보여 줄지는 서버의 세션 상태로 정하고, `?sid=`나 브라우저에 저장한 현재 세션으로 새로고침 뒤에도 이어집니다.
+
+pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가져다 씁니다(외부에 배포하지 않는 내부 패키지).
+
+## 규칙
+
+- 이 폴더에는 서버 코드를 두지 않습니다. 서버 기능이 필요하면 `server/`에서 만듭니다.
+- 편집 기록(이벤트)과 출처 표시(`prov` mark)를 건너뛰거나 우회하는 코드를 만들지 않습니다. 연구 데이터가 깨집니다.
+- 기록·출처·서버 통신 코드는 SDK에만 둡니다. 변형에는 화면만 둡니다.
+- 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다(`[data-origin]`에 스타일을 주지 않음). 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
+- 외부 폰트·이미지·스크립트(CDN)를 쓰지 않습니다. 필요하면 npm 패키지나 변형 폴더 안의 파일로 넣습니다.
+- 디자인 토큰(색, 글꼴, 간격)은 SDK `packages/editor-sdk/src/ui/styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 Astryx neutral 팔레트입니다. 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고, 색 값은 변형이 정할 수 있습니다(기본: 남색 파랑=주요 동작, 하늘 파랑=AI, 주홍=주의).
+- 저장 상태, 제안 검토(인라인 diff), 출처 표시·범례·검증 배지, 기여도 입력은 SDK 컴포넌트(`SyncStatus`, 제안 검토는 에디터에 내장, `ProvenanceText`, `ProvenanceLegend`, `VerificationBadge`, `PercentField`)를 그대로 씁니다. 배치만 바꿉니다.
+- UX 원칙과 화면 구조: `editor/docs/UX-PROPOSAL.md`.
+- 변형만의 동작은 `app/hooks.ts`의 `variantHooks`(AI 응답 후처리, 자체 지표)와 `logEvent`(변형 정의 이벤트)로 넣습니다. SDK는 고치지 않습니다.
+- Next.js 16은 학습 데이터와 API가 다를 수 있습니다. Next.js 코드를 쓰기 전에 `variants/_template/node_modules/next/dist/docs/`의 해당 문서를 확인합니다.
+
+## 실행 명령
+
+실제로 동작을 확인한 명령만 적습니다. `editor/`에서 실행합니다.
+
+```bash
+pnpm check-setup         # 준비물 확인 (pnpm이 없으면 node scripts/check-setup.mjs)
+pnpm install
+pnpm dev                 # 기본 에디터: http://localhost:3000/v/_template/ (API는 localhost:8010, 토큰 dev-member1 등)
+pnpm dev:all <변형>      # DynamoDB Local + API + 변형을 한 번에 (이미 켜진 것은 재사용, Ctrl+C로 함께 끔). --mock: 서버 없이 :3001
+pnpm --filter <변형> dev  # 변형만: http://localhost:3000/v/<변형>/ (예: seung-wmt). 서버 CORS가 3000번만 허용하므로 한 번에 하나씩(동시에 둘: 루트 AGENTS.md 6장)
+pnpm dev:mock            # 서버 없이 화면만: http://localhost:3001/v/_template/ (아무 토큰, 기록은 콘솔, 새로고침하면 사라짐)
+pnpm check               # 타입 검사 + SDK 테스트 + 규칙 검사 + 빌드 + 빌드 결과 검사 (모든 변형, push 전에 항상)
+pnpm check <변형>        # 그 변형만 (약 10초)
+pnpm test                # SDK 테스트 (Vitest)
+pnpm e2e [<변형>] [--mock]   # 브라우저 E2E (Playwright, 설치된 Chrome, 기본 _template). mock 4개 + live 6개, live는 API(:8010)가 켜져 있어야 함. --mock은 3001번만 씀
+pnpm typecheck           # 타입 검사만
+pnpm build               # 정적 빌드 (variants/<변형>/out/)
+pnpm check-rules         # 정적 export 금지 항목 검사 (--built: out/ 구조도 검사)
+pnpm sdk-hash            # SDK 트리 해시 (빌드 때 NEXT_PUBLIC_SDK_TREE_SHA256으로 넣음)
+pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # _template 복사로 새 변형 만들기 (예: seung-wmt)
+pnpm verify-sessions --input <export 폴더> --output <결과 폴더>         # 기록 재현 검증
+```
+
+**기록 재현 검증 전체 순서:** `server/backend`에서 `uv run python -m scripts.export --out <A>` → `editor`에서 `pnpm verify-sessions --input <A> --output <B>` → `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <B>`.

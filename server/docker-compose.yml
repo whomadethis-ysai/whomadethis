@@ -1,0 +1,10 @@
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    # Data is kept in server/.dynamodb-data/ (gitignored), so it survives restarts.
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "./data"]
+    working_dir: /home/dynamodblocal
+    volumes:
+      - ./.dynamodb-data:/home/dynamodblocal/data
+    ports:
+      - "8001:8000"

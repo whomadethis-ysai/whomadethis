@@ -1,0 +1,57 @@
+# Same checks as local `pnpm check` / pytest, on every PR and on main.
+# Teammate PRs: editor/variants/AGENTS.md section 9. Merging needs these checks and the lead's review
+# (turn on branch protection for main with "Require status checks" and "Require review from Code Owners").
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: pnpm (version from editor/package.json)
+        run: corepack enable pnpm && pnpm --version
+      - run: pnpm install --frozen-lockfile
+      - name: types, SDK tests, rules ([연구]), build of every variant
+        run: pnpm check
+      - name: browser tests (mock) of every variant, incl. research rule 3 in the browser
+        run: |
+          for dir in variants/*/; do
+            v=$(basename "$dir")
+            [ -f "$dir/playwright.config.ts" ] || continue
+            echo "::group::e2e $v"
+            pnpm e2e "$v" --mock
+            echo "::endgroup::"
+          done
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.2
+        ports:
+          - 8001:8000
+    defaults:
+      run:
+        working-directory: server/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest -q

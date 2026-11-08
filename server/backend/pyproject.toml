@@ -1,0 +1,31 @@
+[project]
+name = "whomadethis-server"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "boto3>=1.43.126",
+    "fastapi>=0.162.2",
+    "pydantic-settings>=2.16.2",
+    "pyyaml>=6.0.3",
+    "rfc8785>=0.1.4",
+    "uvicorn>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["real_submit_length: keep the real 120-200 submit rule"]

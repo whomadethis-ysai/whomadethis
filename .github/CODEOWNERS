@@ -1,0 +1,3 @@
+# The lead reviews every change (editor/variants/AGENTS.md section 9).
+# With branch protection "Require review from Code Owners", nothing reaches main without it.
+* @leo-im

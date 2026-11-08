@@ -1,0 +1,46 @@
+# server 작업 규칙
+
+저장소 루트 `AGENTS.md`의 규칙에 더해, `server/` 안에서는 아래를 지킵니다. 둘이 다르면 이 문서가 우선합니다.
+
+## 범위
+
+- 공용 백엔드입니다. 모든 에디터(나중에 생길 팀원 변형 포함)가 이 서버 하나를 씁니다.
+- 팀장만 수정합니다.
+- 참고 설계: `server/docs/SPEC.md`
+
+## 규칙
+
+- API 요청·응답 형식을 바꾸면, 그 API를 쓰는 `editor/` 코드도 같은 커밋에서 함께 고칩니다.
+- 로그에 토큰이나 글 내용을 남기지 않습니다(메타데이터만).
+
+## 실행 명령
+
+실제로 동작을 확인한 명령만 적습니다.
+
+```bash
+# server/ 에서: DynamoDB Local (포트 8001, 데이터는 server/.dynamodb-data/에 남음)
+docker compose up -d
+
+# server/backend/ 에서
+uv sync
+uv run python -m scripts.create_table          # 테이블 생성 (이미 있으면 그대로)
+uv run uvicorn app.main:app --port 8010         # API: http://localhost:8010/api/v1
+uv run pytest                                   # DynamoDB Local이 켜져 있어야 함 (테스트용 테이블을 따로 만들고 지움)
+uv run ruff check . && uv run ruff format --check .
+uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
+uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json
+uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
+uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
+uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
+curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
+```
+
+- **인증:** `/health` 외 모든 요청에 `Authorization: Bearer <token>`. `APP_ENV=local`(기본)이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 전용 개발 토큰을 씁니다: `dev-member1`~`dev-member4`, `dev-lead` → `member1`~`member4`, `lead`. 다른 맵은 `TOKENS_LOCAL_JSON='{"<토큰 sha256 hex>": "member1"}'`.
+- **buttons.yaml:** 세션 생성 시 `BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`을 읽어 검증하고 META에 복사합니다. 기본 `BUTTONS_LOCAL_DIR`는 저장소의 `editor/variants`.
+- **로컬 S3 대신:** 스냅샷 파일은 `DATA_LOCAL_DIR`(기본 `server/.local-blobs/`, git 제외) 아래 `snapshots/<member>/<sid>/<seq>-<sha12>.json`.
+- **CORS:** 기본 `http://localhost:3000`만 허용. 다른 포트를 더하려면 `CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]'`(JSON 목록)으로 API를 켭니다.
+- AI 요청 한도: `AI_RATE_PER_MIN`(기본 10), `AI_RATE_PER_DAY`(기본 200). `BEDROCK_MODEL_ID`가 있으면 로컬에서는 `502 llm_error`(실제 Bedrock 호출 없음).
+- 64 KB 넘는 이벤트 payload는 `events/<member>/<sid>/<seq>-<sha12>.json`에 저장(이벤트 항목에는 참조만). 트랜잭션 작업 100개 또는 3.5 MB를 넘는 배치는 seq 순으로 나눠 커밋.
+
+- 로컬 API 포트는 **8010**입니다(8000은 이 컴퓨터의 다른 프로젝트가 사용 중).
+- 로컬 데이터를 모두 지우려면 `docker compose down` 후 `server/.dynamodb-data/`를 지웁니다.

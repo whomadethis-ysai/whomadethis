@@ -1,0 +1,144 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api, onUnauthorized } from "./api";
+import {
+  VARIANT,
+  cleanupOldQueues,
+  getCurrentSessionId,
+  logout,
+  restoreLogin,
+  setCurrentSessionId,
+} from "./session";
+import type { SessionState } from "./types";
+
+/**
+ * The research flow (SPEC 6), shared by every variant so the order can't be changed by a screen:
+ * login → topic → write → pre (self-assessment) → results → post (re-assessment) → done.
+ * Which screen is shown is decided by the server's session state, so a refresh lands on the same
+ * screen (?sid= in the URL, or this variant's stored current session).
+ */
+export type Screen =
+  | { name: "booting" }
+  | { name: "login" }
+  | { name: "topic" }
+  | { name: "write" | "pre" | "results" | "post" | "done"; sid: string };
+
+export type FlowView = "write" | "pre" | "results" | "post" | "done";
+
+function viewFor(status: SessionState["status"]): FlowView {
+  switch (status) {
+    case "writing":
+      return "write";
+    case "submitted":
+      return "pre";
+    case "pre_done":
+    case "revealed":
+      return "results"; // POST opens only from the results screen
+    case "post_done":
+      return "done";
+  }
+}
+
+function sidFromUrl(): string | null {
+  return new URLSearchParams(window.location.search).get("sid");
+}
+
+function setSidInUrl(sid: string | null) {
+  const url = new URL(window.location.href);
+  if (sid) url.searchParams.set("sid", sid);
+  else url.searchParams.delete("sid");
+  window.history.replaceState(null, "", url);
+}
+
+/**
+ * Use in the variant's page (every variant must; `pnpm check` checks it):
+ *
+ *   const flow = useResearchFlow();
+ *   switch (flow.screen.name) { case "login": ...; case "write": ... }
+ *
+ * Screen changes go only through the returned functions, which keep the SPEC 6 order
+ * (no jumping to results before the self-assessment).
+ */
+export function useResearchFlow() {
+  const [memberId, setMemberId] = useState<string | null | undefined>(undefined);
+  const [sid, setSid] = useState<string | null>(null);
+  const [view, setView] = useState<FlowView | null>(null);
+
+  useEffect(() => {
+    restoreLogin().then((m) => {
+      setMemberId(m);
+      const s = sidFromUrl() ?? getCurrentSessionId();
+      setSid(s);
+      cleanupOldQueues(s);
+    });
+    return onUnauthorized(() => setMemberId(null));
+  }, []);
+
+  const reset = useCallback(() => {
+    setCurrentSessionId(null);
+    setSidInUrl(null);
+    setSid(null);
+    setView(null);
+  }, []);
+
+  const refresh = useCallback(
+    async (id: string) => {
+      try {
+        const s = await api.getSession(id);
+        // Another variant's session is never opened here; fall back to this variant's own one.
+        if (s.variant !== VARIANT) {
+          setSidInUrl(null);
+          const own = getCurrentSessionId();
+          setSid(own && own !== id ? own : null);
+          setView(null);
+          return;
+        }
+        setView(viewFor(s.status));
+        setSidInUrl(id);
+        if (s.status === "post_done") setCurrentSessionId(null);
+      } catch {
+        reset();
+      }
+    },
+    [reset],
+  );
+
+  useEffect(() => {
+    if (memberId && sid) void refresh(sid);
+  }, [memberId, sid, refresh]);
+
+  let screen: Screen;
+  if (memberId === undefined) screen = { name: "booting" };
+  else if (memberId === null) screen = { name: "login" };
+  else if (!sid) screen = { name: "topic" };
+  else if (!view) screen = { name: "booting" };
+  else screen = { name: view, sid };
+
+  return {
+    screen,
+    memberId: memberId ?? null,
+    signedIn: setMemberId,
+    signOut: () => {
+      logout();
+      setMemberId(null);
+    },
+    started: (id: string) => {
+      setSid(id);
+      setView("write");
+      setSidInUrl(id);
+    },
+    /** Writing submitted → self-assessment (PRE). */
+    submitted: () => setView("pre"),
+    /** PRE saved → results. */
+    preDone: () => setView("results"),
+    /** "재평가하기" on the results screen → re-assessment (POST). POST opens only from results. */
+    reassess: () => setView("post"),
+    /** POST saved → ask the server (lands on "done"). */
+    postDone: () => (sid ? refresh(sid) : undefined),
+    /** The writer found the session already closed: go where the server state says. */
+    closedTo: (s: SessionState) => setView(viewFor(s.status)),
+    /** "새 글 쓰기": forget the current session and go to the topic screen. */
+    newWriting: reset,
+  };
+}

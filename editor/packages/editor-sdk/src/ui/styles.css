@@ -1,0 +1,451 @@
+/*
+ * CoWrite shared UI (SDK). Design tokens + the components every variant shares.
+ * Variants may override the tokens in their own :root, but keep the meaning:
+ *   --cw-action  main actions, focus ring          (role A)
+ *   --cw-ai      AI tools, waiting, suggestion review (role B) — never on body text while writing
+ *   --cw-alert   offline, record problems, characters to remove (role C)
+ * Contrast (WCAG 2.2 AA) was checked for these values; re-check when you change them.
+ * Some tokens are used two ways, so check both pairs when changing them (e.g. for a dark theme):
+ *   --cw-action, --cw-action-strong: fill under --cw-on-action text, and link/focus colour on --cw-bg
+ *   --cw-ai, --cw-ai-strong: fill under --cw-on-ai text, and text colour on --cw-ai-tint
+ */
+:root {
+  /* neutrals: Astryx neutral theme (the default template is built with Astryx) */
+  --cw-bg: #ffffff;
+  --cw-rail: #f1f1f1; /* side areas, page wash */
+  --cw-subtle: #f1f1f1;
+  --cw-ink: #1b1b1b; /* 17.2:1 on white */
+  --cw-ink-2: #474747; /* 9.3:1 */
+  --cw-ink-3: #666666; /* 5.7:1 on white, 5.1:1 on rail — smallest text colour allowed */
+  --cw-line: #e6e6e6; /* dividers only */
+  --cw-line-ui: #8c8c8c; /* input borders: 3.4:1 (UI component) */
+
+  /* role colours: action = Astryx accent (near-black), AI = Astryx info blue, alert = Astryx error red */
+  --cw-action: #1b1b1b; /* white text on it 17.2:1 */
+  --cw-action-strong: #000000;
+  --cw-action-tint: #ebebeb;
+  --cw-on-action: #fff; /* text on --cw-action / --cw-action-strong fills */
+  --cw-ai: #0067ce; /* 5.5:1; white text on it 5.5:1 */
+  --cw-ai-strong: #00529f; /* text on --cw-ai-tint: 6.8:1; white text on it 7.8:1 */
+  --cw-ai-tint: #e8f1fc;
+  --cw-on-ai: #fff; /* text on --cw-ai / --cw-ai-strong fills */
+  --cw-alert: #c0262c; /* 5.9:1 on white */
+  --cw-alert-strong: #a01f24; /* text on tints: 6.8:1 */
+  --cw-alert-tint: #fdeceb;
+  --cw-ok: #2f7d33; /* 5.1:1 */
+
+  /* type (Pretendard, self-hosted) */
+  --cw-font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cw-text-xs: 0.8125rem; /* 13 */
+  --cw-text-sm: 0.875rem; /* 14 */
+  --cw-text-md: 0.9375rem; /* 15: UI */
+  --cw-text-body: 1.125rem; /* 18: writing */
+  --cw-text-lg: 1.375rem; /* 22 */
+  --cw-text-xl: 1.75rem; /* 28 */
+  --cw-leading-body: 1.85;
+  --cw-leading-ui: 1.5;
+
+  /* space (4-pt) */
+  --cw-1: 4px;
+  --cw-2: 8px;
+  --cw-3: 12px;
+  --cw-4: 16px;
+  --cw-5: 20px;
+  --cw-6: 24px;
+  --cw-8: 32px;
+  --cw-10: 40px;
+  --cw-12: 48px;
+  --cw-16: 64px;
+
+  --cw-radius: 10px;
+  --cw-radius-sm: 6px;
+  --cw-shadow-sm: 0 1px 2px rgb(0 0 0 / 6%);
+  --cw-shadow-md: 0 0 0 1px rgb(0 0 0 / 8%), 0 4px 12px rgb(0 0 0 / 8%), 0 16px 32px -16px rgb(0 0 0 / 20%);
+  --cw-focus: 0 0 0 2px var(--cw-bg), 0 0 0 4px var(--cw-action);
+  --cw-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.cw-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- buttons ---------- */
+.cw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cw-2);
+  min-height: 36px;
+  padding: 0 var(--cw-4);
+  border: 1px solid var(--cw-line);
+  border-radius: var(--cw-radius);
+  background: var(--cw-bg);
+  box-shadow: var(--cw-shadow-sm);
+  color: var(--cw-ink);
+  font: 500 var(--cw-text-sm) / 1 var(--cw-font);
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--cw-ease),
+    border-color 120ms var(--cw-ease);
+}
+
+.cw-btn:hover:not(:disabled) {
+  background: var(--cw-subtle);
+  border-color: var(--cw-line-ui);
+}
+
+.cw-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--cw-focus);
+}
+
+.cw-btn:disabled {
+  cursor: not-allowed;
+  color: var(--cw-ink-3);
+  border-color: var(--cw-line);
+  background: var(--cw-subtle);
+  box-shadow: none;
+}
+
+.cw-btn-primary {
+  background: var(--cw-action);
+  border-color: var(--cw-action);
+  color: var(--cw-on-action);
+}
+
+.cw-btn-primary:hover:not(:disabled) {
+  background: var(--cw-action-strong);
+  border-color: var(--cw-action-strong);
+}
+
+.cw-btn-ai {
+  background: var(--cw-ai);
+  border-color: var(--cw-ai);
+  color: var(--cw-on-ai);
+}
+
+.cw-btn-ai:hover:not(:disabled) {
+  background: var(--cw-ai-strong);
+  border-color: var(--cw-ai-strong);
+}
+
+.cw-btn kbd {
+  font: inherit;
+  font-size: var(--cw-text-xs);
+  opacity: 0.8;
+}
+
+/* ---------- save status ---------- */
+.cw-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cw-2);
+  font-size: var(--cw-text-sm);
+  color: var(--cw-ink-2);
+  white-space: nowrap;
+}
+
+.cw-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cw-ok);
+}
+
+.cw-sync[data-state="pending"] .cw-sync-dot {
+  background: var(--cw-ink-3);
+}
+
+.cw-sync[data-state="offline"],
+.cw-sync[data-state="conflict"] {
+  color: var(--cw-alert-strong);
+}
+
+.cw-sync[data-state="offline"] .cw-sync-dot,
+.cw-sync[data-state="conflict"] .cw-sync-dot {
+  background: var(--cw-alert);
+}
+
+.cw-sync[data-state="readonly"] .cw-sync-dot {
+  background: var(--cw-action);
+}
+
+/* ---------- inline suggestion review (in the writing body, only while reviewing) ---------- */
+.cw-diff-del {
+  color: var(--cw-alert-strong);
+  text-decoration: line-through 2px var(--cw-alert);
+  background: var(--cw-alert-tint);
+}
+
+.cw-diff-ins {
+  color: var(--cw-ai-strong);
+  text-decoration: underline 2px var(--cw-ai);
+  text-underline-offset: 4px;
+  background: var(--cw-ai-tint);
+  white-space: pre-wrap;
+}
+
+.cw-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cw-2);
+  margin: var(--cw-4) 0 var(--cw-3);
+  padding: var(--cw-2) var(--cw-2) var(--cw-2) var(--cw-4);
+  border: 1px solid var(--cw-line);
+  border-radius: calc(var(--cw-radius) + 4px);
+  background: var(--cw-bg);
+  box-shadow: var(--cw-shadow-md);
+  font: var(--cw-text-sm) / var(--cw-leading-ui) var(--cw-font);
+  color: var(--cw-ink);
+  white-space: normal;
+}
+
+.cw-review,
+.cw-review * {
+  user-select: none;
+}
+
+.cw-review-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cw-2);
+  margin-right: auto;
+  font-weight: 600;
+  color: var(--cw-ai-strong);
+}
+
+.cw-review-label::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cw-ai);
+  box-shadow: 0 0 0 3px var(--cw-ai-tint);
+}
+
+.cw-review .cw-btn {
+  min-height: 32px;
+}
+
+/* ---------- origin display (results screen only) ---------- */
+.cw-prov-text {
+  font-size: var(--cw-text-body);
+  line-height: 2.1;
+  margin: 0;
+}
+
+.cw-word {
+  padding: 1px 2px;
+  border-radius: 2px;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+/* Colour AND underline style (solid / wavy / dotted) — never colour alone. */
+.cw-word-human {
+  text-decoration-style: solid;
+  text-decoration-color: var(--cw-action);
+}
+
+.cw-word-ai {
+  background: var(--cw-ai-tint);
+  text-decoration-style: wavy;
+  text-decoration-color: var(--cw-ai);
+}
+
+.cw-word-ai_edited {
+  background: var(--cw-ai-tint);
+  text-decoration-style: dotted;
+  text-decoration-thickness: 3px;
+  text-decoration-color: var(--cw-ai-strong);
+}
+
+.cw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cw-2) var(--cw-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--cw-text-sm);
+  color: var(--cw-ink-2);
+}
+
+.cw-legend li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--cw-2);
+}
+
+.cw-legend .cw-word {
+  color: var(--cw-ink);
+}
+
+.cw-legend-pattern {
+  font-size: var(--cw-text-xs);
+  color: var(--cw-ink-3);
+}
+
+.cw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cw-1);
+  padding: 3px var(--cw-3);
+  border: 1px solid var(--cw-line);
+  border-radius: 999px;
+  background: var(--cw-bg);
+  font-size: var(--cw-text-sm);
+  font-weight: 600;
+  color: var(--cw-ink-2);
+  white-space: nowrap;
+}
+
+.cw-badge[data-state="verified"] {
+  color: var(--cw-ok);
+}
+
+.cw-badge[data-state="failed"] {
+  color: var(--cw-alert-strong);
+}
+
+/* ---------- self-rating ---------- */
+.cw-label {
+  display: block;
+  margin-bottom: var(--cw-2);
+  font-weight: 600;
+  color: var(--cw-ink);
+}
+
+.cw-input {
+  font: var(--cw-text-md) / var(--cw-leading-ui) var(--cw-font);
+  color: var(--cw-ink);
+  min-height: 40px;
+  padding: var(--cw-2) var(--cw-3);
+  border: 1px solid var(--cw-line-ui);
+  border-radius: var(--cw-radius);
+  background: var(--cw-bg);
+  box-shadow: var(--cw-shadow-sm);
+  transition: border-color 120ms var(--cw-ease), box-shadow 120ms var(--cw-ease);
+}
+
+.cw-input::placeholder {
+  color: var(--cw-ink-3);
+}
+
+.cw-input:focus-visible {
+  outline: none;
+  border-color: var(--cw-action);
+  box-shadow: var(--cw-focus);
+}
+
+.cw-pct-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cw-5);
+}
+
+.cw-pct-track {
+  flex: 1;
+}
+
+/* Custom track so an unset value shows NO fill (no hint of a starting point). */
+.cw-pct input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --cw-fill: var(--cw-action);
+}
+
+.cw-pct input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-line) var(--cw-pct, 0%));
+}
+
+.cw-pct input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-line) var(--cw-pct, 0%));
+}
+
+.cw-pct input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: 2px solid var(--cw-action);
+  border-radius: 50%;
+  background: var(--cw-bg);
+}
+
+.cw-pct input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--cw-action);
+  border-radius: 50%;
+  background: var(--cw-bg);
+}
+
+.cw-pct input[type="range"]:focus-visible {
+  outline: none;
+  box-shadow: var(--cw-focus);
+  border-radius: var(--cw-radius);
+}
+
+/* No value yet: plain track, no handle. */
+.cw-pct[data-unset] input[type="range"] {
+  --cw-pct: 0%;
+}
+
+.cw-pct[data-unset] input[type="range"]::-webkit-slider-thumb {
+  opacity: 0;
+}
+
+.cw-pct[data-unset] input[type="range"]::-moz-range-thumb {
+  opacity: 0;
+}
+
+.cw-pct-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--cw-text-xs);
+  color: var(--cw-ink-3);
+}
+
+.cw-pct-number {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cw-1);
+  color: var(--cw-ink-2);
+}
+
+.cw-pct-number .cw-input {
+  width: 5.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-pct-status {
+  margin: var(--cw-2) 0 0;
+  font-size: var(--cw-text-sm);
+  color: var(--cw-ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-btn {
+    transition: none;
+  }
+}

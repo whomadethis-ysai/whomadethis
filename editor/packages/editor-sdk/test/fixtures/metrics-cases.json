@@ -1,0 +1,776 @@
+[
+  {
+    "name": "mixed",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "가나",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "다라",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "a",
+                    "stage": "revision",
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " 마바 ",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "사아자",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "b",
+                    "stage": "idea",
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "차",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "카타",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "c",
+                    "stage": "sentence",
+                    "edited": true,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " 😀파하",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "human_input",
+        "payload": {
+          "chars": {
+            "inserted": 10,
+            "deleted": 3
+          }
+        }
+      },
+      {
+        "type": "undo",
+        "payload": {
+          "chars": {
+            "inserted": 1,
+            "deleted": 2
+          }
+        }
+      },
+      {
+        "type": "redo",
+        "payload": {
+          "chars": {
+            "inserted": 2,
+            "deleted": 0
+          }
+        }
+      },
+      {
+        "type": "paste_internal",
+        "payload": {
+          "chars": {
+            "inserted": 4,
+            "deleted": 1
+          }
+        }
+      },
+      {
+        "type": "outline_copy",
+        "payload": {
+          "chars": {
+            "inserted": 5,
+            "deleted": 0
+          }
+        }
+      },
+      {
+        "type": "blur",
+        "payload": {}
+      }
+    ],
+    "req_statuses": [
+      "accepted",
+      "rejected",
+      "rejected",
+      "stale",
+      "failed",
+      "client_error",
+      "panel",
+      "pending",
+      "abandoned"
+    ],
+    "expected": {
+      "formula_version": "temp-2",
+      "label": "텍스트 출처 비율(임시 지표)",
+      "verification": "unverified",
+      "text_source": {
+        "human_pct": 70.0,
+        "words_total": 5,
+        "words": [
+          {
+            "text": "가나다라",
+            "origin": "human"
+          },
+          {
+            "text": "마바",
+            "origin": "human"
+          },
+          {
+            "text": "사아자차",
+            "origin": "ai",
+            "stage": "idea"
+          },
+          {
+            "text": "카타",
+            "origin": "ai_edited",
+            "stage": "sentence"
+          },
+          {
+            "text": "😀파하",
+            "origin": "human"
+          }
+        ]
+      },
+      "residual": {
+        "human_chars": 8,
+        "ai_chars": 7
+      },
+      "direct_edit": {
+        "inserted_chars": 10,
+        "deleted_chars": 3
+      },
+      "history": {
+        "undo_chars": 3,
+        "redo_chars": 2
+      },
+      "paste": {
+        "internal_chars": 4
+      },
+      "post_ai_edit": {
+        "ai_chars_edited": 2,
+        "human_chars_after_ai": 1
+      },
+      "self_label": {
+        "ai_influenced_chars": 0
+      },
+      "ai_suggestions": {
+        "requested": 9,
+        "accepted": 1,
+        "rejected": 2,
+        "dismissed": 0,
+        "empty": 0,
+        "stale": 1,
+        "failed": 2,
+        "abandoned": 2,
+        "panel": 1,
+        "accept_rate": 0.333
+      },
+      "by_stage": {
+        "ai_chars": {
+          "idea": 3,
+          "structure": 0,
+          "sentence": 2,
+          "revision": 2
+        },
+        "panel_responses": 1,
+        "outline_copies": 1
+      }
+    }
+  },
+  {
+    "name": "empty",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "events": [],
+    "req_statuses": [],
+    "expected": {
+      "formula_version": "temp-2",
+      "label": "텍스트 출처 비율(임시 지표)",
+      "verification": "unverified",
+      "text_source": {
+        "human_pct": null,
+        "words_total": 0,
+        "words": []
+      },
+      "residual": {
+        "human_chars": 0,
+        "ai_chars": 0
+      },
+      "direct_edit": {
+        "inserted_chars": 0,
+        "deleted_chars": 0
+      },
+      "history": {
+        "undo_chars": 0,
+        "redo_chars": 0
+      },
+      "paste": {
+        "internal_chars": 0
+      },
+      "post_ai_edit": {
+        "ai_chars_edited": 0,
+        "human_chars_after_ai": 0
+      },
+      "self_label": {
+        "ai_influenced_chars": 0
+      },
+      "ai_suggestions": {
+        "requested": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "dismissed": 0,
+        "empty": 0,
+        "stale": 0,
+        "failed": 0,
+        "abandoned": 0,
+        "panel": 0,
+        "accept_rate": null
+      },
+      "by_stage": {
+        "ai_chars": {
+          "idea": 0,
+          "structure": 0,
+          "sentence": 0,
+          "revision": 0
+        },
+        "panel_responses": 0,
+        "outline_copies": 0
+      }
+    }
+  },
+  {
+    "name": "continue suggestions",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "가나",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "다라",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "a",
+                    "stage": "revision",
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " 마바 ",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "사아자",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "b",
+                    "stage": "idea",
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "차",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "카타",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "c",
+                    "stage": "sentence",
+                    "edited": true,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " 😀파하",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "human_input",
+        "payload": {
+          "chars": {
+            "inserted": 10,
+            "deleted": 3
+          }
+        }
+      },
+      {
+        "type": "undo",
+        "payload": {
+          "chars": {
+            "inserted": 1,
+            "deleted": 2
+          }
+        }
+      },
+      {
+        "type": "redo",
+        "payload": {
+          "chars": {
+            "inserted": 2,
+            "deleted": 0
+          }
+        }
+      },
+      {
+        "type": "paste_internal",
+        "payload": {
+          "chars": {
+            "inserted": 4,
+            "deleted": 1
+          }
+        }
+      },
+      {
+        "type": "outline_copy",
+        "payload": {
+          "chars": {
+            "inserted": 5,
+            "deleted": 0
+          }
+        }
+      },
+      {
+        "type": "blur",
+        "payload": {}
+      }
+    ],
+    "req_statuses": [
+      "accepted",
+      "dismissed",
+      "dismissed",
+      "empty",
+      "accepted",
+      "rejected"
+    ],
+    "expected": {
+      "formula_version": "temp-2",
+      "label": "텍스트 출처 비율(임시 지표)",
+      "verification": "unverified",
+      "text_source": {
+        "human_pct": 70.0,
+        "words_total": 5,
+        "words": [
+          {
+            "text": "가나다라",
+            "origin": "human"
+          },
+          {
+            "text": "마바",
+            "origin": "human"
+          },
+          {
+            "text": "사아자차",
+            "origin": "ai",
+            "stage": "idea"
+          },
+          {
+            "text": "카타",
+            "origin": "ai_edited",
+            "stage": "sentence"
+          },
+          {
+            "text": "😀파하",
+            "origin": "human"
+          }
+        ]
+      },
+      "residual": {
+        "human_chars": 8,
+        "ai_chars": 7
+      },
+      "direct_edit": {
+        "inserted_chars": 10,
+        "deleted_chars": 3
+      },
+      "history": {
+        "undo_chars": 3,
+        "redo_chars": 2
+      },
+      "paste": {
+        "internal_chars": 4
+      },
+      "post_ai_edit": {
+        "ai_chars_edited": 2,
+        "human_chars_after_ai": 1
+      },
+      "self_label": {
+        "ai_influenced_chars": 0
+      },
+      "ai_suggestions": {
+        "requested": 6,
+        "accepted": 2,
+        "rejected": 1,
+        "dismissed": 2,
+        "empty": 1,
+        "stale": 0,
+        "failed": 0,
+        "abandoned": 0,
+        "panel": 0,
+        "accept_rate": 0.4
+      },
+      "by_stage": {
+        "ai_chars": {
+          "idea": 3,
+          "structure": 0,
+          "sentence": 2,
+          "revision": 2
+        },
+        "panel_responses": 0,
+        "outline_copies": 1
+      }
+    }
+  },
+  {
+    "name": "influence label (HaLLMark)",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "내가 쓴 ",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "영향받은 글",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "human",
+                    "suggestion_id": null,
+                    "stage": null,
+                    "edited": false,
+                    "after_ai": false
+                  }
+                },
+                {
+                  "type": "influence",
+                  "attrs": {
+                    "suggestion_id": "s1"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " AI 문장",
+              "marks": [
+                {
+                  "type": "prov",
+                  "attrs": {
+                    "origin": "ai",
+                    "suggestion_id": "s1",
+                    "stage": "sentence",
+                    "edited": false,
+                    "after_ai": false
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "label_mark",
+        "payload": {
+          "action": "add",
+          "label": "ai_influenced",
+          "suggestion_id": "s1",
+          "steps": [],
+          "chars": {
+            "inserted": 0,
+            "deleted": 0
+          }
+        }
+      }
+    ],
+    "req_statuses": [
+      "panel"
+    ],
+    "expected": {
+      "formula_version": "temp-2",
+      "label": "텍스트 출처 비율(임시 지표)",
+      "verification": "unverified",
+      "text_source": {
+        "human_pct": 66.7,
+        "words_total": 6,
+        "words": [
+          {
+            "text": "내가",
+            "origin": "human"
+          },
+          {
+            "text": "쓴",
+            "origin": "human"
+          },
+          {
+            "text": "영향받은",
+            "origin": "human"
+          },
+          {
+            "text": "글",
+            "origin": "human"
+          },
+          {
+            "text": "AI",
+            "origin": "ai",
+            "stage": "sentence"
+          },
+          {
+            "text": "문장",
+            "origin": "ai",
+            "stage": "sentence"
+          }
+        ]
+      },
+      "residual": {
+        "human_chars": 8,
+        "ai_chars": 4
+      },
+      "direct_edit": {
+        "inserted_chars": 0,
+        "deleted_chars": 0
+      },
+      "history": {
+        "undo_chars": 0,
+        "redo_chars": 0
+      },
+      "paste": {
+        "internal_chars": 0
+      },
+      "post_ai_edit": {
+        "ai_chars_edited": 0,
+        "human_chars_after_ai": 0
+      },
+      "self_label": {
+        "ai_influenced_chars": 5
+      },
+      "ai_suggestions": {
+        "requested": 1,
+        "accepted": 0,
+        "rejected": 0,
+        "dismissed": 0,
+        "empty": 0,
+        "stale": 0,
+        "failed": 0,
+        "abandoned": 0,
+        "panel": 1,
+        "accept_rate": null
+      },
+      "by_stage": {
+        "ai_chars": {
+          "idea": 0,
+          "structure": 0,
+          "sentence": 4,
+          "revision": 0
+        },
+        "panel_responses": 1,
+        "outline_copies": 0
+      }
+    }
+  }
+]

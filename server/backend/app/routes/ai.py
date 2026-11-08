@@ -1,0 +1,554 @@
+"""AI suggestion requests (SPEC 5.7). Mock model only locally (SPEC 5.9).
+
+The same request_id always returns the stored result, so retries never create a second
+suggestion. At most one suggestion per session is in progress (AIACTIVE item).
+"""
+
+import json
+import uuid
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app import blobs
+from app.buttons import find_button, parse_buttons, render_prompt
+from app.config import BACKEND_VERSION, get_settings
+from app.continuation import build_candidates, candidates_sha256
+from app.deps import current_member, load_session_meta, require_lease, require_writing
+from app.errors import ApiError
+from app.hashing import str_sha256
+from app.mock_ai import mock_continuations, mock_panel, mock_suggestion
+from app.store import (
+    ai_req_sk,
+    ai_res_sk,
+    aiactive_sk,
+    cancel_codes,
+    get_client,
+    get_item,
+    is_cancelled,
+    iso,
+    key,
+    meta_sk,
+    n,
+    now_dt,
+    now_iso,
+    opt_s,
+    query_prefix,
+    s,
+    table,
+)
+
+router = APIRouter()
+
+MAX_UNSENT_EVENTS = 90
+MODEL_ID = "mock"
+EXPIRED_COND = "#st = :p AND attempt = :a AND processing_until = :u"
+TERMINAL = {
+    "accepted",
+    "rejected",
+    "dismissed",
+    "empty",
+    "stale",
+    "client_error",
+    "abandoned",
+    "panel",
+    "failed",
+}
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    from_: int = Field(alias="from", ge=0)
+    to: int = Field(ge=0)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class AiRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str
+    client_id: str
+    button_id: str
+    base_seq: int = Field(ge=0)
+    # Required for buttons with input "selection".
+    selection: Selection | None = None
+    selection_sha256: str | None = None
+    document: str | None = Field(default=None, max_length=8000)
+
+    @field_validator("request_id", "client_id")
+    @classmethod
+    def check_uuid(cls, v: str) -> str:
+        uuid.UUID(v)
+        return v
+
+
+def _stored_result(req: dict) -> dict:
+    """Answer for a request that already has a REQ item (SPEC 5.7 step 2)."""
+    if "response" in req:
+        return json.loads(req["response"]["S"])
+    status = req["status"]["S"]
+    if status == "processing":
+        raise ApiError(409, "ai_in_progress", "this request is still being processed")
+    if status == "abandoned":
+        raise ApiError(409, "session_closed", "session was submitted before the result")
+    raise ApiError(502, "llm_error", "the AI request failed", {"status": status})
+
+
+def close_expired(
+    member_id: str, sid: str, req_id: str, seen_attempt: int, seen_until: str, final: str
+) -> bool:
+    """Expired processing -> failed(abandoned_processing) or abandoned, and release AIACTIVE.
+
+    Conditioned on the attempt and processing_until that were read, so a concurrent takeover
+    or reconcile run wins cleanly. Returns False if the REQ changed meanwhile.
+    """
+    update = "SET #st = :f, completed_at = :now"
+    values = {
+        ":f": s(final),
+        ":p": s("processing"),
+        ":a": n(seen_attempt),
+        ":u": s(seen_until),
+        ":now": s(now_iso()),
+    }
+    if final == "failed":
+        update += ", error_code = :e"
+        values[":e"] = s("abandoned_processing")
+    try:
+        get_client().transact_write_items(
+            TransactItems=[
+                {
+                    "Update": {
+                        "TableName": table(),
+                        "Key": key(member_id, ai_req_sk(sid, req_id)),
+                        "UpdateExpression": update,
+                        "ConditionExpression": EXPIRED_COND,
+                        "ExpressionAttributeNames": {"#st": "status"},
+                        "ExpressionAttributeValues": values,
+                    }
+                },
+                _release(member_id, sid, req_id),
+            ]
+        )
+    except Exception as e:
+        if not is_cancelled(e):
+            raise
+        # AIACTIVE may already be gone; still close the REQ alone.
+        try:
+            get_client().update_item(
+                TableName=table(),
+                Key=key(member_id, ai_req_sk(sid, req_id)),
+                UpdateExpression=update,
+                ConditionExpression=EXPIRED_COND,
+                ExpressionAttributeNames={"#st": "status"},
+                ExpressionAttributeValues=values,
+            )
+        except get_client().exceptions.ConditionalCheckFailedException:
+            return False
+    return True
+
+
+def _take_over(member_id: str, sid: str, req_id: str, seen_until: str) -> int | None:
+    """Expired attempt 1 -> attempt 2 (SPEC 5.7 step 2). Returns the new attempt or None."""
+    started = now_dt()
+    until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
+    try:
+        get_client().update_item(
+            TableName=table(),
+            Key=key(member_id, ai_req_sk(sid, req_id)),
+            UpdateExpression="SET attempt = :two, started_at = :st, processing_until = :nu",
+            ConditionExpression="#st = :p AND attempt = :one AND processing_until = :u "
+            "AND processing_until <= :now",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":two": n(2),
+                ":one": n(1),
+                ":st": s(iso(started)),
+                ":nu": s(until),
+                ":p": s("processing"),
+                ":u": s(seen_until),
+                ":now": s(iso(started)),
+            },
+        )
+    except get_client().exceptions.ConditionalCheckFailedException:
+        return None
+    return 2
+
+
+def _recover(member_id: str, sid: str, meta: dict, body: AiRequest, req: dict) -> dict:
+    """Same request_id while REQ is processing (SPEC 5.7 step 2)."""
+    until = req["processing_until"]["S"]
+    if until > now_iso():
+        raise ApiError(409, "ai_in_progress", "this request is still being processed")
+    attempt = int(req["attempt"]["N"])
+    if meta["status"]["S"] != "writing":
+        close_expired(member_id, sid, body.request_id, attempt, until, "abandoned")
+    elif attempt == 1:
+        if _take_over(member_id, sid, body.request_id, until) == 2:
+            return _run(member_id, sid, body.request_id, req, body.document or "", 2)
+    else:
+        close_expired(member_id, sid, body.request_id, attempt, until, "failed")
+    return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+
+
+def _release(member_id: str, sid: str, req_id: str) -> dict:
+    return {
+        "Delete": {
+            "TableName": table(),
+            "Key": key(member_id, aiactive_sk(sid)),
+            "ConditionExpression": "suggestion_id = :id",
+            "ExpressionAttributeValues": {":id": s(req_id)},
+        }
+    }
+
+
+def _rate_limit(member_id: str) -> None:
+    """Per-member counters (SPEC 4.10). Raises 429 when a limit is reached."""
+    settings = get_settings()
+    now = now_dt()
+    expires = int((now + timedelta(days=2)).timestamp())
+    next_min = 60 - now.second
+    next_day = int(
+        (
+            (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0) - now
+        ).total_seconds()
+    )
+    for sk, limit, retry in (
+        (f"MIN#{now:%Y%m%d%H%M}", settings.ai_rate_per_min, next_min),
+        (f"DAY#{now:%Y%m%d}", settings.ai_rate_per_day, next_day),
+    ):
+        try:
+            get_client().update_item(
+                TableName=table(),
+                Key={"PK": s(f"RATE#{member_id}"), "SK": s(sk)},
+                UpdateExpression="ADD #c :one SET expires_at = :exp",
+                ConditionExpression="attribute_not_exists(#c) OR #c < :limit",
+                ExpressionAttributeNames={"#c": "count"},
+                ExpressionAttributeValues={":one": n(1), ":limit": n(limit), ":exp": n(expires)},
+            )
+        except get_client().exceptions.ConditionalCheckFailedException as e:
+            raise ApiError(
+                429, "rate_limited", "too many AI requests", {"retry_after_sec": max(retry, 1)}
+            ) from e
+
+
+@router.post("/sessions/{sid}/ai")
+def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_member)):
+    meta = load_session_meta(member_id, sid)
+
+    # A retry of the same request returns the stored result without new work.
+    existing = get_item(member_id, ai_req_sk(sid, body.request_id))
+    if existing is not None:
+        if existing["status"]["S"] == "processing":
+            return _recover(member_id, sid, meta, body, existing)
+        return _stored_result(existing)
+
+    # New request: validate before recording anything.
+    require_writing(meta)
+    require_lease(meta, body.client_id, now_iso())
+    buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
+    button = find_button(buttons, body.button_id)
+    if button is None:
+        raise ApiError(400, "invalid_request", f"unknown button: {body.button_id}")
+    topic = meta["topic"]["S"]
+    document = body.document or ""
+    selection_text = ""
+    if button["input"] == "selection":
+        if body.selection is None:
+            raise ApiError(400, "invalid_request", "this button needs a text selection")
+        if body.selection.to <= body.selection.from_:
+            raise ApiError(
+                400, "invalid_request", "selection.to must be greater than selection.from"
+            )
+        selection_text = body.selection.text
+        if body.selection_sha256 is not None and body.selection_sha256 != str_sha256(
+            selection_text
+        ):
+            raise ApiError(400, "invalid_request", "selection_sha256 does not match selection")
+    elif button["input"] == "document" and not document and button["output"] != "continue":
+        raise ApiError(400, "invalid_request", "this button needs the document text")
+    last = int(meta["last_seq"]["N"])
+    if not last <= body.base_seq <= last + MAX_UNSENT_EVENTS:
+        raise ApiError(
+            400,
+            "invalid_request",
+            "base_seq is out of range",
+            {"last_seq": last, "base_seq": body.base_seq},
+        )
+    if get_settings().bedrock_model_id:
+        raise ApiError(502, "llm_error", "Bedrock is not configured locally")
+
+    _rate_limit(member_id)
+
+    rendered = render_prompt(button["prompt"], selection_text, topic, document)
+    started = now_dt()
+    until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
+    selection = (
+        {"from": body.selection.from_, "to": body.selection.to, "text": selection_text}
+        if body.selection and button["input"] == "selection"
+        else None
+    )
+    req_item = {
+        **key(member_id, ai_req_sk(sid, body.request_id)),
+        "status": s("processing"),
+        "attempt": n(1),
+        "started_at": s(iso(started)),
+        "processing_until": s(until),
+        "button_id": s(button["id"]),
+        "stage": s(button["stage"]),
+        "output": s(button["output"]),
+        "base_seq": n(body.base_seq),
+        "selection": s(json.dumps(selection, ensure_ascii=False)),
+        **blobs.text_attr(member_id, sid, body.request_id, "req", "rendered_prompt", rendered),
+        "topic": s(topic),
+        "model_id": s(MODEL_ID),
+        "backend_version": s(BACKEND_VERSION),
+        "buttons_sha256": s(meta["buttons_sha256"]["S"]),
+        "client_id": s(body.client_id),
+    }
+    if body.selection_sha256:
+        req_item["selection_sha256"] = s(body.selection_sha256)
+    if button["output"] == "continue":
+        req_item["candidates"] = n(button.get("candidates", 1))
+
+    # Claim the session's single active slot together with the REQ item.
+    for attempt in range(3):
+        try:
+            get_client().transact_write_items(
+                TransactItems=[
+                    {
+                        "Put": {
+                            "TableName": table(),
+                            "Item": {
+                                **key(member_id, aiactive_sk(sid)),
+                                "suggestion_id": s(body.request_id),
+                            },
+                            "ConditionExpression": "attribute_not_exists(SK)",
+                        }
+                    },
+                    {
+                        "Put": {
+                            "TableName": table(),
+                            "Item": req_item,
+                            "ConditionExpression": "attribute_not_exists(SK)",
+                        }
+                    },
+                ]
+            )
+            break
+        except Exception as e:
+            if not is_cancelled(e):
+                raise
+            codes = cancel_codes(e)
+            if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
+                # Same request_id arrived twice at once.
+                return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+            active = get_item(member_id, aiactive_sk(sid))
+            if active is None or attempt == 2:
+                if attempt == 2:
+                    raise ApiError(503, "retry_later", "concurrent update, retry") from e
+                continue
+            other_id = active["suggestion_id"]["S"]
+            other = get_item(member_id, ai_req_sk(sid, other_id))
+            other_status = other["status"]["S"] if other else "missing"
+            if other_status in TERMINAL or other is None:
+                try:
+                    get_client().transact_write_items(
+                        TransactItems=[_release(member_id, sid, other_id)]
+                    )
+                except Exception as e2:
+                    if not is_cancelled(e2):
+                        raise
+                continue
+            if other_status == "processing" and other["processing_until"]["S"] <= now_iso():
+                close_expired(
+                    member_id,
+                    sid,
+                    other_id,
+                    int(other["attempt"]["N"]),
+                    other["processing_until"]["S"],
+                    "failed",
+                )
+                continue
+            raise ApiError(
+                409,
+                "ai_busy",
+                "another suggestion is in progress",
+                {"active_suggestion_id": other_id},
+            ) from e
+
+    return _run(member_id, sid, body.request_id, req_item, document, 1)
+
+
+def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attempt: int) -> dict:
+    """Call the model for this attempt and record the result (SPEC 5.7 steps 6-7)."""
+    selection = json.loads(req["selection"]["S"])
+    selection_text = selection["text"] if selection else ""
+    stage = req["stage"]["S"]
+    output = req["output"]["S"]
+    if output == "continue":
+        return _run_continue(member_id, sid, req_id, req, document, attempt)
+    mock = mock_panel if output == "panel" else mock_suggestion
+    proposed = mock(stage, selection_text or document, req["topic"]["S"])
+    response = {
+        "suggestion_id": req_id,
+        "button_id": req["button_id"]["S"],
+        "stage": stage,
+        "output": output,
+        # replace: the text to change; panel: the selected context (shown on the card).
+        "original": selection_text,
+        "proposed": proposed,
+        "proposed_sha256": str_sha256(proposed),
+        "base_seq": int(req["base_seq"]["N"]),
+    }
+    return finalize(member_id, sid, req_id, output, response, proposed, attempt)
+
+
+def _run_continue(
+    member_id: str, sid: str, req_id: str, req: dict, before_cursor: str, attempt: int
+) -> dict:
+    """Output "continue": up to N candidates for the text before the cursor (CoAuthor)."""
+    raws = mock_continuations(before_cursor, int(req["candidates"]["N"]))
+    texts = build_candidates(raws, before_cursor)
+    response = {
+        "suggestion_id": req_id,
+        "button_id": req["button_id"]["S"],
+        "stage": req["stage"]["S"],
+        "output": "continue",
+        "original": "",
+        "proposed": texts[0] if texts else "",
+        "candidates": [{"text": t, "sha256": str_sha256(t)} for t in texts],
+        # The whole set; an accept also names the chosen candidate (index + its hash).
+        "proposed_sha256": candidates_sha256(texts),
+        "base_seq": int(req["base_seq"]["N"]),
+    }
+    raw = json.dumps(raws, ensure_ascii=False)
+    return finalize(member_id, sid, req_id, "continue", response, raw, attempt)
+
+
+def finalize(
+    member_id: str, sid: str, req_id: str, output: str, response: dict, raw: str, attempt: int
+) -> dict:
+    now = now_iso()
+    res_put = {
+        "Put": {
+            "TableName": table(),
+            "Item": {
+                **key(member_id, ai_res_sk(sid, req_id, attempt)),
+                **blobs.text_attr(member_id, sid, req_id, f"res-{attempt}", "raw", raw),
+                "model_id": s(MODEL_ID),
+                "latency_ms": n(0),
+                "created_at": s(now),
+            },
+        }
+    }
+    resp_values = {
+        ":now": s(now),
+        ":h": s(response["proposed_sha256"]),
+        ":resp": s(json.dumps(response, ensure_ascii=False)),
+        ":p": s("processing"),
+        ":a": n(attempt),
+    }
+    # Nothing left after filtering: done at once (nothing to show, nothing to resolve).
+    empty = output == "continue" and not response.get("candidates")
+    new_status = "panel" if output == "panel" else "empty" if empty else "pending"
+    items = [
+        {
+            "ConditionCheck": {
+                "TableName": table(),
+                "Key": key(member_id, meta_sk(sid)),
+                "ConditionExpression": "#st = :w",
+                "ExpressionAttributeNames": {"#st": "status"},
+                "ExpressionAttributeValues": {":w": s("writing")},
+            }
+        },
+        {
+            "Update": {
+                "TableName": table(),
+                "Key": key(member_id, ai_req_sk(sid, req_id)),
+                "UpdateExpression": "SET #st = :new, completed_at = :now, proposed_sha256 = :h, "
+                "#resp = :resp",
+                "ConditionExpression": "#st = :p AND attempt = :a "
+                "AND attribute_not_exists(client_gave_up)",
+                "ExpressionAttributeNames": {"#st": "status", "#resp": "response"},
+                "ExpressionAttributeValues": {":new": s(new_status), **resp_values},
+            }
+        },
+        res_put,
+    ]
+    if output == "panel" or empty:
+        items.append(_release(member_id, sid, req_id))
+    try:
+        get_client().transact_write_items(TransactItems=items)
+        return response
+    except Exception as e:
+        if not is_cancelled(e):
+            raise
+        codes = cancel_codes(e)
+    req = get_item(member_id, ai_req_sk(sid, req_id))
+    if req is None or req["status"]["S"] != "processing" or int(req["attempt"]["N"]) != attempt:
+        # Another attempt took over or already finished: keep only this attempt's RES.
+        get_client().put_item(TableName=table(), Item=res_put["Put"]["Item"])
+        if req is None:
+            raise ApiError(502, "llm_error", "the AI request failed")
+        if req["status"]["S"] == "processing":
+            raise ApiError(409, "ai_in_progress", "this request is still being processed")
+        return _stored_result(req)
+    # Session submitted meanwhile -> abandoned; client gave up -> client_error.
+    final = "abandoned" if codes and codes[0] == "ConditionalCheckFailed" else "client_error"
+    try:
+        get_client().transact_write_items(
+            TransactItems=[
+                {
+                    "Update": {
+                        "TableName": table(),
+                        "Key": key(member_id, ai_req_sk(sid, req_id)),
+                        "UpdateExpression": "SET #st = :new, completed_at = :now, "
+                        "proposed_sha256 = :h, #resp = :resp",
+                        "ConditionExpression": "#st = :p AND attempt = :a",
+                        "ExpressionAttributeNames": {"#st": "status", "#resp": "response"},
+                        "ExpressionAttributeValues": {":new": s(final), **resp_values},
+                    }
+                },
+                res_put,
+                _release(member_id, sid, req_id),
+            ]
+        )
+    except Exception as e:
+        if not is_cancelled(e):
+            raise
+        return _stored_result(get_item(member_id, ai_req_sk(sid, req_id)))
+    if final == "abandoned":
+        raise ApiError(409, "session_closed", "session was submitted before the result")
+    return response
+
+
+@router.get("/sessions/{sid}/ai")
+def list_ai(sid: str, member_id: str = Depends(current_member)):
+    """This session's AI requests, oldest first (prompt history, HaLLMark-style cards).
+
+    The rendered prompt is not returned (the editor never sees prompts).
+    """
+    load_session_meta(member_id, sid)
+    items = [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+    out = []
+    for i in items:
+        selection = json.loads(i["selection"]["S"]) if "selection" in i else None
+        response = json.loads(i["response"]["S"]) if "response" in i else None
+        out.append(
+            {
+                "suggestion_id": i["SK"]["S"].split("#")[3],
+                "button_id": i["button_id"]["S"],
+                "stage": i["stage"]["S"],
+                "output": opt_s(i, "output") or "replace",
+                "status": i["status"]["S"],
+                "base_seq": int(i["base_seq"]["N"]),
+                "started_at": i["started_at"]["S"],
+                "resolved_seq": int(i["resolved_seq"]["N"]) if "resolved_seq" in i else None,
+                "context": selection["text"] if selection else "",
+                "suggestion": response,
+            }
+        )
+    out.sort(key=lambda r: r["started_at"])
+    return {"requests": out}

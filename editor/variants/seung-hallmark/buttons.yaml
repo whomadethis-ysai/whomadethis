@@ -1,0 +1,99 @@
+# HaLLMark (Hoque et al., CHI 2024): a prompt wizard of standard composition requests
+# ("summarize, elaborate, enumerate, introduce, conclude", paper 4.2.1) plus two editorial ones.
+# Every answer goes on a prompt card (output: panel); the writer inserts it at the cursor.
+# Card colour = prompt category (paper D1): generate new text vs edit existing text.
+# The category of each id is fixed in app/hallmark.ts (CATEGORY).
+version: 1
+buttons:
+  - id: ideas
+    label: 아이디어 내기
+    stage: idea
+    input: topic
+    output: panel
+    temperature: 0.7
+    max_tokens: 200
+    prompt: |
+      "{{topic}}"에 대한 짧은 한국어 글(120~200자)에 쓸 만한 내용 세 가지를 한 줄씩 짧게 나열하세요.
+      번호를 붙이고, 설명은 덧붙이지 마세요.
+
+  - id: introduce
+    label: 도입 쓰기
+    stage: sentence
+    input: topic
+    output: panel
+    temperature: 0.7
+    max_tokens: 120
+    prompt: |
+      "{{topic}}"에 대한 짧은 한국어 글의 첫 문장을 하나만 쓰세요. 따옴표나 설명 없이 문장만 쓰세요.
+
+  - id: elaborate
+    label: 자세히 쓰기
+    stage: sentence
+    input: selection
+    output: panel
+    temperature: 0.7
+    max_tokens: 160
+    prompt: |
+      "{{topic}}"에 대한 글의 아래 부분을 조금 더 자세히 풀어 쓴 문장 한두 개를 쓰세요. 문장만 쓰세요.
+
+      {{selection}}
+
+  - id: enumerate
+    label: 나열하기
+    stage: idea
+    input: selection
+    output: panel
+    temperature: 0.7
+    max_tokens: 160
+    prompt: |
+      아래 내용과 이어지는 구체적인 예를 세 가지 한 줄씩 나열하세요. 번호를 붙이세요.
+
+      {{selection}}
+
+  - id: summarize
+    label: 요약하기
+    stage: structure
+    input: selection
+    output: panel
+    temperature: 0.3
+    max_tokens: 120
+    prompt: |
+      아래 글을 한 문장으로 요약하세요. 문장만 쓰세요.
+
+      {{selection}}
+
+  - id: conclude
+    label: 마무리 쓰기
+    stage: sentence
+    input: document
+    output: panel
+    temperature: 0.7
+    max_tokens: 120
+    prompt: |
+      아래는 "{{topic}}"에 대한 짧은 한국어 글입니다. 이 글을 마무리하는 문장 하나를 쓰세요. 문장만 쓰세요.
+
+      {{document}}
+
+  - id: paraphrase
+    label: 다르게 쓰기
+    stage: revision
+    input: selection
+    output: panel
+    temperature: 0.5
+    max_tokens: 200
+    prompt: |
+      아래 글의 뜻은 그대로 두고 표현만 바꿔 쓰세요. 바꾼 글만 쓰세요.
+
+      {{selection}}
+
+  - id: grammar
+    label: 맞춤법 고치기
+    stage: revision
+    input: selection
+    output: panel
+    temperature: 0.0
+    max_tokens: 200
+    prompt: |
+      아래 글의 맞춤법과 띄어쓰기만 고치세요. 고친 글만 쓰세요.
+
+      {{selection}}

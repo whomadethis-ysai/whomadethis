@@ -1,0 +1,205 @@
+import uuid
+
+import pytest
+
+from app.hashing import INITIAL_DOC, json_sha256
+from tests.helpers import Session, doc_of, prov, session_body
+
+
+def test_health_needs_no_auth(anon):
+    resp = anon.get("/api/v1/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.1.0"}
+    assert resp.headers["X-Contract-Version"] == "2.1.0"
+
+
+def test_auth_required(anon):
+    assert anon.get("/api/v1/me").status_code == 401
+    resp = anon.get("/api/v1/me", headers={"Authorization": "Bearer nope"})
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "unauthorized"
+    me = anon.get("/api/v1/me", headers={"Authorization": "Bearer dev-member2"})
+    assert me.json() == {"member_id": "member2"}
+
+
+def test_contract_major_mismatch(client):
+    resp = client.get("/api/v1/me", headers={"X-Contract-Version": "1.0.0"})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "contract_mismatch"
+    assert client.get("/api/v1/me", headers={"X-Contract-Version": "2.9.0"}).status_code == 200
+
+
+def test_body_too_large(client):
+    resp = client.post(
+        "/api/v1/sessions",
+        content=b"x" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["error"]["code"] == "payload_too_large"
+
+
+def test_create_session_and_state(client):
+    resp = client.post("/api/v1/sessions", json=session_body())
+    data = resp.json()
+    assert data["status"] == "writing" and data["last_seq"] == 0
+    assert len(data["buttons_sha256"]) == 64
+    state = client.get(f"/api/v1/sessions/{data['session_id']}").json()
+    assert set(state) == {
+        "session_id", "variant", "topic", "status", "last_seq", "lease_client", "lease_until",
+        "buttons_sha256", "active_suggestion", "replay_status", "integrity_flags",
+        "pre_submitted_at", "metrics_first_served_at", "post_submitted_at",
+    }  # fmt: skip
+    assert state["active_suggestion"] is None
+    assert state["replay_status"] == "unverified"
+    doc = client.get(f"/api/v1/sessions/{data['session_id']}/doc").json()
+    assert doc == {
+        "snapshot_seq": 0,
+        "doc": INITIAL_DOC,
+        "doc_sha256": json_sha256(INITIAL_DOC),
+        "events": [],
+    }
+
+
+def test_topic_rules(client):
+    assert client.post("/api/v1/sessions", json=session_body(topic="   ")).status_code == 400
+    assert client.post("/api/v1/sessions", json=session_body(topic="가" * 101)).status_code == 400
+
+
+def test_variant_rules(client, buttons_dir):
+    assert client.post("/api/v1/sessions", json=session_body(variant="Bad_Name")).status_code == 400
+    assert client.post("/api/v1/sessions", json=session_body(variant="nohyphen")).status_code == 400
+    assert client.post("/api/v1/sessions", json=session_body(variant="-x")).status_code == 400
+    # Valid name but no folder.
+    assert client.post("/api/v1/sessions", json=session_body(variant="other-x")).status_code == 422
+    resp = client.post("/api/v1/sessions", json=session_body(variant="member2-nothing"))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "invalid_buttons_config"
+    folder = buttons_dir / "member2-one"
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_text(
+        "version: 1\nbuttons:\n  - id: only\n    label: 하나\n    stage: revision\n"
+        "    input: selection\n    output: replace\n    prompt: '{{selection}}'\n"
+    )
+    resp = client.post("/api/v1/sessions", json=session_body(variant="member2-one"))
+    assert resp.status_code == 200
+    sid = resp.json()["session_id"]
+    assert [b["id"] for b in client.get(f"/api/v1/sessions/{sid}/buttons").json()["buttons"]] == [
+        "only"
+    ]
+
+
+def test_invalid_buttons_yaml(client, buttons_dir):
+    cases = {
+        "member1-panel": "output: panel\n    stage: revision\n    input: document\n"
+        "    candidates: 2",  # candidates only with continue
+        "member1-var": "output: replace\n    stage: revision\n    input: selection\n"
+        "    prompt: '{{secret}}'",
+        "member1-replace": "output: replace\n    stage: revision\n    input: topic",
+    }
+    for variant, body in cases.items():
+        folder = buttons_dir / variant
+        folder.mkdir(exist_ok=True)
+        text = f"version: 1\nbuttons:\n  - id: a\n    label: 가\n    {body}\n"
+        if "prompt" not in body:
+            text += "    prompt: hi\n"
+        (folder / "buttons.yaml").write_text(text)
+        resp = client.post("/api/v1/sessions", json=session_body(variant=variant))
+        assert resp.status_code == 422, variant
+        assert resp.json()["error"]["code"] == "invalid_buttons_config"
+
+
+def test_other_members_session_is_not_found(sess, anon):
+    resp = anon.get(sess.url, headers={"Authorization": "Bearer dev-member2"})
+    assert resp.status_code == 404
+
+
+def test_lease_conflict(sess):
+    other = str(uuid.uuid4())
+    resp = sess.lease(other)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "lease_held"
+    assert resp.json()["error"]["details"]["lease_until"]
+    assert sess.lease().status_code == 200  # same client renews
+
+
+def test_snapshot_hash_check(sess):
+    sess.send()
+    doc = doc_of([("가나", prov())])
+    bad = sess.client.post(
+        f"{sess.url}/snapshots",
+        json={"client_id": sess.client_id, "seq": 1, "doc": doc, "doc_sha256": "0" * 64},
+    )
+    assert bad.status_code == 400
+    body = {"client_id": sess.client_id, "seq": 1, "doc": doc, "doc_sha256": json_sha256(doc)}
+    assert sess.client.post(f"{sess.url}/snapshots", json=body).json() == {"ok": True}
+    assert sess.client.post(f"{sess.url}/snapshots", json=body).status_code == 200
+    ahead = dict(body, seq=2)
+    assert sess.client.post(f"{sess.url}/snapshots", json=ahead).status_code == 400
+    sess.send()
+    recovered = sess.client.get(f"{sess.url}/doc").json()
+    assert recovered["snapshot_seq"] == 1
+    assert recovered["doc"] == doc
+    assert [e["seq"] for e in recovered["events"]] == [2]
+
+
+@pytest.mark.real_submit_length
+def test_submit_length_120_to_200(sess):
+    """Counted like the editor: characters of text nodes, spaces in, paragraph breaks out."""
+    sess.send()
+    short = doc_of([("가" * 60, prov())], [("나" * 59, prov())])  # 119
+    resp = sess.submit(short)
+    assert resp.status_code == 400
+    assert resp.json()["error"]["details"] == {"chars": 119, "min": 120, "max": 200}
+    long = doc_of([("가 " * 100 + "나", prov())])  # 201
+    assert sess.submit(long).json()["error"]["details"]["chars"] == 201
+    ok = doc_of([("가" * 60, prov())], [("나" * 60, prov())])  # 120
+    assert sess.submit(ok).json() == {"status": "submitted"}
+
+
+def test_submit_unsynced_then_success(sess):
+    sess.send()
+    doc = doc_of([("가나", prov())])
+    resp = sess.submit(doc, final_seq=0)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "unsynced_events"
+    assert resp.json()["error"]["details"] == {"last_seq": 1}
+    assert sess.submit(doc).json() == {"status": "submitted"}
+    assert sess.submit(doc).status_code == 200  # retry
+    other = doc_of([("다른", prov())])
+    assert sess.submit(other).json()["error"]["code"] == "conflict"
+    # Writing is closed now.
+    resp = sess.post_events(1, [])
+    assert resp.status_code == 400  # empty batch
+    from tests.helpers import make_event
+
+    resp = sess.post_events(1, [make_event(sess.sid, 2)])
+    assert resp.json()["error"]["code"] == "session_closed"
+    assert sess.lease().json()["error"]["code"] == "session_closed"
+
+
+def test_submit_abandons_pending_suggestion(sess):
+    sess.send()
+    sug = sess.ai().json()
+    assert sess.submit(doc_of([("가", prov())])).status_code == 200
+    from app.store import ai_req_sk, get_item
+
+    req = get_item("member1", ai_req_sk(sess.sid, sug["suggestion_id"]))
+    assert req["status"]["S"] == "abandoned"
+    assert sess.client.get(sess.url).json()["active_suggestion"] is None
+
+
+def test_state_order_conflicts(client):
+    s = Session.create(client)
+    pre = {"self_pct": 50, "reason": "이유"}
+    post = {"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""}
+    assert client.post(f"{s.url}/survey/pre", json=pre).json()["error"]["code"] == "conflict"
+    assert client.get(f"{s.url}/metrics").status_code == 409
+    assert client.post(f"{s.url}/survey/post", json=post).status_code == 409
+    s.send()
+    assert s.submit(doc_of([("가", prov())])).status_code == 200
+    assert client.get(f"{s.url}/metrics").status_code == 409
+    assert client.post(f"{s.url}/survey/post", json=post).status_code == 409
+    assert client.post(f"{s.url}/survey/pre", json=pre).json() == {"status": "pre_done"}
+    assert client.post(f"{s.url}/survey/pre", json=pre).status_code == 409
+    assert client.post(f"{s.url}/survey/post", json=post).status_code == 409

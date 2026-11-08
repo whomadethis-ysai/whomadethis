@@ -1,0 +1,158 @@
+import { MOCK_MODE, mockRequest } from "./mock";
+import type { AiRecord, Button, CowriteEvent, Metrics, SessionState, Suggestion } from "./types";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
+export const CONTRACT_VERSION = "2.1.0";
+const TOKEN_KEY = "cowrite:token";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** Network failure (no HTTP response). Callers retry these. */
+export class NetworkError extends Error {}
+
+function safeStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function getToken(): string | null {
+  return safeStorage()?.getItem(TOKEN_KEY) ?? null;
+}
+
+export function setToken(token: string | null): void {
+  const s = safeStorage();
+  if (!s) return;
+  if (token) s.setItem(TOKEN_KEY, token);
+  else s.removeItem(TOKEN_KEY);
+}
+
+type Listener = () => void;
+const unauthorizedListeners = new Set<Listener>();
+
+/** Called when the server rejects the token (401), e.g. to show the login screen again. */
+export function onUnauthorized(listener: Listener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  token: string | null = getToken(),
+): Promise<T> {
+  if (MOCK_MODE) {
+    try {
+      return (await mockRequest(method, path, body)) as T;
+    } catch (e) {
+      const err = e as { status?: number; code?: string; details?: Record<string, unknown> };
+      if (err.status === undefined) throw e;
+      throw new ApiError(err.status, err.code ?? "unknown", err.code ?? "mock error", err.details ?? {});
+    }
+  }
+  const headers: Record<string, string> = { "X-Contract-Version": CONTRACT_VERSION };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new NetworkError(e instanceof Error ? e.message : String(e));
+  }
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = data?.error ?? {};
+    if (resp.status === 401) unauthorizedListeners.forEach((l) => l());
+    throw new ApiError(resp.status, err.code ?? "unknown", err.message ?? resp.statusText, err.details ?? {});
+  }
+  return data as T;
+}
+
+export const api = {
+  me: (token?: string) => request<{ member_id: string }>("GET", "/me", undefined, token ?? getToken()),
+  createSession: (body: {
+    variant: string;
+    topic: string;
+    sdk_version: string;
+    sdk_tree_sha256: string;
+    schema_version: string;
+  }) =>
+    request<{ session_id: string; status: string; last_seq: number; buttons_sha256: string }>(
+      "POST",
+      "/sessions",
+      body,
+    ),
+  getSession: (sid: string) => request<SessionState>("GET", `/sessions/${sid}`),
+  /** Latest snapshot + later events; `fromStart` returns the initial document and every event. */
+  getDoc: (sid: string, fromStart = false) =>
+    request<{ snapshot_seq: number; doc: unknown; doc_sha256: string; events: CowriteEvent[] }>(
+      "GET",
+      `/sessions/${sid}/doc${fromStart ? "?from_start=true" : ""}`,
+    ),
+  getButtons: async (sid: string) =>
+    (await request<{ buttons: Button[] }>("GET", `/sessions/${sid}/buttons`)).buttons,
+  lease: (sid: string, clientId: string) =>
+    request<{ lease_until: string }>("POST", `/sessions/${sid}/lease`, { client_id: clientId }),
+  postEvents: (sid: string, clientId: string, baseSeq: number, events: CowriteEvent[]) =>
+    request<{ last_seq: number }>("POST", `/sessions/${sid}/events`, {
+      client_id: clientId,
+      base_seq: baseSeq,
+      events,
+    }),
+  postSnapshot: (
+    sid: string,
+    body: { client_id: string; seq: number; doc: unknown; doc_sha256: string },
+  ) => request<{ ok: boolean }>("POST", `/sessions/${sid}/snapshots`, body),
+  requestAI: (
+    sid: string,
+    body: {
+      request_id: string;
+      client_id: string;
+      button_id: string;
+      base_seq: number;
+      selection?: { from: number; to: number; text: string };
+      selection_sha256?: string;
+      document: string;
+    },
+  ) => request<Suggestion>("POST", `/sessions/${sid}/ai`, body),
+  /** This session's AI requests, oldest first (prompt history). */
+  listAI: async (sid: string) =>
+    (await request<{ requests: AiRecord[] }>("GET", `/sessions/${sid}/ai`)).requests,
+  submit: (
+    sid: string,
+    body: { client_id: string; final_seq: number; doc: unknown; doc_sha256: string; text: string },
+  ) => request<{ status: string }>("POST", `/sessions/${sid}/submit`, body),
+  surveyPre: (sid: string, body: { self_pct: number; reason: string }) =>
+    request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
+  metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),
+  surveyPost: (
+    sid: string,
+    body: {
+      changed: boolean;
+      new_pct: number;
+      reason: string;
+      liked: string;
+      disliked: string;
+      results_shown_at?: string;
+      post_opened_at?: string;
+    },
+  ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
+};
