@@ -75,8 +75,24 @@ test("live: refresh in the middle keeps the text and continues the sequence", as
   await startWriting(page, "새로고침");
   await write(page, "새로고침 전에 쓴 글.");
   await waitSaved(page);
+
+  // The first lease request after the refresh fails on the network: editing must wait
+  // (nothing typed then could be recorded), and start once a retry gets the lease.
+  let failed = 0;
+  await page.route("**/api/v1/sessions/*/lease", (route) =>
+    failed++ === 0 ? route.abort() : route.continue(),
+  );
   await page.reload();
-  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await expect(editor(page)).toContainText("새로고침 전에 쓴 글.");
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+  // AI is off too (AI text accepted now would be missing from the record), and says why.
+  const outline = page.locator('[data-tool="outline"]');
+  await expect(outline).toBeDisabled();
+  await expect(outline).toContainText(FIXED.waitForLease);
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+  await expect(outline).toBeEnabled();
+  expect(failed).toBeGreaterThanOrEqual(2);
+  await page.unroute("**/api/v1/sessions/*/lease");
   await expect(editor(page)).toContainText("새로고침 전에 쓴 글.");
   await editor(page).click();
   await page.keyboard.press("Meta+ArrowDown");
@@ -147,4 +163,98 @@ test("live: a suggestion left open by a refresh is cleaned up and AI works again
   await acceptVocab(page); // a new request is accepted
   await waitSaved(page);
   expect((await serverSession(page, sid)).integrity_flags).toEqual([]);
+});
+
+// Slow (the lease is 60 s): run with E2E_SLOW=1 pnpm e2e _template. Codex review, lease gap.
+test("live (slow): a lease regained after another tab wrote restarts from the server's text", async ({
+  page,
+  context,
+}) => {
+  test.skip(!process.env.E2E_SLOW, "set E2E_SLOW=1 to run (about 3 minutes)");
+  test.setTimeout(300_000);
+  await login(page, "dev-member3");
+  await startWriting(page, "lease 공백");
+  await write(page, "첫 탭에서 쓴 글.");
+  await waitSaved(page);
+
+  // Tab A: after a refresh its lease requests keep failing on the network.
+  await page.route("**/api/v1/sessions/*/lease", (route) => route.abort());
+  await page.reload();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+
+  // Tab B takes over once A's old lease runs out, writes, and closes.
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
+  await editor(other).click();
+  await other.keyboard.press("Meta+ArrowDown");
+  await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
+  await waitSaved(other);
+  await other.close();
+  await page.waitForTimeout(65_000); // B's lease runs out
+
+  // A gets the lease back: it must notice B's events and start again from the server's text.
+  await page.unroute("**/api/v1/sessions/*/lease");
+  await expect(editor(page)).toContainText("둘째 탭에서 쓴 글.", { timeout: 30_000 });
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+  await editor(page).click();
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.insertText(" 다시 첫 탭.");
+  await waitSaved(page);
+  const s = await serverSession(page, sessionId(page));
+  expect(s.integrity_flags).toEqual([]);
+});
+
+// Slow: run with E2E_SLOW=1. Codex review: offline edits must not be spliced onto another tab's text.
+test("live (slow): edits made offline while another device wrote are dropped and flagged, not spliced", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!process.env.E2E_SLOW, "set E2E_SLOW=1 to run (about 3 minutes)");
+  test.setTimeout(360_000);
+  await login(page, "dev-member3");
+  await startWriting(page, "오프라인 분기");
+  await write(page, "처음 글.");
+  await waitSaved(page);
+
+  // Tab A goes offline (events and lease), keeps typing: these events stay unsent.
+  await page.route("**/api/v1/sessions/*/events", (route) => route.abort());
+  await page.route("**/api/v1/sessions/*/lease", (route) => route.abort());
+  await editor(page).click();
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.insertText(" 오프라인에서 쓴 글.");
+  await expect(page.locator(".cw-sync")).toHaveText(FIXED.offline, { timeout: 15_000 });
+
+  // Device B (its own browser storage, so A's unsent events stay on A) takes over after A's
+  // lease runs out, writes the same seq numbers, and closes. (A second tab in the same browser
+  // would pick up A's unsent events from the shared storage instead, which is fine.)
+  const device = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "ko-KR" });
+  const other = await device.newPage();
+  await login(other, "dev-member3");
+  await other.goto(page.url());
+  await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
+  await expect(editor(other)).not.toContainText("오프라인에서 쓴 글.");
+  await editor(other).click();
+  await other.keyboard.press("Meta+ArrowDown");
+  await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
+  await waitSaved(other);
+  await device.close();
+  await page.waitForTimeout(65_000);
+
+  // A comes back: it starts again from the server's text (B's), not A's offline steps on top of it.
+  // The first lease after A's reload fails too: the recovery note must still reach the server.
+  await page.unroute("**/api/v1/sessions/*/events");
+  await page.unroute("**/api/v1/sessions/*/lease");
+  let leases = 0;
+  await page.route("**/api/v1/sessions/*/lease", (route) => (++leases === 2 ? route.abort() : route.continue()));
+  await expect(editor(page)).toContainText("둘째 탭에서 쓴 글.", { timeout: 60_000 });
+  await expect(editor(page)).not.toContainText("오프라인에서 쓴 글.");
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+  await editor(page).click();
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.insertText(" 다시 첫 탭.");
+  await waitSaved(page);
+  const s = await serverSession(page, sessionId(page));
+  expect(leases).toBeGreaterThanOrEqual(3);
+  expect(s.integrity_flags).toEqual(["client_recovery"]); // the dropped offline edits, no seq_conflict
 });

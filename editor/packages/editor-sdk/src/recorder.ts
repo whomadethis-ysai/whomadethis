@@ -77,6 +77,19 @@ export class EventRecorder {
     return this.seq;
   }
 
+  /** True while this tab may record (it holds the lease). */
+  get recording(): boolean {
+    return this.enabled;
+  }
+
+  /**
+   * True while typing is still being grouped: the editor's document already has these
+   * edits, but they have no seq yet (they become an event when the group closes).
+   */
+  get grouping(): boolean {
+    return this.open !== null;
+  }
+
   /**
    * Only the tab holding the lease records. A read-only tab must not number events,
    * or its seq would collide with the writing tab's.

@@ -370,6 +370,24 @@ def _resolution_ops(
     return ops_by_seq, flags_by_seq
 
 
+def _extend_lease(member_id: str, sid: str, client_id: str, now: str) -> None:
+    """Extend this client's lease (it holds it: require_lease passed just before)."""
+    try:
+        get_client().update_item(
+            TableName=table(),
+            Key=key(member_id, meta_sk(sid)),
+            UpdateExpression="SET lease_until = :lu",
+            ConditionExpression="lease_client = :c AND lease_until > :now",
+            ExpressionAttributeValues={
+                ":lu": s(now_iso(LEASE_SEC)),
+                ":c": s(client_id),
+                ":now": s(now),
+            },
+        )
+    except get_client().exceptions.ConditionalCheckFailedException:
+        raise ApiError(409, "lease_held", "another tab holds the lease") from None
+
+
 def _op_size(op: dict) -> int:
     return len(json.dumps(op, ensure_ascii=False).encode("utf-8"))
 
@@ -476,15 +494,21 @@ def post_events(sid: str, body: EventBatch, member_id: str = Depends(current_mem
 
         to_write = body.events
         write_base = body.base_seq
+        # The lease first: a tab without it (e.g. back from a long time offline after another
+        # tab wrote) must get lease_held and start again from the server's document, not mark
+        # the session with seq_conflict for events it may no longer send.
+        now = now_iso()
+        require_lease(meta, body.client_id, now)
         if last > body.base_seq:
             _check_overlap(member_id, sid, body.events, body.base_seq, last)
             if last >= batch_last:
-                return {"last_seq": last}  # whole batch already stored (re-send)
+                # Whole batch already stored (a re-send after a lost answer). Extend the lease
+                # like a write does, so "accepted" always means "lease extended" for the SDK.
+                _extend_lease(member_id, sid, body.client_id, now)
+                return {"last_seq": last}
             to_write = body.events[last - body.base_seq :]
             write_base = last
 
-        now = now_iso()
-        require_lease(meta, body.client_id, now)
         res_ops, res_flags = _resolution_ops(member_id, sid, to_write, write_base, now)
 
         groups = [

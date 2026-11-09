@@ -76,6 +76,20 @@ export function tabClientId(sid: string): string {
   }
 }
 
+/**
+ * A new id for this tab (kept for reloads). Used when the lease comes back after a gap, so a
+ * request sent under the old id that is still on its way is refused by the server (lease_held).
+ */
+export function renewTabClientId(sid: string): string {
+  const id = crypto.randomUUID();
+  try {
+    sessionStorage.setItem(`cowrite:client:${sid}`, id);
+  } catch {
+    /* this page keeps the new id in memory */
+  }
+  return id;
+}
+
 /** Remove saved queues of sessions this browser no longer needs (SPEC 5.4.1). */
 export function cleanupOldQueues(keepSid: string | null): void {
   try {

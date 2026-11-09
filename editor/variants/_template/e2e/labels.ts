@@ -71,6 +71,7 @@ export const FIXED = {
   // save status (SDK SyncStatus)
   saved: /저장됨/,
   offline: /연결 끊김/,
+  waitForLease: "서버 연결을 확인하는 중이에요",
 
   // marks the required field in its accessible name (Astryx and the template both say 필수)
   required: "필수",

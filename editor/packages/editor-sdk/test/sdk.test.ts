@@ -121,6 +121,32 @@ describe("provenance (SPEC 7.5)", () => {
 });
 
 describe("recording and replay", () => {
+  it("typing still being grouped is in the document but has no seq yet (no snapshot then)", () => {
+    const { editor, recorder, events } = setup();
+    editor.view.dispatch(editor.state.tr.insertText("가"));
+    recorder.close();
+    const seq = recorder.localSeq;
+    editor.view.dispatch(editor.state.tr.insertText("나"));
+    // The SDK takes a snapshot only when nothing is grouped: otherwise the document is
+    // ahead of localSeq and the snapshot would claim the wrong seq.
+    expect(recorder.grouping).toBe(true);
+    expect(recorder.localSeq).toBe(seq);
+    expect(editor.state.doc.textContent).toBe("가나");
+    recorder.close();
+    expect(recorder.grouping).toBe(false);
+    expect(recorder.localSeq).toBe(seq + 1);
+    expect(events).toHaveLength(seq + 1);
+  });
+
+  it("a recorder that does not hold the lease records nothing and says so", () => {
+    const { editor, recorder, events } = setup();
+    recorder.setEnabled(false);
+    expect(recorder.recording).toBe(false);
+    editor.view.dispatch(editor.state.tr.insertText("가"));
+    recorder.close();
+    expect(events).toHaveLength(0);
+  });
+
   it("plain typing records one step per keystroke after the first", () => {
     const { editor, recorder, events } = setup();
     for (const ch of ["가", "나", "다", "라"]) editor.view.dispatch(editor.state.tr.insertText(ch));

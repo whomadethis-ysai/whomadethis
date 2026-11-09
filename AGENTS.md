@@ -1,7 +1,16 @@
 # whomadethis (CoWrite) 작업 규칙
 
 인간-AI 공동 글쓰기에서 작성·수정 이력과 사용자의 자기 기여도 평가를 비교하는 연구용 에디터입니다.
-이 문서는 이 저장소에서 일하는 에이전트(Codex, Claude Code)가 작업 전에 읽는 규칙입니다. Claude Code는 `CLAUDE.md`의 `@AGENTS.md`로 이 문서를 읽습니다. 규칙은 이 문서에만 씁니다.
+이 문서는 이 저장소에서 일하는 에이전트(Codex, Claude Code)가 작업 전에 읽는 규칙입니다. Claude Code는 `CLAUDE.md`의 `@AGENTS.md`로 이 문서를 읽습니다. 사람용 소개는 `README.md`입니다.
+
+## 0. 팀원의 변형 작업이라면 (먼저 확인)
+
+함께 일하는 사람이 팀장이 아니고 에디터 변형을 만들거나 고치려는 경우(예: "내 변형 만들어 줘", "버튼 바꿔 줘", "올려 줘"):
+
+- **지금 바로 `editor/variants/AGENTS.md`를 읽고 그 문서를 따릅니다.** Codex처럼 작업 폴더까지의 AGENTS.md만 자동으로 읽는 도구도 이 파일은 직접 열어서 읽습니다.
+- 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)뿐입니다.
+- 이 문서의 1장(계획 승인 방식), 3장 중 SPEC·로드맵 변경, 7장(결정 기록)은 팀장 작업용입니다. 팀원 작업에서는 읽기만 하고 고치지 않습니다. 2장(연구 데이터 원칙)과 5장은 똑같이 지킵니다.
+- SPEC(`server/docs/SPEC.md`, `editor/docs/SPEC.md`)은 설계 참고 자료입니다. 팀원 작업에는 필요할 때만 찾아봅니다.
 
 ## 1. 진행 방식
 
@@ -46,6 +55,7 @@
 
 ```text
 whomadethis/
+├── README.md              # 사람용 소개: 무엇인지, 팀원은 어디서 시작하는지, 문서 안내
 ├── AGENTS.md              # 이 문서 (작업 규칙 원본)
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: pnpm check, 모든 변형 mock E2E, 서버 pytest), CODEOWNERS(팀장 리뷰)
@@ -168,6 +178,22 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 2026-11-09 | 비개발자 팀원(바이브 코딩) 지원: `editor/variants/AGENTS.md`에 "함께 일하는 AI에게" 장(쉬운 말, 작업 범위, 우회 금지 목록, 연구 조건과 부딪힐 때 설명하는 법, 끝낼 때 할 일), 준비물, `buttons.yaml` 값 표, mock AI의 한계, 색 변수 두 묶음, 올리기 순서를 넣음. 도구: `pnpm check-setup`, `pnpm check <변형>`, `pnpm e2e <변형> --mock`, `new-variant --branch`가 브랜치로 바꿈·`OWNER` 비면 경고 | 문서만 보고 변형을 만들어 본 시험에서 준비물·테스트 포트·올리기 순서에서 막힘 |
 | 2026-11-09 | 연구 조건 3번을 브라우저에서도 검사: SDK `@whomade/editor-sdk/testing`의 `expectProvenanceHidden(page)`가 출처별 span을 같은 CSS 아래 그려 보이는 스타일 전체를 비교. 모든 변형(예외 제외)의 mock 테스트에 필수(`check-rules`가 확인). `check-rules`는 출처 속성 전체·`dataset` 접근·`packages/` 상대 경로·범위 버전 새 패키지도 막음 | 시험에서 `[data-suggestion-id]{opacity}` 같은 우회가 코드 검사와 테스트를 모두 통과했음. 막힌 AI가 시도할 수 있는 우회는 문서만으로 막을 수 없음 |
 | 2026-11-09 | CI 파일(`.github/workflows/check.yml`)과 `CODEOWNERS`(`* @leo-im`)를 만들어 둠. 실제 실행은 push 후(승인 필요), main 브랜치 보호(검사 통과·코드 소유자 리뷰 필수)는 GitHub 설정에서 켬 | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
+| 2026-11-09 | (Codex 리뷰) 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음. 편집과 AI 요청·수락·후보 넣기는 lease를 가진(기록 중인) 동안에만 허용하고, 처음 lease 요청이 일시적으로 실패하면 편집을 막고 5초 뒤 다시 시도 | 모으는 중인 타이핑이 든 문서가 앞선 seq의 스냅샷으로 저장되거나, lease 없이 쓴 글이 기록에서 빠져 재현이 깨질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 공백(처음 lease 지연, 55초 넘게 갱신 못 함) 뒤 다시 얻으면 전송을 멈춘 채 서버 `last_seq`를 확인하고, 다르면 새로고침해 서버 문서로 시작. 남는 경우(다른 기기에서 동시에, 한쪽은 60초 넘게 오프라인)는 SPEC 5.5 "알려진 한계"로 기록. 느린 회귀 테스트는 `E2E_SLOW=1`일 때만(약 3분) | 다른 탭이 쓴 뒤 오래된 문서로 기록을 시작하면 `seq_conflict`로 세션이 멈췄음. lease·동기화의 더 드문 경우는 실제 팀원 사용에서 확인 |
+| 2026-11-09 | (Codex 리뷰) 서버는 이벤트 배치에서 lease를 겹치는 seq 비교보다 먼저 확인(lease 없는 탭은 `lease_held`, 플래그 없음). SDK는 lease·세션 확인이 실패하면 전송을 멈춘 채 유지. 새로고침 때 저장된 미전송 큐가 서버의 같은 seq와 해시가 다르면 큐를 버리고 `client_recovery(queue_lost)`(seq만 보고 이어 붙이지 않음). 느린 회귀 테스트 2개(`E2E_SLOW=1`) | 오래된 탭의 이벤트가 `seq_conflict`를 남기거나, 다른 기기의 기록 위에 오프라인 step이 조용히 이어 붙을 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 처리를 SDK `lease.ts`(`LeaseKeeper`)로 분리: 한 번에 한 시도, 대체된 시도의 늦은 응답 무시, "서버 확인 필요"는 확인 성공으로만 해제. 복구 사유(`client_recovery`)는 브라우저 저장소에 먼저 적고 lease를 얻을 때 보냄 | 겹친 갱신이 전송을 영구히 멈추게 하거나, lease 실패 뒤 복구 사유가 사라져 기록 유실이 숨겨질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 없이 65초 넘게 지난 뒤 다시 얻으면 탭 ID를 새로 만들어, 그 전에 보내 아직 도착하지 않은 요청을 서버가 거절하게 함(API 형식은 그대로). 공백 기준을 55초에서 65초(서버 lease + 여유)로. 저장 공간 부족으로 복구 사유를 못 적으면 버릴 큐를 먼저 지우고 다시 적거나 메모리에 보관 | 늦게 도착한 옛 요청이 `seq_conflict`를 남기거나, 저장 공간 부족 때 기록 유실이 표시 없이 숨겨질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 공백은 서버가 이 탭의 lease를 마지막으로 확인한 때(lease 성공 또는 이벤트 저장 성공)부터 잼. 탭 ID 교체는 공백당 한 번 | 서버 확인만 실패한 뒤 재시도에서 ID를 또 바꿔 자기 lease와 충돌하던 문제 |
+| 2026-11-09 | (Codex 리뷰) 서버는 이미 저장된 배치의 재전송에도 lease를 연장(쓰기와 같게) | SDK가 저장 성공을 lease 연장으로 세는데, 재전송은 연장하지 않아 lease 공백을 짧게 잘못 판단할 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 공백은 확인 요청을 보낸 시각부터 잼(응답 받은 시각이 아님) | 늦게 도착한 옛 저장 응답이 공백을 숨겨 서버 확인 없이 오래된 기록을 보낼 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) 탭 ID 교체는 공백당 한 번(lease 응답이 유실된 재시도는 같은 새 ID) | 재시도마다 ID를 바꿔 방금 얻은 자기 lease와 충돌하던 문제 |
+| 2026-11-09 | (Codex 리뷰) 복구 사유는 `localStorage`가 차면 `sessionStorage`에 적고, 메모리에만 남은 사유는 자동 새로고침 직전에 다시 저장 시도 | 저장 실패 뒤 lease 재획득·새로고침이 겹치면 복구 사유가 사라질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 공백은 문서를 불러온 때부터도 세고, lease 응답 뒤 다시 판단(늦게 성공한 첫 lease도 서버 확인) | 첫 lease 요청이 오래 지연된 사이 다른 기기가 쓰면 오래된 문서로 기록을 시작할 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) 복구 사유는 읽을 때 지우지 않고, 그 `client_recovery` 이벤트를 서버가 저장한 것을 확인한 뒤 지움 | 저장 공간 부족으로 큐가 저장되지 않은 채 새로고침하면 사유와 이벤트가 함께 사라질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) lease 공백 뒤 서버를 확인하는 동안 기록·편집도 멈춤(묶던 입력은 이벤트로 닫아 큐에 저장) | 확인 중 입력한 내용이 새로고침으로 표시 없이 사라질 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) 첫 lease 뒤에는 항상 서버 `last_seq`를 확인(페이지당 요청 1개). 어디에도 저장하지 못한 복구 사유가 있으면 자동 새로고침하지 않고 편집을 멈춤 | 문서 응답이 늦은 사이 다른 기기가 쓰면 오래된 문서로 기록을 시작하거나, 새로고침이 유실 표시를 지울 수 있었음. 경우별로 막는 대신 "첫 lease는 항상 확인"으로 단순화 |
+| 2026-11-09 | (Codex 리뷰) lease·서버 확인 요청에 10초 시간 제한(넘으면 실패로 보고 재시도). 제출은 기록 중(lease·확인 완료)일 때만 | 응답 없는 확인 요청이 첫 로딩을 멈추게 하거나, 확인 전에 제출해 복구 사유 없이 세션이 닫힐 수 있었음 |
+| 2026-11-09 | (Codex 리뷰) 자동 새로고침 전에 큐에 메모리로만 남은 미전송 이벤트(저장 공간 부족)가 있으면 그 유실을 복구 사유로 먼저 적고, 못 적으면 새로고침하지 않음 | 저장 공간 부족 때 새로고침이 미저장 편집과 유실 표시를 함께 지울 수 있었음 |
 | 2026-11-09 | 변형 두 개를 동시에 볼 때는 설정 파일을 바꾸지 않고 `CORS_ALLOW_ORIGINS` 환경 변수로 3002번을 허용 | 기본 CORS는 3000번만. 배포 설정에 영향 없게 |
 
 ## 8. 현재 상태
@@ -175,6 +201,6 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock` (SPEC 5.12)
 - 변형 5개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외). 팀원용 안내: `editor/variants/AGENTS.md`, 한 번에 실행: `cd editor && pnpm dev:all <변형>`
-- 자동 테스트: 서버 pytest 80개, SDK Vitest 21개, 브라우저 E2E 변형마다 10개(`cd editor/variants/<변형> && npx playwright test`), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 82개, SDK Vitest 45개, 브라우저 E2E 변형마다 10개(`cd editor/variants/<변형> && npx playwright test`), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - 로컬 범위 밖(배포 단계): AWS(S3·SSM·Bedrock·CloudFront), GitHub Actions 배포, 비밀 헤더
 - git: 초기 커밋 하나, 아직 push 안 함(원격 비어 있음). CI 파일과 CODEOWNERS는 있으나 아직 실행된 적 없음, 브랜치 보호는 GitHub에서 켜야 함

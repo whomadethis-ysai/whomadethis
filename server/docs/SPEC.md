@@ -2,6 +2,7 @@
 
 > 이 문서는 `server/`(공용 백엔드)를 Claude Code나 Codex로 구현하기 위한 스펙입니다.
 > 프론트 `editor/`의 스펙은 `editor/docs/SPEC.md`입니다. **7장 공통 계약은 두 문서에 같은 글로 들어 있습니다.** 기계가 읽는 원본으로 `server/contract/` 폴더를 둘 계획이지만 **아직 만들지 않았습니다**(9장). 그 전까지는 이 문서 7장과 코드(`server/backend/app/`)가 원본이며, 둘이 다르면 코드를 기준으로 이 문서를 고칩니다.
+> **팀원(변형 작업)은 이 문서를 읽지 않아도 됩니다.** 사람용 소개는 루트 `README.md`, 팀원 안내는 `editor/variants/AGENTS.md`입니다.
 > **참고 문서입니다.** 작업 규칙과 확정된 결정은 저장소 루트 `AGENTS.md`가 우선합니다.
 
 > **v2.3 (2026-11-09):** 지금 코드에 맞게 고쳤습니다. 로컬 범위(DynamoDB Local, 로컬 파일 blob, mock AI)는 구현되어 있고, AWS 관련 부분(S3·SSM·Bedrock·CloudFront·비밀 헤더·배포)은 **아직 없음(배포 단계)**으로 표시했습니다. 2.2 이후 추가된 것: `output: continue`(CoAuthor 이어쓰기 후보), 모든 단계의 `output: panel`, `GET /sessions/{sid}/ai`, `ai_reopen`·`label_mark` 이벤트, `influence` mark, 지표 `self_label`, 변형 이름 `<만든 사람>-<아이디어>`.
@@ -498,6 +499,8 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
    - `ai_error`로 `processing` 제안에 표시만 하는 경우: REQ Update(조건 `status = processing`, 설정 `client_gave_up = true`).
 5. 성공 → `200 {"last_seq": new_last}`.
 6. 실패(`TransactionCanceledException`) → `CancellationReasons`로 원인을 구분합니다.
+
+- **lease를 먼저 확인합니다**(구현 2026-11-09). lease가 없는 탭의 배치는 겹치는 seq를 비교하기 전에 `409 lease_held`(플래그 없음)로 거절합니다. 오래 오프라인이었다가 돌아온 탭이, 그사이 다른 탭이 쓴 seq와 겹치는 이벤트를 보내도 세션에 `seq_conflict`가 남지 않고, 그 탭은 읽기 전용 → lease를 다시 얻으면 새로고침해 서버 문서로 시작합니다(editor SPEC 5.5). 아래 표의 해시 비교는 lease를 가진 탭에만 적용됩니다. 이미 저장된 배치의 재전송(200)도 쓰기와 똑같이 lease를 60초 연장합니다. SDK는 저장 성공 응답을 lease 연장으로 세므로(editor SPEC 5.5) 두 경우가 같아야 합니다.
 
 | 상황 | 판단 근거 | 응답 |
 |---|---|---|
@@ -1153,7 +1156,7 @@ uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # �
 
 테스트는 실행 시점이 다릅니다.
 
-**지금 상태 (2026-11-09):** `cd server/backend && uv run pytest` → **80개 통과**(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움). 파일: `test_sessions.py`(health·인증·계약 버전·1 MB·세션·주제·변형 이름·buttons.yaml·다른 팀원 404·lease·스냅샷 해시·제출·상태 순서), `test_events.py`(순서·재전송·간격·충돌·분할·큰 payload·`from_start`·`client_recovery`), `test_resolution.py`(해소 검증), `test_ai.py`(mock·멱등·복구·활성 제안·한도·큰 원문 blob), `test_flow.py`(지표 순수 함수, 제출 → PRE → metrics → POST → export → `--apply-verification`), `test_continue.py`(continue 규칙·후보·닫기/다시 열기/수락·빈 결과), `test_hallmark.py`(모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label`), `test_reconcile.py`(기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님). 제출 길이 120~200자는 `test_sessions.py`의 `real_submit_length` 테스트만 실제 범위로 검사하고, 나머지 테스트는 짧은 문서를 제출하도록 범위를 넓힘(`conftest.py`). 아래 설계 중 정적 검증(`contract/`), moto, 계약 일치 검사, 배포 환경 smoke, 인프라 테스트는 **아직 없음**.
+**지금 상태 (2026-11-09):** `cd server/backend && uv run pytest` → **82개 통과**(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움). 파일: `test_sessions.py`(health·인증·계약 버전·1 MB·세션·주제·변형 이름·buttons.yaml·다른 팀원 404·lease·스냅샷 해시·제출·상태 순서), `test_events.py`(순서·재전송·간격·충돌·분할·큰 payload·`from_start`·`client_recovery`), `test_resolution.py`(해소 검증), `test_ai.py`(mock·멱등·복구·활성 제안·한도·큰 원문 blob), `test_flow.py`(지표 순수 함수, 제출 → PRE → metrics → POST → export → `--apply-verification`), `test_continue.py`(continue 규칙·후보·닫기/다시 열기/수락·빈 결과), `test_hallmark.py`(모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label`), `test_reconcile.py`(기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님). 제출 길이 120~200자는 `test_sessions.py`의 `real_submit_length` 테스트만 실제 범위로 검사하고, 나머지 테스트는 짧은 문서를 제출하도록 범위를 넓힘(`conftest.py`). 아래 설계 중 정적 검증(`contract/`), moto, 계약 일치 검사, 배포 환경 smoke, 인프라 테스트는 **아직 없음**.
 
 | 구분 | 실행 시점 | 주체 |
 |---|---|---|
@@ -1234,7 +1237,7 @@ uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # �
 | **P2** AWS 연동 | SSM 토큰, S3 실제 저장, Bedrock Converse 경로, 비밀 헤더 미들웨어(sandbox), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | P1, I0 |
 | **P3** 배포 | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
 
-**진행 상황 (2026-11-09):** P1(로컬 백엔드)은 DynamoDB Local + 로컬 파일 blob + mock AI로 구현되어 pytest 80개가 통과합니다. P1 범위 중 아직 없는 것: `contract/`·`openapi.json`(P0), moto, `incomplete` 플래그, `sdk_unlisted`. P1 이후 추가: continue·모든 단계 panel·`GET /ai`·`label_mark`·`self_label`(7.0). P0의 CI(`backend-ci.yml`, `spec-sync-check.yml`), P2, P3, I0는 시작하지 않았습니다.
+**진행 상황 (2026-11-09):** P1(로컬 백엔드)은 DynamoDB Local + 로컬 파일 blob + mock AI로 구현되어 pytest 82개가 통과합니다. P1 범위 중 아직 없는 것: `contract/`·`openapi.json`(P0), moto, `incomplete` 플래그, `sdk_unlisted`. P1 이후 추가: continue·모든 단계 panel·`GET /ai`·`label_mark`·`self_label`(7.0). P0의 CI(`backend-ci.yml`, `spec-sync-check.yml`), P2, P3, I0는 시작하지 않았습니다.
 
 **I0 (팀장):** 4장 인프라 구축. 선행 조건: GitHub 저장소 생성과 OIDC `sub` 실제 형식 확인(4.6). 완료 기준: `.terraform.lock.hcl` 커밋, `terraform validate`·`apply` 성공, `rewrite-index` 테스트 통과, CloudFront `/api/v1/health`(부트스트랩 이미지) 200, ALB 사설 IP 확인, 보안 그룹 할당량 확인, Budgets 알림 수신 테스트.
 

@@ -5,7 +5,7 @@
 ## 범위
 
 - 글쓰기 에디터 화면과, 화면이 서버와 주고받는 공통 코드입니다.
-- 참고 설계: `editor/docs/SPEC.md`
+- 참고 설계: `editor/docs/SPEC.md` (팀장과 AI용. 팀원은 `editor/variants/AGENTS.md`만 읽으면 됩니다)
 - 팀원별 에디터 변형은 `editor/variants/<변형>/`에 만듭니다. 팀원용 안내(바꿔도 되는 것, 연구 조건, 막혔을 때)는 `editor/variants/AGENTS.md`.
 
 ## 구조
@@ -31,7 +31,7 @@ pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가�
 - 이 폴더에는 서버 코드를 두지 않습니다. 서버 기능이 필요하면 `server/`에서 만듭니다.
 - 편집 기록(이벤트)과 출처 표시(`prov` mark)를 건너뛰거나 우회하는 코드를 만들지 않습니다. 연구 데이터가 깨집니다.
 - 기록·출처·서버 통신 코드는 SDK에만 둡니다. 변형에는 화면만 둡니다.
-- 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다(`[data-origin]`에 스타일을 주지 않음). 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
+- 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다. 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않고, 변형의 mock 테스트에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`, 실제로 그려진 모양을 비교)를 둡니다. 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
 - 외부 폰트·이미지·스크립트(CDN)를 쓰지 않습니다. 필요하면 npm 패키지나 변형 폴더 안의 파일로 넣습니다.
 - 디자인 토큰(색, 글꼴, 간격)은 SDK `packages/editor-sdk/src/ui/styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 Astryx neutral 팔레트입니다. 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고, 색 값은 변형이 정할 수 있습니다(기본: 남색 파랑=주요 동작, 하늘 파랑=AI, 주홍=주의).
 - 저장 상태, 제안 검토(인라인 diff), 출처 표시·범례·검증 배지, 기여도 입력은 SDK 컴포넌트(`SyncStatus`, 제안 검토는 에디터에 내장, `ProvenanceText`, `ProvenanceLegend`, `VerificationBadge`, `PercentField`)를 그대로 씁니다. 배치만 바꿉니다.

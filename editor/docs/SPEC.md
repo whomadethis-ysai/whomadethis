@@ -2,6 +2,7 @@
 
 > 이 문서는 `editor/`(에디터 SDK + 팀원별 에디터 변형)를 Claude Code나 Codex로 구현하기 위한 스펙입니다.
 > 공용 백엔드 `server/`의 스펙은 `server/docs/SPEC.md`입니다. **7장 공통 계약은 두 문서에 같은 글로 들어 있습니다.** 설계상 기계가 읽는 원본은 `server/contract/`이지만 **아직 만들지 않았습니다**(10장 V0). 지금은 이 7장 글과 코드(서버 `server/backend/app/`, SDK `packages/editor-sdk/src/types.ts`)가 계약 역할을 하고, SDK의 계약 버전은 `src/api.ts`의 `CONTRACT_VERSION` 상수입니다.
+> **팀원(변형 작업)은 이 문서를 읽지 않아도 됩니다.** 사람용 소개는 루트 `README.md`, 팀원 안내는 `editor/variants/AGENTS.md`입니다.
 > **참고 문서입니다.** 작업 규칙과 확정된 결정은 저장소 루트 `AGENTS.md`(결정 기록)가 우선합니다.
 
 > **v2.3 (2026-11-09):** 처음 커밋 뒤로 바뀐 코드에 맞춰 고쳤습니다. 코드에 아직 없는 설계는 지우지 않고 **(아직 없음)** 또는 **(배포 단계)**로 표시합니다. 주요 변경: 변형 이름 = 폴더 이름(`<만든 사람>-<아이디어>`), 변형별 현재 세션, SDK 연구 흐름 `useResearchFlow`, `[연구]` 검사, `pnpm dev:all`, Astryx 기본 틀, `output: continue`(CoAuthor식 이어쓰기), 모든 단계의 `output: panel`(답 카드), `influence` mark와 `label_mark` 이벤트(HaLLMark식 AI 영향 표시), 지표 `self_label`.
@@ -66,6 +67,7 @@ editor/
 │       │   ├── editor.ts        # useCowriteEditor: 복구, lease, AI 상태 기계, 입력 가드, 스냅샷, 제출
 │       │   ├── recorder.ts      # 트랜잭션 → 이벤트 (seq, 300ms 묶음, payload.chars)
 │       │   ├── queue.ts         # 이벤트 큐 (localStorage 보관, 배치, ack, 재전송)
+│       │   ├── lease.ts         # LeaseKeeper: lease 획득·갱신, 공백 뒤 서버 확인 (5.5)
 │       │   ├── prov.ts          # prov mark + 출처 추적 플러그인, influence mark
 │       │   ├── suggestion.ts    # 인라인 diff와 결정 막대(decoration)
 │       │   ├── schema.ts        # TipTap/ProseMirror 스키마, INITIAL_DOC, schemaVersion (재현 검증과 공유)
@@ -302,6 +304,15 @@ interface VariantHooks {
 - 탭마다 `client_id`(UUID)를 `sessionStorage`(`cowrite:client:<sid>`)에 둡니다. 같은 탭을 새로고침하면 유지되고, 탭마다 다릅니다.
 - 에디터 진입 시 `POST /lease`. `lease_held`면 읽기 전용(`sync: 'readonly'`)으로 두고 **아무 이벤트도 기록하지 않으며**(두 탭의 seq가 겹치지 않게), 응답의 `lease_until`이 지나면 자동으로 다시 시도합니다(탭을 닫았다 다시 연 경우 최대 60초 대기).
 - 읽기 전용이던 탭이 lease를 다시 얻으면 페이지를 새로고침해 서버 문서로 새로 시작합니다(그사이 다른 탭이 썼을 수 있음).
+- **편집과 AI는 lease를 가진(기록 중인) 동안에만 됩니다**(`canEdit`에 `recording` 포함, `aiBlocked`가 "서버 연결을 확인하는 중이에요"를 돌려주고, `requestAI`·`acceptSuggestion`·`chooseCandidate`·`reopenCandidates`도 기록 중이 아니면 문서를 바꾸지 않음). 처음 lease 요청이 네트워크 오류·5xx로 실패하면 편집을 막은 채 "서버 연결을 확인하는 중이에요"를 알리고 5초 뒤 다시 시도합니다. 이미 기록 중인 탭의 갱신 실패는 기록을 멈추지 않습니다(lease 유효 시간 안에 다음 갱신).
+- **공백은 서버가 이 탭의 lease를 마지막으로 확인한 요청을 "보낸 시각"부터 잽니다**(응답을 받은 시각이 아님. 서버는 보낸 뒤 어느 순간에 연장했으므로, 늦게 온 응답이 공백을 짧아 보이게 할 수 없음). 확인한 요청: lease 요청 성공(뒤이은 서버 확인이 실패해도), 또는 이벤트 배치 저장 성공(서버가 그때 lease를 연장함, 이미 저장된 배치의 재전송도 같음, `onAccepted`). 그래서 서버 확인만 실패한 뒤의 재시도나, 갱신 요청만 실패하고 이벤트는 저장되는 경우에는 공백이 아니며 탭 ID를 다시 바꾸지 않습니다(바꾸면 방금 얻은 자기 lease와 충돌).
+- **긴 공백(65초 초과) 뒤에는 탭 ID(`client_id`)도 공백당 한 번 새로 만듭니다**(lease 응답이 유실돼 다시 시도할 때는 같은 새 ID를 씀. 새 ID로 나가는 것은 lease 요청뿐이라 한 번이면 충분)(`renewTabClientId`, 새로고침해도 유지). 그 전에 이 탭이 보내 아직 도착하지 않은 요청은 옛 ID를 담고 있어 서버가 `lease_held`로 거절하므로, lease를 다시 얻은 뒤 늦게 도착해 `seq_conflict`를 남기지 못합니다. 짧은 공백에는 ID를 바꾸지 않습니다(이 탭의 옛 lease가 아직 유효해 새 ID가 거절되고, 그 사이 다른 탭이 lease를 얻었다 놓을 수도 없음). 처음 lease를 기다리는 동안에는 전송도 멈춥니다.
+- **lease 요청과 서버 확인 요청은 10초 안에 답이 없으면 실패로 보고 다시 시도합니다**(첫 불러오기가 멈추지 않게). **제출도 이 탭이 기록 중일 때(lease와 서버 확인 완료)만 됩니다**(`submit()`이 "서버 연결을 확인하는 중이에요"를 돌려줌). 그래야 남은 복구 사유가 먼저 기록·전송된 뒤 제출됩니다.
+- **lease는 `src/lease.ts`의 `LeaseKeeper`가 맡습니다.** 한 번에 한 시도만 돌고(15초 넘게 끝나지 않은 시도는 새 시도로 대체, 대체된 시도의 늦은 응답은 무시), "서버 확인 필요" 상태는 시각과 따로 두어 서버 확인이 성공해야만 풀립니다.
+- **첫 lease 뒤에는 항상 서버를 확인합니다.** 이 페이지가 불러온 문서는 첫 lease가 올 때 이미 오래됐을 수 있습니다(문서·lease 응답 지연, 그사이 다른 기기가 씀). 그래서 첫 lease를 얻으면 전송·기록을 멈춘 채 `GET /sessions/{sid}`의 `last_seq`가 불러온 문서의 seq와 같은지 확인하고, 다르면 새로고침합니다(페이지당 요청 1개 추가). 공백은 불러오기를 시작한 때부터도 세고(`lease.loaded()`, 탭 ID 교체 판단용), lease 응답을 받은 뒤 다시 판단합니다.
+- **lease 공백 뒤 다시 얻을 때:** 처음 lease를 늦게 얻었거나, lease 없이 65초(서버 lease 60초 + 여유)가 넘게 지난 뒤 다시 얻으면, 그사이 다른 탭(다른 기기)이 썼을 수 있습니다. 이때는 lease 요청 전부터 큐 전송을 멈추고(`queue.hold`) 기록과 편집도 멈춥니다(기록기를 끄면 묶던 입력이 이벤트로 닫혀 큐에 저장되므로, 확인 결과 새로고침하더라도 그 입력은 다음 로드에서 갈라진 기록으로 발견되어 `client_recovery`로 남음), lease를 얻은 뒤 `GET /sessions/{sid}`의 `last_seq`가 이 탭의 `acked`와 같을 때만 기록·전송을 다시 시작합니다. 다르면 페이지를 새로고침해 서버 문서로 새로 시작합니다. lease 요청이나 세션 확인이 실패하면 전송을 멈춘 채로 두고 다시 시도합니다(`lease_held`면 읽기 전용 → 다시 얻으면 새로고침). 서버는 lease 없는 탭의 이벤트를 겹치는 seq 비교 전에 `lease_held`로 거절하므로(server SPEC 5.5), 오래된 이벤트가 `seq_conflict`를 남길 수 있는 순간은 lease를 얻은 직후뿐이고, 그때는 전송이 멈춰 있습니다.
+- **새로고침 때 저장된 큐가 다른 탭의 기록과 갈라졌는지 확인:** 브라우저에 남은 미전송 큐 중 서버에 이미 있는 seq(`≤ last_seq`)의 이벤트는 서버의 `content_sha256`과 같아야 합니다(필요하면 `?from_start=true`로 가져옴, `firstDivergence`). 하나라도 다르면 다른 탭(기기)이 같은 seq를 먼저 썼다는 뜻이므로 큐 전체를 버리고 서버 문서로 시작하며 `client_recovery(queue_lost, "saved queue differs from the server at seq N")`를 남깁니다. 복구 사유는 큐를 정리하기 전에 브라우저 저장소(`cowrite:recovery:<sid>`)에 먼저 적어 두고, 이 탭이 lease를 얻을 때 남은 사유를 `client_recovery` 이벤트로 기록하고(페이지마다 한 번), 서버가 그 이벤트를 저장했음을 확인한 뒤(`ackedSeq`가 그 seq 이상)에야 사유를 지웁니다(처음 lease 요청이 실패하거나 새로고침해도 사유가 사라지지 않음). 저장 공간이 차서 사유를 못 적으면 `sessionStorage`(이 탭의 별도 공간, 새로고침해도 남음)에 적고, 그래도 안 되면 어차피 버릴 큐를 먼저 지워 공간을 만든 뒤 다시 적습니다. 그래도 안 되면 메모리에 두었다가 lease를 얻을 때 보냅니다. 그 전에 자동 새로고침을 하게 되면 직전에 한 번 더 저장을 시도하고, 그래도 저장하지 못하면 새로고침하지 않고 편집을 멈춘 채 이유를 보여 줍니다(새로고침하면 유실 사실이 사라지므로). 저장 공간이 차서 큐에 메모리로만 남은 미전송 이벤트가 있을 때(`queue.memoryOnly`)도 같습니다: 새로고침 전에 그 유실을 복구 사유로 적고, 적지 못하면 새로고침하지 않습니다. 사유를 꺼낼 때는 두 저장소를 모두 읽습니다. seq만 보고 남은 step을 서버 문서에 이어 붙이지 않습니다. 저장된 큐는 확인 단계에서 지우지 않고 `queue.init`이 정리합니다(개발 모드에서 불러오기가 두 번 실행돼도 복구 기록이 사라지지 않게).
+- **알려진 한계:** 한 탭이 오프라인으로 60초 넘게 쓰는 동안 다른 탭(기기)이 같은 글을 쓰면, 돌아온 탭은 새로고침으로 서버 문서를 따르고 오프라인 동안 쓴 내용은 `client_recovery(queue_lost)`로 표시된 채 버려집니다(기록 무결성을 지키는 쪽을 택함). 같은 브라우저의 두 탭은 미전송 큐(브라우저 저장소)를 함께 쓰므로 다른 탭이 그 큐를 이어받아 보냅니다. 그래서 실제로는 다른 기기에서 같은 세션 주소를 열 때만 생깁니다.
 - 이벤트 배치가 성공하면 서버가 lease를 연장합니다. SDK는 에디터가 열려 있는 동안 30초마다 lease 갱신을 보냅니다(보낼 이벤트 유무와 관계없이, `conflict`이면 멈춤).
 
 ### 5.6 AI 제안 흐름과 충돌 방지
@@ -355,7 +366,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 5.8 스냅샷
 
-- 커밋된 이벤트 50개마다, **`ackedSeq === localSeq`인 순간에만** `POST /snapshots {client_id, seq: ackedSeq, doc, doc_sha256}`을 보냅니다(문서가 정확히 그 seq까지의 상태여야 재현 검증이 맞음). 그 순간이 오지 않으면 다음 기회로 미룹니다. 실패해도 편집은 계속되며 다음 주기에 다시 보냅니다. 최종 스냅샷은 제출이 대신합니다.
+- 커밋된 이벤트 50개마다, **`ackedSeq === localSeq`이고 기록기가 모으는 중인 입력이 없는 순간에만**(`recorder.grouping === false`, 모으는 중인 타이핑은 문서에는 이미 있지만 seq가 없음) `POST /snapshots {client_id, seq: ackedSeq, doc, doc_sha256}`을 보냅니다(문서가 정확히 그 seq까지의 상태여야 재현 검증이 맞음). 그 순간이 오지 않으면 다음 기회로 미룹니다. 실패해도 편집은 계속되며 다음 주기에 다시 보냅니다. 최종 스냅샷은 제출이 대신합니다.
 
 ### 5.9 재현 검증 (`replay.ts`, `pnpm verify-sessions`)
 
@@ -878,14 +889,14 @@ V3에서 쓰기로 했던 팀원 규칙은 앞당겨 작성했습니다. `editor
 | 명령 | 내용 |
 |---|---|
 | `pnpm check` | `pnpm typecheck`(모든 패키지 `tsc --noEmit`) → `pnpm test` → `pnpm check-rules` → `pnpm build`(모든 변형 정적 빌드) → `pnpm check-rules --built`. 올리기 전에 항상 |
-| `pnpm test` | SDK Vitest 21개(`packages/editor-sdk/test/sdk.test.ts`, `queue.test.ts`) |
+| `pnpm test` | SDK Vitest 45개(`packages/editor-sdk/test/sdk.test.ts`, `queue.test.ts`, `lease.test.ts`) |
 | `pnpm check <변형>` | 그 변형만: SDK·변형 타입 검사 → `pnpm test` → `check-rules --only` → 그 변형 빌드 → 빌드 결과 검사 (약 10초) |
 | `pnpm e2e [<변형>] [--mock]` | 그 변형의 Playwright E2E(기본 `_template`). `--mock`은 mock 프로젝트만, 개발 서버도 3001번만 띄움(`E2E_ONLY=mock`) |
 | `pnpm check-setup` | 준비물 확인(Node 24, pnpm 12, git 사용자, Chrome, 패키지 설치, gh 로그인, Docker, uv). `node scripts/check-setup.mjs`로도 |
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
 | `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
 
-- **Vitest 21개(지금):** 저장 공간 초과(`queue.test.ts`: 한 번만 기록하고 반복되지 않음, 편집은 멈추고 메모리 기록은 보냄, 보내기가 완전히 실패하면 멈춤) · 해시가 서버와 같음(이벤트 내용 해시: 한글·이모지·중첩·null·bool / 문서 해시 키 순서 무관 / 문자열 해시는 정규화 없는 UTF-8) · 출처(입력은 human, AI 글 안 입력 = 사례 3, 일부 삭제 = 사례 4, undo 복원 = 사례 10) · 기록과 재생(이어 치기는 글자당 step 1개, AI 글 바로 뒤 입력은 human+after_ai, 기록 재생 = 같은 문서·mark, `payload.chars` 계산, seq 누락·잘못된 step은 재생 실패, 비활성(읽기 전용) recorder는 기록 안 함) · `computeMetrics` = 서버 지표(실제 기록 세션 1개 + fixture 사례들) · AI 영향 표시(`influence`는 별도 mark, origin 유지, 끝에 이어 쳐도 늘어나지 않음, 재생으로 재현, `provenanceCounts`).
+- **Vitest 45개(지금):** lease(`lease.test.ts`: 첫 lease는 항상 서버 확인, 한 번에 한 시도, 실패 뒤 서버 확인, 짧은 갱신은 확인 없음, 긴 공백 뒤 새 탭 ID는 공백당 한 번(확인·lease 재시도는 같은 ID), 이벤트 저장도 lease 연장으로 셈, 늦은 응답은 보낸 시각 기준, 늦게 성공한 첫 lease도 확인, 확인 중 기록·편집 멈춤, 답 없는 확인은 시간 제한 후 재시도, 다른 탭이 썼으면 새로고침, 실패 시 전송 멈춤 유지, 겹친 갱신의 늦은 응답 무시) · 복구 사유 보관(저장소가 차면 sessionStorage, 서버 저장 확인 뒤에만 삭제) · 저장된 큐와 서버 기록이 갈라진 seq 찾기(`firstDivergence`) · 모으는 중인 입력은 문서에는 있지만 seq가 없음(스냅샷 조건)·lease 없는 기록기는 기록 안 함 · 저장 공간 초과(`queue.test.ts`: 한 번만 기록하고 반복되지 않음, 편집은 멈추고 메모리 기록은 보냄, 보내기가 완전히 실패하면 멈춤) · 해시가 서버와 같음(이벤트 내용 해시: 한글·이모지·중첩·null·bool / 문서 해시 키 순서 무관 / 문자열 해시는 정규화 없는 UTF-8) · 출처(입력은 human, AI 글 안 입력 = 사례 3, 일부 삭제 = 사례 4, undo 복원 = 사례 10) · 기록과 재생(이어 치기는 글자당 step 1개, AI 글 바로 뒤 입력은 human+after_ai, 기록 재생 = 같은 문서·mark, `payload.chars` 계산, seq 누락·잘못된 step은 재생 실패, 비활성(읽기 전용) recorder는 기록 안 함) · `computeMetrics` = 서버 지표(실제 기록 세션 1개 + fixture 사례들) · AI 영향 표시(`influence`는 별도 mark, origin 유지, 끝에 이어 쳐도 늘어나지 않음, 재생으로 재현, `provenanceCounts`).
 - **E2E(지금, 변형마다 10개 = mock 4 + live 6):** 모든 변형(`_template`, `seung-wmt`, `seung-meta-template`, `seung-coauthor`, `seung-hallmark`)이 같은 구조의 `e2e/`를 가집니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
   - mock: 전체 흐름(입력 → AI 수락 중 편집 잠금 → 제출 → PRE → 결과 → POST) / 단축키(Esc 그대로 두기, ⌘·Ctrl+Enter 바꾸기, 포커스가 [바꾸기]에서 시작) / 기여도 입력은 값 없이 시작하고 방향키로 값이 정해지지 않음 / 모든 화면의 역할·접근성 이름
   - live: 전체 흐름 후 `verify-sessions` = `verified` / 두 번째 탭은 읽기 전용 / 도중 새로고침 후 글과 seq 이어짐 / 오프라인 중 기록이 연결 복구 후 모두 저장 / 잃어버린 AI 응답을 같은 `request_id`로 재시도 / 새로고침으로 남은 제안 정리 후 AI 다시 사용 가능
@@ -934,7 +945,7 @@ V3에서 쓰기로 했던 팀원 규칙은 앞당겨 작성했습니다. `editor
 
 ## 10. 마일스톤
 
-**지금 상태(2026-11-09):** 로컬 범위의 V1·V2는 동작합니다(SDK, 6장 화면, mock 모드, live API 연동, 새로고침 복구, `verify-sessions`, Vitest 21개, 변형마다 E2E 10개). 남은 것: V0의 `server/contract/`·생성 타입·Ajv·ESLint·CI(`check.yml`), V1·V2 중 이 문서에 **아직 없음**으로 표시한 항목, V3의 배포 워크플로·스크립트·IAM·`README.md`. V3 중 `new-variant`, `editor/AGENTS.md`·`editor/CLAUDE.md`, 팀원 안내서 `editor/variants/AGENTS.md`는 앞당겨 만들었습니다. 그 밖에 계획에 없던 추가: `useResearchFlow`, `[연구]` 검사, `dev:all`, continue·panel 카드·AI 영향 표시, 변형 4개.
+**지금 상태(2026-11-09):** 로컬 범위의 V1·V2는 동작합니다(SDK, 6장 화면, mock 모드, live API 연동, 새로고침 복구, `verify-sessions`, Vitest 45개, 변형마다 E2E 10개, 기본 틀은 느린 테스트 2개 추가(`E2E_SLOW=1`)). CI 파일(`.github/workflows/check.yml`: `pnpm check`, 모든 변형 mock E2E, 서버 pytest)과 루트 `README.md`는 있지만 CI는 push 전이라 아직 돈 적 없습니다. 남은 것: V0의 `server/contract/`·생성 타입·Ajv·ESLint, V1·V2 중 이 문서에 **아직 없음**으로 표시한 항목, V3의 배포 워크플로·스크립트·IAM. V3 중 `new-variant`, `editor/AGENTS.md`·`editor/CLAUDE.md`, 팀원 안내서 `editor/variants/AGENTS.md`는 앞당겨 만들었습니다. 그 밖에 계획에 없던 추가: `useResearchFlow`, `[연구]` 검사, `dev:all`, continue·panel 카드·AI 영향 표시, 변형 4개.
 
 | # | 범위 | 완료 기준(모두 실제 실행으로 확인) | 의존 |
 |---|---|---|---|

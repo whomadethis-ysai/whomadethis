@@ -9,12 +9,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
 import { sha256Json, sha256Text } from "./hash";
 import { COWRITE_META, type ProvAttrs } from "./prov";
-import { EventQueue, loadSavedQueue, queueKey, type QueueStatus } from "./queue";
+import { LeaseKeeper } from "./lease";
+import {
+  EventQueue,
+  firstDivergence,
+  loadSavedQueue,
+  queueKey,
+  saveRecoveryNote,
+  peekRecoveryNotes,
+  removeRecoveryNotes,
+  type QueueStatus,
+  type RecoveryNote,
+} from "./queue";
 import { EventRecorder, recorderExtension } from "./recorder";
 import { SuggestionReview, suggestionKey, type SuggestionView } from "./suggestion";
 import { replay } from "./replay";
 import { baseExtensions, editorSchema } from "./schema";
-import { VARIANT, tabClientId } from "./session";
+import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import type { Button, CowriteEvent, SessionState, Suggestion, VariantHooks } from "./types";
 
@@ -27,6 +38,8 @@ const EDIT_STOP_UNSENT = 500;
 const LEASE_RENEW_MS = 30_000;
 const AI_RETRY_MS = 3000;
 const AI_RETRY_FOR_MS = 45_000;
+/** Shown while this tab has no lease yet: nothing can be recorded, so nothing may change the text. */
+const WAIT_FOR_LEASE = "서버 연결을 확인하는 중이에요. 잠시 후 쓸 수 있어요.";
 
 /** Text of a selection or document: paragraphs joined by "\n" (same as the server sees). */
 export function docText(doc: PMNode, from = 0, to = doc.content.size): string {
@@ -222,10 +235,14 @@ export function useCowriteEditor({
   const editorRef = useRef<Editor | null>(null);
 
   const leaseRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Editing is allowed only while this tab records (holds the lease). Otherwise edits made
+  // before the lease arrives would be missing from the record.
+  const [recording, setRecording] = useState(false);
   // Created once per mounted session (useState, not useMemo: Fast Refresh re-runs memos,
   // which would give the editor and the AI request different recorders).
   const [eventListeners] = useState(() => new Set<(event: CowriteEvent) => void>());
   const [docVersion, setDocVersion] = useState(0);
+  const leaseRef = useRef<LeaseKeeper | null>(null);
   const [{ queue, recorder }] = useState(() => {
     const recorder = new EventRecorder(sessionId, (event: CowriteEvent) => {
       queue.push(event);
@@ -238,34 +255,72 @@ export function useCowriteEditor({
       setSync,
       (leaseUntil) => {
         recorder.setEnabled(false);
+        setRecording(false);
         scheduleLeaseRetry(leaseUntil);
       },
       () => recorder.add("client_recovery", { reason: "storage_full", detail: "localStorage quota" }),
+      (sentAt) => leaseRef.current?.extended(sentAt),
     );
     return { queue, recorder };
   });
 
-  const acquireLease = useCallback(async (): Promise<boolean> => {
-    try {
-      await api.lease(sessionId, clientId);
-      if (queue.state === "readonly") {
-        // Another tab may have written meanwhile: start again from the server's document.
-        window.location.reload();
-        return false;
-      }
-      recorder.setEnabled(true);
-      return true;
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "lease_held") {
-        const until = (e.details.lease_until as string) ?? null;
-        recorder.setEnabled(false);
-        queue.setReadonly(until);
-        scheduleLeaseRetry(until);
-      }
-      return false;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, clientId, queue, recorder]);
+  // The lease (SPEC 5.5): one attempt at a time; after a gap, the server is checked before
+  // recording again. Recovery notes saved at load are recorded once the lease is held.
+  const unsavedNotes = useRef<RecoveryNote[]>([]);
+  /** Recovery notes recorded on this page: note id → seq of its client_recovery event. */
+  const noteSeqs = useRef(new Map<string, number>());
+  const [lease] = useState(
+    () =>
+      new LeaseKeeper({
+        lease: () => api.lease(sessionId, queue.clientId),
+        newClientId: () => {
+          queue.clientId = renewTabClientId(sessionId);
+        },
+        serverLastSeq: async () => (await api.getSession(sessionId)).last_seq,
+        queue,
+        recorder,
+        leaseHeldUntil: (e) =>
+          e instanceof ApiError && e.code === "lease_held" ? ((e.details.lease_until as string) ?? null) : undefined,
+        setRecording,
+        reload: () => {
+          // Notes kept only in memory would be lost by the reload: one more try to store them.
+          unsavedNotes.current = unsavedNotes.current.filter((n) => !saveRecoveryNote(sessionId, n));
+          // Unsent events that storage could not keep are lost by the reload: note that first.
+          if (
+            queue.memoryOnly &&
+            !saveRecoveryNote(sessionId, {
+              id: crypto.randomUUID(),
+              reason: "queue_lost",
+              detail: `${queue.unsent} unsent events kept only in memory (storage full) were dropped by a reload`,
+            })
+          ) {
+            queue.fail("기록을 브라우저에 저장하지 못해 편집을 멈췄어요. 이 창을 닫지 말고 팀장에게 알려 주세요.");
+            return;
+          }
+          if (unsavedNotes.current.length) {
+            // Still not stored anywhere: reloading would hide the loss from the research record.
+            queue.fail("기록 복구 정보를 브라우저에 저장하지 못해 편집을 멈췄어요. 이 창을 닫지 말고 팀장에게 알려 주세요.");
+            return;
+          }
+          window.location.reload();
+        },
+        retry: (until) => scheduleLeaseRetry(until),
+        waiting: () => announce(WAIT_FOR_LEASE),
+        acquired: () => {
+          // Record each saved note once per page; the note itself stays saved until the server
+          // has stored its event (removed in the effect on ackedSeq below).
+          for (const note of [...peekRecoveryNotes(sessionId), ...unsavedNotes.current]) {
+            if (noteSeqs.current.has(note.id)) continue;
+            const before = recorder.localSeq;
+            recorder.add("client_recovery", { reason: note.reason, detail: note.detail });
+            if (recorder.localSeq > before) noteSeqs.current.set(note.id, recorder.localSeq);
+          }
+        },
+      }),
+  );
+  leaseRef.current = lease;
+  const acquireLease = useCallback(() => lease.acquire(), [lease]);
+
 
   const acquireRef = useRef(acquireLease);
   acquireRef.current = acquireLease;
@@ -280,6 +335,7 @@ export function useCowriteEditor({
     let cancelled = false;
     (async () => {
       try {
+        lease.loaded(); // a lease gap counts from the start of loading (slow answers included)
         const session = await api.getSession(sessionId);
         // Never record a session started in another variant: its events would carry this screen's behaviour.
         if (VARIANT && session.variant !== VARIANT) {
@@ -300,12 +356,31 @@ export function useCowriteEditor({
         let pending: CowriteEvent[] = [];
         let recovery: { reason: string; detail: string } | null = null;
         const saved = loadSavedQueue(sessionId);
+        // The saved queue is not deleted here: queue.init below stores what is kept (and clears
+        // the rest). Deleting it now would lose the recovery note if this load is cancelled and
+        // runs again (React runs effects twice in development).
         if (saved === "corrupt") {
-          localStorage.removeItem(queueKey(sessionId));
           recovery = { reason: "queue_corrupt", detail: "saved queue failed hash check" };
         } else if (saved && saved.length) {
-          const unsent = saved.filter((e) => e.seq > lastSeq);
-          if (unsent.length && unsent[0].seq !== lastSeq + 1) {
+          // Saved events the server already has at the same seq must be the same events.
+          // If not, another tab wrote meanwhile: this tab's saved events belong to a different
+          // version of the text and must not be replayed onto the server's (only seq matched).
+          const overlap = saved.filter((e) => e.seq <= lastSeq);
+          let diverged: number | null = null;
+          if (overlap.length) {
+            const hashes = new Map(server.events.map((e) => [e.seq, e.content_sha256]));
+            if (overlap.some((e) => !hashes.has(e.seq))) {
+              for (const e of (await api.getDoc(sessionId, true)).events) hashes.set(e.seq, e.content_sha256);
+            }
+            diverged = firstDivergence(overlap, hashes);
+          }
+          const unsent = diverged === null ? saved.filter((e) => e.seq > lastSeq) : [];
+          if (diverged !== null) {
+            recovery = {
+              reason: "queue_lost",
+              detail: `saved queue differs from the server at seq ${diverged} (another tab wrote)`,
+            };
+          } else if (unsent.length && unsent[0].seq !== lastSeq + 1) {
             recovery = {
               reason: "queue_lost",
               detail: `saved queue starts at ${unsent[0].seq}, server last_seq ${lastSeq}`,
@@ -321,6 +396,18 @@ export function useCowriteEditor({
           }
         }
         if (cancelled) return;
+        // Kept until the lease lets this tab record it (queue.init below clears the lost events).
+        const note = recovery ? { id: crypto.randomUUID(), ...recovery } : null;
+        if (note && !saveRecoveryNote(sessionId, note)) {
+          // Storage full: free the space of the queue being dropped anyway, then try again;
+          // if that fails too, keep the note in memory until the lease lets us record it.
+          try {
+            localStorage.removeItem(queueKey(sessionId));
+          } catch {
+            /* nothing to free */
+          }
+          if (!saveRecoveryNote(sessionId, note)) unsavedNotes.current.push(note);
+        }
         const seq = pending.length ? pending[pending.length - 1].seq : lastSeq;
         recorder.resumeFrom(seq);
         setLocalSeq(seq);
@@ -329,7 +416,6 @@ export function useCowriteEditor({
         // Record nothing until this tab holds the lease.
         const own = await acquireLease();
         if (cancelled) return;
-        if (own && recovery) recorder.add("client_recovery", recovery);
         // A suggestion left over from before the refresh cannot be shown again (SPEC 5.6).
         const left = session.active_suggestion;
         if (own && left?.status === "pending") {
@@ -463,7 +549,7 @@ export function useCowriteEditor({
   const aiAllowsEdit =
     ai.status === "idle" || ai.status === "choosing" || (ai.status === "requesting" && !!ai.continuing);
   const canEdit =
-    !!boot && aiAllowsEdit && !submitting && !tooManyUnsent &&
+    !!boot && recording && aiAllowsEdit && !submitting && !tooManyUnsent &&
     (sync.state === "synced" || sync.state === "pending" || sync.state === "offline");
 
   useEffect(() => {
@@ -491,20 +577,32 @@ export function useCowriteEditor({
     };
   }, [boot, recorder]);
 
+  // A recovery note is removed only once the server has stored its client_recovery event.
+  useEffect(() => {
+    const done = [...noteSeqs.current].filter(([, seq]) => seq <= sync.ackedSeq).map(([id]) => id);
+    if (!done.length) return;
+    removeRecoveryNotes(sessionId, done);
+    unsavedNotes.current = unsavedNotes.current.filter((n) => !done.includes(n.id));
+    for (const id of done) noteSeqs.current.delete(id);
+  }, [sync.ackedSeq, sessionId]);
+
   // Snapshot every SNAPSHOT_EVERY committed events, only when nothing is unsent (SPEC 5.8).
   useEffect(() => {
     if (!editor || !boot) return;
     const acked = sync.ackedSeq;
     if (acked - lastSnapshotSeq.current < SNAPSHOT_EVERY) return;
     if (acked !== recorder.localSeq || sync.unsent > 0) return;
+    // Typing still being grouped is already in the document but has no seq yet: a snapshot
+    // now would claim seq `acked` for a document that is ahead of it. Wait for a later ack.
+    if (recorder.grouping) return;
     const doc = editor.state.doc.toJSON();
     lastSnapshotSeq.current = acked;
     api
-      .postSnapshot(sessionId, { client_id: clientId, seq: acked, doc, doc_sha256: sha256Json(doc) })
+      .postSnapshot(sessionId, { client_id: queue.clientId, seq: acked, doc, doc_sha256: sha256Json(doc) })
       .catch(() => {
         lastSnapshotSeq.current = acked - SNAPSHOT_EVERY; // try again next time
       });
-  }, [sync.ackedSeq, sync.unsent, editor, boot, recorder, sessionId, clientId]);
+  }, [sync.ackedSeq, sync.unsent, editor, boot, recorder, sessionId, queue]);
 
   const unlock = useCallback((error?: string, buttonId?: string) => {
     setAiNow(error ? { status: "idle", error, buttonId } : { status: "idle" });
@@ -528,7 +626,8 @@ export function useCowriteEditor({
   const requestAI = useCallback(
     async (button: Button) => {
       const continuing = button.output === "continue";
-      if (!editor) return;
+      // Without the lease nothing is recorded, so AI text must not reach the document either.
+      if (!editor || !recorder.recording) return;
       if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
       else if (aiRef.current.status !== "idle") return;
       const { from, to, head } = editor.state.selection;
@@ -546,7 +645,7 @@ export function useCowriteEditor({
 
       const body = {
         request_id: crypto.randomUUID(),
-        client_id: clientId,
+        client_id: queue.clientId,
         button_id: button.id,
         base_seq: recorder.localSeq,
         // continue: the text before the cursor is what gets continued.
@@ -669,11 +768,12 @@ export function useCowriteEditor({
         }
       }
     },
-    [editor, recorder, queue, sessionId, clientId, unlock, settleLeftover, hooks, setAiNow, announce],
+    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce],
   );
 
   const acceptSuggestion = useCallback(() => {
     if (!editor || ai.status !== "reviewing") return;
+    if (!recorder.recording) return announce(WAIT_FOR_LEASE);
     const { suggestion, applied, from, to } = ai;
     const { state } = editor;
     const attrs: ProvAttrs = {
@@ -755,7 +855,7 @@ export function useCowriteEditor({
 
   const reopenCandidates = useCallback(() => {
     const last = lastSet.current;
-    if (aiRef.current.status !== "idle" || !last) return;
+    if (aiRef.current.status !== "idle" || !last || !recorder.recording) return;
     recorder.add("ai_reopen", setIds(last.suggestion));
     setAiNow({ status: "choosing", ...last, index: 0 });
     announce(`제안 ${last.texts.length}개를 다시 열었어요.`);
@@ -777,6 +877,7 @@ export function useCowriteEditor({
     (index?: number) => {
       const cur = aiRef.current;
       if (!editor || cur.status !== "choosing") return;
+      if (!recorder.recording) return announce(WAIT_FOR_LEASE);
       const i = index ?? cur.index;
       const text = cur.texts[i];
       const cand = cur.suggestion.candidates?.[i];
@@ -1020,6 +1121,10 @@ export function useCowriteEditor({
 
   const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
+    // Only a tab that records (lease held and the server checked) may submit: until then its
+    // document may be old, and recovery notes are not recorded yet (they are recorded when the
+    // lease comes, then sent by the drain below before the submit).
+    if (!recorder.recording) return { ok: false, message: WAIT_FOR_LEASE };
     const chars = Array.from(editor.state.doc.textContent).length;
     if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
       return { ok: false, message: `${SUBMIT_MIN_CHARS}~${SUBMIT_MAX_CHARS}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
@@ -1034,7 +1139,7 @@ export function useCowriteEditor({
         const doc = editor.state.doc.toJSON();
         try {
           await api.submit(sessionId, {
-            client_id: clientId,
+            client_id: queue.clientId,
             final_seq: recorder.localSeq,
             doc,
             doc_sha256: sha256Json(doc),
@@ -1057,7 +1162,7 @@ export function useCowriteEditor({
     } finally {
       setSubmitting(false);
     }
-  }, [editor, recorder, queue, sessionId, clientId]);
+  }, [editor, recorder, queue, sessionId]);
 
   const logEvent = useCallback(
     (name: string, payload: Record<string, unknown>) => {
@@ -1075,7 +1180,9 @@ export function useCowriteEditor({
       ? "기록 문제로 AI를 쓸 수 없어요."
       : sync.state === "readonly"
         ? "다른 탭에서 쓰는 중이에요."
-        : sync.unsent > AI_BLOCK_UNSENT
+        : boot && !recording
+          ? WAIT_FOR_LEASE
+          : sync.unsent > AI_BLOCK_UNSENT
           ? "저장이 밀려 있어요. 연결을 확인해 주세요."
           : rateLimitedUntil > now
             ? `${Math.ceil((rateLimitedUntil - now) / 1000)}초 뒤에 다시 쓸 수 있어요.`

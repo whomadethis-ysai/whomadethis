@@ -28,6 +28,24 @@ def test_resending_the_same_batch_succeeds(sess):
     assert flags(sess.sid) == []
 
 
+def test_resend_of_a_stored_batch_extends_the_lease_too(sess):
+    """The SDK counts every accepted batch as a lease extension (editor SPEC 5.5)."""
+    from app.store import now_iso
+
+    batch = [make_event(sess.sid, s) for s in (1, 2)]
+    assert sess.post_events(0, batch).status_code == 200
+    soon = now_iso(2)
+    get_client().update_item(
+        TableName=table(),
+        Key=key("member1", meta_sk(sess.sid)),
+        UpdateExpression="SET lease_until = :u",
+        ExpressionAttributeValues={":u": {"S": soon}},
+    )
+    assert sess.post_events(0, batch).json() == {"last_seq": 2}  # re-send after a lost answer
+    until = get_item("member1", meta_sk(sess.sid))["lease_until"]["S"]
+    assert until > now_iso(50)
+
+
 def test_partially_stored_batch_writes_only_the_rest(sess):
     events = [make_event(sess.sid, s) for s in (1, 2, 3, 4)]
     assert sess.post_events(0, events[:2]).json() == {"last_seq": 2}
@@ -172,6 +190,24 @@ def test_events_need_the_lease(sess):
     resp = sess.post_events(0, [make_event(sess.sid, 1)], client_id=other)
     assert resp.status_code == 409
     assert resp.json()["error"]["code"] == "lease_held"
+
+
+def test_stale_tab_without_lease_gets_lease_held_not_a_conflict(sess):
+    """A tab back from offline, after another tab took the lease and wrote the same seqs."""
+    stale = sess.client_id
+    other = str(uuid.uuid4())
+    get_client().update_item(  # the stale tab's lease ran out; another tab takes it
+        TableName=table(),
+        Key=key("member1", meta_sk(sess.sid)),
+        UpdateExpression="SET lease_until = :past",
+        ExpressionAttributeValues={":past": {"S": "2020-01-01T00:00:00.000Z"}},
+    )
+    assert sess.lease(other).status_code == 200
+    assert sess.post_events(0, [make_event(sess.sid, 1)], client_id=other).status_code == 200
+    resp = sess.post_events(0, [make_event(sess.sid, 1)], client_id=stale)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "lease_held"
+    assert flags(sess.sid) == []
 
 
 def test_client_recovery_sets_flag(sess):
