@@ -10,7 +10,7 @@
 
 - AWS 연동: S3(로컬은 파일), SSM 토큰(로컬은 개발 토큰·환경 변수), Bedrock(로컬은 mock), CloudFront, 비밀 헤더(`X-Origin-Verify`) 검사
 - ECS 배포: `Dockerfile`, `taskdef.template.json`, 배포 워크플로, `scripts/smoke.py`
-- Terraform 인프라(`infra/`)
+- AWS에 인프라 실제 구축(10장 I0). Terraform 코드(`infra/`, 사용법은 `infra/README.md`)는 있지만 `plan`·`apply` 전이고, 팀원별 배포 역할(`deploy-variant-<팀원>`, 4.6)은 코드에 아직 없습니다
 - 기계가 읽는 계약 폴더 `server/contract/`와 두 SPEC 7장을 비교하는 `spec-sync-check.yml`
 
 로컬 범위 안에서 아직 만들지 않은 몇 가지는 그 자리에 `(아직 없음)`으로 표시합니다.
@@ -89,7 +89,7 @@ server/
 │   └── scripts/
 │       ├── export_contract.py   # openapi.json 생성 + 스키마 검사
 │       └── smoke.py             # 배포 환경 smoke test
-└── infra/                       # Terraform, 팀장 관리 (에이전트 수정 금지)
+└── infra/                       # Terraform, 팀장 관리 (에이전트 수정 금지). 코드는 있음, apply 전
 
 .github/workflows/               # 저장소 루트. paths 필터로 server/** 만
 ├── backend-deploy.yml           # main push: 이미지(SHA 태그) → 새 태스크 정의 → ECS 배포
