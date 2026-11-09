@@ -234,6 +234,7 @@ provenanceCounts(doc): { human; ai; influenced; total }                       //
 
 // @whomade/editor-sdk/testing (변형 E2E, 8.1)
 expectProvenanceHidden(page): Promise<void>; provenanceStyleDiffs(page): Promise<string[]>
+DOC_START, DOC_END   // 문서 처음·끝으로 가는 키: macOS는 Meta+ArrowUp/Down, 그 밖(CI의 Ubuntu)은 Control+Home/End
 
 // @whomade/editor-sdk/build (변형 next.config.ts)
 publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_PUBLIC_BUTTONS (프롬프트 제외)

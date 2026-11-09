@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
 /** 131 characters: enough to submit (120–200). */
@@ -29,7 +30,7 @@ export async function write(page: Page, text = TEXT) {
 /** Select the first `n` characters of the document with the keyboard. */
 export async function selectStart(page: Page, n: number) {
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowUp");
+  await page.keyboard.press(DOC_START);
   for (let i = 0; i < n; i++) await page.keyboard.press("Shift+ArrowRight");
 }
 

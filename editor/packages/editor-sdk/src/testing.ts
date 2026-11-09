@@ -7,6 +7,14 @@
  */
 
 /** The part of a Playwright `Page` this file needs (the SDK does not depend on Playwright). */
+/**
+ * Keys that move the caret to the start / end of the document in Chrome.
+ * macOS uses Cmd+Up/Down; Linux and Windows (CI runs on Ubuntu) use Ctrl+Home/End.
+ */
+const IS_MAC = (globalThis as { process?: { platform?: string } }).process?.platform === "darwin";
+export const DOC_START = IS_MAC ? "Meta+ArrowUp" : "Control+Home";
+export const DOC_END = IS_MAC ? "Meta+ArrowDown" : "Control+End";
+
 export interface PageLike {
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
 }

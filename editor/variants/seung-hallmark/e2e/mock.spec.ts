@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { cards, editor, finishResearchFlow, insertParaphrase, login, selectStart, startWriting, write } from "./helpers";
 import { FIXED, SCREEN, literal } from "./labels";
 
@@ -14,7 +15,7 @@ test("mock: a card answer goes in as AI text, shown in orange and counted live, 
 
   // A document prompt: no selection needed; the answer lands on a card, editing stays possible after.
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.getByRole("button", { name: SCREEN.concludeButton, exact: true }).click();
   await expect(cards(page)).toHaveCount(1);
   await cards(page).first().getByRole("button", { name: SCREEN.insertButton }).click();
@@ -48,7 +49,7 @@ test("mock: label text as AI-influenced (linked to a prompt), AI text cannot be 
 
   // The writer's own text (characters 20–24) → AI-influenced, linked to prompt 1.
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowUp");
+  await page.keyboard.press(DOC_START);
   for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
   await page.getByLabel(SCREEN.linkSelect).selectOption({ index: 1 });
@@ -70,7 +71,7 @@ test("mock: label text as AI-influenced (linked to a prompt), AI text cannot be 
 
   // Remove: select over the label.
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowUp");
+  await page.keyboard.press(DOC_START);
   for (let i = 0; i < 18; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowRight");
   await page.getByRole("button", { name: SCREEN.unlabelButton }).click();

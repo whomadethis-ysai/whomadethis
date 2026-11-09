@@ -162,6 +162,7 @@ pnpm check                      # 모든 변형 (팀장, CI)
 - 실패한 문구가 `labels.ts`의 `SCREEN`에 있으면: 화면 문구를 바꿨기 때문입니다. `SCREEN` 값을 새 문구로 고칩니다.
 - 실패한 문구가 `FIXED`에 있으면: 연구 조건이나 SDK 화면이 깨졌습니다. `labels.ts`가 아니라 화면을 고칩니다.
 - 테스트는 접근성 이름(라벨, 버튼 이름, 제목)으로 화면을 찾습니다. 버튼에 글자 대신 아이콘만 둘 때도 `aria-label`로 이름을 붙여 주세요.
+- 테스트에서 커서를 글의 처음·끝으로 옮길 때는 `"Meta+ArrowUp"` 같은 키를 직접 쓰지 말고 `DOC_START`·`DOC_END`(`@whomade/editor-sdk/testing`)를 씁니다. GitHub의 검사는 Linux에서 돌아서 macOS 키가 듣지 않습니다. 실패한 검사의 화면·기록은 GitHub Actions 실행 페이지의 `e2e-results` 파일에서 볼 수 있습니다.
 
 ## 6. 패키지(라이브러리) 추가
 

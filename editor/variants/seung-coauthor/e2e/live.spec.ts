@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { DOC_END } from "@whomade/editor-sdk/testing";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,7 +91,7 @@ test("live: refresh in the middle keeps the text and continues the sequence", as
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   await expect(editor(page)).toContainText("새로고침 전에 쓴 글.");
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 새로고침 뒤에 이어 쓴 글.");
   await waitSaved(page);
 
