@@ -2,7 +2,7 @@
 # Requests reach the API only when X-Origin-Verify matches; everything else gets 403.
 
 resource "aws_lb" "api" {
-  name               = "cowrite-api"
+  name               = "${local.name}-api"
   internal           = true
   load_balancer_type = "application"
   subnets            = aws_subnet.private[*].id
@@ -10,7 +10,7 @@ resource "aws_lb" "api" {
 }
 
 resource "aws_lb_target_group" "api" {
-  name        = "cowrite-api"
+  name        = "${local.name}-api"
   vpc_id      = aws_vpc.main.id
   target_type = "ip"
   protocol    = "HTTP"

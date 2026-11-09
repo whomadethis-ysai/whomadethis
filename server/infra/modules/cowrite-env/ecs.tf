@@ -2,7 +2,7 @@
 # Terraform owns the service; GitHub Actions owns task definition revisions after the first one.
 
 resource "aws_ecr_repository" "api" {
-  name                 = "cowrite-api"
+  name                 = "${local.name}-api"
   image_tag_mutability = "IMMUTABLE"
 }
 
@@ -24,12 +24,12 @@ resource "aws_ecr_lifecycle_policy" "api" {
 }
 
 resource "aws_cloudwatch_log_group" "api" {
-  name              = "/ecs/cowrite-api"
+  name              = "/ecs/${local.name}-api"
   retention_in_days = 30
 }
 
 resource "aws_ecs_cluster" "main" {
-  name = "cowrite-sandbox"
+  name = local.name
 }
 
 locals {
@@ -37,9 +37,16 @@ locals {
   container_port = 8000
 }
 
-# First revision of family cowrite-api. Later revisions come from backend/taskdef.template.json.
+# First revision of family <name>-api (one family per environment). Later revisions come from backend/taskdef.template.json.
 resource "aws_ecs_task_definition" "bootstrap" {
-  family                   = "cowrite-api"
+  family = "${local.name}-api"
+
+  lifecycle {
+    precondition {
+      condition     = var.bootstrap_image != ""
+      error_message = "Fill in bootstrap_image in envs/<env>/main.tf after pushing the image (README)."
+    }
+  }
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
@@ -61,7 +68,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
       protocol      = "tcp"
     }]
     environment = [
-      { name = "APP_ENV", value = "sandbox" },
+      { name = "APP_ENV", value = var.env },
       { name = "AWS_REGION", value = var.region },
       { name = "DDB_TABLE", value = aws_dynamodb_table.main.name },
       # Empty on purpose: the app default is local DynamoDB (http://localhost:8001).
@@ -86,7 +93,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
 }
 
 resource "aws_ecs_service" "api" {
-  name            = "cowrite-api"
+  name            = "${local.name}-api"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.bootstrap.arn
   launch_type     = "FARGATE"

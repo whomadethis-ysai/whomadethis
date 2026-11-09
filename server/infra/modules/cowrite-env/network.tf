@@ -8,13 +8,13 @@ resource "aws_vpc" "main" {
   enable_dns_support   = true
   enable_dns_hostnames = true
 
-  tags = { Name = "cowrite-sandbox" }
+  tags = { Name = local.name }
 }
 
 resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 
-  tags = { Name = "cowrite-sandbox" }
+  tags = { Name = local.name }
 }
 
 resource "aws_subnet" "public" {
@@ -24,7 +24,7 @@ resource "aws_subnet" "public" {
   availability_zone = var.availability_zones[count.index]
   cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index)
 
-  tags = { Name = "cowrite-sandbox-public-${count.index}" }
+  tags = { Name = "${local.name}-public-${count.index}" }
 }
 
 resource "aws_subnet" "private" {
@@ -34,13 +34,13 @@ resource "aws_subnet" "private" {
   availability_zone = var.availability_zones[count.index]
   cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index + 10)
 
-  tags = { Name = "cowrite-sandbox-private-${count.index}" }
+  tags = { Name = "${local.name}-private-${count.index}" }
 }
 
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
 
-  tags = { Name = "cowrite-sandbox-public" }
+  tags = { Name = "${local.name}-public" }
 }
 
 resource "aws_route" "public_internet" {
@@ -60,7 +60,7 @@ resource "aws_route_table_association" "public" {
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
-  tags = { Name = "cowrite-sandbox-private" }
+  tags = { Name = "${local.name}-private" }
 }
 
 resource "aws_route_table_association" "private" {
@@ -77,7 +77,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront" {
 }
 
 resource "aws_security_group" "alb" {
-  name        = "cowrite-alb"
+  name        = "${local.name}-alb"
   description = "Internal ALB: HTTP 80 from CloudFront only"
   vpc_id      = aws_vpc.main.id
 }
@@ -102,7 +102,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_tasks" {
 }
 
 resource "aws_security_group" "task" {
-  name        = "cowrite-api-task"
+  name        = "${local.name}-api-task"
   description = "API tasks: 8000 from the ALB only"
   vpc_id      = aws_vpc.main.id
 }

@@ -26,7 +26,12 @@
 
 ## 1. 목적과 범위
 
-인간-AI 공동 글쓰기에서 작성·수정 이력과 사용자의 자기 기여도 평가를 비교하는 연구용 에디터의 **샌드박스 단계** 백엔드입니다. 팀원들이 각자 만든 에디터 변형(variant)을 서로 써보는 단계이며, 모든 변형이 이 백엔드 하나를 공유합니다.
+인간-AI 공동 글쓰기에서 작성·수정 이력과 사용자의 자기 기여도 평가를 비교하는 연구용 에디터의 백엔드입니다. 두 단계에 씁니다.
+
+- **파일럿 단계:** 팀원들이 각자 만든 에디터 변형(variant)을 서로 써 보고 최종 에디터를 고릅니다. 모든 변형이 이 백엔드 하나를 공유합니다.
+- **본 연구 단계:** 참여자가 최종 에디터로 글을 씁니다.
+
+두 단계는 기간이 겹칠 수 있어, AWS에서는 같은 코드로 서로 완전히 분리된 환경 두 벌(`pilot`, `study`)을 씁니다(4장). 파일럿에서 무엇을 바꿔도 본 연구 환경은 바뀌지 않습니다.
 
 이 백엔드가 하는 일:
 
@@ -37,7 +42,7 @@
 5. 제출된 글의 **임시 텍스트 출처 기반 지표** 계산(검증된 기여도 측정이 아님)
 6. 자기평가 설문(PRE/POST) 저장
 
-**범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정, ECS Gateway.
+**범위 밖(본 연구 준비에서 따로 설계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정, ECS Gateway.
 
 ## 2. 저장소 구조
 
@@ -152,14 +157,14 @@ Terraform은 첫 생성 이후 태스크 정의를 바꾸지 않습니다. CPU/�
 | 롤백 | Actions 롤백 dispatch(이전 리비전 번호) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
 
 - `ignore_changes = [task_definition]`은 `aws_ecs_service`의 `task_definition` 속성 하나에만 적용합니다. 서비스의 나머지 속성(desired count, 네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
-- 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-api`)으로 만들고, Actions도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
+- 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, Actions도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
 - Actions가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output을 GitHub Actions 변수로 등록합니다.
 - 오토스케일링을 쓰지 않으므로 desired count를 두고 Terraform과 다른 주체가 충돌하지 않습니다.
 - 배포 워크플로는 `concurrency: { group: backend-deploy, cancel-in-progress: false }`로 동시에 두 개가 돌지 않게 합니다.
 
 ## 4. 인프라 계약 (배포 단계)
 
-팀장이 Terraform으로 구축합니다. 모든 리소스는 `hashicorp/aws` provider로 만듭니다(provider 최소 버전은 `aws_cloudfront_vpc_origin` 지원 버전 이상, `infra/`에서 고정). 수동 작업은 **Terraform state 버킷 최초 생성**과 **SSM 토큰 값 입력(데이터)** 두 가지뿐입니다.
+팀장이 Terraform으로 구축합니다. 같은 코드(`infra/modules/cowrite-env`)로 파일럿(`infra/envs/pilot`)과 본 연구(`infra/envs/study`) 환경을 따로 만들고, 리소스 이름은 모두 `cowrite-<env>-…`입니다. 계정에 하나만 있는 GitHub OIDC 공급자와 월 예산은 `infra/account`에서 한 번 만듭니다. 사용 순서는 `infra/README.md`. 모든 리소스는 `hashicorp/aws` provider로 만듭니다(provider 최소 버전은 `aws_cloudfront_vpc_origin` 지원 버전 이상, `infra/`에서 고정). 수동 작업은 **Terraform state 버킷 최초 생성**과 **SSM 토큰 값 입력(데이터)** 두 가지뿐입니다.
 
 ### 4.1 구성
 
@@ -184,7 +189,7 @@ Terraform은 첫 생성 이후 태스크 정의를 바꾸지 않습니다. CPU/�
 | 설정 버킷 | `aws_s3_bucket` + versioning | `config/<variant>/buttons.yaml` |
 | 데이터 버킷 | `aws_s3_bucket` + versioning + SSE-S3 + public access block | 스냅샷·대용량 원문 |
 | S3 수명 주기 | `aws_s3_bucket_lifecycle_configuration` | 사이트 버킷 이전 버전 7일, 데이터 버킷 이전 버전 30일 후 삭제(현재 버전은 삭제하지 않음) |
-| DynamoDB | `aws_dynamodb_table` | `cowrite-sandbox`, PAY_PER_REQUEST, `PK`/`SK`, `point_in_time_recovery { enabled = true }`, `ttl { attribute_name = "expires_at", enabled = true }`(요청 한도 카운터용) |
+| DynamoDB | `aws_dynamodb_table` | `cowrite-<env>`(`cowrite-pilot`, `cowrite-study`), PAY_PER_REQUEST, `PK`/`SK`, `point_in_time_recovery { enabled = true }`, `ttl { attribute_name = "expires_at", enabled = true }`(요청 한도 카운터용) |
 | VPC | `aws_vpc`, 서브넷(퍼블릭 2, 프라이빗 2), `aws_internet_gateway`, 라우트 | NAT 없음. VPC origin은 IGW가 있는 VPC를 요구 |
 | ALB | `aws_lb`(`internal = true`, 프라이빗 서브넷), `aws_lb_listener`(HTTP 80), `aws_lb_listener_rule`, `aws_lb_target_group`(target_type `ip`) | 4.5 |
 | 보안 그룹 | `aws_security_group` ×2 + `aws_vpc_security_group_ingress_rule` | 4.5 |
@@ -257,7 +262,7 @@ function handler(event) {
 1. **내부 ALB + VPC origin:** ALB는 `internal = true`로 프라이빗 서브넷에 두며 공인 IP가 없습니다. CloudFront는 VPC origin이 만드는 서비스 관리 ENI로 프라이빗 연결을 합니다. 커스텀 도메인이 없어 ALB용 인증서를 만들 수 없으므로 CloudFront→ALB는 HTTP(80)이며, 이 구간은 AWS 네트워크 안을 지납니다.
 2. **ALB 보안 그룹:** 인바운드 TCP 80, 소스는 **CloudFront 관리형 prefix list `com.amazonaws.global.cloudfront.origin-facing`**. AWS 문서의 Option 1이며 VPC origin을 만들기 전에도 설정할 수 있어 Terraform 생성 순서 문제가 없습니다.
    - Terraform: `data "aws_ec2_managed_prefix_list" "cloudfront" { name = "com.amazonaws.global.cloudfront.origin-facing" }` → `aws_vpc_security_group_ingress_rule { prefix_list_id = data.aws_ec2_managed_prefix_list.cloudfront.id, from_port = 80, to_port = 80, ip_protocol = "tcp" }`.
-   - Option 2(CloudFront가 만드는 `CloudFront-VPCOrigins-Service-SG`만 허용)는 더 좁지만, 이 보안 그룹은 VPC origin 생성 후에야 생기고 AWS가 관리하므로 Terraform에서 생성 순서에 의존하게 됩니다. 샌드박스 단계는 Option 1을 쓰고 정식 연구 단계에서 전환을 검토합니다. 이 이름으로 시작하는 보안 그룹을 직접 만들지 않습니다.
+   - Option 2(CloudFront가 만드는 `CloudFront-VPCOrigins-Service-SG`만 허용)는 더 좁지만, 이 보안 그룹은 VPC origin 생성 후에야 생기고 AWS가 관리하므로 Terraform에서 생성 순서에 의존하게 됩니다. 지금은 두 환경 모두 Option 1을 쓰고, 본 연구 환경에 참여자를 받기 전에 전환을 검토합니다. 이 이름으로 시작하는 보안 그룹을 직접 만들지 않습니다.
    - prefix list는 보안 그룹 규칙 할당량을 여러 개 차지합니다. ALB SG에는 이 규칙 하나만 둡니다. **[I0에서 할당량 확인]**
    - 태스크 SG: 인바운드 TCP 8000, 소스는 ALB SG만. 아웃바운드 전체(Bedrock·DynamoDB·S3·SSM·ECR 호출).
 3. **ALB 리스너 규칙:** `X-Origin-Verify` 헤더 값이 일치하면 대상 그룹으로 전달, 기본 동작은 `fixed-response 403`.
@@ -305,18 +310,18 @@ function handler(event) {
 
 | 변수 | 예시 | 코드 | 설명 |
 |---|---|---|---|
-| `APP_ENV` | `local` / `sandbox` | ✅ | 기본 `local`. `local`이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 개발 토큰 사용(5.1). `sandbox`에서는 비밀 헤더 검사(배포 단계) |
+| `APP_ENV` | `local` / `pilot` / `study` | ✅ | 기본 `local`. `local`이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 개발 토큰 사용(5.1). `local`이 아니면 비밀 헤더 검사(배포 단계). Terraform이 환경 이름을 넣음 |
 | `AWS_REGION` | `ap-northeast-2` | ✅ | |
-| `DDB_TABLE` | `cowrite-sandbox` | ✅ | 로컬 기본 `cowrite-local` |
+| `DDB_TABLE` | `cowrite-pilot` / `cowrite-study` | ✅ | 로컬 기본 `cowrite-local` |
 | `DDB_ENDPOINT_URL` | `http://localhost:8001` | ✅ | 로컬만(기본값이 이 값) |
 | `DATA_LOCAL_DIR` | `server/.local-blobs` | ✅ | 로컬에서 데이터 버킷 대신 쓰는 폴더(기본값, git 제외) |
 | `DATA_BUCKET` | `cowrite-data-xxxx` | — | 스냅샷·대용량 원문 |
 | `CONFIG_BUCKET` | `cowrite-config-xxxx` | — | |
 | `BUTTONS_LOCAL_DIR` | `editor/variants` | ✅ | 로컬에서 설정 버킷 대신. 기본은 저장소의 `editor/variants`(테스트는 `tests/fixtures`의 파일을 씀) |
-| `TOKENS_PARAM_NAME` | `/cowrite/sandbox/member-tokens` | — | |
+| `TOKENS_PARAM_NAME` | `/cowrite/<env>/member-tokens` | — | |
 | `TOKENS_LOCAL_JSON` | `{"<sha256>":"member1"}` | ✅ | 로컬에서 SSM 대신 |
 | `ORIGIN_VERIFY_HEADER` | (Secrets Manager → 태스크 정의 `secrets`) | — | |
-| `CORS_ALLOW_ORIGINS` | `["http://localhost:3000"]` | ✅ | JSON 목록. 기본 `http://localhost:3000`만. local·sandbox 모두 적용 |
+| `CORS_ALLOW_ORIGINS` | `["http://localhost:3000"]` | ✅ | JSON 목록. 기본 `http://localhost:3000`만. local과 배포 환경 모두 적용 |
 | `BEDROCK_MODEL_ID` | (비어 있음) | ✅ | 비어 있으면 mock. 로컬에서 값이 있으면 `502 llm_error`(Bedrock 호출은 배포 단계) |
 | `LLM_TIMEOUT_SEC` | `25` | ✅ | CloudFront 오리진 응답 제한(기본 30초)보다 짧게. 로컬에서는 `processing_until` 계산에만 씀 |
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
@@ -341,8 +346,8 @@ GitHub Actions 변수(배포 단계): `AWS_DEPLOY_ROLE_ARN`, `ECR_REPOSITORY`, `
 ```hcl
 terraform {
   backend "s3" {
-    bucket       = "<state 버킷>"
-    key          = "cowrite/sandbox.tfstate"
+    bucket       = "<state 버킷>"           # infra/backend.hcl (세 곳이 같은 버킷)
+    key          = "cowrite/<env>.tfstate"  # envs/pilot, envs/study. infra/account는 cowrite/account.tfstate
     region       = "ap-northeast-2"
     encrypt      = true
     use_lockfile = true
@@ -365,7 +370,7 @@ terraform {
 | 출력 길이 | `max_tokens` 최대 2000(7.3) |
 | 컴퓨팅 상한 | ECS desired count 1, 오토스케일링 없음 |
 | 중복 배포 | 워크플로마다 `concurrency` 그룹(백엔드: `backend-deploy`, 변형: `deploy-<variant>`) |
-| 비용 알림 | `aws_budgets_budget` 월 예산(금액은 팀장이 결정), 실제 비용 50·80·100% 알림 |
+| 비용 알림 | `aws_budgets_budget` 계정 전체(두 환경 합계) 월 예산 100달러, 실제 비용 50·80·100%(50·80·100달러)에 이메일 알림. 금액과 받는 주소는 `infra/account/budget.tf`(커밋함) |
 | 데이터 보호 | DynamoDB PITR, S3 versioning + 수명 주기(4.2) |
 
 요청 한도 카운터는 로컬에서도 동작합니다(`routes/ai.py`): `PK = RATE#<member_id>`, `SK = MIN#<yyyyMMddHHmm>` 또는 `DAY#<yyyyMMdd>`, `UpdateItem`의 `ADD count :1`로 올리되 조건은 `attribute_not_exists(count) OR count < :limit`(첫 요청에는 항목이 없으므로 `count < :limit`만 쓰면 항상 실패함)로 하고 `expires_at`(TTL)을 2일 뒤로 둡니다. 로컬 `create_table`은 TTL을 켜지 않으므로 로컬 카운터 항목은 지워지지 않습니다. 429의 `details.retry_after_sec`는 다음 분(또는 다음 날 UTC 0시)까지 남은 초입니다.
@@ -407,7 +412,7 @@ terraform {
 
 ### 5.2 미들웨어
 
-- **비밀 헤더 (배포 단계):** `APP_ENV=sandbox`에서 `X-Origin-Verify`가 다르면 `403 forbidden`(health 제외). 팀원 로컬 프론트도 CloudFront 주소를 호출하므로 정상 요청에는 항상 헤더가 붙습니다.
+- **비밀 헤더 (배포 단계):** `APP_ENV`가 `local`이 아니면 `X-Origin-Verify`가 다를 때 `403 forbidden`(health 제외). 팀원 로컬 프론트도 CloudFront 주소를 호출하므로 정상 요청에는 항상 헤더가 붙습니다.
 - **CORS:** `APP_ENV`와 무관하게 `CORS_ALLOW_ORIGINS`만 허용, 허용 메서드 `GET`, `POST`, `OPTIONS`, 허용 헤더 `Authorization`, `Content-Type`, `X-Contract-Version`, 노출 헤더 `X-Contract-Version`. 배포 단계에서는 preflight(`OPTIONS`)도 CloudFront를 거쳐 옵니다.
 - **계약 버전:** 요청 헤더 `X-Contract-Version`의 major가 서버 `CONTRACT_VERSION`의 major와 다르면 `400 contract_mismatch`(`details.server`, `details.client`). 헤더가 없으면 허용합니다. 모든 응답(오류 포함)에 `X-Contract-Version` 헤더로 서버 버전을 넣습니다.
 - **요청 크기:** 본문 1 MB 초과 시 `413 payload_too_large`.
@@ -729,7 +734,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 ### 6.1 DynamoDB
 
-단일 테이블(배포 `cowrite-sandbox`, 로컬 `cowrite-local`), `PK`·`SK`(String), GSI 없음, TTL 속성 `expires_at`(로컬 `create_table`은 TTL을 켜지 않음). 시각은 모두 UTC ISO 문자열(밀리초, `Z`, 고정 폭이라 문자열 비교 = 시각 비교).
+환경마다 단일 테이블(배포 `cowrite-pilot`·`cowrite-study`, 로컬 `cowrite-local`), `PK`·`SK`(String), GSI 없음, TTL 속성 `expires_at`(로컬 `create_table`은 TTL을 켜지 않음). 시각은 모두 UTC ISO 문자열(밀리초, `Z`, 고정 폭이라 문자열 비교 = 시각 비교).
 
 | PK | SK | 주요 속성 |
 |---|---|---|
@@ -794,9 +799,10 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 6.4 보존과 개인정보
 
-- 데이터는 팀원 4명의 샌드박스 글쓰기 기록입니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없습니다. 팀원에게 글에 개인 정보를 쓰지 않도록 안내합니다.
+- 파일럿 환경의 데이터는 팀원 4명의 시험 글쓰기 기록입니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없습니다. 팀원에게 글에 개인 정보를 쓰지 않도록 안내합니다.
+- 본 연구 환경의 데이터는 참여자 기록입니다. 동의, 참가자 코드, 개인정보 처리, 보존 기간은 IRB와 함께 본 연구 준비에서 정합니다(1장 범위 밖). 그 전에는 본 연구 환경에 참여자를 받지 않습니다.
 - Bedrock은 서울 리전 내 추론을 쓰면 입력과 출력이 서울 리전 안에서 처리됩니다(AWS 발표). 모델 공급자 쪽 데이터 사용 정책은 모델 선택 시 팀장이 확인합니다. **[확인 필요]**
-- 보존: 샌드박스 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 샌드박스 테이블·버킷은 삭제합니다. 접근은 팀장만 합니다.
+- 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 접근은 팀장만 합니다.
 
 ## 7. 공통 계약 (두 SPEC에 동일)
 
@@ -1146,7 +1152,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 **단위**
 
 - 인증: 정상·잘못된 토큰. 토큰 맵 캐시 만료 후 갱신(배포 단계, SSM)
-- 미들웨어: 계약 major 불일치 400, 1 MB 초과 413. sandbox에서 비밀 헤더가 없으면 403, health 예외(배포 단계)
+- 미들웨어: 계약 major 불일치 400, 1 MB 초과 413. 배포 환경(`APP_ENV`가 `local`이 아님)에서 비밀 헤더가 없으면 403, health 예외(배포 단계)
 - `buttons.yaml` 검증: 허용되지 않은 변수, 잘못된 stage, `replace` + 비 selection, `continue` + 비 document, `candidates` 범위 밖·정수 아님·continue가 아닌 버튼에 사용, 버튼 11개, 32 KB 초과 → 422. `panel`은 모든 stage에서 통과
 - mock 응답: 5.9 표의 조건별
 - 지표: 빈 문서, 전부 사람, 전부 AI, 동점, edited 포함, after_ai 포함, undo 포함, 내부 붙여넣기 포함, 7.5 표 사례 전부(사례별 fixture는 배포 단계 `contract/fixtures/metrics/`)
@@ -1207,7 +1213,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 |---|---|---|---|
 | **I0** 인프라 (팀장) | 4장 인프라 구축. 선행 조건: OIDC `sub` 실제 형식 확인(4.6) | `.terraform.lock.hcl` 커밋, `terraform validate`·`apply` 성공, `rewrite-index` 테스트 통과, CloudFront `/api/v1/health`(부트스트랩 이미지) 200, ALB 사설 IP 확인, 보안 그룹 할당량 확인, Budgets 알림 수신 테스트 | 없음 |
 | **C** 계약 폴더 | `contract/`(7장을 스키마 + fixture로 옮김), `export_contract.py`, `spec-sync-check.yml` | 9장 계약 정적 검증 통과, `openapi.json` 생성·커밋 | 없음 |
-| **P2** AWS 연동 | SSM 토큰, S3 저장, Bedrock Converse 호출과 오류 처리, 비밀 헤더 미들웨어(sandbox), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | I0 |
+| **P2** AWS 연동 | SSM 토큰, S3 저장, Bedrock Converse 호출과 오류 처리, 비밀 헤더 미들웨어(배포 환경), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | I0 |
 | **P3** 배포 자동화 | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
 
 로컬 범위에서 남은 것: `incomplete` 플래그(5.3), reconcile의 "참조는 있는데 blob이 없거나 해시가 다름" 검사(6.3), 9장에 `(아직 없음)`으로 표시한 테스트.
@@ -1219,8 +1225,9 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 - [ ] 변형 이름 `<만든 사람>-<아이디어>`에 맞춰 팀원별 배포 역할·prefix 정하기(4.6)
 - [ ] Bedrock 모델 선택 후 `BEDROCK_MODEL_ID` 설정, 모델 데이터 사용 정책 확인(6.4)
 - [ ] I0 인프라 구축, Terraform·provider 버전 고정(4.9), 4.7 값 등록
-- [ ] Budgets 월 예산 금액 결정
+- [x] Budgets 월 예산 금액 결정: 계정 전체 월 100달러(값은 `infra/account/budget.tf`). 두 환경을 함께 켜면 기본 비용만 약 80달러라 다시 볼 것
 - [ ] AI 요청 한도 값 확정(기본: 팀원당 분당 10, 하루 200)
 - [ ] SSM 파라미터에 팀원 토큰 해시 등록
 - [ ] S3로 옮길 때 이벤트 payload 키(`events/...` vs `blobs/events/...`) 통일(6.2)
-- [ ] 샌드박스 단계 종료 후 데이터 보존·삭제 결정(6.4)
+- [ ] 파일럿 단계 종료 후 데이터 보존·삭제 결정(6.4)
+- [ ] 본 연구 환경에 참여자를 받기 전: 동의·참가자 코드·개인정보·보존 기간(IRB), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)

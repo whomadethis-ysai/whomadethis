@@ -14,7 +14,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 resource "aws_cloudfront_origin_access_control" "site" {
-  name                              = "cowrite-site"
+  name                              = "${local.name}-site"
   description                       = "CloudFront reads the site bucket"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -22,7 +22,7 @@ resource "aws_cloudfront_origin_access_control" "site" {
 }
 
 resource "aws_cloudfront_function" "rewrite_index" {
-  name    = "rewrite-index"
+  name    = "${local.name}-rewrite-index"
   runtime = "cloudfront-js-2.0"
   comment = "Adds index.html to folder paths, 301 to the slash path (server SPEC 4.4)"
   publish = true
@@ -31,7 +31,7 @@ resource "aws_cloudfront_function" "rewrite_index" {
 
 # Stops variant code from sending tokens or writing to other servers (SPEC 4.3).
 resource "aws_cloudfront_response_headers_policy" "variant" {
-  name = "cowrite-variant-headers"
+  name = "${local.name}-variant-headers"
 
   security_headers_config {
     content_security_policy {
@@ -52,7 +52,7 @@ resource "aws_cloudfront_response_headers_policy" "variant" {
 
 resource "aws_cloudfront_vpc_origin" "alb" {
   vpc_origin_endpoint_config {
-    name                   = "cowrite-api-alb"
+    name                   = "${local.name}-api-alb"
     arn                    = aws_lb.api.arn
     http_port              = 80
     https_port             = 443
@@ -75,7 +75,7 @@ locals {
 
 resource "aws_cloudfront_distribution" "main" {
   enabled         = true
-  comment         = "cowrite sandbox"
+  comment         = local.name
   is_ipv6_enabled = true
   # No default_root_object: the root is not used (SPEC 4.2, 4.3).
   # No custom_error_response: it would apply to /api errors too (SPEC 4.3).

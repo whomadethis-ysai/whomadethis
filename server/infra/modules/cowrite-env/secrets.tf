@@ -9,7 +9,7 @@ resource "random_password" "origin_verify" {
 }
 
 resource "aws_secretsmanager_secret" "origin_verify" {
-  name        = "cowrite/sandbox/origin-verify"
+  name        = "cowrite/${var.env}/origin-verify"
   description = "X-Origin-Verify header value shared by CloudFront, the ALB rule and the API"
 }
 
@@ -21,7 +21,7 @@ resource "aws_secretsmanager_secret_version" "origin_verify" {
 # Member token hashes. Terraform creates the parameter with a placeholder; the lead enters the
 # real value by hand (one of the two manual steps in SPEC 4) and Terraform never overwrites it.
 resource "aws_ssm_parameter" "member_tokens" {
-  name        = "/cowrite/sandbox/member-tokens"
+  name        = "/cowrite/${var.env}/member-tokens"
   description = "JSON map {\"<token sha256 hex>\": \"<member_id>\"}. Value is set by hand."
   type        = "SecureString"
   value       = "{}"

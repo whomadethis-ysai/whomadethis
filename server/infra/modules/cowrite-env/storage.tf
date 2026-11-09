@@ -6,9 +6,9 @@ data "aws_caller_identity" "current" {}
 locals {
   account_id = data.aws_caller_identity.current.account_id
   buckets = {
-    site   = "cowrite-sandbox-site-${local.account_id}"   # variant screens: v/<variant>/...
-    config = "cowrite-sandbox-config-${local.account_id}" # config/<variant>/buttons.yaml, config/_sdk/
-    data   = "cowrite-sandbox-data-${local.account_id}"   # snapshots/, blobs/, verification/
+    site   = "${local.name}-site-${local.account_id}"   # variant screens: v/<variant>/...
+    config = "${local.name}-config-${local.account_id}" # config/<variant>/buttons.yaml, config/_sdk/
+    data   = "${local.name}-data-${local.account_id}"   # snapshots/, blobs/, verification/
   }
 }
 
@@ -92,7 +92,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "data" {
 }
 
 resource "aws_dynamodb_table" "main" {
-  name         = "cowrite-sandbox"
+  name         = local.name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "PK"
   range_key    = "SK"

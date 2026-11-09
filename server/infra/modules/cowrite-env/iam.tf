@@ -15,7 +15,7 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 
 # Execution role: pull from ECR, write logs, read the origin-verify secret.
 resource "aws_iam_role" "task_execution" {
-  name               = "cowrite-api-task-execution"
+  name               = "${local.name}-api-task-execution"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
 }
 
@@ -40,7 +40,7 @@ resource "aws_iam_role_policy" "task_execution" {
 
 # Task role: what the API itself may call.
 resource "aws_iam_role" "task" {
-  name               = "cowrite-api-task"
+  name               = "${local.name}-api-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
 }
 
@@ -100,10 +100,7 @@ resource "aws_iam_role_policy" "task" {
 
 # ---------- GitHub OIDC ----------
 
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-}
+# The OIDC provider is account-wide, so account/ makes it once; both environments use it.
 
 locals {
   # sub with include_claim_keys = ["repo", "context", "event_name", "actor"] (SPEC 4.6).
@@ -133,7 +130,7 @@ data "aws_iam_policy_document" "github_assume" {
 
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [var.github_oidc_provider_arn]
     }
 
     condition {
@@ -153,7 +150,7 @@ data "aws_iam_policy_document" "github_assume" {
 resource "aws_iam_role" "github" {
   for_each = local.github_role_subs
 
-  name                 = "cowrite-${each.key}"
+  name                 = "${local.name}-${each.key}"
   assume_role_policy   = data.aws_iam_policy_document.github_assume[each.key].json
   max_session_duration = 3600
 }
@@ -223,19 +220,24 @@ data "aws_iam_policy_document" "infra_plan" {
     resources = ["arn:aws:s3:::${var.state_bucket_name}", "arn:aws:s3:::${var.state_bucket_name}/*"]
   }
 
+  # Research data of every environment, not only this one: ReadOnlyAccess covers the whole
+  # account, so a pilot role must not read study data either (and the other way round).
   statement {
     sid       = "NoResearchObjects"
     effect    = "Deny"
-    actions   = ["s3:GetObject", "s3:GetObjectVersion"]
-    resources = ["${aws_s3_bucket.this["data"].arn}/*"]
+    actions   = ["s3:GetObject*"]
+    resources = ["arn:aws:s3:::cowrite-*-data-${local.account_id}/*"]
   }
 
   statement {
     sid    = "NoResearchItems"
     effect = "Deny"
     # PartiQLSelect too: ReadOnlyAccess allows it, and ExecuteStatement SELECT would read the items.
-    actions   = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PartiQLSelect"]
-    resources = [aws_dynamodb_table.main.arn, "${aws_dynamodb_table.main.arn}/*"]
+    actions = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PartiQLSelect"]
+    resources = [
+      "arn:aws:dynamodb:*:${local.account_id}:table/cowrite-*",
+      "arn:aws:dynamodb:*:${local.account_id}:table/cowrite-*/*",
+    ]
   }
 }
 
@@ -243,6 +245,13 @@ resource "aws_iam_role_policy" "infra_plan" {
   name   = "infra-plan"
   role   = aws_iam_role.github["infra-plan"].id
   policy = data.aws_iam_policy_document.infra_plan.json
+
+  lifecycle {
+    precondition {
+      condition     = var.state_bucket_name != ""
+      error_message = "Fill in state_bucket_name in envs/<env>/main.tf (same as server/infra/backend.hcl)."
+    }
+  }
 }
 
 # deploy-variant-lead: every variant prefix, _template, _sdk, and invalidation of this distribution.
