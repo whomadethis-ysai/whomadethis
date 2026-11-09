@@ -142,7 +142,7 @@ server/
 | 태스크 정의 리비전(이미지, 환경 변수, 시크릿 참조, CPU/메모리) | GitHub Actions (`taskdef.template.json`) |
 | 최초 부트스트랩 태스크 정의 1개 | Terraform이 만들고, 서비스에 `lifecycle { ignore_changes = [task_definition] }` 설정 |
 
-Terraform은 첫 생성 이후 태스크 정의를 바꾸지 않습니다. CPU/메모리 변경도 `taskdef.template.json`에서 합니다.
+Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다만 부트스트랩 태스크 정의 리소스 자체는 계속 Terraform이 관리하므로, 그 입력(`bootstrap_image` 등)을 바꾸면 apply가 같은 family에 새 리비전을 만듭니다(서비스는 그 리비전으로 바뀌지 않음). 그래서 처음 apply 뒤에는 부트스트랩 입력을 바꾸지 않고, CPU/메모리 변경도 `taskdef.template.json`에서 합니다.
 
 **변경 예시: 무엇을 바꿀 때 어떤 파일을 고치나**
 
@@ -150,7 +150,7 @@ Terraform은 첫 생성 이후 태스크 정의를 바꾸지 않습니다. CPU/�
 |---|---|---|
 | 컨테이너 CPU·메모리 | `backend/taskdef.template.json` | main push → 새 리비전 |
 | 일반 환경 변수(예: `LLM_TIMEOUT_SEC`) | `backend/taskdef.template.json` | main push → 새 리비전 |
-| `BEDROCK_MODEL_ID` | GitHub Actions 변수(템플릿이 참조) | 재배포(`workflow_dispatch`) |
+| `BEDROCK_MODEL_ID` | GitHub Actions 변수(템플릿이 참조). 새 모델이면 먼저 `infra/envs/<env>/main.tf`의 `bedrock_model_arns`에 모델·추론 프로필 ARN을 넣고 `terraform apply`(태스크 역할의 호출 권한) | apply 뒤 재배포(`workflow_dispatch`) |
 | 새 시크릿 | ① `infra/`에 Secrets Manager 리소스와 실행 역할 권한 → `terraform apply` ② `taskdef.template.json`의 `secrets`에 ARN 추가 | ①을 먼저, ②는 그다음 배포 |
 | desired count, 서브넷, 보안 그룹, ALB 연결 | `infra/` (`aws_ecs_service`) | `terraform apply` |
 | 배포 회로 차단기 | `infra/` (`deployment_circuit_breaker`) | `terraform apply` |
@@ -295,7 +295,7 @@ function handler(event) {
 | ECS 태스크 역할 | ecs-tasks | `bedrock:InvokeModel`(선택한 모델·추론 프로필 ARN만), DynamoDB(테이블 ARN만: Get/BatchGet/Put/Update/Delete/Query/TransactWrite/ConditionCheck), 데이터 버킷 Get/Put(`snapshots/*`, `blobs/*`, `verification/*`), 설정 버킷 Get(`config/*`), `ssm:GetParameter`(토큰 파라미터만) |
 | ECS 실행 역할 | ecs-tasks | ECR pull, 로그 쓰기, 비밀 헤더 secret 읽기 |
 | `deploy-backend` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/main:event_name:push:actor:<팀장>` 또는 `...:ref:refs/heads/main:event_name:workflow_dispatch:actor:<팀장>`(롤백) | ECR push(저장소 하나), `ecs:RegisterTaskDefinition`, `ecs:UpdateService`/`DescribeServices`(서비스 하나), `ecs:DescribeTaskDefinition`, `iam:PassRole`(위 두 역할만) |
-| `infra-plan` | `repo:<owner>@*/whomadethis@*:pull_request:event_name:pull_request:actor:<팀장>` | ReadOnly + state 버킷 읽기. 단 **데이터 버킷 객체 읽기와 DynamoDB 항목 읽기(`GetItem`·`Query`·`Scan`·`BatchGetItem`)는 명시적 Deny**(관리형 ReadOnly 정책은 연구 데이터도 읽을 수 있으므로) |
+| `infra-plan` | `repo:<owner>@*/whomadethis@*:pull_request:event_name:pull_request:actor:<팀장>` | ReadOnly + state 버킷 목록·자기 환경 state 파일(`cowrite/<env>.tfstate`) 읽기. 그 밖의 S3 객체 읽기는 명시적 Deny(다른 환경 state에 그 환경의 비밀 헤더 값이 있으므로. CloudFront·ALB 설정 조회로는 여전히 보임: `infra/README.md` 결정 8). 단 **데이터 버킷 객체 읽기와 DynamoDB 항목 읽기(`GetItem`·`Query`·`Scan`·`BatchGetItem`)는 명시적 Deny**(관리형 ReadOnly 정책은 연구 데이터도 읽을 수 있으므로) |
 | `deploy-variant-<팀원>` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/variant/<prefix>-*:event_name:push:actor:<그 팀원 GitHub 사용자명>` | 사이트 버킷 `v/<prefix>-*`, 설정 버킷 `config/<prefix>-*`에 Put/Delete, 같은 prefix에 대한 ListBucket(`s3:prefix` 조건). **CloudFront 권한 없음**. **[재설계 필요]** 변형 이름이 `<만든 사람>-<아이디어>`(7.1)라 이름 앞부분이 `member_id`가 아닙니다. 팀원별 `<prefix>`(만든 사람 이름 ↔ GitHub 사용자 대응)는 I0에서 정합니다 |
 | `deploy-variant-lead` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/*:event_name:push:actor:<팀장 GitHub 사용자명>` | 모든 변형 prefix + `v/_template/*`, `config/_template/*`, `config/_sdk/*` + `cloudfront:CreateInvalidation`(배포 하나) |
 
@@ -334,6 +334,7 @@ GitHub Actions 변수(배포 단계): `AWS_DEPLOY_ROLE_ARN`, `ECR_REPOSITORY`, `
 ### 4.8 Bedrock
 
 - 서울 리전에서 Claude 모델을 리전 내 추론(in-region inference)으로 Converse API로 호출할 수 있습니다(AWS 발표). 모델 ID는 팀장이 콘솔에서 확인해 `BEDROCK_MODEL_ID`에 넣습니다.
+- 태스크 역할은 `bedrock_model_arns`(환경별 `main.tf`)에 적은 ARN만 호출할 수 있습니다. 지금은 비어 있어 호출 권한이 없으므로, 모델을 정하면 ARN을 넣고 `terraform apply`한 뒤 `BEDROCK_MODEL_ID`를 바꿉니다.
 - 모델 ID를 바꾸면 이후 세션부터 적용되며, 모든 AI 기록에 `model_id`가 남습니다.
 
 ### 4.9 Terraform 버전 고정

@@ -215,9 +215,29 @@ resource "aws_iam_role_policy_attachment" "infra_plan_readonly" {
 
 data "aws_iam_policy_document" "infra_plan" {
   statement {
+    sid       = "ListState"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${var.state_bucket_name}"]
+  }
+
+  # Only this environment's state: the other environment's state holds its origin-verify secret.
+  statement {
     sid       = "ReadState"
-    actions   = ["s3:GetObject", "s3:ListBucket"]
-    resources = ["arn:aws:s3:::${var.state_bucket_name}", "arn:aws:s3:::${var.state_bucket_name}/*"]
+    actions   = ["s3:GetObject"]
+    resources = ["arn:aws:s3:::${var.state_bucket_name}/cowrite/${var.env}.tfstate"]
+  }
+
+  # ReadOnlyAccess allows s3:Get* on every object, so the narrow Allow above is not enough.
+  # Deny reading any S3 object except this environment's state (and its lock file);
+  # plan does not need other objects.
+  statement {
+    sid     = "NoOtherObjects"
+    effect  = "Deny"
+    actions = ["s3:GetObject*"]
+    not_resources = [
+      "arn:aws:s3:::${var.state_bucket_name}/cowrite/${var.env}.tfstate",
+      "arn:aws:s3:::${var.state_bucket_name}/cowrite/${var.env}.tfstate.tflock",
+    ]
   }
 
   # Research data of every environment, not only this one: ReadOnlyAccess covers the whole
