@@ -64,6 +64,8 @@ resource "aws_ecs_task_definition" "bootstrap" {
       { name = "APP_ENV", value = "sandbox" },
       { name = "AWS_REGION", value = var.region },
       { name = "DDB_TABLE", value = aws_dynamodb_table.main.name },
+      # Empty on purpose: the app default is local DynamoDB (http://localhost:8001).
+      { name = "DDB_ENDPOINT_URL", value = "" },
       { name = "DATA_BUCKET", value = aws_s3_bucket.this["data"].bucket },
       { name = "CONFIG_BUCKET", value = aws_s3_bucket.this["config"].bucket },
       { name = "TOKENS_PARAM_NAME", value = aws_ssm_parameter.member_tokens.name },

@@ -9,6 +9,11 @@ output "cloudfront_distribution_id" {
   value = aws_cloudfront_distribution.main.id
 }
 
+output "ecr_repository_url" {
+  description = "Push the bootstrap image here before the full apply (README)."
+  value       = aws_ecr_repository.api.repository_url
+}
+
 output "alb_dns_name" {
   description = "Should resolve to private IPs only (SPEC 4.5 smoke check)."
   value       = aws_lb.api.dns_name
