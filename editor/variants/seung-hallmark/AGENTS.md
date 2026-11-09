@@ -35,5 +35,5 @@ HaLLMark(Hoque, Mashiat, Ghai, Shelton, Chevalier, Kraus, Elmqvist. *The HaLLMar
 
 ## 백엔드 요청
 
-- (처리됨) 패널 답을 모든 단계에서 받기, 세션의 프롬프트 기록 API, "AI 영향" 표시(`influence` mark, `label_mark` 이벤트)는 팀장이 SDK·서버에 추가함.
+- 이 변형에 필요한 패널 답(모든 단계), 세션의 프롬프트 기록 API, "AI 영향" 표시(`influence` mark, `label_mark` 이벤트)는 SDK·서버에 있음.
 - 실제 모델(Bedrock) 연결은 배포 단계에서 처리.

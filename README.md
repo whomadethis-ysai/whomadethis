@@ -39,7 +39,7 @@
 | `README.md` (이 문서) | 모두 | 무엇인지, 어디서 시작하는지 |
 | [`editor/variants/AGENTS.md`](editor/variants/AGENTS.md) | **팀원과 팀원의 AI** | 준비물, 변형 만들기, 바꿔도 되는 것, 연구 조건, 확인·올리기 |
 | `editor/variants/<변형>/AGENTS.md` | 그 변형을 만든 사람 | 그 변형의 아이디어·가설·바꾼 것 |
-| [`AGENTS.md`](AGENTS.md), `editor/AGENTS.md`, `server/AGENTS.md` | 팀장과 AI | 저장소 전체 규칙, 결정 기록, 실행 명령 |
+| [`AGENTS.md`](AGENTS.md), `editor/AGENTS.md`, `server/AGENTS.md` | 팀장과 AI | 저장소 전체 규칙, 정해 둔 것(결정과 이유), 실행 명령 |
 | `server/docs/SPEC.md`, `editor/docs/SPEC.md` | 팀장과 AI (팀원은 읽지 않아도 됨) | 서버·에디터 설계 상세 |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | 모두 | 큰 단계(로컬 → 배포 → 팀원 사용 → 변형 비교) |
 
