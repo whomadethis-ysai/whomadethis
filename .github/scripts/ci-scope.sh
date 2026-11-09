@@ -19,6 +19,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
     *.md | docs/*) ;; # documents only: nothing to build or test
+    .gitignore | */.gitignore) ;; # CI checks out committed files only, so ignore rules change nothing it builds
     editor/variants/*/*)
       v=${f#editor/variants/}
       v=${v%%/*}
