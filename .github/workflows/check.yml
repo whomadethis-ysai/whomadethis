@@ -1,7 +1,7 @@
 # Same checks as local `pnpm check` / pytest.
 # PRs check only what they changed (.github/scripts/ci-scope.sh): documents only → nothing,
 # one variant → that variant, SDK/scripts/lockfile → every variant, server → server,
-# server/infra → the CloudFront function unit test.
+# server/infra → terraform fmt/validate (no AWS access) and the CloudFront function unit test.
 # Pushes to main always check everything, to catch anything a partial PR check missed.
 # Teammate PRs: editor/variants/AGENTS.md section 9. If branch protection is turned on later,
 # require the `result` check (it passes when the skipped jobs were not needed).
@@ -116,12 +116,25 @@ jobs:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: server/infra
     steps:
       - uses: actions/checkout@v4
+      - name: terraform version (from server/infra/.terraform-version)
+        id: tfver
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ steps.tfver.outputs.version }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      # -backend=false: no state, no AWS credentials. Providers come from the committed lock files.
+      - run: |
+          for d in account envs/pilot envs/study; do
+            (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate)
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 24

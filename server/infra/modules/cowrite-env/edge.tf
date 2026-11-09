@@ -77,7 +77,10 @@ resource "aws_cloudfront_distribution" "main" {
   enabled         = true
   comment         = local.name
   is_ipv6_enabled = true
-  # No default_root_object: the root is not used (SPEC 4.2, 4.3).
+  # The root is not used. Without a root object, "/" would ask S3 for the bucket root, and with
+  # ListBucket granted (for 404s) S3 would return the key listing. index.html is never uploaded
+  # at the root, so "/" returns 404 (SPEC 4.2, 4.3).
+  default_root_object = "index.html"
   # No custom_error_response: it would apply to /api errors too (SPEC 4.3).
 
   origin {

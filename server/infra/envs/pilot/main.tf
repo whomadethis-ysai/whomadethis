@@ -66,6 +66,9 @@ module "env" {
 
   # Bedrock model / inference profile ARNs the API may call. Empty = no Bedrock permission yet.
   bedrock_model_arns = []
+
+  # Pilot is deleted after the final editor is chosen and may be made again (SPEC 6.4).
+  secret_recovery_window_days = 0
 }
 
 # Separate so it is readable right after the ECR-only first step (README).

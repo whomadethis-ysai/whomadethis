@@ -59,24 +59,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "data" {
 }
 
 # Old versions: site 7 days, config and data 30 days. Current versions are never deleted (SPEC 4.2).
-resource "aws_s3_bucket_lifecycle_configuration" "site" {
-  bucket = aws_s3_bucket.this["site"].id
-
-  rule {
-    id     = "expire-old-versions"
-    status = "Enabled"
-    filter {}
-
-    noncurrent_version_expiration {
-      noncurrent_days = 7
-    }
-  }
-
-  depends_on = [aws_s3_bucket_versioning.this]
+locals {
+  noncurrent_days = { site = 7, config = 30, data = 30 }
 }
 
-resource "aws_s3_bucket_lifecycle_configuration" "config" {
-  bucket = aws_s3_bucket.this["config"].id
+resource "aws_s3_bucket_lifecycle_configuration" "this" {
+  for_each = local.noncurrent_days
+  bucket   = aws_s3_bucket.this[each.key].id
 
   rule {
     id     = "expire-old-versions"
@@ -84,23 +73,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "config" {
     filter {}
 
     noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-  }
-
-  depends_on = [aws_s3_bucket_versioning.this]
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "data" {
-  bucket = aws_s3_bucket.this["data"].id
-
-  rule {
-    id     = "expire-old-versions"
-    status = "Enabled"
-    filter {}
-
-    noncurrent_version_expiration {
-      noncurrent_days = 30
+      noncurrent_days = each.value
     }
   }
 

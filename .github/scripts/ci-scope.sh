@@ -4,7 +4,7 @@
 #   editor=none|some|all   some = only the variants in `variants`
 #   variants=<space-separated variant names>
 #   server=true|false
-#   infra=true|false      server/infra: CloudFront function unit test only (Terraform plan/apply run on the lead PC)
+#   infra=true|false      server/infra: terraform fmt/validate and the function unit test (plan/apply run on the lead PC)
 # Unknown paths fall back to checking everything, so a new kind of file is never skipped by mistake.
 set -euo pipefail
 
@@ -29,7 +29,7 @@ while IFS= read -r f; do
       if [ -d "editor/variants/$v" ]; then add_variant "$v"; else editor=all; fi
       ;;
     editor/*) editor=all ;; # SDK, scripts, lockfile, workspace files: every variant depends on them
-    server/infra/*) infra=true ;; # function test only; Terraform itself runs on the lead PC
+    server/infra/*) infra=true ;; # fmt/validate + function test; plan/apply run on the lead PC
     server/*) server=true ;;
     *) editor=all; server=true; infra=true ;; # .github/, root files, anything new
   esac

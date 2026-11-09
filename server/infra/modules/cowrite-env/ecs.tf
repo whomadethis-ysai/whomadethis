@@ -6,37 +6,7 @@ resource "aws_ecr_repository" "api" {
   image_tag_mutability = "IMMUTABLE"
 }
 
-resource "aws_ecr_lifecycle_policy" "api" {
-  repository = aws_ecr_repository.api.name
-
-  policy = jsonencode({
-    rules = [
-      {
-        # The bootstrap task definition (Terraform-managed) points at a bootstrap* tag. An image
-        # matched here is not counted by the rule below, and 1000 is never reached in practice.
-        rulePriority = 1
-        description  = "Keep bootstrap images"
-        selection = {
-          tagStatus     = "tagged"
-          tagPrefixList = ["bootstrap"]
-          countType     = "imageCountMoreThan"
-          countNumber   = 1000
-        }
-        action = { type = "expire" }
-      },
-      {
-        rulePriority = 2
-        description  = "Keep the latest 30 images"
-        selection = {
-          tagStatus   = "any"
-          countType   = "imageCountMoreThan"
-          countNumber = 30
-        }
-        action = { type = "expire" }
-      },
-    ]
-  })
-}
+# No lifecycle policy: images are kept so any earlier task definition revision can be rolled back to.
 
 resource "aws_cloudwatch_log_group" "api" {
   name              = "/ecs/${local.name}-api"

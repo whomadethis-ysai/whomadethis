@@ -97,3 +97,14 @@ variable "table_deletion_protection" {
   type        = bool
   default     = true
 }
+
+variable "secret_recovery_window_days" {
+  description = "Recovery window of the origin-verify secret. 0 for an environment that is deleted and may be made again (pilot); 30 otherwise."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.secret_recovery_window_days == 0 || (var.secret_recovery_window_days >= 7 && var.secret_recovery_window_days <= 30)
+    error_message = "secret_recovery_window_days must be 0 or 7-30."
+  }
+}

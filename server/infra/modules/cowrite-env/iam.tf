@@ -240,14 +240,14 @@ data "aws_iam_policy_document" "infra_plan" {
     ]
   }
 
-  # Member token hashes of the other environment. ReadOnlyAccess allows ssm:GetParameter*, and the
-  # aws/ssm key lets any account principal decrypt through SSM. This environment's own parameter
-  # stays readable because plan refreshes it. env is validated to pilot or study.
+  # Parameters outside this environment's path (other environments' member token hashes).
+  # ReadOnlyAccess allows ssm:GetParameter*, and the aws/ssm key lets any account principal decrypt
+  # through SSM. This environment's own parameter stays readable because plan refreshes it.
   statement {
-    sid       = "NoOtherTokens"
-    effect    = "Deny"
-    actions   = ["ssm:GetParameter*"]
-    resources = ["arn:aws:ssm:*:${local.account_id}:parameter/cowrite/${var.env == "pilot" ? "study" : "pilot"}/*"]
+    sid           = "NoOtherTokens"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter*"]
+    not_resources = ["arn:aws:ssm:*:${local.account_id}:parameter/cowrite/${var.env}/*"]
   }
 
   # GetParametersByPath is authorized on the requested path, not on each returned parameter, so
