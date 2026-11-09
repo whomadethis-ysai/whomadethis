@@ -9,7 +9,7 @@
 **아직 없는 것 (배포 단계)** — 설계는 이 문서에 있지만 코드는 아직 없습니다. 해당 절 제목과 항목에 `(배포 단계)`로 표시합니다.
 
 - AWS 연동: S3(로컬은 파일), SSM 토큰(로컬은 개발 토큰·환경 변수), Bedrock(로컬은 mock), CloudFront, 비밀 헤더(`X-Origin-Verify`) 검사
-- ECS 배포: `Dockerfile`, `taskdef.template.json`, 배포 워크플로, `scripts/smoke.py`
+- ECS 배포: `taskdef.template.json`, 배포 워크플로, `scripts/smoke.py`. `backend/Dockerfile`은 있음(처음 태스크 정의에 쓸 이미지용, 로컬에서 health 200 확인)
 - Terraform 인프라(`infra/`)
 - 기계가 읽는 계약 폴더 `server/contract/`와 두 SPEC 7장을 비교하는 `spec-sync-check.yml`
 
@@ -83,7 +83,7 @@ server/
 │       ├── metrics/             # 7.6 입력 문서 → 기대 결과 (SDK 테스트도 이 폴더를 직접 읽음)
 │       └── hash/                # 7.1 정규화·해시 기대값
 ├── backend/
-│   ├── Dockerfile
+│   ├── Dockerfile               # 있음. 코드를 /srv/server/backend에 둠(config.py가 저장소 루트를 세 단계 위로 찾음)
 │   ├── taskdef.template.json    # ECS 태스크 정의 원본 (CI 소유, 3.2)
 │   ├── app/                     # + 비밀 헤더 미들웨어, Bedrock 호출(클라이언트 주입), 동시 호출 세마포어
 │   └── scripts/
