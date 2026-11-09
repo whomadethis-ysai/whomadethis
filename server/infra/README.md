@@ -73,40 +73,136 @@ SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드�
 9. **`rewrite-index` 함수가 301에서 쿼리를 그대로 다시 붙이지 못합니다.** 같은 이름의 값은 하나만 남고(`?tag=a&tag=b` → `?tag=a`, `multiValue`를 쓰지 않음), 값을 다시 인코딩하지 않아 CloudFront가 디코딩한 값을 넘기면 `&`·`=`가 든 값이 깨질 수 있습니다(`?next=%2Fa%26b` → `?next=/a&b`). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`와 `encodeURIComponent`를 쓰도록 SPEC과 함수를 고치고, CloudFront의 실제 값 형태를 `aws cloudfront test-function`으로 확인하기.
 10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
 
-## 처음 만들기 (I0, 팀장 PC)
+## 처음 만들기 체크리스트 (I0, 팀장 PC)
 
-1. **(apply 전)** GitHub 저장소의 OIDC `sub` 형식을 바꾸고(`include_claim_keys = ["repo", "context", "event_name", "actor"]`), 임시 워크플로로 실제 `sub`를 확인합니다(4.6). 확인한 불변 ID를 `envs/<env>/main.tf`의 `github_owner_id`·`github_repo_id`에 넣습니다.
-2. state 버킷을 손으로 만듭니다(서울 리전, 버전 관리·암호화 켜고 공개 차단). 비밀 헤더 값이 state에 남으므로 접근을 팀장과 각 환경의 `infra-plan` 역할(자기 환경 state만 읽기)로 제한합니다.
-3. 버킷 이름을 `backend.hcl`의 `bucket`과 `envs/<env>/main.tf`의 `state_bucket_name`에 넣고 PR로 올립니다. 비어 있으면 plan이 멈춥니다.
-4. 계정 공용 리소스(한 번만):
+순서대로 하나씩 체크합니다. 먼저 `account`와 `pilot`만 만들고, `study`는 본 연구가 가까워지면 5단계부터 같은 방법으로 만듭니다. apply한 순간부터 환경 비용(환경 하나 월 약 40달러)이 나갑니다.
+
+### 0. 준비
+
+- [ ] AWS CLI 로그인: IAM Identity Center(SSO) 같은 임시 자격 증명을 씁니다. 장기 Access Key는 쓰지 않습니다(루트 `AGENTS.md` 2장). `aws sts get-caller-identity`로 계정을 확인합니다.
+- [ ] 리전과 위치 고정: 이 체크리스트의 터미널에서 먼저 실행합니다. 아래 명령은 모두 `$ROOT` 기준으로 폴더를 옮기므로 어느 위치에서 이어서 실행해도 됩니다.
 
 ```bash
-cd server/infra/account
-terraform init -backend-config=../backend.hcl
-terraform apply
+export AWS_REGION=ap-northeast-2            # CLI 기본 리전이 달라도 서울에 만들고 쓰게
+ROOT=$(git rev-parse --show-toplevel)       # 저장소 루트에서 실행
+```
+- [ ] 도구: Terraform(`.terraform-version`과 같은 버전), Docker, `gh`(GitHub CLI).
+
+### 1. GitHub OIDC `sub` 확인 (apply 전, SPEC 4.6)
+
+- [ ] 저장소의 OIDC `sub` 형식을 바꿉니다.
+
+```bash
+gh api -X PUT repos/whomadethis-ysai/whomadethis/actions/oidc/customization/sub \
+  -F use_default=false \
+  -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' \
+  -f 'include_claim_keys[]=event_name' -f 'include_claim_keys[]=actor'
 ```
 
-5. 환경마다(먼저 `pilot`, 본 연구가 가까워지면 `study`): ECR 저장소만 먼저 만들고, 서버 이미지를 올린 뒤 전체를 만듭니다.
+- [ ] 임시 브랜치에 아래 워크플로를 push해 실제 `sub`를 로그로 확인합니다(토큰 자체는 출력하지 않음). 확인 뒤 브랜치를 지웁니다.
+
+```yaml
+# .github/workflows/oidc-sub.yml (임시 브랜치에만)
+on: push
+permissions: { id-token: write }
+jobs:
+  sub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const t = await core.getIDToken('sts.amazonaws.com');
+            core.info(JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).sub);
+```
+
+- [ ] 로그의 `sub`가 `repo:whomadethis-ysai@<owner id>/whomadethis@<repo id>:...` 꼴인지 봅니다. 두 숫자를 `envs/pilot/main.tf`와 `envs/study/main.tf`의 `github_owner_id`·`github_repo_id`에 넣습니다(참고: `gh api repos/whomadethis-ysai/whomadethis -q '.owner.id, .id'`와 같아야 함). 형식이 다르면 apply하지 말고 `iam.tf`의 `github_sub_repo`를 먼저 맞춥니다.
+
+### 2. state 버킷 (한 번만)
+
+- [ ] 서울 리전에 버킷을 만들고, 버전 관리와 공개 차단을 켭니다(암호화는 S3 기본 SSE-S3).
 
 ```bash
-cd server/infra/envs/pilot
+B=cowrite-tfstate-$(aws sts get-caller-identity --query Account --output text)
+aws s3api create-bucket --bucket "$B" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2
+aws s3api put-bucket-versioning --bucket "$B" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$B" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+- [ ] 비밀 헤더 값이 state에 남으므로, 이 버킷에 접근할 사람은 팀장뿐인지 확인합니다(각 환경의 `infra-plan` 역할은 자기 환경 state만 읽음).
+
+### 3. 값 채우고 PR에 커밋
+
+- [ ] `backend.hcl`의 `bucket`과 `envs/<env>/main.tf`의 `state_bucket_name`에 2단계 버킷 이름을 넣습니다(비어 있으면 plan이 멈춤).
+- [ ] 1단계의 `github_owner_id`·`github_repo_id`와 함께 PR로 올립니다.
+
+### 4. 계정 공용 리소스 (`account`, 한 번만)
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/account"
+terraform init -backend-config=../backend.hcl
+terraform plan -out=account.tfplan     # OIDC 공급자 1개, 예산 1개만 만드는지 확인
+terraform apply account.tfplan
+```
+
+- [ ] Budgets 콘솔에서 `cowrite-monthly` 예산의 알림 3개(50·80·100%)에 수신 주소가 들어 있는지 확인합니다. 확인 메일이 오면 인증합니다(인증하지 않은 주소로는 알림이 가지 않음). 메일이 없으면 스팸함을 보고, 콘솔에서 수신자를 지웠다 다시 넣어 재발송합니다.
+
+### 5. 환경 (`pilot`)
+
+- [ ] ECR만 먼저 만들고 서버 이미지를 올립니다(태그는 바꿀 수 없으니 한 번만 쓰는 이름).
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/envs/pilot"
 terraform init -backend-config=../../backend.hcl
 terraform apply -target=module.env.aws_ecr_repository.api        # ECR만 (bootstrap_image는 비어 있어도 됨)
 
-# 서버 이미지 빌드·push (태그는 바꿀 수 없으니 한 번만 쓰는 이름으로)
 REPO=$(terraform output -raw ecr_repository_url)
 aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
 docker build --platform linux/amd64 -t "$REPO:bootstrap" ../../../backend
 docker push "$REPO:bootstrap"
+```
 
-# main.tf의 bootstrap_image = "<REPO>:bootstrap" 으로 채운 뒤 전체
+- [ ] `main.tf`의 `bootstrap_image`를 `"<REPO>:bootstrap"`으로 채우고 전체를 만듭니다. plan에서 `destroy`나 `replace`가 없는지 봅니다. 서비스가 정상 기동할 때까지 기다리므로 몇 분 걸립니다.
+
+```bash
 terraform plan -out=env.tfplan
 terraform apply env.tfplan
 ```
 
-6. SSM `/cowrite/<env>/member-tokens`에 토큰 해시 JSON을 직접 넣습니다(Terraform은 이 값을 덮어쓰지 않음).
-7. `terraform output env`의 값을 GitHub Actions 변수로 등록합니다.
-8. 확인(10장 I0): CloudFront `/api/v1/health` 200, ALB 주소가 사설 IP로만 풀리는지, 보안 그룹 규칙 할당량, 예산 알림 메일 수신, `aws cloudfront test-function`으로 `rewrite-index` 확인, 첫 배포 후 `terraform plan`에 차이가 없는지.
+- [ ] 실패하면 오류 메시지와 어느 리소스에서 멈췄는지 기록합니다. 고친 뒤에는 저장된 plan이 낡았으므로 `terraform plan -out=env.tfplan`을 다시 만들어 검토하고 `terraform apply env.tfplan`을 합니다(이미 만들어진 것은 그대로 둠).
+
+### 6. 토큰 넣기 (P2 서버 연동 뒤)
+
+지금 서버 코드(부트스트랩 이미지)는 아직 SSM 토큰을 읽지 않습니다(SPEC 10장 P2). 그래서 이 단계는 P2 이미지를 배포할 때 합니다. 그 전에는 인증이 필요한 API가 모두 401입니다.
+
+- [ ] 팀원 토큰을 만들어 해시만 SSM에 넣습니다. 토큰 원문은 각자에게 따로 전하고 저장소나 채팅 기록에 남기지 않습니다(발급 스크립트는 `docs/ROADMAP.md`의 할 일).
+
+```bash
+# 토큰 하나 만들기와 해시 (member1~member4, lead 각각)
+T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); echo "$T"
+printf %s "$T" | shasum -a 256 | cut -d' ' -f1
+# {"<해시>": "member1", ...} 형태의 JSON을 파일로 만든 뒤
+aws ssm put-parameter --region ap-northeast-2 --name /cowrite/pilot/member-tokens --type SecureString --overwrite --value file://tokens.json
+aws ssm get-parameter --region ap-northeast-2 --name /cowrite/pilot/member-tokens --query Parameter.Version   # 버전이 올라갔는지 확인한 뒤
+rm tokens.json
+```
+
+### 7. 확인 (10장 I0)
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/envs/pilot"
+SITE=$(terraform output -json env | python3 -c 'import json,sys; print(json.load(sys.stdin)["site_url"])')
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/api/v1/health"   # 200
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/"                 # 404 (버킷 목록이 나오면 안 됨)
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/api/v1/me"       # 401 (부트스트랩 이미지는 토큰 없음, P2 뒤에는 토큰으로 200)
+dig +short "$(terraform output -json env | python3 -c 'import json,sys; print(json.load(sys.stdin)["alb_dns_name"])')"   # 사설 IP(10.40.x.x)만
+terraform plan -detailed-exitcode    # 0 = 차이 없음
+```
+
+- [ ] `aws cloudfront test-function`으로 `rewrite-index` 확인(`/v/x/` → `/v/x/index.html`, `/v/x/a` → 301).
+- [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
+- [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
+- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
 
 ## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
 
