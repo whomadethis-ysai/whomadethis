@@ -138,7 +138,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 **색 바꾸기: 색 변수가 두 묶음입니다.**
 - SDK 공통 부분(저장 상태, 제안 비교, 슬라이더, 결과 화면): `globals.css`의 `:root { --cw-…: …; }`. 목록과 뜻은 SDK `packages/editor-sdk/src/ui/styles.css` 맨 위.
 - Astryx 부분(버튼, 바탕, 카드, 글자색): `globals.css`의 `[data-astryx-theme] { --color-accent: …; --color-background-body: …; }` 등. 기본 틀 `globals.css`에서 `var(--color-`로 찾으면 쓰는 변수가 보입니다.
-- 역할(주요 동작 / AI / 주의)은 서로 구분되게, 글자 대비는 4.5:1 이상(7장).
+- 역할(주요 동작 / AI / 주의)은 서로 구분되게. 색을 직접 정하면 글자가 바탕 위에서 잘 읽히는지 확인(글자 대비 4.5:1 이상, 7장). Astryx 기본 색은 그대로 쓰면 됩니다.
 
 **기본 틀은 Astryx로 만들어져 있습니다.** Astryx는 Meta의 디자인 시스템(버튼, 입력칸, 카드, 표 등)입니다. 사용법은 https://astryx.atmeta.com, 버전은 0.7.10 고정. Astryx 없이 CSS로만 만들어도 됩니다(예: `seung-wmt`). 화면을 처음부터 새로 짜도 됩니다.
 
@@ -192,7 +192,7 @@ pnpm --filter <변형 이름> add --save-exact <패키지>@<버전>
 **어두운 테마를 만들 때:** `globals.css`의 `:root`에서 `--cw-*` 값을 바꾸고 `color-scheme: dark;`를 넣습니다. 일부 변수는 두 가지로 쓰여서 두 조합 모두 읽히는지 확인해야 합니다(SDK `ui/styles.css` 맨 위 설명).
 - `--cw-action`·`--cw-action-strong`: 버튼 바탕(그 위 글자는 `--cw-on-action`)이면서 링크·포커스 색
 - `--cw-ai`·`--cw-ai-strong`: AI 버튼 바탕(그 위 글자는 `--cw-on-ai`)이면서 옅은 AI 바탕(`--cw-ai-tint`) 위 글자색
-- 글자 대비는 4.5:1 이상이어야 합니다. AI에게 "이 두 색의 WCAG 대비를 계산해 줘"라고 요청해 확인하세요.
+- 글자 대비는 4.5:1 이상이어야 합니다. AI에게 "이 두 색의 대비 비율을 계산해 줘"라고 요청해 확인하세요.
 
 ## 8. 막혔을 때
 

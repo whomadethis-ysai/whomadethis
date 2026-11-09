@@ -4,7 +4,8 @@
  *   --cw-action  main actions, focus ring          (role A)
  *   --cw-ai      AI tools, waiting, suggestion review (role B) — never on body text while writing
  *   --cw-alert   offline, record problems, characters to remove (role C)
- * Contrast (WCAG 2.2 AA) was checked for these values; re-check when you change them.
+ * Default values come from the Astryx neutral theme (the default template's design system).
+ * The ratios in the comments below are text contrast on white; keep body text at 4.5:1 or more when you change them.
  * Some tokens are used two ways, so check both pairs when changing them (e.g. for a dark theme):
  *   --cw-action, --cw-action-strong: fill under --cw-on-action text, and link/focus colour on --cw-bg
  *   --cw-ai, --cw-ai-strong: fill under --cw-on-ai text, and text colour on --cw-ai-tint

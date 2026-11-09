@@ -2,7 +2,7 @@
  * CoWrite template layout. Tokens (colour, type, space) come from @whomade/editor-sdk/ui.css;
  * override them in :root here to restyle a variant.
  *
- * Direction (UX-PROPOSAL 12장): cool, crisp greys and hairline (1px) structure; the text column is
+ * Direction: cool, crisp greys and hairline (1px) structure; the text column is
  * tuned for reading; the AI tools stay fully visible; the three role colours stay vivid.
  *
  * Research rule: while writing, human and AI text must look the same.
