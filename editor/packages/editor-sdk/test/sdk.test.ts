@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
 import { COWRITE_META } from "../src/prov";
 import { EventRecorder, recorderExtension } from "../src/recorder";
@@ -55,6 +55,13 @@ describe("hashes match the server", () => {
   });
 });
 
+// Destroy every editor after its test, so ProseMirror's DOM observer timers
+// never fire after the jsdom environment is gone (an unhandled error on slower CI).
+const editors: Editor[] = [];
+afterEach(() => {
+  while (editors.length) editors.pop()!.destroy();
+});
+
 /** Headless editor wired to a recorder, like the real hook. */
 function setup() {
   const events: CowriteEvent[] = [];
@@ -65,6 +72,7 @@ function setup() {
     extensions: [...baseExtensions(), recorderExtension(recorder)],
     content: INITIAL_DOC,
   });
+  editors.push(editor);
   return { editor, recorder, events };
 }
 

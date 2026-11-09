@@ -10,7 +10,8 @@ export default defineConfig({
   timeout: 60_000,
   workers: 1,
   reporter: "list",
-  use: { channel: "chrome", headless: true, locale: "ko-KR" },
+  // On failure keep a screenshot and a trace (test-results/, uploaded by CI as e2e-results).
+  use: { channel: "chrome", headless: true, locale: "ko-KR", screenshot: "only-on-failure", trace: "retain-on-failure" },
   projects: [
     { name: "mock", testMatch: /mock\.spec\.ts/, use: { baseURL: `http://localhost:3001/v/${VARIANT}/` } },
     { name: "live", testMatch: /live\.spec\.ts/, use: { baseURL: `http://localhost:3000/v/${VARIANT}/` } },

@@ -37,6 +37,14 @@ jobs:
             pnpm e2e "$v" --mock
             echo "::endgroup::"
           done
+      - name: keep browser test results when something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: editor/variants/*/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   server:
     runs-on: ubuntu-latest

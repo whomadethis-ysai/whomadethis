@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { DOC_END } from "@whomade/editor-sdk/testing";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,7 +96,7 @@ test("live: refresh in the middle keeps the text and continues the sequence", as
   await page.unroute("**/api/v1/sessions/*/lease");
   await expect(editor(page)).toContainText("새로고침 전에 쓴 글.");
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 새로고침 뒤에 이어 쓴 글.");
   await waitSaved(page);
 
@@ -187,7 +188,7 @@ test("live (slow): a lease regained after another tab wrote restarts from the se
   await other.goto(page.url());
   await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
   await editor(other).click();
-  await other.keyboard.press("Meta+ArrowDown");
+  await other.keyboard.press(DOC_END);
   await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
   await waitSaved(other);
   await other.close();
@@ -198,7 +199,7 @@ test("live (slow): a lease regained after another tab wrote restarts from the se
   await expect(editor(page)).toContainText("둘째 탭에서 쓴 글.", { timeout: 30_000 });
   await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 다시 첫 탭.");
   await waitSaved(page);
   const s = await serverSession(page, sessionId(page));
@@ -221,7 +222,7 @@ test("live (slow): edits made offline while another device wrote are dropped and
   await page.route("**/api/v1/sessions/*/events", (route) => route.abort());
   await page.route("**/api/v1/sessions/*/lease", (route) => route.abort());
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 오프라인에서 쓴 글.");
   await expect(page.locator(".cw-sync")).toHaveText(FIXED.offline, { timeout: 15_000 });
 
@@ -235,7 +236,7 @@ test("live (slow): edits made offline while another device wrote are dropped and
   await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
   await expect(editor(other)).not.toContainText("오프라인에서 쓴 글.");
   await editor(other).click();
-  await other.keyboard.press("Meta+ArrowDown");
+  await other.keyboard.press(DOC_END);
   await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
   await waitSaved(other);
   await device.close();
@@ -251,7 +252,7 @@ test("live (slow): edits made offline while another device wrote are dropped and
   await expect(editor(page)).not.toContainText("오프라인에서 쓴 글.");
   await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 다시 첫 탭.");
   await waitSaved(page);
   const s = await serverSession(page, sessionId(page));

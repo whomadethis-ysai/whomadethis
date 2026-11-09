@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ test("live: full flow with a card insert and an AI-influenced label, then the re
   await insertParaphrase(page);
   // The writer's own text → AI-influenced, linked to the prompt (label_mark event with mark steps).
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowUp");
+  await page.keyboard.press(DOC_START);
   for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
   await page.getByLabel(SCREEN.linkSelect).selectOption({ index: 1 });
@@ -103,7 +104,7 @@ test("live: refresh keeps the text, the cards and the highlights, and continues 
   await expect(cards(page)).toHaveCount(1);
   await expect(cards(page).first()).toContainText("본문에 넣음");
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await page.keyboard.insertText(" 새로고침 뒤에 이어 쓴 글.");
   await expect(cards(page).first().getByRole("button", { name: SCREEN.insertButton })).toBeEnabled();
   await waitSaved(page);
@@ -166,7 +167,7 @@ test("live: 다시 받기 asks again with the same context; the prompt history l
 
   // Move the cursor away: the card selects its context again before asking.
   await editor(page).click();
-  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press(DOC_END);
   await cards(page).first().getByRole("button", { name: SCREEN.redoButton }).click();
   await expect(cards(page)).toHaveCount(2);
   await waitSaved(page);
