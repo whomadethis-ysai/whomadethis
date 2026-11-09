@@ -33,7 +33,13 @@ uv run python -m scripts.reconcile                              # 보고만: 24�
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
 curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
+
+# server/backend/ 에서: 컨테이너 이미지 (ECS용은 linux/amd64)
+docker build --platform linux/amd64 -t cowrite-api .
+docker run --rm -p 18000:8000 -e APP_ENV=sandbox -e DDB_ENDPOINT_URL= cowrite-api   # → curl localhost:18000/api/v1/health
 ```
+
+- **컨테이너 환경 변수:** `DDB_ENDPOINT_URL`의 기본값이 로컬 DynamoDB(`http://localhost:8001`)라, AWS에서는 빈 값(`DDB_ENDPOINT_URL=`)을 꼭 넘깁니다. 이미지에는 설정이나 비밀 값을 넣지 않습니다(SPEC 4.7).
 
 - **인증:** `/health` 외 모든 요청에 `Authorization: Bearer <token>`. `APP_ENV=local`(기본)이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 전용 개발 토큰을 씁니다: `dev-member1`~`dev-member4`, `dev-lead` → `member1`~`member4`, `lead`. 다른 맵은 `TOKENS_LOCAL_JSON='{"<토큰 sha256 hex>": "member1"}'`.
 - **buttons.yaml:** 세션 생성 시 `BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`을 읽어 검증하고 META에 복사합니다. 기본 `BUTTONS_LOCAL_DIR`는 저장소의 `editor/variants`.
