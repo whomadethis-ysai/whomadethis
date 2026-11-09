@@ -12,7 +12,7 @@
 - 팀원별 배포 IAM 역할과 GitHub OIDC 신뢰 정책 (8.5)
 - 기계가 읽는 계약 원본 `server/contract/`, 그것으로 만드는 API 타입 생성·Ajv 스키마 검사, 두 SPEC 7장을 비교하는 `spec-sync-check.yml` (3장, 7장)
 
-지금 있는 것: 로컬 범위(DynamoDB Local + 로컬 API + `next dev`/정적 빌드)의 연구 흐름 전체, CI 파일 `.github/workflows/check.yml`과 `.github/CODEOWNERS`(아직 GitHub에서 실행된 적 없음).
+지금 있는 것: 로컬 범위(DynamoDB Local + 로컬 API + `next dev`/정적 빌드)의 연구 흐름 전체, CI 파일 `.github/workflows/check.yml`과 `.github/CODEOWNERS`.
 
 ## 0. 작업 규칙 (에이전트용)
 
@@ -97,7 +97,7 @@ editor/
 
 - `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
 - 팀원 시작 안내는 `editor/README.md` 대신 `variants/AGENTS.md`가 맡습니다. 사람용 소개는 저장소 루트 `README.md`입니다.
-- 저장소 루트의 `.github/`에는 `workflows/check.yml`(PR과 `main` push마다 `pnpm check`, 모든 변형의 mock E2E, 서버 pytest)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
+- 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR은 바뀐 곳만, `main` push는 전체. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
 
 ## 3. 기술 스택과 버전
 
@@ -844,7 +844,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 - 쓸 수 있는 것: SDK 공개 API(5.1)와 공통 UI(5.14), 훅(5.2), `logEvent`, `buttons.yaml` 형식(7.3: replace·panel·continue)
 - 연구 조건: 8.1 `[연구]` 검사 항목 전부. 편집 잠금·이벤트 기록을 우회하지 않기
 - 실행: `pnpm install` → `pnpm dev:all <variant>`(또는 `--mock`)
-- 점검: 올리기 전에 항상 `pnpm check <variant>`와 `pnpm e2e <variant> --mock`. PR에서는 CI(`.github/workflows/check.yml`)가 전체 `pnpm check`와 모든 변형의 mock 테스트를 돌림. 실패하면 `e2e/labels.ts`의 `SCREEN`(내 문구) / `FIXED`(연구 조건)로 원인을 나눔
+- 점검: 올리기 전에 항상 `pnpm check <variant>`와 `pnpm e2e <variant> --mock`. PR에서는 CI(`.github/workflows/check.yml`)가 그 변형의 `pnpm check <variant>`와 mock 테스트를 돌림(SDK 등 공통 파일을 바꾸면 전체). 실패하면 `e2e/labels.ts`의 `SCREEN`(내 문구) / `FIXED`(연구 조건)로 원인을 나눔
 - 새 패키지는 팀장 승인 후 그 변형에만 `--save-exact`로 설치
 - 올리기: `variant/<variant>` 브랜치에서 작업하고 PR을 열면 팀장 리뷰 후 `main`에 합침. **(배포 단계)** 브랜치 push → 자동 배포(`https://xxxx.cloudfront.net/v/<variant>/`)와 CI Job Summary 안내
 - 서버 기능이 필요하면 변형 `AGENTS.md`의 "백엔드 요청"에 적기
@@ -937,7 +937,17 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
 | `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
 
-CI(`.github/workflows/check.yml`)는 PR과 `main` push마다 `pnpm check`, 모든 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest를 돌립니다. ESLint는 아직 없습니다.
+CI(`.github/workflows/check.yml`)는 `main` push마다 전체(`pnpm check`, 모든 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest)를 돌립니다. PR은 바뀐 파일로 범위를 정합니다(`.github/scripts/ci-scope.sh`).
+
+| PR에서 바뀐 것 | 돌리는 것 |
+|---|---|
+| 문서만(`*.md`, `docs/`) | 없음 |
+| `editor/variants/<변형>/`만 | 그 변형의 `pnpm check <변형>`, `pnpm e2e <변형> --mock` |
+| 그 밖의 `editor/`(SDK, 스크립트, lock 파일), 지운 변형 | editor 전체 |
+| `server/`(`server/infra/` 제외) | 서버 ruff·pytest |
+| `.github/`, 루트 파일, 처음 보는 경로 | 전부 |
+
+마지막 `result` 작업이 결과를 모읍니다(건너뛴 작업은 통과로 봄). 브랜치 보호를 켜면 이 검사 하나를 필수로 지정합니다. ESLint는 아직 없습니다.
 
 **Vitest 45개**
 

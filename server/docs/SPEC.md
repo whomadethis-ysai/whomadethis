@@ -67,7 +67,7 @@ server/
     └── tests/                   # pytest (DynamoDB Local 사용, 테스트용 테이블을 만들고 지움), fixtures/buttons.yaml
 ```
 
-저장소 루트 `.github/`: `workflows/check.yml`(PR과 `main` push마다 에디터 검사와 서버 `ruff`·`pytest`), `CODEOWNERS`.
+저장소 루트 `.github/`: `workflows/check.yml`(에디터 검사와 서버 `ruff`·`pytest`. PR은 바뀐 곳만, `main` push는 전체. editor SPEC 9장), `CODEOWNERS`.
 
 **배포 단계에서 더하는 것 (배포 단계)**
 
@@ -1119,7 +1119,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 
 ## 9. 테스트
 
-**있는 테스트:** `cd server/backend && uv run pytest` → 82개(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움). 저장소 루트 `.github/workflows/check.yml`이 PR과 `main` push마다 `ruff`와 `pytest`를 실행합니다.
+**있는 테스트:** `cd server/backend && uv run pytest` → 82개(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움). 저장소 루트 `.github/workflows/check.yml`이 `server/`를 바꾼 PR과 모든 `main` push에서 `ruff`와 `pytest`를 실행합니다.
 
 | 파일 | 다루는 것 |
 |---|---|

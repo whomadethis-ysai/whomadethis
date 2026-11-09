@@ -148,7 +148,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 pnpm check <변형 이름>          # 내 변형: 타입·SDK 테스트·규칙([연구])·빌드 (약 10초)
 pnpm e2e <변형 이름> --mock     # 브라우저 테스트 mock 4개 (서버 없이, 3001번만 씀)
 pnpm e2e <변형 이름>            # mock 4개 + live 6개. live는 다른 창에 pnpm dev:all <변형 이름>을 켜 둔 채로
-pnpm check                      # 모든 변형 (팀장, CI)
+pnpm check                      # 모든 변형 (팀장. PR의 CI는 바꾼 변형만 검사)
 ```
 
 - 브라우저 테스트는 개발 서버를 스스로 켜고 끕니다. **같은 변형의 개발 서버(`pnpm dev:all <변형> --mock`)가 켜져 있으면 실패**하니 끄고 돌립니다. live는 3000번에 다른 변형이 떠 있어도 실패합니다.

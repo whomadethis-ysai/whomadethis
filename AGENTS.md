@@ -65,7 +65,7 @@ whomadethis/
 ├── README.md              # 사람용 소개: 무엇인지, 팀원은 어디서 시작하는지, 문서 안내
 ├── AGENTS.md              # 이 문서 (작업 규칙 원본)
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
-├── .github/               # CI(workflows/check.yml: pnpm check, 모든 변형 mock E2E, 서버 pytest), CODEOWNERS(팀장 리뷰)
+├── .github/               # CI(workflows/check.yml: PR은 바뀐 곳만, main은 전체. scripts/ci-scope.sh가 범위를 정함), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
 ├── server/                # 백엔드 (Python, FastAPI, 팀장만 수정)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)
