@@ -45,11 +45,18 @@
 
 ## 3. 승인이 필요한 것
 
-- GitHub에 push, GitHub Actions 실행. 팀원 변형 작업에서는 "승인"이 함께 일하는 팀원 본인의 확인이고, 자기 브랜치(`variant/<변형>`)에만 push합니다(`editor/variants/AGENTS.md` 9장). `main`은 PR과 팀장 리뷰로만 바뀝니다
+- GitHub에 push, GitHub Actions 실행. 팀원 변형 작업에서는 "승인"이 함께 일하는 팀원 본인의 확인이고, 자기 브랜치(`variant/<변형>`)에만 push합니다(`editor/variants/AGENTS.md` 9장). `main`은 PR과 팀장 리뷰로만 바뀝니다(아래 "브랜치와 PR")
 - AWS 리소스 생성·삭제, 실제 Bedrock 호출 등 비용이 생기는 작업(예상 비용과 함께)
 - 2장 항목 변경
 - 새 주요 의존성 추가
 - 로드맵 단계 변경, 참고 문서(SPEC) 수정
+
+### 브랜치와 PR (팀장 작업 포함, 에이전트는 항상)
+
+- **`main`에 직접 push하지 않습니다.** 팀장 작업도 브랜치(`<종류>/<짧은 설명>`, 예: `fix/lease-timeout`, `docs/spec-cleanup`)를 만들어 push하고 PR을 엽니다. 팀원 변형은 `variant/<변형>`.
+- PR은 CI(`.github/workflows/check.yml`)가 통과하고 팀장이 리뷰한 뒤 합칩니다. 에이전트는 PR을 만들 수는 있지만 **합치지(merge) 않습니다.**
+- 커밋은 사람이 요청할 때만 합니다. push와 PR 만들기는 무엇을 올리는지 보여 주고 확인을 받은 뒤 합니다.
+- 조직이 GitHub 무료 플랜이라 비공개 저장소의 브랜치 보호가 강제되지 않습니다. 쓰기 권한이 있으면 `main`에 직접 push가 **가능하므로**, 이 규칙이 실제 방어입니다.
 
 ## 4. 저장소 구조
 
@@ -196,7 +203,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 디자인 기준은 Astryx 0.7.10(neutral) 하나. 기본 틀 `_template`은 Astryx 화면(`seung-meta-template`과 같은 코드), SDK 토큰 기본값도 Astryx neutral | 컴포넌트의 모양과 접근성은 Astryx가 맡음. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | 역할색은 "역할과 구분"만 지키고 값은 변형이 정함. `seung-wmt`는 Astryx를 쓰지 않는 자기 색 값을 `globals.css`에 고정 | 디자인 시스템마다 기본 색이 다름 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
-| 팀원은 자기 브랜치(`variant/<변형>`)에만 push, `main`은 PR + 팀장 리뷰. CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
+| `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
 
 ## 8. 현재 상태
 
@@ -205,4 +212,4 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 5개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외)
 - 자동 테스트: 서버 pytest 82개, SDK Vitest 45개, 브라우저 E2E 변형마다 10개(mock 4 + live 6), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
-- git: 아직 push 안 함(원격 비어 있음). CI는 push 후 처음 실행됨
+- git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴
