@@ -26,11 +26,11 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 
 ## 환경 두 개
 
-같은 코드(`modules/cowrite-env`)로 서로 분리된 환경 두 벌을 만듭니다. 테이블, 버킷, 서버, CloudFront 주소, 비밀 헤더, 역할이 모두 따로입니다. 예외: 각 환경의 `infra-plan` 역할은 관리형 ReadOnly라서 계정 전체 리소스의 설정(두 환경 모두)을 볼 수 있습니다. 연구 데이터(모든 환경의 데이터 버킷 객체와 DynamoDB 항목) 읽기는 막혀 있고, S3 객체는 자기 환경 state 파일만 읽을 수 있습니다(다른 객체 읽기는 명시적 Deny). 다만 다른 환경의 비밀 헤더 값은 CloudFront·ALB 설정 조회로 여전히 보입니다(아래 결정 8). 두 기간이 겹칠 수 있어서, 파일럿에서 무엇을 바꿔도 본 연구 환경은 바뀌지 않게 하려는 구조입니다.
+같은 코드(`modules/cowrite-env`)로 서로 분리된 환경 두 벌을 만듭니다. 테이블, 버킷, 서버, CloudFront 주소, 비밀 헤더, 역할이 모두 따로입니다. 예외: 각 환경의 `infra-plan` 역할은 관리형 ReadOnly라서 계정 전체 리소스의 설정(두 환경 모두)을 볼 수 있습니다. 연구 데이터(모든 환경의 데이터 버킷 객체와 DynamoDB 항목)와 다른 환경의 SSM 토큰 해시 읽기(경로 단위 조회 `GetParametersByPath` 포함)는 막혀 있고, S3 객체는 자기 환경 state 파일만 읽을 수 있습니다(다른 객체 읽기는 명시적 Deny). 다만 다른 환경의 비밀 헤더 값은 CloudFront·ALB 설정 조회로 여전히 보입니다(아래 결정 8). 두 기간이 겹칠 수 있어서, 파일럿에서 무엇을 바꿔도 본 연구 환경은 바뀌지 않게 하려는 구조입니다.
 
 | 환경 | 폴더 | 쓰는 사람 | 이름 예 |
 |---|---|---|---|
-| 파일럿 `pilot` | `envs/pilot/` | 팀원: 변형을 서로 써 보고 최종 에디터를 고름. 최종 에디터를 정하면 지움(SPEC 6.4) | `cowrite-pilot` 테이블 |
+| 파일럿 `pilot` | `envs/pilot/` | 팀원: 변형을 서로 써 보고 최종 에디터를 고름. 최종 에디터를 정하면 지움(SPEC 6.4, 아래 "파일럿 환경 지우기") | `cowrite-pilot` 테이블 |
 | 본 연구 `study` | `envs/study/` | 참여자: 최종 에디터로 실제 연구 | `cowrite-study` 테이블 |
 
 계정에 하나만 있는 것(GitHub OIDC 공급자, 계정 전체 월 예산)은 `account/`에서 한 번만 만듭니다.
@@ -70,6 +70,8 @@ SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드�
 6. **월 예산 100달러는 두 환경을 합친 금액입니다.** 환경 하나가 월 약 40달러라, 둘 다 켜 두면 기본 비용만 약 80달러여서 50%·80% 알림이 매달 울릴 수 있습니다. 금액을 올릴지, 그대로 둘지 정합니다(`account/budget.tf`).
 7. **어떤 GitHub 이벤트가 어느 환경에 배포할지:** 지금 두 환경의 팀장 역할은 같은 조건(SPEC 4.6: `main` push 등)입니다. 본 연구 환경은 수동 배포(`workflow_dispatch`)로만 바꾸는 식으로, 배포 워크플로(10장 P3)를 만들 때 정합니다.
 8. **`infra-plan` 역할이 다른 환경의 비밀 헤더 값을 볼 수 있습니다.** SPEC 4.6대로 관리형 ReadOnly를 붙였기 때문에, 한 환경의 `infra-plan` 자격 증명으로 다른 환경의 CloudFront 설정(`GetDistributionConfig`, origin 사용자 지정 헤더 값 포함)과 ALB 규칙(`DescribeRules`)을 조회할 수 있습니다. state 파일 경로는 S3 Deny로 막았지만 이 조회 경로는 남습니다. 이 역할은 팀장이 시작한 PR 실행만 받을 수 있고, 비밀 헤더만으로는 사용자 토큰 검사를 넘지 못해서 위험은 작습니다. 방법: (가) 이대로 두기, (나) ReadOnly를 plan에 필요한 조회만 담은 정책으로 바꾸고 다른 배포의 CloudFront 조회를 Deny(ALB `Describe*`는 리소스 단위로 막을 수 없어 완전히 막으려면 계정 분리 필요). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰이므로 그때 결정 1과 함께 정합니다.
+9. **`rewrite-index` 함수가 같은 이름의 쿼리 값을 하나만 남깁니다.** 슬래시를 붙이는 301에서 `?tag=a&tag=b`가 `?tag=a`가 됩니다(`multiValue`를 쓰지 않음). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`까지 붙이도록 SPEC과 함수를 고치기.
+10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
 
 ## 처음 만들기 (I0, 팀장 PC)
 
@@ -105,6 +107,18 @@ terraform apply env.tfplan
 6. SSM `/cowrite/<env>/member-tokens`에 토큰 해시 JSON을 직접 넣습니다(Terraform은 이 값을 덮어쓰지 않음).
 7. `terraform output env`의 값을 GitHub Actions 변수로 등록합니다.
 8. 확인(10장 I0): CloudFront `/api/v1/health` 200, ALB 주소가 사설 IP로만 풀리는지, 보안 그룹 규칙 할당량, 예산 알림 메일 수신, `aws cloudfront test-function`으로 `rewrite-index` 확인, 첫 배포 후 `terraform plan`에 차이가 없는지.
+
+## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
+
+기록이 더 들어오지 않게 막은 뒤 마지막 export를 하고 지웁니다.
+
+1. 파일럿으로 배포하는 GitHub Actions 워크플로를 멈추고, 진행 중인 실행이 끝났는지 확인합니다.
+2. `envs/pilot/main.tf`의 `module "env"`에 `table_deletion_protection = false`를 넣고 apply해 파일럿 테이블의 삭제 보호만 끕니다(모듈 기본값은 `true`, 본 연구 환경은 그대로). 이 apply는 서비스 태스크 수를 1로 되돌리므로 API를 멈추기 전에 합니다.
+3. API를 멈춥니다: `aws ecs update-service --cluster cowrite-pilot --service cowrite-pilot-api --desired-count 0` 후 실행 중인 태스크가 0개가 될 때까지 확인합니다. 이 뒤로는 apply하지 않습니다.
+4. 마지막 export를 하고, 데이터 버킷의 현재 객체 전체(`snapshots/`, `blobs/`, `verification/`)도 함께 내려받습니다(`aws s3 sync`). export는 64 KB 넘는 AI 원문·payload를 blob 참조(`*_s3_key`, 해시)로만 남기므로, blob 사본 없이는 원문을 되살릴 수 없습니다. 팀이 보관 여부를 정하고, 보관본에서 참조 blob이 모두 있고 해시가 맞는지 확인한 뒤에 다음 단계로 갑니다.
+5. 데이터·사이트·설정 버킷을 버전까지 비웁니다(비어 있지 않으면 지워지지 않음).
+6. ECR 저장소(`cowrite-pilot-api`)의 이미지를 모두 지웁니다(`aws ecr batch-delete-image`, `bootstrap*` 이미지는 정리 규칙이 보존하므로 직접 지움).
+7. `cd envs/pilot && terraform destroy`. 비밀 헤더는 복구 기간 0일이라 같은 이름으로 다시 만들 수 있습니다.
 
 ## 검사 (AWS 없이)
 

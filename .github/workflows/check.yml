@@ -1,6 +1,7 @@
 # Same checks as local `pnpm check` / pytest.
 # PRs check only what they changed (.github/scripts/ci-scope.sh): documents only → nothing,
-# one variant → that variant, SDK/scripts/lockfile → every variant, server → server.
+# one variant → that variant, SDK/scripts/lockfile → every variant, server → server,
+# server/infra → the CloudFront function unit test.
 # Pushes to main always check everything, to catch anything a partial PR check missed.
 # Teammate PRs: editor/variants/AGENTS.md section 9. If branch protection is turned on later,
 # require the `result` check (it passes when the skipped jobs were not needed).
@@ -22,6 +23,7 @@ jobs:
       editor: ${{ steps.scope.outputs.editor }}
       variants: ${{ steps.scope.outputs.variants }}
       server: ${{ steps.scope.outputs.server }}
+      infra: ${{ steps.scope.outputs.infra }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +35,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then
-            printf 'editor=all\nvariants=\nserver=true\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'editor=all\nvariants=\nserver=true\ninfra=true\n' | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE...$HEAD" > changed.txt
@@ -110,9 +112,24 @@ jobs:
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run pytest -q
 
+  infra:
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: server/infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test modules/cowrite-env/tests/rewrite-index.test.mjs
+
   # One check that sums up the others, so it can be the required check under branch protection.
   result:
-    needs: [changes, editor, server]
+    needs: [changes, editor, server, infra]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

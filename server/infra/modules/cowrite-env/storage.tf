@@ -58,7 +58,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "data" {
   }
 }
 
-# Old versions: site 7 days, data 30 days. Current versions are never deleted (SPEC 4.2).
+# Old versions: site 7 days, config and data 30 days. Current versions are never deleted (SPEC 4.2).
 resource "aws_s3_bucket_lifecycle_configuration" "site" {
   bucket = aws_s3_bucket.this["site"].id
 
@@ -69,6 +69,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "site" {
 
     noncurrent_version_expiration {
       noncurrent_days = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.this]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "config" {
+  bucket = aws_s3_bucket.this["config"].id
+
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
     }
   }
 
@@ -110,6 +126,10 @@ resource "aws_dynamodb_table" "main" {
   point_in_time_recovery {
     enabled = true
   }
+
+  # Research records: a destroy or a forced replacement fails until the lead turns this off
+  # (only when deleting the pilot environment, README "파일럿 환경 지우기").
+  deletion_protection_enabled = var.table_deletion_protection
 
   # AI request rate counters expire on their own (SPEC 4.10).
   ttl {

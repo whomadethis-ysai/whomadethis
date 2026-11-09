@@ -91,3 +91,9 @@ variable "bedrock_model_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "table_deletion_protection" {
+  description = "DynamoDB deletion protection. Keep true; set false in envs/pilot only right before deleting the pilot environment."
+  type        = bool
+  default     = true
+}

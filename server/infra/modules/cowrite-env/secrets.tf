@@ -11,6 +11,10 @@ resource "random_password" "origin_verify" {
 resource "aws_secretsmanager_secret" "origin_verify" {
   name        = "cowrite/${var.env}/origin-verify"
   description = "X-Origin-Verify header value shared by CloudFront, the ALB rule and the API"
+
+  # The pilot environment is deleted after the final editor is chosen (SPEC 6.4) and may be made
+  # again; a 30-day recovery window would block the same name. Study keeps the default.
+  recovery_window_in_days = var.env == "pilot" ? 0 : 30
 }
 
 resource "aws_secretsmanager_secret_version" "origin_verify" {

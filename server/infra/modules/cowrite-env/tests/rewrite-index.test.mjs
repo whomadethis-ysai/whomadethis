@@ -1,4 +1,5 @@
-// Unit test for the CloudFront function (server SPEC 4.4). Run: node --test server/infra/tests/
+// Unit test for the CloudFront function (server SPEC 4.4).
+// Run from server/infra: node --test modules/cowrite-env/tests/rewrite-index.test.mjs (CI: check.yml "infra" job)
 // The function file is plain CloudFront JS (no exports), so it is loaded as text.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

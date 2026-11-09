@@ -240,6 +240,25 @@ data "aws_iam_policy_document" "infra_plan" {
     ]
   }
 
+  # Member token hashes of the other environment. ReadOnlyAccess allows ssm:GetParameter*, and the
+  # aws/ssm key lets any account principal decrypt through SSM. This environment's own parameter
+  # stays readable because plan refreshes it. env is validated to pilot or study.
+  statement {
+    sid       = "NoOtherTokens"
+    effect    = "Deny"
+    actions   = ["ssm:GetParameter*"]
+    resources = ["arn:aws:ssm:*:${local.account_id}:parameter/cowrite/${var.env == "pilot" ? "study" : "pilot"}/*"]
+  }
+
+  # GetParametersByPath is authorized on the requested path, not on each returned parameter, so
+  # /cowrite with Recursive=true would bypass the Deny above. plan never calls it.
+  statement {
+    sid       = "NoPathReads"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
+  }
+
   # Research data of every environment, not only this one: ReadOnlyAccess covers the whole
   # account, so a pilot role must not read study data either (and the other way round).
   statement {

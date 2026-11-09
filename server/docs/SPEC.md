@@ -188,15 +188,15 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 | 사이트 버킷 | `aws_s3_bucket` + public access block + 버킷 정책(OAC) + versioning | `s3:GetObject`, `s3:ListBucket`(없는 경로를 404로) |
 | 설정 버킷 | `aws_s3_bucket` + versioning | `config/<variant>/buttons.yaml` |
 | 데이터 버킷 | `aws_s3_bucket` + versioning + SSE-S3 + public access block | 스냅샷·대용량 원문 |
-| S3 수명 주기 | `aws_s3_bucket_lifecycle_configuration` | 사이트 버킷 이전 버전 7일, 데이터 버킷 이전 버전 30일 후 삭제(현재 버전은 삭제하지 않음) |
-| DynamoDB | `aws_dynamodb_table` | `cowrite-<env>`(`cowrite-pilot`, `cowrite-study`), PAY_PER_REQUEST, `PK`/`SK`, `point_in_time_recovery { enabled = true }`, `ttl { attribute_name = "expires_at", enabled = true }`(요청 한도 카운터용) |
+| S3 수명 주기 | `aws_s3_bucket_lifecycle_configuration` | 사이트 버킷 이전 버전 7일, 설정·데이터 버킷 이전 버전 30일 후 삭제(현재 버전은 삭제하지 않음) |
+| DynamoDB | `aws_dynamodb_table` | `cowrite-<env>`(`cowrite-pilot`, `cowrite-study`), PAY_PER_REQUEST, `PK`/`SK`, `point_in_time_recovery { enabled = true }`, `ttl { attribute_name = "expires_at", enabled = true }`(요청 한도 카운터용), `deletion_protection_enabled = true`(destroy·교체로 기록이 지워지지 않게) |
 | VPC | `aws_vpc`, 서브넷(퍼블릭 2, 프라이빗 2), `aws_internet_gateway`, 라우트 | NAT 없음. VPC origin은 IGW가 있는 VPC를 요구 |
 | ALB | `aws_lb`(`internal = true`, 프라이빗 서브넷), `aws_lb_listener`(HTTP 80), `aws_lb_listener_rule`, `aws_lb_target_group`(target_type `ip`) | 4.5 |
 | 보안 그룹 | `aws_security_group` ×2 + `aws_vpc_security_group_ingress_rule` | 4.5 |
 | ECS | `aws_ecs_cluster`, `aws_ecs_service`, 부트스트랩 `aws_ecs_task_definition` | 태스크는 퍼블릭 서브넷 + public IP(아웃바운드용), 인바운드는 ALB SG만. `deployment_circuit_breaker { enable = true, rollback = true }` |
-| ECR | `aws_ecr_repository` + `aws_ecr_lifecycle_policy` | immutable tags, 최근 30개 유지 |
+| ECR | `aws_ecr_repository` + `aws_ecr_lifecycle_policy` | immutable tags, 최근 30개 유지. 단 `bootstrap*` 태그(처음 태스크 정의가 쓰는 이미지)는 지우지 않음 |
 | SSM 토큰 | `aws_ssm_parameter` (SecureString) | `lifecycle { ignore_changes = [value] }`, 값은 팀장이 입력 |
-| 비밀 헤더 | `aws_secretsmanager_secret` + `aws_secretsmanager_secret_version` + `random_password` | CloudFront origin custom header와 ALB 규칙에 같은 값 |
+| 비밀 헤더 | `aws_secretsmanager_secret` + `aws_secretsmanager_secret_version` + `random_password` | CloudFront origin custom header와 ALB 규칙에 같은 값. 파일럿은 복구 기간 0일(지운 뒤 같은 이름으로 다시 만들 수 있게), 본 연구는 기본 30일 |
 | GitHub OIDC | `aws_iam_openid_connect_provider`, `aws_iam_role`, `aws_iam_role_policy` | 4.6 |
 | 로그 | `aws_cloudwatch_log_group` | 보존 30일 |
 | 비용 알림 | `aws_budgets_budget` | 월 예산, 50%·80%·100% 이메일 알림(4.10) |
@@ -253,7 +253,7 @@ function handler(event) {
 
 - S3 키 구조: `v/<variant>/index.html`, `v/<variant>/404.html`, `v/<variant>/_next/static/...`.
 - 캐시 헤더(업로드 시 지정): `*.html` → `Cache-Control: no-cache`, `_next/static/*` → `public, max-age=31536000, immutable`.
-- 함수 코드는 `infra/`에 두고, 같은 로직의 단위 테스트를 `infra/tests/rewrite-index.test.mjs`(Node 내장 test runner)로 둡니다. 배포 후 `aws cloudfront test-function`으로 한 번 더 확인합니다.
+- 함수 코드는 `infra/modules/cowrite-env/functions/rewrite-index.js`에 두고, 단위 테스트를 `infra/modules/cowrite-env/tests/rewrite-index.test.mjs`(Node 내장 test runner)로 둡니다. `infra/`를 바꾼 PR에서 CI가 이 테스트를 돌립니다. 배포 후 `aws cloudfront test-function`으로 한 번 더 확인합니다.
 
 **캐시 무효화를 쓰지 않는 이유:** HTML은 `no-cache`라 CloudFront가 길게 캐시하지 않고(Managed-CachingOptimized의 최소 TTL만큼만), `_next/static/*` 파일은 이름에 내용 해시가 들어가 새 배포가 기존 파일을 덮어쓰지 않습니다. 따라서 변형 배포에 무효화가 필요 없고, 팀원 배포 역할에서 `cloudfront:CreateInvalidation` 권한을 뺍니다(4.6). 긴급할 때는 팀장 역할로만 무효화합니다. **[V3에서 배포 직후 새 HTML이 보이는 데 걸리는 시간 확인]**
 
@@ -295,7 +295,7 @@ function handler(event) {
 | ECS 태스크 역할 | ecs-tasks | `bedrock:InvokeModel`(선택한 모델·추론 프로필 ARN만), DynamoDB(테이블 ARN만: Get/BatchGet/Put/Update/Delete/Query/TransactWrite/ConditionCheck), 데이터 버킷 Get/Put(`snapshots/*`, `blobs/*`, `verification/*`), 설정 버킷 Get(`config/*`), `ssm:GetParameter`(토큰 파라미터만) |
 | ECS 실행 역할 | ecs-tasks | ECR pull, 로그 쓰기, 비밀 헤더 secret 읽기 |
 | `deploy-backend` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/main:event_name:push:actor:<팀장>` 또는 `...:ref:refs/heads/main:event_name:workflow_dispatch:actor:<팀장>`(롤백) | ECR push(저장소 하나), `ecs:RegisterTaskDefinition`, `ecs:UpdateService`/`DescribeServices`(서비스 하나), `ecs:DescribeTaskDefinition`, `iam:PassRole`(위 두 역할만) |
-| `infra-plan` | `repo:<owner>@*/whomadethis@*:pull_request:event_name:pull_request:actor:<팀장>` | ReadOnly + state 버킷 목록·자기 환경 state 파일(`cowrite/<env>.tfstate`) 읽기. 그 밖의 S3 객체 읽기는 명시적 Deny(다른 환경 state에 그 환경의 비밀 헤더 값이 있으므로. CloudFront·ALB 설정 조회로는 여전히 보임: `infra/README.md` 결정 8). 단 **데이터 버킷 객체 읽기와 DynamoDB 항목 읽기(`GetItem`·`Query`·`Scan`·`BatchGetItem`)는 명시적 Deny**(관리형 ReadOnly 정책은 연구 데이터도 읽을 수 있으므로) |
+| `infra-plan` | `repo:<owner>@*/whomadethis@*:pull_request:event_name:pull_request:actor:<팀장>` | ReadOnly + state 버킷 목록·자기 환경 state 파일(`cowrite/<env>.tfstate`) 읽기. 그 밖의 S3 객체 읽기와 다른 환경 SSM 토큰 파라미터(`/cowrite/<다른 env>/*`)·경로 단위 조회(`ssm:GetParametersByPath`) 읽기는 명시적 Deny(다른 환경 state에 그 환경의 비밀 헤더 값이 있으므로. CloudFront·ALB 설정 조회로는 여전히 보임: `infra/README.md` 결정 8). 단 **데이터 버킷 객체 읽기와 DynamoDB 항목 읽기(`GetItem`·`Query`·`Scan`·`BatchGetItem`)는 명시적 Deny**(관리형 ReadOnly 정책은 연구 데이터도 읽을 수 있으므로) |
 | `deploy-variant-<팀원>` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/variant/<prefix>-*:event_name:push:actor:<그 팀원 GitHub 사용자명>` | 사이트 버킷 `v/<prefix>-*`, 설정 버킷 `config/<prefix>-*`에 Put/Delete, 같은 prefix에 대한 ListBucket(`s3:prefix` 조건). **CloudFront 권한 없음**. **[재설계 필요]** 변형 이름이 `<만든 사람>-<아이디어>`(7.1)라 이름 앞부분이 `member_id`가 아닙니다. 팀원별 `<prefix>`(만든 사람 이름 ↔ GitHub 사용자 대응)는 I0에서 정합니다 |
 | `deploy-variant-lead` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/*:event_name:push:actor:<팀장 GitHub 사용자명>` | 모든 변형 prefix + `v/_template/*`, `config/_template/*`, `config/_sdk/*` + `cloudfront:CreateInvalidation`(배포 하나) |
 
@@ -803,7 +803,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 - 파일럿 환경의 데이터는 팀원 4명의 시험 글쓰기 기록입니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없습니다. 팀원에게 글에 개인 정보를 쓰지 않도록 안내합니다.
 - 본 연구 환경의 데이터는 참여자 기록입니다. 동의, 참가자 코드, 개인정보 처리, 보존 기간은 IRB와 함께 본 연구 준비에서 정합니다(1장 범위 밖). 그 전에는 본 연구 환경에 참여자를 받지 않습니다.
 - Bedrock은 서울 리전 내 추론을 쓰면 입력과 출력이 서울 리전 안에서 처리됩니다(AWS 발표). 모델 공급자 쪽 데이터 사용 정책은 모델 선택 시 팀장이 확인합니다. **[확인 필요]**
-- 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 접근은 팀장만 합니다.
+- 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 테이블에 삭제 보호가 켜져 있으므로 `envs/pilot`에서 `table_deletion_protection = false`로 먼저 apply한 뒤 destroy합니다. 버킷과 ECR 저장소는 비어 있지 않으면 지워지지 않으므로, export 보관을 확인한 뒤 비웁니다(순서는 `infra/README.md` "파일럿 환경 지우기"). 접근은 팀장만 합니다.
 
 ## 7. 공통 계약 (두 SPEC에 동일)
 
@@ -1202,7 +1202,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 **인프라 (배포 단계, `infra-ci.yml`)**
 
 - `terraform fmt -check`, `terraform validate`, PR에서 `terraform plan`(`infra-plan` 역할)
-- `infra/tests/rewrite-index.test.mjs`: `/v/x/` → `/v/x/index.html`, `/v/x/a/` → `/v/x/a/index.html`, `/v/x/a` → 301 `/v/x/a/`, 쿼리 보존, `/v/x/_next/static/a.js` 그대로
+- `infra/modules/cowrite-env/tests/rewrite-index.test.mjs`: `/v/x/` → `/v/x/index.html`, `/v/x/a/` → `/v/x/a/index.html`, `/v/x/a` → 301 `/v/x/a/`, 쿼리 보존, `/v/x/_next/static/a.js` 그대로
 - 백엔드 배포 후 `terraform plan`에 ECS 서비스·태스크 정의 차이가 없는지
 - OIDC 권한 오용: 팀원 A 계정으로 B의 prefix에 쓰기, 팀원 역할로 CloudFront 무효화, `workflow_dispatch`로 배포 역할 획득 시도 → 모두 AWS에서 거부
 
