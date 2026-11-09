@@ -34,6 +34,7 @@ AWS 없이 내 컴퓨터에서 연구 흐름 전체가 돌아가게 합니다. A
 - [ ] 팀원 안내(`editor/variants/AGENTS.md`)에 개인정보 안내 문구를 넣을지 정하기
 - [ ] 계약 규칙 "새 이벤트 종류 추가 = minor 버전"(두 SPEC 7.0)을 이대로 확정할지 정하기
 - [ ] GitHub Actions의 Node 20 지원 종료 경고: `.github/workflows/check.yml`의 액션 버전 올리기
+- [ ] (인프라 apply 뒤) 팀원 토큰 발급 스크립트 `server/backend/scripts/issue_token.py`: 팀장 PC에서 실행, `--env pilot|study`로 환경 선택, 새 토큰은 화면에 한 번만 보여 주고 SSM `/cowrite/<env>/member-tokens`(환경별)에는 해시만 저장, `--revoke`로 없애기, 로컬용으로 `TOKENS_LOCAL_JSON` 값 출력. 관리자 페이지는 만들지 않음(서버에 SSM 쓰기 권한을 주지 않기 위해, 관리자 페이지는 범위 밖)
 
 ## 범위 밖 (정식 연구 단계)
 
