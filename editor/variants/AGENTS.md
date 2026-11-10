@@ -53,6 +53,36 @@ node scripts/check-setup.mjs    # 또는 pnpm check-setup
 | 올리기(PR) | GitHub 계정, GitHub CLI 로그인(`gh auth login`) |
 | 서버까지 켜서 볼 때 | Docker Desktop(실행 중), uv(Python은 uv가 알아서 받음) |
 
+### Windows에서 처음 준비하기 (한 번만)
+
+Windows에서는 그 안에 작은 리눅스 컴퓨터(WSL2의 Ubuntu)를 만들고, **모든 작업을 그 안에서** 합니다. 준비도 AI와 같이 합니다. 아직 Windows PC로 끝까지 따라 해 보지 않은 안내입니다. 막히면 팀장에게 알려 주세요.
+
+**시작하기:** 먼저 Windows에 AI 도구(Claude Code 또는 Codex)를 설치합니다(설치 방법은 각 도구의 공식 안내, 확인 필요). 아직 저장소를 내려받기 전이라 AI가 이 문서를 읽을 수 없으니, GitHub 웹에서 이 절("Windows에서 처음 준비하기")을 복사해 AI에게 붙여 넣고 "이대로 같이 해 줘"라고 말합니다.
+
+**AI에게:** 아래 순서대로 명령은 직접 실행하고, 👤 표시는 사람이 할 일이므로 무엇을 어디서 누르는지 쉬운 말로 안내한 뒤 기다립니다. 비밀번호는 절대 묻거나 대신 입력하지 않습니다. 재시작 전에는 "다시 켜면 AI에게 'WSL 준비 이어서 해 줘'라고 말하세요"라고 알려 줍니다.
+
+1. **WSL2 설치:** AI가 `wsl --install`을 실행합니다(관리자 권한 필요).
+   - 👤 "이 앱이 디바이스를 변경하도록 허용하시겠어요?" 창이 뜨면 "예"를 누릅니다.
+   - 👤 끝나면 컴퓨터를 다시 시작합니다. AI 대화가 끊기니, 다시 켠 뒤 AI에게 "WSL 준비 이어서 해 줘"라고 합니다.
+2. **Ubuntu 사용자 만들기:** 다시 시작하면 Ubuntu 창이 열리고 사용자 이름과 비밀번호를 묻습니다(창이 안 열리면 AI에게 "Ubuntu 열어 줘"라고 하거나 시작 메뉴에서 "Ubuntu"를 엽니다).
+   - 👤 이름은 영어 소문자로 새로 정합니다. Windows 계정과 상관없습니다.
+   - 👤 비밀번호를 칠 때 화면에 아무것도 안 보이는 것이 정상입니다. 치고 Enter를 누릅니다.
+   - 👤 **비밀번호를 꼭 기억해 두세요.** 나중에 프로그램을 설치할 때(`sudo`) 이 비밀번호를 묻습니다. AI에게는 알려 주지 않습니다.
+3. **Docker Desktop**(서버까지 켜서 볼 때만, 화면만 보는 `--mock` 모드에는 필요 없음): AI가 `winget install Docker.DockerDesktop`으로 설치합니다(`winget`이 없으면 AI가 다른 방법을 안내, 확인 필요).
+   - 👤 Docker Desktop 앱을 켜고, 설정(Settings) → Resources → WSL integration에서 Ubuntu를 켭니다.
+4. **Ubuntu 안에 AI 도구 설치:** AI가 Ubuntu 안에 같은 AI 도구를 설치합니다.
+   - 👤 Ubuntu 창에서 AI 도구를 켜고 로그인합니다(브라우저가 열리면 로그인).
+   - **여기서부터는 Ubuntu 창의 AI와 작업합니다.** Windows에서 켠 AI는 닫아도 됩니다.
+
+여기부터는 Ubuntu 창의 AI에게 "저장소 받고 준비물 확인하고 설치해 줘"라고 하면 됩니다.
+
+5. **저장소는 Ubuntu 안(홈 폴더 `~`)에 받습니다.** `C:\` 아래(`/mnt/c/...`)에 두면 느리고, 고친 내용이 화면에 바로 반영되지 않을 수 있습니다.
+6. 그다음은 Mac과 같습니다. AI가 `node scripts/check-setup.mjs`를 돌리고 빠진 것(Node.js, git, uv 등)을 설치합니다.
+   - 👤 설치 중 비밀번호를 물으면 2에서 정한 비밀번호를 직접 넣습니다.
+   - 브라우저 테스트용 Chrome은 Ubuntu 안에 따로 설치합니다(Windows의 Chrome과 별개).
+   - 개발 서버 주소(`http://localhost:...`)는 Windows의 브라우저에서 그대로 열립니다.
+   - 👤 GitHub 로그인(`gh auth login`)은 화면에 나온 주소와 코드를 Windows 브라우저에서 열어 입력합니다.
+
 ## 2. 시작하기
 
 `editor/` 폴더에서 실행합니다.
@@ -200,6 +230,7 @@ pnpm --filter <변형 이름> add --save-exact <패키지>@<버전>
 | 메시지·상황 | 해결 |
 |---|---|
 | `command not found: pnpm` 등 | `node scripts/check-setup.mjs`로 빠진 것 확인(1장) |
+| Windows에서 명령이 안 됨, "WSL2 안에서 작업하세요" | Windows용 터미널이 아니라 Ubuntu 창에서 AI 도구를 켜고 작업(1장 "Windows에서 처음 준비하기") |
 | `3000번 포트를 이미 다른 개발 서버가 쓰고 있어요` | 다른 창의 개발 서버를 Ctrl+C로 끄기. 서버까지 켜는 변형은 한 번에 하나씩 |
 | `Docker를 켜지 못했어요` | Docker Desktop 실행 후 다시 |
 | 로그인 화면에서 "서버에 연결하지 못했어요" | API가 꺼져 있음. `pnpm dev:all <변형 이름>`으로 켜기(또는 `--mock`) |
