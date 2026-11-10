@@ -10,6 +10,8 @@
 
 1. **준비물 확인.** 터미널에서 이 저장소의 `editor` 폴더로 가서 실행합니다. 빠진 것이 있으면 설치 방법을 알려 줍니다.
 
+   Windows라면 먼저 [`editor/variants/AGENTS.md`](editor/variants/AGENTS.md) 1장 "Windows에서 처음 준비하기"를 AI와 같이 합니다(그 뒤 모든 작업은 Ubuntu 창 안에서 합니다).
+
    ```bash
    cd editor
    node scripts/check-setup.mjs
