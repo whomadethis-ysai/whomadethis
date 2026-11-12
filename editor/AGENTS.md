@@ -12,7 +12,7 @@
 
 ```text
 editor/
-├── packages/editor-sdk/   # 공통 SDK (팀장만 수정)
+├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
 │   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, testing(변형 E2E용 [연구] 검사)
 │   └── test/              # Vitest
 ├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions
@@ -36,7 +36,7 @@ pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가�
 - 디자인 토큰(색, 글꼴, 간격)은 SDK `packages/editor-sdk/src/ui/styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 Astryx neutral 팔레트입니다. 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고, 색 값은 변형이 정할 수 있습니다(기본: 거의 검정=주요 동작, 파랑=AI, 빨강=주의).
 - 저장 상태, 제안 검토(인라인 diff), 출처 표시·범례·검증 배지, 기여도 입력은 SDK 컴포넌트(`SyncStatus`, 제안 검토는 에디터에 내장, `ProvenanceText`, `ProvenanceLegend`, `VerificationBadge`, `PercentField`)를 그대로 씁니다. 배치만 바꿉니다.
 - UX 원칙과 화면 구조: `editor/docs/UX-PROPOSAL.md`.
-- 변형만의 동작은 `app/hooks.ts`의 `variantHooks`(AI 응답 후처리, 자체 지표)와 `logEvent`(변형 정의 이벤트)로 넣습니다. SDK는 고치지 않습니다.
+- 변형만의 동작은 `app/hooks.ts`의 `variantHooks`(AI 응답 후처리, 자체 지표)와 `logEvent`(변형 정의 이벤트)로 넣습니다. 여러 변형이 쓸 만한 공통 기능은 SDK에 더합니다(팀원 PR은 루트 `AGENTS.md` 3장 "팀원의 SDK·서버 변경 PR").
 - Next.js 16은 학습 데이터와 API가 다를 수 있습니다. Next.js 코드를 쓰기 전에 `variants/_template/node_modules/next/dist/docs/`의 해당 문서를 확인합니다.
 
 ## 실행 명령
