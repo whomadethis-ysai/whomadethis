@@ -1,0 +1,28 @@
+version: 1
+buttons:
+  - id: vocab
+    label: 어휘 변경
+    stage: revision
+    input: selection
+    output: replace
+    temperature: 0.2
+    max_tokens: 600
+    prompt: |
+      다음 문장에서 단어만 바꾸세요. 문장 구조와 의미는 유지합니다.
+      {{selection}}
+  - id: expand
+    label: 문장 다듬기
+    stage: sentence
+    input: selection
+    output: replace
+    prompt: |
+      다음 글의 의미와 관점을 유지하면서 문장을 자연스럽고 명확하게 다듬으세요.
+      {{selection}}
+  - id: storyline
+    label: 구조 정리
+    stage: structure
+    input: selection
+    output: replace
+    prompt: |
+      다음 글의 내용은 유지하면서 문장 순서와 흐름을 더 자연스럽게 정리하세요.
+      {{selection}}

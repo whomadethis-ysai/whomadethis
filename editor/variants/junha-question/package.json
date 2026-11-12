@@ -1,0 +1,31 @@
+{
+  "name": "junha-question",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node run.mjs dev",
+    "build": "node run.mjs build",
+    "typecheck": "tsc --noEmit",
+    "dev:mock": "node run.mjs mock",
+    "check": "node run.mjs check",
+    "e2e": "node run.mjs e2e",
+    "e2e:mock": "node run.mjs e2e-mock"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.10",
+    "@astryxdesign/theme-neutral": "0.7.10",
+    "@stylexjs/stylex": "0.19.1",
+    "@whomade/editor-sdk": "workspace:*",
+    "next": "16.4.5",
+    "pretendard": "1.3.9",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "^24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "~6.0.3"
+  }
+}
