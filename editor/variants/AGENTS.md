@@ -5,7 +5,7 @@
 
 ## 한 줄 요약
 
-**화면은 마음대로 바꿔도 됩니다. 연구 흐름과 기록은 SDK가 하고, `pnpm check`와 브라우저 테스트가 지켜 줍니다.**
+**화면은 마음대로 바꿔도 됩니다. 연구 흐름과 기록은 SDK가 하고, `pnpm check`와 브라우저 테스트가 지켜 줍니다.** 화면에 필요한 기능이 SDK나 서버에 없으면 직접 더해서 같은 PR로 올릴 수 있습니다(10장).
 
 ## 0. 함께 일하는 AI에게 (먼저 읽기)
 
@@ -17,13 +17,14 @@
 - 끝나면 실제로 돌린 확인 결과(아래 "끝낼 때")를 말합니다. 돌리지 않은 것을 "됐다"고 하지 않습니다.
 
 **작업 범위**
-- 팀원의 변형 폴더(`editor/variants/<변형 이름>/`) 안만 고칩니다. 예외: 새 변형을 만들 때 `editor/pnpm-lock.yaml`이 함께 바뀌는 것.
-- 그 밖의 파일(SDK `packages/`, 서버 `server/`, `scripts/`, 다른 사람 변형, 루트 문서)이 필요해 보이면 **고치지 말고 멈춥니다.** 변형 폴더의 `AGENTS.md` "백엔드 요청"에 무엇이 왜 필요한지 적고, 팀원에게 "팀장에게 요청해야 해요"라고 알립니다.
+- 팀원의 변형 폴더(`editor/variants/<변형 이름>/`) 안을 고칩니다. 예외: 새 변형을 만들 때 `editor/pnpm-lock.yaml`이 함께 바뀌는 것.
+- 필요하면 SDK(`editor/packages/editor-sdk/`)와 서버(`server/backend/`)도 고칠 수 있습니다(10장). 고치기 전에 팀원에게 "공통 부분(SDK·서버)도 고쳐야 해요. 팀장이 리뷰하고 다듬어서 합쳐요"라고 알리고 진행합니다.
+- 그 밖의 파일(`server/infra/`, `.github/`, `editor/scripts/`, SDK 검사 도구 `src/testing.ts`, 다른 사람 변형, 규칙·설계 문서)이 필요해 보이면 **고치지 말고 멈춥니다.** 변형 폴더의 `AGENTS.md` "백엔드 요청"에 무엇이 왜 필요한지 적고, 팀원에게 "팀장에게 요청해야 해요"라고 알립니다.
 
 **우회 금지.** 검사나 테스트를 통과시키려고 아래를 하지 않습니다. 막히면 멈추고 팀원에게 이유를 설명합니다.
 - 쓰는 화면에서 사람 글과 AI 글을 조금이라도 다르게 보이게 하기. 방법을 가리지 않습니다: 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)에 거는 CSS(이스케이프·`:is()` 같은 변형 포함), JS로 클래스·style 붙이기, 투명도·필터·밑줄·커서 모양, AI 글만 감싸기 등.
 - 브라우저 테스트의 `await expectProvenanceHidden(page);` 줄 지우기·건너뛰기, `e2e/labels.ts`의 `FIXED` 값 바꾸기, 테스트를 `skip`·`only`로 빼기.
-- `scripts/check-rules.mjs`(특히 `PROVENANCE_VISIBLE` 목록), SDK, 서버 고치기.
+- `scripts/check-rules.mjs`(특히 `PROVENANCE_VISIBLE` 목록), SDK 검사 도구 `src/testing.ts`, CI 고치기. SDK나 서버를 고쳐서 연구 조건이나 검사를 피해 가는 것도 같은 우회입니다.
 - 승인 없이 패키지 추가하기(6장).
 - 결과 화면의 고정 문구·SDK 컴포넌트를 지우거나 숨기기(`{false && ...}`, `display: none` 포함).
 
@@ -34,8 +35,9 @@
 1. `pnpm check <변형 이름>` → "모두 통과"
 2. `pnpm e2e <변형 이름> --mock` → 모두 passed
 3. 화면을 바꿨으면 `e2e/labels.ts`의 `SCREEN`을 새 문구에 맞추고(5장), 2를 다시 돌림
-4. 변형 폴더의 `AGENTS.md`(아이디어·가설·바꾼 것)에 이번 변경을 한두 줄 적음
-5. git 커밋(9장). push·PR은 팀원에게 먼저 묻고 함
+4. SDK나 서버를 고쳤으면 10장의 확인(`pnpm check` 전체, 서버 테스트 등)도 함
+5. 변형 폴더의 `AGENTS.md`(아이디어·가설·바꾼 것)에 이번 변경을 한두 줄 적음
+6. git 커밋(9장). push·PR은 팀원에게 먼저 묻고 함
 
 ## 1. 준비물 확인
 
@@ -130,7 +132,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 5. **결과 화면 제목과 안내 문구는 그대로**: "텍스트 출처 비율 (임시 지표)", "글자의 출처만 센 값입니다. …", 검증 안내. 결과 화면에는 `<ProvenanceText>`, `<ProvenanceLegend>`, `<VerificationBadge>`가 있어야 합니다.
 6. **저장 상태는 SDK의 `<SyncStatus>`로 보여 줍니다.**
 7. **새 글은 `createSession({ variant: VARIANT, ... })`로**, 결과를 연 시각·재평가를 연 시각은 `markOnce(...)`로 기록합니다(`_template`의 `Results.tsx` 참고).
-8. **SDK(`packages/editor-sdk/`)와 서버(`server/`)는 고치지 않습니다.** 필요하면 내 폴더 `AGENTS.md`의 "백엔드 요청"에 적고 팀장에게 알려 주세요.
+8. **SDK와 서버를 고칠 때도 위 연구 조건과 기존 동작은 그대로 둡니다.** 새 기능은 켜야만 동작하게 더합니다(10장). 연구 조건을 바꾸는 기능(예: 새 화면 순서)은 PR로 제안할 수 있지만, 기본값은 지금 흐름이고 팀장 승인 후에만 합쳐집니다.
 9. 서버에 직접 요청(`fetch`)하지 말고 SDK 함수를 씁니다. 외부 폰트·이미지·스크립트(CDN)는 쓰지 않습니다(npm 패키지나 내 폴더 파일로).
 10. 제출할 수 있는 글 길이는 120~200자입니다(공백 포함). SDK와 서버도 검사합니다.
 
@@ -265,12 +267,55 @@ git switch variant/<변형 이름>          # 내 브랜치인지 확인 (new-va
 pnpm check <변형 이름>                  # 통과해야 올림
 pnpm e2e <변형 이름> --mock
 git add editor/variants/<변형 이름> editor/pnpm-lock.yaml
+git add editor/packages/editor-sdk server/backend   # SDK·서버를 고친 경우만 (10장)
 git commit -m "<변형 이름>: 바꾼 것 한 줄"
 git push -u origin variant/<변형 이름>
 gh pr create --fill                     # PR 만들기 (처음 한 번). 이후에는 push만 하면 PR에 반영
 ```
 
 - `main`에 직접 push하지 않습니다. 내 브랜치만 올립니다.
-- 커밋에는 내 변형 폴더와 `pnpm-lock.yaml`만 들어가야 합니다. `git status`에 다른 파일이 보이면 올리기 전에 멈추고 팀원에게 알립니다.
-- PR을 만들면 GitHub에서 같은 검사(`pnpm check`, 브라우저 mock 테스트)가 자동으로 돌고, 팀장이 리뷰한 뒤 합칩니다. SDK·서버·다른 사람 변형 폴더가 바뀌어 있으면 리뷰에서 되돌립니다.
+- 커밋에는 내 변형 폴더, `pnpm-lock.yaml`, (고쳤다면) SDK와 `server/backend/`만 들어가야 합니다. `git status`에 다른 파일이 보이면 올리기 전에 멈추고 팀원에게 알립니다.
+- SDK나 서버를 고쳤으면 PR 설명에 **"SDK·서버 변경"** 칸을 둡니다(10장).
+- PR을 만들면 GitHub에서 같은 검사(`pnpm check`, 브라우저 mock 테스트)가 자동으로 돌고, 팀장이 리뷰한 뒤 합칩니다. SDK를 고친 PR은 모든 변형을, 서버를 고친 PR은 서버 테스트도 검사합니다. `server/infra/`·`.github/`·`editor/scripts/`·다른 사람 변형 폴더가 바뀌어 있으면 리뷰에서 되돌립니다.
 - 다른 사람이 `main`을 바꾼 뒤 내 PR에 충돌이 나면: AI에게 "main을 내 브랜치에 합쳐 줘"라고 요청합니다(`git pull origin main`). 내 폴더 밖의 충돌은 팀장에게 묻습니다.
+
+## 10. SDK·서버를 고칠 때
+
+내 변형에 필요한 기능이 SDK(`editor/packages/editor-sdk/`)나 서버(`server/backend/`)에 없으면, 직접 더해서 내 변형 PR에 함께 올릴 수 있습니다. 새 화면 부품, `useCowriteEditor()` 옵션, 새 API, 새 설문 항목, 새 기록 종류 등이 해당됩니다. 팀장이 리뷰하면서 **기존 코드도 그대로 쓰고 새 코드도 쓸 수 있게** 다듬어(일반화) 합칩니다. 다듬는 커밋이 내 브랜치에 올라올 수 있으니, 이어서 작업하기 전에 `git pull`합니다.
+
+**고치지 않는 곳** (필요하면 "백엔드 요청"에 적고 팀장에게): `server/infra/`(AWS), `.github/`(CI), `editor/scripts/`(검사 도구), SDK `src/testing.ts`(연구 조건 검사), 다른 사람 변형, 규칙·설계 문서(`AGENTS.md`, `README.md`, SPEC, ROADMAP. 내 변형 폴더의 `AGENTS.md`는 제외).
+
+**지킬 것**
+- **기존 동작은 그대로, 새 동작은 켜야만.** 다른 변형과 지금 흐름이 똑같이 동작해야 합니다. 새 옵션·설정은 주지 않으면 예전과 같게(기본값 유지), 기존 부품·API·응답 필드의 이름과 뜻을 바꾸거나 지우지 않습니다.
+- **연구 기록 원칙**(루트 `AGENTS.md` 2장)은 SDK·서버 안에서도 같습니다. 이벤트 `seq`는 빈틈없이, 저장된 기록을 재생하면 최종 문서가 재현되어야 하고, 글자마다 `prov` 출처가 붙고, 이상한 기록을 조용히 정상 처리하지 않습니다. 새 종류의 기록을 더할 때도 이 원칙을 지킵니다.
+- 3장 연구 조건(쓰는 동안 출처 숨김, 화면 순서, `PercentField`)을 바꾸는 기능은 PR로 **제안**할 수 있습니다. 기본값은 지금 동작으로 두고, PR 설명에 "연구 조건 변경"이라고 적습니다. 팀장 승인 후에만 합쳐집니다.
+- 서버 API를 바꾸면 그 API를 쓰는 SDK 코드도 같은 PR에서 고칩니다. 추가만 했으면 `CONTRACT_VERSION`(SDK `src/api.ts`와 서버 `app/config.py`, 두 곳 같은 값)의 가운데 숫자(minor)를 올립니다. 호환이 깨지는 변경은 하지 않습니다.
+- 서버 로그에 토큰이나 글 내용을 남기지 않습니다. 비밀 값은 저장소에 넣지 않습니다.
+- 새 패키지 추가는 SDK·서버에서도 팀장 승인 후(6장).
+- 변형에서는 `@whomade/editor-sdk`(새 것은 `src/index.ts`에서 내보내기)로 가져다 씁니다. `packages/` 상대 경로는 `pnpm check`가 막습니다.
+- 큰 기능(여러 화면·API에 걸친 것)은 PR 전에 GitHub 이슈로 설계를 공유하면 리뷰가 빨라집니다(예: #10).
+
+**확인 (끝낼 때 0장의 확인에 더해)**
+```bash
+pnpm check                      # 모든 변형 + SDK 테스트 (내 변형만이 아니라 전체)
+pnpm e2e <변형 이름> --mock     # 내 변형
+pnpm e2e _template --mock       # 기본 틀이 그대로 동작하는지
+# 서버를 고쳤으면 (server/backend에서, Docker 켜고 server에서 docker compose up -d)
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+# SDK나 서버를 고쳤으면 live 테스트까지 (editor에서): 먼저 켜 둔 API를 끄고 새 코드로 다시 켭니다(아래)
+pnpm dev:all <변형 이름>        # 다른 창. "API(:8010)를 켜는 중이에요"가 나와야 새 코드
+pnpm e2e <변형 이름>            # mock 4개 + live 6개
+```
+- **live 테스트가 필요한 이유:** mock 모드(`src/mock.ts`)는 서버의 기록 검사(이벤트 형식·해시·seq)를 하지 않고, GitHub의 자동 검사도 mock만 돌립니다. 그래서 SDK만 고쳤어도 실제 서버와 주고받는 것은 live로만 확인됩니다.
+- **새 기능을 켠 테스트:** 새 기능은 기본값에서 꺼져 있으므로, 기존 테스트는 새 코드를 지나가지 않습니다. 내 변형이 그 기능을 켜 두고, `e2e/`에 새 기능을 실제로 쓰는 테스트를 넣습니다. 서버와 주고받는 기능(새 API, 새 기록·설문 저장, 요청 필드 변경)은 **live 테스트(`e2e/live.spec.ts`)에서 그 기능을 실제로 실행하고, 서버가 받아 저장했는지(다시 불러왔을 때 보이는지, 응답 값)까지 확인**해야 합니다. mock 테스트만으로는 부족합니다.
+- **글(문서)을 바꾸는 기능이면** 기록이 재현되는지도 확인합니다. live 테스트로 새 기능을 쓴 세션을 만든 뒤 `editor/AGENTS.md`의 "기록 재현 검증 전체 순서"(export → `pnpm verify-sessions`)를 돌려 `verified`가 나와야 합니다. 결과를 서버에 기록하는 마지막 단계(`reconcile --apply-verification`)는 하지 않습니다.
+- **API는 고친 뒤 자동으로 바뀌지 않습니다.** 켜 둔 `pnpm dev:all` 창은 Ctrl+C로 끕니다. 그래도 `dev:all`이 "API(:8010)가 이미 켜져 있어서 그대로 써요"라고 하면 다른 곳에 예전 API가 떠 있는 것입니다. `lsof -nP -iTCP:8010 -sTCP:LISTEN`으로 찾아서 그 프로그램을 끈 뒤 다시 켭니다(무엇인지 팀원에게 먼저 알림). 이렇게 하지 않으면 live 테스트가 고치기 전 서버를 검사합니다.
+새로 더한 기능에는 테스트를 하나 이상 넣습니다(SDK는 `test/`, 서버는 `server/backend/tests/`). mock 모드에서도 보이게 하려면 SDK `src/mock.ts`에 가짜 응답을 더합니다.
+
+**PR 설명의 "SDK·서버 변경" 칸** (AI가 채움)
+- 무엇을 더했나(파일, 부품·옵션·API 이름)
+- 왜 필요한가(내 화면에서 어떻게 쓰나)
+- 기존 동작이 그대로인 이유(기본값, 바꾸거나 지운 것 없음)
+- 연구 기록 원칙(루트 2장)과 연구 조건(3장)에 영향이 없는 이유. 영향이 있으면 "연구 조건 변경"으로 표시하고 무엇이 바뀌는지
+- 돌린 확인과 결과

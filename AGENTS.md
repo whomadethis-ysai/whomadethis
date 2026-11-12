@@ -8,7 +8,7 @@
 함께 일하는 사람이 팀장이 아니고 에디터 변형을 만들거나 고치려는 경우(예: "내 변형 만들어 줘", "버튼 바꿔 줘", "올려 줘"):
 
 - **지금 바로 `editor/variants/AGENTS.md`를 읽고 그 문서를 따릅니다.** Codex처럼 작업 폴더까지의 AGENTS.md만 자동으로 읽는 도구도 이 파일은 직접 열어서 읽습니다.
-- 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)뿐입니다.
+- 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)와, 필요할 때 SDK·서버(`editor/variants/AGENTS.md` 10장)입니다.
 - 이 문서의 1장(계획 승인 방식), 3장 중 SPEC·로드맵 변경, 7장(정해 둔 것)은 팀장 작업용입니다. 팀원 작업에서는 읽기만 하고 고치지 않습니다. 2장(연구 데이터 원칙)과 5장은 똑같이 지킵니다.
 - SPEC(`server/docs/SPEC.md`, `editor/docs/SPEC.md`)은 설계 참고 자료입니다. 팀원 작업에는 필요할 때만 찾아봅니다.
 
@@ -58,6 +58,17 @@
 - 커밋은 사람이 요청할 때만 합니다. push와 PR 만들기는 무엇을 올리는지 보여 주고 확인을 받은 뒤 합니다.
 - 조직이 GitHub 무료 플랜이라 비공개 저장소의 브랜치 보호가 강제되지 않습니다. 쓰기 권한이 있으면 `main`에 직접 push가 **가능하므로**, 이 규칙이 실제 방어입니다.
 
+### 팀원의 SDK·서버 변경 PR (리뷰·일반화)
+
+팀원은 변형 PR에서 SDK(`editor/packages/editor-sdk/`)와 서버(`server/backend/`)를 고칠 수 있습니다(팀원 쪽 규칙: `editor/variants/AGENTS.md` 10장). 팀장이 에이전트와 함께 리뷰하고, 기존 코드도 신규 코드도 쓸 수 있게 일반화한 뒤 합칩니다.
+
+1. **범위:** `server/infra/`, `.github/`, `editor/scripts/`, SDK `src/testing.ts`, 다른 사람 변형, 규칙·설계 문서가 바뀌었으면 되돌리거나 팀장 작업으로 따로 만듭니다.
+2. **기존 동작:** 기본값으로 다른 변형·지금 흐름·기존 API 응답·기록이 그대로인지 봅니다. 이름·뜻이 바뀐 필드나 지워진 것이 있으면 되살리고 새 것을 옆에 둡니다.
+3. **2장·연구 조건:** `seq`·재현·`prov`·"조용히 정상 처리하지 않음"이 지켜지는지, 쓰는 동안 출처가 보일 길, 화면 순서·`PercentField`에 영향이 없는지 코드로 봅니다. 바꾸는 제안이면 2장 변경 승인으로 다루고, 정한 것은 7장에 남깁니다.
+4. **일반화:** 한 변형에만 맞춘 이름·문구·값을 옵션·설정·`buttons.yaml` 항목으로 바꾸고, 새 기능은 켜야만 동작하게 합니다. API는 추가만(`CONTRACT_VERSION` minor), SDK·서버 테스트를 더하고, 공통 UI면 `editor/docs/UX-PROPOSAL.md`, 서버 명령이면 `server/AGENTS.md`, 결정이면 7장에 남깁니다. SDK가 바뀌면 변형의 `build` 스크립트(editor에서 `pnpm --filter ./variants/<변형> --fail-if-no-match build`. `NEXT_PUBLIC_SDK_TREE_SHA256`을 넣음. 배포 빌드도 이 스크립트로)로 빌드한 사이트의 `sdk_tree_sha256`이 바뀌어 이후 세션이 새 SDK로 구분됩니다. `next build`를 직접 돌리거나 개발 서버(`pnpm dev`·`dev:all`)로 만든 세션은 `"dev"`로 저장돼 SDK 버전을 구분하지 못하므로, SDK 전후 비교에 쓰지 않습니다.
+5. **올리는 곳:** 일반화 커밋은 팀원에게 알리고 그 PR 브랜치(`variant/<변형>`)에 바로 올립니다. 크면 SDK·서버 부분만 `feat/<설명>` 브랜치로 떼어 먼저 합치고, 팀원 PR은 `main`을 받아 이어 갑니다.
+6. **확인과 합치기:** `pnpm check`(전체), 바뀐 것을 쓰는 변형과 `_template`의 `pnpm e2e --mock`, 서버를 고쳤으면 `uv run pytest`. SDK나 서버를 고쳤으면 8010번의 API를 끄고 PR 코드로 다시 켠 뒤(`dev:all`은 켜져 있는 API를 그대로 씀) 새 기능을 켠 변형의 live E2E. 서버와 주고받는 새 기능은 live 테스트가 그 기능을 실제로 실행하고 서버 저장까지 확인해야 합니다(CI와 mock은 서버 검사를 하지 않음. 없으면 리뷰에서 더함). 기록·문서에 닿으면 `E2E_SLOW=1 pnpm e2e _template`와, 새 기능을 쓴 세션의 export → `pnpm verify-sessions`. CI 통과 후 팀장이 합칩니다(에이전트는 합치지 않음).
+
 ## 4. 저장소 구조
 
 ```text
@@ -67,7 +78,7 @@ whomadethis/
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR은 바뀐 곳만, main은 전체. scripts/ci-scope.sh가 범위를 정함), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
-├── server/                # 백엔드 (Python, FastAPI, 팀장만 수정)
+├── server/                # 백엔드 (Python, FastAPI. 팀원 PR 가능, infra/는 팀장만)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
 │   ├── docker-compose.yml # DynamoDB Local :8001
@@ -79,7 +90,7 @@ whomadethis/
     ├── AGENTS.md          # editor 규칙 (CLAUDE.md는 @AGENTS.md)
     ├── docs/              # SPEC.md(참고: 에디터 설계), UX-PROPOSAL.md(화면 원칙)
     ├── scripts/           # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions
-    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·서버 통신·연구 흐름·공통 UI (팀장만 수정)
+    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·서버 통신·연구 흐름·공통 UI (팀원 PR 가능)
     └── variants/          # 팀원별 에디터 변형
         ├── AGENTS.md      # 팀원용 안내
         ├── _template/     # 기본 틀 (Astryx). pnpm new-variant가 복사
@@ -202,6 +213,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 공통 UI(저장 상태, 제안 검토, 출처 표시·범례·검증 배지, 기여도 입력)와 `--cw-*` 토큰은 SDK가 제공(`@whomade/editor-sdk/ui.css`) | 변형마다 모양·동작이 같게 |
 | 디자인 기준은 Astryx 0.7.10(neutral) 하나. 기본 틀 `_template`은 Astryx 화면(`seung-meta-template`과 같은 코드), SDK 토큰 기본값도 Astryx neutral | 컴포넌트의 모양과 접근성은 Astryx가 맡음. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | 역할색은 "역할과 구분"만 지키고 값은 변형이 정함. `seung-wmt`는 Astryx를 쓰지 않는 자기 색 값을 `globals.css`에 고정 | 디자인 시스템마다 기본 색이 다름 |
+| 팀원은 변형 PR에서 SDK·서버(`server/backend/`)도 고칠 수 있음. 기존 동작은 그대로, 새 동작은 켜야만(기본값 유지, API는 추가만). `server/infra/`·CI·검사 도구·규칙 문서는 팀장만. 팀장이 (에이전트와) 리뷰하며 기존·신규 코드가 함께 동작하게 일반화한 뒤 합침(3장 "팀원의 SDK·서버 변경 PR", `editor/variants/AGENTS.md` 10장) | 기능이 필요할 때마다 팀장 요청을 기다리지 않게(예: 이슈 #10). 2장 원칙과 연구 조건은 CI와 팀장 리뷰·승인으로 지킴 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
 | `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
 
