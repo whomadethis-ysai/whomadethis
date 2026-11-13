@@ -54,6 +54,7 @@ def _uuid(v: str) -> str:
 class CreateSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    review_enabled: bool = False
     variant: str
     topic: str = Field(max_length=100)
     sdk_version: str = Field(max_length=100)
@@ -100,6 +101,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "TableName": table(),
                     "Item": {
                         **key(member_id, meta_sk(sid)),
+                        **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         "variant": s(body.variant),
                         "topic": s(body.topic),
                         "status": s("writing"),
@@ -342,6 +344,8 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
             if opt_s(meta, "final_doc_sha256") == doc_sha:
                 return {"status": "submitted"}  # retry of the same submit
             raise ApiError(409, "conflict", "session was already submitted")
+        if meta.get("review_enabled", {}).get("BOOL") and "baseline_seq" not in meta:
+            raise ApiError(409, "baseline_required", "freeze the human draft before submitting")
         now = now_iso()
         require_lease(meta, body.client_id, now)
         last = int(meta["last_seq"]["N"])

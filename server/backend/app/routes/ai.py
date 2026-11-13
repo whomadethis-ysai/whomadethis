@@ -246,6 +246,8 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
 
     # New request: validate before recording anything.
     require_writing(meta)
+    if meta.get("review_enabled", {}).get("BOOL") and "baseline_seq" not in meta:
+        raise ApiError(409, "baseline_required", "freeze the human draft before using AI")
     require_lease(meta, body.client_id, now_iso())
     buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
     button = find_button(buttons, body.button_id)

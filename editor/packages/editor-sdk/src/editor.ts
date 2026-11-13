@@ -24,6 +24,7 @@ import {
 import { EventRecorder, recorderExtension } from "./recorder";
 import { SuggestionReview, suggestionKey, type SuggestionView } from "./suggestion";
 import { replay } from "./replay";
+import type { Baseline } from "./review";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
@@ -119,6 +120,9 @@ export type LoadState =
   | { status: "ready"; session: SessionState };
 
 export interface CowriteEditor {
+  baseline: Baseline | null;
+  freezingBaseline: boolean;
+  freezeBaseline(intent: string): Promise<void>;
   load: LoadState;
   editor: Editor | null;
   sync: QueueStatus;
@@ -179,8 +183,11 @@ export function useCowriteEditor({
   sessionId,
   hooks,
   continueButton,
+  reviewEnabled = false,
 }: {
   sessionId: string;
+  /** Opt-in draft gate. The session must also opt in at creation. */
+  reviewEnabled?: boolean;
   hooks?: VariantHooks;
   /**
    * A button with output "continue". When given, the editor handles the CoAuthor keys:
@@ -188,6 +195,9 @@ export function useCowriteEditor({
    */
   continueButton?: Button | null;
 }): CowriteEditor {
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [freezingBaseline, setFreezingBaseline] = useState(false);
+  const freezeInFlight = useRef(false);
   const [clientId] = useState(() => tabClientId(sessionId));
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [boot, setBoot] = useState<Boot | null>(null);
@@ -337,6 +347,11 @@ export function useCowriteEditor({
       try {
         lease.loaded(); // a lease gap counts from the start of loading (slow answers included)
         const session = await api.getSession(sessionId);
+        if (reviewEnabled) {
+          const state = await api.getBaseline(sessionId);
+          if (!state.enabled) throw new Error("이 세션은 초안 리뷰를 사용하지 않아요. 새 글로 시작해 주세요.");
+          setBaseline(state.baseline);
+        }
         // Never record a session started in another variant: its events would carry this screen's behaviour.
         if (VARIANT && session.variant !== VARIANT) {
           throw new Error(`이 글은 다른 에디터(${session.variant})에서 시작했어요. 그 에디터에서 이어 써 주세요.`);
@@ -548,7 +563,7 @@ export function useCowriteEditor({
   const tooManyUnsent = sync.unsent > EDIT_STOP_UNSENT;
   const aiAllowsEdit =
     ai.status === "idle" || ai.status === "choosing" || (ai.status === "requesting" && !!ai.continuing);
-  const canEdit =
+  const canEdit = !freezingBaseline &&
     !!boot && recording && aiAllowsEdit && !submitting && !tooManyUnsent &&
     (sync.state === "synced" || sync.state === "pending" || sync.state === "offline");
 
@@ -627,7 +642,7 @@ export function useCowriteEditor({
     async (button: Button) => {
       const continuing = button.output === "continue";
       // Without the lease nothing is recorded, so AI text must not reach the document either.
-      if (!editor || !recorder.recording) return;
+      if (!editor || !recorder.recording || freezeInFlight.current || (reviewEnabled && !baseline)) return;
       if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
       else if (aiRef.current.status !== "idle") return;
       const { from, to, head } = editor.state.selection;
@@ -768,7 +783,7 @@ export function useCowriteEditor({
         }
       }
     },
-    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce],
+    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce, reviewEnabled, baseline],
   );
 
   const acceptSuggestion = useCallback(() => {
@@ -1119,8 +1134,31 @@ export function useCowriteEditor({
     [eventListeners],
   );
 
+  const freezeBaseline = useCallback(async (intent: string) => {
+    if (!editor || !recorder.recording || freezeInFlight.current || !reviewEnabled || baseline) {
+      throw new Error("초안을 확정할 수 없어요. 저장 상태를 확인해 주세요.");
+    }
+    if (!intent.trim() || !editor.state.doc.textContent.trim()) throw new Error("글과 핵심 의도를 먼저 작성해 주세요.");
+    freezeInFlight.current = true;
+    setFreezingBaseline(true);
+    editor.setEditable(false);
+    try {
+      recorder.close();
+      if (!(await queue.drain(DRAIN_BEFORE_SUBMIT_MS))) throw new Error("저장이 끝난 뒤 다시 눌러 주세요.");
+      const doc = editor.state.doc.toJSON();
+      const frozen = await api.freezeBaseline(sessionId, {
+        client_id: queue.clientId, seq: recorder.localSeq, doc, doc_sha256: sha256Json(doc), intent: intent.trim(),
+      });
+      setBaseline(frozen);
+    } finally {
+      freezeInFlight.current = false;
+      setFreezingBaseline(false);
+    }
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline]);
+
   const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
+    if (freezeInFlight.current || (reviewEnabled && !baseline)) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
     // Only a tab that records (lease held and the server checked) may submit: until then its
     // document may be old, and recovery notes are not recorded yet (they are recorded when the
     // lease comes, then sent by the drain below before the submit).
@@ -1162,7 +1200,7 @@ export function useCowriteEditor({
     } finally {
       setSubmitting(false);
     }
-  }, [editor, recorder, queue, sessionId]);
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline]);
 
   const logEvent = useCallback(
     (name: string, payload: Record<string, unknown>) => {
@@ -1175,7 +1213,7 @@ export function useCowriteEditor({
     [recorder],
   );
 
-  const aiBlocked =
+  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : reviewEnabled && !baseline ? "먼저 인간 초안을 확정해 주세요." :
     sync.state === "conflict"
       ? "기록 문제로 AI를 쓸 수 없어요."
       : sync.state === "readonly"
@@ -1189,6 +1227,9 @@ export function useCowriteEditor({
             : null;
 
   return {
+    baseline,
+    freezingBaseline,
+    freezeBaseline,
     load,
     editor,
     sync,

@@ -8,6 +8,7 @@
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
+import type { Baseline, ReviewResponse } from "./review";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import type { Button, CowriteEvent, SessionState, Stage } from "./types";
 
@@ -74,6 +75,9 @@ interface MockReq {
 }
 
 interface MockSession {
+  reviewEnabled: boolean;
+  baseline: Baseline | null;
+  responses: ReviewResponse[];
   state: SessionState;
   events: CowriteEvent[];
   reqs: Map<string, MockReq>;
@@ -137,6 +141,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (method === "POST" && path === "/sessions") {
     const sid = crypto.randomUUID();
     sessions.set(sid, {
+      reviewEnabled: body.review_enabled === true,
+      baseline: null,
+      responses: [],
       state: {
         session_id: sid,
         variant: String(body.variant),
@@ -166,6 +173,35 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   const st = s.state;
 
   switch (`${method} ${action}`) {
+    case "GET baseline":
+      return { enabled: s.reviewEnabled, baseline: s.baseline };
+    case "POST baseline": {
+      writing(s);
+      if (!s.reviewEnabled) throw new MockError(409, "review_disabled");
+      if (st.lease_client !== body.client_id) throw new MockError(409, "lease_held");
+      const next = { seq: Number(body.seq), doc: body.doc, doc_sha256: String(body.doc_sha256), intent: String(body.intent).trim(), created_at: now() };
+      if (s.baseline) {
+        if (s.baseline.seq !== next.seq || s.baseline.doc_sha256 !== next.doc_sha256 || s.baseline.intent !== next.intent) throw new MockError(409, "baseline_frozen");
+        return s.baseline;
+      }
+      if (next.seq !== st.last_seq) throw new MockError(409, "unsynced_events");
+      if (!next.intent || !docChars(body.doc as DocNode) || next.doc_sha256 !== sha256Json(next.doc)) throw new MockError(400, "invalid_request");
+      if (s.reqs.size) throw new MockError(409, "baseline_conflict");
+      s.baseline = next;
+      return next;
+    }
+    case "GET review":
+      if (!s.reviewEnabled || !["revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
+      return { baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
+    case "POST review": {
+      if (!s.reviewEnabled || st.status !== "revealed") throw new MockError(409, "conflict");
+      const ev = s.events.find((e) => e.seq === body.seq && e.event_id === body.event_id);
+      if (!ev || !s.baseline || ev.seq <= s.baseline.seq || !["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"].includes(ev.type)) throw new MockError(400, "invalid_request");
+      const old = s.responses.find((r) => r.seq === body.seq && r.comparison === body.comparison);
+      if (old && JSON.stringify(old) !== JSON.stringify(body)) throw new MockError(409, "review_conflict");
+      if (!old) s.responses.push(body as unknown as ReviewResponse);
+      return { ok: true, response: body };
+    }
     case "GET ":
       return { ...st, active_suggestion: activeSuggestion(s) };
     case "GET doc":
@@ -213,6 +249,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true };
     case "POST ai": {
       writing(s);
+      if (s.reviewEnabled && !s.baseline) throw new MockError(409, "baseline_required");
       const id = String(body.request_id);
       const existing = s.reqs.get(id);
       if (existing) return existing.response;
@@ -275,6 +312,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST submit":
       writing(s);
+      if (s.reviewEnabled && !s.baseline) throw new MockError(409, "baseline_required");
       if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
       {
         const chars = docChars(body.doc as DocNode);
