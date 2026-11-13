@@ -1,3 +1,7 @@
+# exe
+윈도우에서 실행
+powershell -ExecutionPolicy Bypass -File .\editor\variants\junha-question\windows.ps1
+
 # whomadethis (CoWrite)
 
 사람과 AI가 함께 짧은 글(120~200자)을 쓰는 연구용 에디터입니다. 글을 쓰는 동안 모든 편집과 AI 사용을 기록하고, 제출한 뒤 "내가 몇 % 썼다고 느끼는지"(자기평가)와 기록된 실제 출처를 비교합니다.
