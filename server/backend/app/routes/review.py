@@ -174,6 +174,22 @@ def freeze_baseline(sid: str, body: BaselineRequest, member_id: str = Depends(cu
     return baseline_of(enabled_meta(member_id, sid))
 
 
+class ChangeRatings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tone: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+    structure: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+    claim: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+    key_sentence: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+    expression: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+    intent: Literal["0", "1", "2", "3", "uncertain", "not_applicable"]
+
+
+class ChangeAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rubric_version: Literal["change-v1"]
+    ratings: ChangeRatings
+
+
 class ReviewResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     seq: int = Field(ge=1, strict=True)
@@ -183,6 +199,7 @@ class ReviewResponse(BaseModel):
     authorship: Literal["more", "same", "less", "uncertain"]
     importance: int = Field(ge=0, le=3, strict=True)
     reason: str = Field(min_length=1, max_length=2000)
+    change_assessment: ChangeAssessment | None = None
 
     _check = field_validator("event_id")(_uuid)
 
@@ -224,12 +241,12 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
             400, "invalid_request", "review must refer to a document edit in this session"
         )
     sk = f"S#{sid}#REVIEW#{body.seq:08d}#{body.comparison}"
-    payload = json.dumps(body.model_dump(), ensure_ascii=False, sort_keys=True)
+    payload = json.dumps(body.model_dump(exclude_none=True), ensure_ascii=False, sort_keys=True)
     item = {
         **key(member_id, sk),
         "response": s(payload),
         "created_at": s(now_iso()),
-        "response_sha256": s(json_sha256(body.model_dump())),
+        "response_sha256": s(json_sha256(body.model_dump(exclude_none=True))),
     }
     try:
         get_client().transact_write_items(
@@ -261,4 +278,4 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
         raise ApiError(
             409, "review_conflict", "response is already saved or session closed"
         ) from exc
-    return {"ok": True, "response": body.model_dump()}
+    return {"ok": True, "response": body.model_dump(exclude_none=True)}

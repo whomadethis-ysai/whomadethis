@@ -121,3 +121,26 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(FIXED.metricRows);
   await expect(page.getByRole("rowheader", { name: FIXED.sourceRow })).toBeVisible();
 });
+
+test("mock: writer rates all dimensions before model comparison, with no initial answers", async ({page}) => {
+  await login(page, "anything"); await startWriting(page); await write(page); await freezeDraft(page); await acceptVocab(page);
+  await page.getByRole("button", {name: SCREEN.submitButton, exact: true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+  await page.getByLabel(SCREEN.preReason).fill("직접 쓴 초안을 고쳤다");
+  await page.getByRole("button", {name: SCREEN.preDone}).click();
+  const review = page.getByRole("region", {name: SCREEN.reviewHeading});
+  await expect(review.getByRole("table")).toHaveCount(0);
+  const fields = review.getByRole("group", {name: SCREEN.changeGroup}).getByRole("combobox");
+  await expect(fields).toHaveCount(6);
+  for (const field of await fields.all()) {
+    await expect(field).toHaveValue("");
+    await field.selectOption("uncertain");
+  }
+  await review.getByLabel("원래 의도와의 관계").selectOption("new_intent");
+  await review.getByLabel("이 수정과 내 글이라는 느낌").selectOption("less");
+  await review.getByLabel("전체 저자성 판단에서 이 사건의 중요도").selectOption("3");
+  await review.getByLabel("이렇게 판단한 이유").fill("변화를 판단하기 어렵지만 다른 의도를 받아들였다");
+  await review.getByRole("button", {name: SCREEN.saveReview}).click();
+  await expect(review.getByRole("heading", {name: SCREEN.savedReview})).toBeVisible();
+  await expect(review.getByRole("table").getByText("미연결", {exact: true})).toHaveCount(6);
+});

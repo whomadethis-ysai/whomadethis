@@ -141,3 +141,51 @@ def test_review_real_event_only_after_reveal_immutable_export_and_post_freeze(
     )
     assert client.post(f"{s.url}/review", json=body).status_code == 409
     assert client.get(f"{s.url}/review").status_code == 200
+
+
+def assessment():
+    return {
+        "rubric_version": "change-v1",
+        "ratings": {
+            "tone": "0",
+            "structure": "1",
+            "claim": "2",
+            "key_sentence": "3",
+            "expression": "uncertain",
+            "intent": "not_applicable",
+        },
+    }
+
+
+def test_shared_assessment_validation_persistence_and_legacy(client, tmp_path):
+    s = review_session(client)
+    assert client.post(f"{s.url}/baseline", json=baseline_body(s)).status_code == 200
+    ev = make_event(s.sid, 2, payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    assert s.post_events(1, [ev]).status_code == 200
+    s.last_seq = 2
+    reveal(s)
+    body = response_body(2, ev["event_id"], change_assessment=assessment())
+    for invalid in [
+        {**assessment(), "rubric_version": "unknown"},
+        {**assessment(), "ratings": {"tone": "0"}},
+        {**assessment(), "ratings": {**assessment()["ratings"], "extra": "0"}},
+        *[
+            {**assessment(), "ratings": {**assessment()["ratings"], "tone": v}}
+            for v in [0, True, 1.5, "4", None]
+        ],
+    ]:
+        assert (
+            client.post(f"{s.url}/review", json={**body, "change_assessment": invalid}).status_code
+            == 400
+        )
+    assert client.post(f"{s.url}/review", json=body).json()["response"] == body
+    assert client.post(f"{s.url}/review", json=body).status_code == 200
+    changed = {
+        **body,
+        "change_assessment": {**assessment(), "ratings": {**assessment()["ratings"], "tone": "3"}},
+    }
+    assert client.post(f"{s.url}/review", json=changed).status_code == 409
+    assert client.get(f"{s.url}/review").json()["responses"] == [body]
+    export(tmp_path)
+    records = json.loads((tmp_path / "member1" / s.sid / "reviews.json").read_text())
+    assert json.loads(records[0]["response"]) == body

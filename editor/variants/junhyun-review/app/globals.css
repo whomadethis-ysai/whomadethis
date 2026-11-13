@@ -458,3 +458,8 @@ body {
 .jr-analysis { padding: .8rem; background: #f3f4f6; color: #333; }
 .jr-saved { border-left: 3px solid #174ea6; padding-left: 1rem; }
 @media (max-width: 700px) { .jr-diff { grid-template-columns: 1fr; } }
+.jr-review fieldset { margin-block: 1rem; padding: 1rem; border: 1px solid #aaa; border-radius: 8px; min-width: 0; }
+.jr-review legend { font-weight: 600; }
+.jr-review table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.jr-review th, .jr-review td { border-bottom: 1px solid #ccc; padding: .65rem; text-align: left; overflow-wrap: anywhere; }
+.jr-review caption { text-align: left; padding-block: .5rem; }

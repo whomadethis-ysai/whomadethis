@@ -47,5 +47,5 @@ export {
   SyncStatus,
   VerificationBadge,
 } from "./ui/components";
-export { revisionHistory, textDiff, REVIEW_DIMENSIONS } from "./review";
-export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision } from "./review";
+export { revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
+export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";

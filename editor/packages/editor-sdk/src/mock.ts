@@ -8,7 +8,7 @@
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
-import type { Baseline, ReviewResponse } from "./review";
+import { isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import type { Button, CowriteEvent, SessionState, Stage } from "./types";
 
@@ -194,6 +194,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (!s.reviewEnabled || !["revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
       return { baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
     case "POST review": {
+      if (body.change_assessment !== undefined && !isChangeAssessment(body.change_assessment)) throw new MockError(400, "invalid_request");
       if (!s.reviewEnabled || st.status !== "revealed") throw new MockError(409, "conflict");
       const ev = s.events.find((e) => e.seq === body.seq && e.event_id === body.event_id);
       if (!ev || !s.baseline || ev.seq <= s.baseline.seq || !["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"].includes(ev.type)) throw new MockError(400, "invalid_request");

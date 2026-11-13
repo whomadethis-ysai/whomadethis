@@ -42,3 +42,16 @@ describe("post-writing revision reconstruction", () => {
     expect(textDiff("", "새 글").inserted).toBe("새 글");
   });
 });
+
+describe("shared ordinal change assessment", () => {
+  it("requires the version and every dimension, without coercing numbers or missing data", async () => {
+    const {isChangeAssessment, REVIEW_RUBRIC} = await import("../src/review");
+    const ratings = Object.fromEntries(REVIEW_RUBRIC.map(({id}) => [id, "0"]));
+    expect(isChangeAssessment({rubric_version: "change-v1", ratings})).toBe(true);
+    expect(isChangeAssessment({rubric_version: "change-v1", ratings: {...ratings, tone: "uncertain", claim: "not_applicable"}})).toBe(true);
+    for (const tone of [0, 1.5, null, "4", ""]) expect(isChangeAssessment({rubric_version:"change-v1", ratings:{...ratings,tone}})).toBe(false);
+    expect(isChangeAssessment({rubric_version:"change-v2",ratings})).toBe(false);
+    expect(isChangeAssessment({rubric_version:"change-v1",ratings:{tone:"0"}})).toBe(false);
+    expect(isChangeAssessment({rubric_version:"change-v1",ratings:{...ratings,extra:"0"}})).toBe(false);
+  });
+});

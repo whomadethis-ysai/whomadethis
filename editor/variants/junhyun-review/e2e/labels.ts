@@ -37,6 +37,11 @@ export const SCREEN = {
   preReason: "왜 그렇게 생각했나요?",
   preDone: "결과 보기",
 
+  reviewHeading: "수정 이력 리뷰",
+  changeGroup: "수정 변화 평가 — 작가·모델 공통 문항",
+  saveReview: "사건 평가 저장",
+  savedReview: "이 사건의 평가를 저장했어요",
+
   // results → re-assessment (POST) → done
   reassessButton: "재평가하기",
   postUnchanged: "그대로예요",
