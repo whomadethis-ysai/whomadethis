@@ -6,7 +6,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession } from "@whomade/editor-sdk";
+import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useState } from "react";
 import { Header } from "./ui";
 
@@ -20,17 +20,21 @@ export default function Topic({
   onLogout: () => void;
 }) {
   const [topic, setTopic] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [intent, setIntent] = useState("");
+  const words = keywords.split(",").map((s) => s.trim()).filter(Boolean);
+  const seedValid = words.length > 0 && words.length <= 8 && new Set(words).size === words.length && words.every((w) => w.length <= 100) && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tooLong = topic.length > 100;
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
-    if (!topic.trim() || tooLong || busy) return;
+    if (!topic.trim() || tooLong || !seedValid || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true });
+      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, keywordSeed: {protocol: "keyword-adoption-v1", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -52,9 +56,13 @@ export default function Topic({
                 </Text>
                 <Heading level={1}>무엇에 대해 쓸까요?</Heading>
                 <Text as="p" color="secondary">
-                  먼저 AI 없이 초안을 쓰고 확정한 뒤, AI와 수정해요. 최종 글은 120~200자로 제출해요.
+                  키워드와 의도를 준비하고 처음부터 AI와 함께 써요. 최종 글은 120~200자로 제출해요.
                 </Text>
               </VStack>
+              <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
+              <label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label>
+              <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
+              <label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label>
               <TextInput
                 label="주제"
                 value={topic}
@@ -76,7 +84,7 @@ export default function Topic({
                 type="submit"
                 size="lg"
                 isLoading={busy}
-                isDisabled={!topic.trim() || tooLong}
+                isDisabled={!topic.trim() || tooLong || !seedValid}
               />
             </VStack>
           </form>

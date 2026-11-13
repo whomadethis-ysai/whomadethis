@@ -1,5 +1,6 @@
 """Sessions, lease, document recovery, snapshots and submit (SPEC 5.0, 5.3, 5.4, 5.6, 5.8, 5.10)."""
 
+import json
 import re
 import uuid
 from typing import Any
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
+from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
 from app.config import BACKEND_VERSION, CONTRACT_VERSION
 from app.deps import current_member, load_session_meta, require_lease, require_writing
@@ -55,6 +57,7 @@ class CreateSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     review_enabled: bool = False
+    keyword_seed: KeywordSeed | None = None
     variant: str
     topic: str = Field(max_length=100)
     sdk_version: str = Field(max_length=100)
@@ -86,6 +89,8 @@ def me(member_id: str = Depends(current_member)):
 
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
+    if body.keyword_seed and not body.review_enabled:
+        raise ApiError(400, "invalid_request", "keyword seed requires review_enabled")
     raw = load_variant_yaml(body.variant)
     parse_buttons(raw)
     sid = str(uuid.uuid4())
@@ -102,6 +107,15 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "Item": {
                         **key(member_id, meta_sk(sid)),
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
+                        **(
+                            {
+                                "keyword_seed": s(
+                                    json.dumps(body.keyword_seed.model_dump(), ensure_ascii=False)
+                                )
+                            }
+                            if body.keyword_seed
+                            else {}
+                        ),
                         "variant": s(body.variant),
                         "topic": s(body.topic),
                         "status": s("writing"),
@@ -344,7 +358,11 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
             if opt_s(meta, "final_doc_sha256") == doc_sha:
                 return {"status": "submitted"}  # retry of the same submit
             raise ApiError(409, "conflict", "session was already submitted")
-        if meta.get("review_enabled", {}).get("BOOL") and "baseline_seq" not in meta:
+        if (
+            meta.get("review_enabled", {}).get("BOOL")
+            and "baseline_seq" not in meta
+            and "keyword_seed" not in meta
+        ):
             raise ApiError(409, "baseline_required", "freeze the human draft before submitting")
         now = now_iso()
         require_lease(meta, body.client_id, now)

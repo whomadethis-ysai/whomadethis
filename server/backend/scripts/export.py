@@ -86,6 +86,12 @@ def export(out: Path) -> dict[str, str]:
             write(f"{base}/baseline.json", dump(baseline) + "\n")
             reviews = [item_json(i) for i in by_kind.get("REVIEW", [])]
             write(f"{base}/reviews.json", dump(reviews) + "\n")
+            if meta.get("keyword_seed"):
+                write(f"{base}/seed.json", dump(json.loads(meta["keyword_seed"])) + "\n")
+                write(
+                    f"{base}/adoption_reviews.json",
+                    dump([item_json(i) for i in by_kind.get("ADOPTION", [])]) + "\n",
+                )
 
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None

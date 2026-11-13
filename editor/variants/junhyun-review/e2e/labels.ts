@@ -12,6 +12,9 @@ const VOCAB = "어휘 변경";
 
 /** Your variant's own wording. Change these together with your screens. */
 export const SCREEN = {
+  candidateList: "AI 제안",
+  continueButton: "이어쓰기",
+  continueHint: "커서 앞까지의 글을 이어 쓸 문장을 최대 5개 제안해요.",
   // login and topic
   tokenLabel: "토큰",
   loginButton: "들어가기",
@@ -53,6 +56,10 @@ export const SCREEN = {
 
 /** Research conditions and SDK wording. Do not change. */
 export const FIXED = {
+  candidatesShown: /제안 \d+개/,
+  insertedStatus: "넣었어요. ⌘Z로 되돌릴 수 있어요.",
+  dismissedStatus: "제안을 닫았어요",
+  reopenedStatus: "다시 열었어요",
   // results screen (SPEC 6)
   resultsTitle: "텍스트 출처 비율 (임시 지표)",
   sourceRow: "텍스트 출처 비율",

@@ -25,6 +25,7 @@ import { EventRecorder, recorderExtension } from "./recorder";
 import { SuggestionReview, suggestionKey, type SuggestionView } from "./suggestion";
 import { replay } from "./replay";
 import type { Baseline } from "./review";
+import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
@@ -121,6 +122,7 @@ export type LoadState =
 
 export interface CowriteEditor {
   baseline: Baseline | null;
+  seed: KeywordSeed | null;
   freezingBaseline: boolean;
   freezeBaseline(intent: string): Promise<void>;
   load: LoadState;
@@ -195,6 +197,7 @@ export function useCowriteEditor({
    */
   continueButton?: Button | null;
 }): CowriteEditor {
+  const [seed, setSeed] = useState<KeywordSeed | null>(null);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [freezingBaseline, setFreezingBaseline] = useState(false);
   const freezeInFlight = useRef(false);
@@ -351,6 +354,7 @@ export function useCowriteEditor({
           const state = await api.getBaseline(sessionId);
           if (!state.enabled) throw new Error("이 세션은 초안 리뷰를 사용하지 않아요. 새 글로 시작해 주세요.");
           setBaseline(state.baseline);
+          setSeed(state.seed ?? null);
         }
         // Never record a session started in another variant: its events would carry this screen's behaviour.
         if (VARIANT && session.variant !== VARIANT) {
@@ -642,7 +646,7 @@ export function useCowriteEditor({
     async (button: Button) => {
       const continuing = button.output === "continue";
       // Without the lease nothing is recorded, so AI text must not reach the document either.
-      if (!editor || !recorder.recording || freezeInFlight.current || (reviewEnabled && !baseline)) return;
+      if (!editor || !recorder.recording || freezeInFlight.current || (reviewEnabled && !baseline && !seed)) return;
       if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
       else if (aiRef.current.status !== "idle") return;
       const { from, to, head } = editor.state.selection;
@@ -783,7 +787,7 @@ export function useCowriteEditor({
         }
       }
     },
-    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce, reviewEnabled, baseline],
+    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce, reviewEnabled, baseline, seed],
   );
 
   const acceptSuggestion = useCallback(() => {
@@ -1154,11 +1158,11 @@ export function useCowriteEditor({
       freezeInFlight.current = false;
       setFreezingBaseline(false);
     }
-  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline]);
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed]);
 
   const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
-    if (freezeInFlight.current || (reviewEnabled && !baseline)) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
+    if (freezeInFlight.current || (reviewEnabled && !baseline && !seed)) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
     // Only a tab that records (lease held and the server checked) may submit: until then its
     // document may be old, and recovery notes are not recorded yet (they are recorded when the
     // lease comes, then sent by the drain below before the submit).
@@ -1200,7 +1204,7 @@ export function useCowriteEditor({
     } finally {
       setSubmitting(false);
     }
-  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline]);
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed]);
 
   const logEvent = useCallback(
     (name: string, payload: Record<string, unknown>) => {
@@ -1213,7 +1217,7 @@ export function useCowriteEditor({
     [recorder],
   );
 
-  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : reviewEnabled && !baseline ? "먼저 인간 초안을 확정해 주세요." :
+  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : reviewEnabled && !baseline && !seed ? "먼저 인간 초안을 확정해 주세요." :
     sync.state === "conflict"
       ? "기록 문제로 AI를 쓸 수 없어요."
       : sync.state === "readonly"
@@ -1228,6 +1232,7 @@ export function useCowriteEditor({
 
   return {
     baseline,
+    seed,
     freezingBaseline,
     freezeBaseline,
     load,

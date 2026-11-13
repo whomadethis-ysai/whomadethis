@@ -1,6 +1,7 @@
 "use client";
 
 import Review from "./Review";
+import AdoptionReview from "./AdoptionReview";
 
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -32,7 +33,7 @@ const STAGE_LABEL: Record<Stage, string> = {
   revision: "다듬기",
 };
 
-export default function Results({ sessionId, onReassess }: { sessionId: string; onReassess: () => void }) {
+function OfficialResults({ sessionId, onReassess, seeded = false }: { sessionId: string; onReassess: () => void; seeded?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [own, setOwn] = useState<Record<string, unknown> | null>(null);
@@ -157,7 +158,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
           </Card>
         )}
 
-        <Review sessionId={sessionId} />
+        {seeded ? <AdoptionReview sessionId={sessionId} /> : <Review sessionId={sessionId} />}
 
         <div>
           <Button
@@ -173,4 +174,20 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
       </main>
     </>
   );
+}
+
+export default function Results(props: {sessionId:string; onReassess:()=>void}) {
+  const [ready, setReady] = useState<{seeded:boolean; revealed:boolean} | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live=true;
+    Promise.all([api.getBaseline(props.sessionId), api.getSession(props.sessionId)])
+      .then(([base, session]) => {if(live) setReady({seeded:!!base.seed, revealed:["revealed","post_done"].includes(session.status)});})
+      .catch(() => {if(live) setFailed(true);});
+    return () => {live=false;};
+  },[props.sessionId]);
+  if(failed) return <p role="alert">평가 준비를 불러오지 못했어요. 새로고침해 주세요.</p>;
+  if(!ready) return <p role="status">평가 준비를 불러오는 중이에요.</p>;
+  if(ready.seeded && !ready.revealed) return <><Header/><main className="mt-results"><AdoptionReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
+  return <OfficialResults {...props} seeded={ready.seeded}/>;
 }

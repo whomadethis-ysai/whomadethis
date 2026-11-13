@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
+from app.adoption import AdoptionResponse, adoption_state, seed_of
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import json_sha256
@@ -103,6 +104,7 @@ def _human_document(doc: dict) -> bool:
 def get_baseline(sid: str, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     return {
+        **({"seed": seed_of(meta)} if seed_of(meta) else {}),
         "enabled": bool(meta.get("review_enabled", {}).get("BOOL")),
         "baseline": baseline_of(meta),
     }
@@ -112,6 +114,8 @@ def get_baseline(sid: str, member_id: str = Depends(current_member)):
 def freeze_baseline(sid: str, body: BaselineRequest, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
     require_writing(meta)
+    if seed_of(meta):
+        raise ApiError(409, "conflict", "keyword sessions do not freeze a human draft")
     now = now_iso()
     require_lease(meta, body.client_id, now)
     digest = _check_doc_hash(body.doc, body.doc_sha256)
@@ -214,7 +218,8 @@ class ReviewResponse(BaseModel):
 @router.get("/sessions/{sid}/review")
 def get_review(sid: str, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
-    if meta["status"]["S"] not in {"revealed", "post_done"}:
+    allowed = {"pre_done", "revealed", "post_done"} if seed_of(meta) else {"revealed", "post_done"}
+    if meta["status"]["S"] not in allowed:
         raise ApiError(409, "conflict", "complete PRE and open results before reviewing")
     responses = [
         json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#REVIEW#")
@@ -222,6 +227,7 @@ def get_review(sid: str, member_id: str = Depends(current_member)):
     return {
         "baseline": baseline_of(meta),
         "responses": responses,
+        **({"adoption": adoption_state(member_id, sid, meta)} if seed_of(meta) else {}),
         "analysis_status": "not_connected",
         "final_seq": int(meta["final_seq"]["N"]),
         "final_doc_sha256": meta["final_doc_sha256"]["S"],
@@ -279,3 +285,50 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
             409, "review_conflict", "response is already saved or session closed"
         ) from exc
     return {"ok": True, "response": body.model_dump(exclude_none=True)}
+
+
+@router.post("/sessions/{sid}/adoption-review")
+def save_adoption(sid: str, body: AdoptionResponse, member_id: str = Depends(current_member)):
+    meta = enabled_meta(member_id, sid)
+    if not seed_of(meta) or meta["status"]["S"] != "pre_done":
+        raise ApiError(409, "conflict", "adoption ratings are saved before results only")
+    state = adoption_state(member_id, sid, meta)
+    if not any(t["seq"] == body.seq and t["event_id"] == body.event_id for t in state["targets"]):
+        raise ApiError(400, "invalid_request", "response must match a selected event")
+    sk = f"S#{sid}#ADOPTION#{body.seq:08d}"
+    value = body.model_dump()
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    try:
+        get_client().transact_write_items(
+            TransactItems=[
+                {
+                    "ConditionCheck": {
+                        "TableName": table(),
+                        "Key": key(member_id, meta_sk(sid)),
+                        "ConditionExpression": "#st=:p",
+                        "ExpressionAttributeNames": {"#st": "status"},
+                        "ExpressionAttributeValues": {":p": s("pre_done")},
+                    }
+                },
+                {
+                    "Put": {
+                        "TableName": table(),
+                        "Item": {
+                            **key(member_id, sk),
+                            "response": s(payload),
+                            "created_at": s(now_iso()),
+                            "response_sha256": s(json_sha256(value)),
+                        },
+                        "ConditionExpression": "attribute_not_exists(SK)",
+                    }
+                },
+            ]
+        )
+    except Exception as exc:
+        if not is_cancelled(exc):
+            raise
+        old = get_item(member_id, sk)
+        if old and old["response"]["S"] == payload:
+            return {"ok": True, "response": value}
+        raise ApiError(409, "review_conflict", "response is immutable or session closed") from exc
+    return {"ok": True, "response": value}

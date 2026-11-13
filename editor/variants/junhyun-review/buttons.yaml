@@ -1,44 +1,19 @@
+# CoAuthor (Lee, Liang, Yang. CHI 2022): one way to get AI help — press Tab for up to five
+# continuations of the text before the cursor; pick one with ↑↓ + Enter, or keep typing.
+# Paper settings (appendix A.2): 5 queries, ~30 word pieces, temperature 0.2–0.9. We use one of
+# the paper's "high randomness" settings (0.75). Only the first sentence of each answer is shown.
 version: 1
 buttons:
-  - id: outline
-    label: 개요 제안
-    stage: idea
-    input: topic
-    output: panel
-    prompt: |
-      다음 주제로 짧은 글의 개요를 3~4줄로 제안하세요. 각 줄은 번호로 시작합니다.
-      주제: {{topic}}
-  - id: storyline
-    label: 스토리라인 변경
-    stage: structure
-    input: selection
-    output: replace
-    prompt: |
-      다음 글의 내용은 유지하면서 문장 순서와 흐름을 더 자연스럽게 바꾸세요.
-      {{selection}}
-  - id: expand
-    label: 문장으로 풀어쓰기
+  - id: continue
+    label: AI 이어쓰기
     stage: sentence
-    input: selection
-    output: replace
+    input: document
+    output: continue
+    candidates: 5
+    temperature: 0.75
+    max_tokens: 80
     prompt: |
-      다음 메모나 짧은 표현을 자연스러운 문장으로 풀어 쓰세요.
-      {{selection}}
-  - id: logic
-    label: 논리 검토
-    stage: revision
-    input: selection
-    output: replace
-    prompt: |
-      다음 글에서 논리가 어색하거나 비약이 있는 부분을 고쳐 쓰세요. 고칠 곳이 없으면 그대로 돌려주세요.
-      {{selection}}
-  - id: vocab
-    label: 어휘 변경
-    stage: revision
-    input: selection
-    output: replace
-    temperature: 0.2
-    max_tokens: 600
-    prompt: |
-      다음 문장에서 단어만 바꾸세요. 문장 구조와 의미는 유지합니다.
-      {{selection}}
+      아래는 "{{topic}}"에 대한 짧은 한국어 글의 앞부분입니다. 이 글 바로 뒤에 이어질 문장 하나만 쓰세요.
+      앞부분을 반복하지 말고, 설명이나 따옴표 없이 이어질 문장만 쓰세요.
+
+      {{document}}

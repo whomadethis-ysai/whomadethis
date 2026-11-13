@@ -9,6 +9,7 @@ import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
 import { isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
+import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import type { Button, CowriteEvent, SessionState, Stage } from "./types";
 
@@ -76,6 +77,8 @@ interface MockReq {
 
 interface MockSession {
   reviewEnabled: boolean;
+  seed: KeywordSeed | null;
+  adoptionResponses: AdoptionResponse[];
   baseline: Baseline | null;
   responses: ReviewResponse[];
   state: SessionState;
@@ -139,9 +142,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (method === "GET" && path === "/me") return { member_id: "member1" };
 
   if (method === "POST" && path === "/sessions") {
+    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
+      seed: (body.keyword_seed as KeywordSeed | undefined) ?? null,
+      adoptionResponses: [],
       baseline: null,
       responses: [],
       state: {
@@ -174,10 +180,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   switch (`${method} ${action}`) {
     case "GET baseline":
-      return { enabled: s.reviewEnabled, baseline: s.baseline };
+      return { enabled: s.reviewEnabled, baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
     case "POST baseline": {
       writing(s);
       if (!s.reviewEnabled) throw new MockError(409, "review_disabled");
+      if (s.seed) throw new MockError(409, "conflict");
       if (st.lease_client !== body.client_id) throw new MockError(409, "lease_held");
       const next = { seq: Number(body.seq), doc: body.doc, doc_sha256: String(body.doc_sha256), intent: String(body.intent).trim(), created_at: now() };
       if (s.baseline) {
@@ -191,8 +198,16 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return next;
     }
     case "GET review":
-      if (!s.reviewEnabled || !["revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
-      return { baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
+      if (!s.reviewEnabled || !(s.seed ? ["pre_done", "revealed", "post_done"] : ["revealed", "post_done"]).includes(st.status)) throw new MockError(409, "conflict");
+      return { ...(s.seed ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
+    case "POST adoption-review": {
+      if (!s.seed || st.status !== "pre_done") throw new MockError(409, "conflict");
+      if (!validAdoption(body) || !adoptionTargets(s.events).some((t) => t.seq === body.seq && t.event_id === body.event_id)) throw new MockError(400, "invalid_request");
+      const old = s.adoptionResponses.find((r) => r.seq === body.seq);
+      if (old && sha256Json(old) !== sha256Json(body)) throw new MockError(409, "review_conflict");
+      if (!old) s.adoptionResponses.push(body);
+      return {ok: true};
+    }
     case "POST review": {
       if (body.change_assessment !== undefined && !isChangeAssessment(body.change_assessment)) throw new MockError(400, "invalid_request");
       if (!s.reviewEnabled || st.status !== "revealed") throw new MockError(409, "conflict");
@@ -250,7 +265,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true };
     case "POST ai": {
       writing(s);
-      if (s.reviewEnabled && !s.baseline) throw new MockError(409, "baseline_required");
+      if (s.reviewEnabled && !s.baseline && !s.seed) throw new MockError(409, "baseline_required");
       const id = String(body.request_id);
       const existing = s.reqs.get(id);
       if (existing) return existing.response;
@@ -313,7 +328,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST submit":
       writing(s);
-      if (s.reviewEnabled && !s.baseline) throw new MockError(409, "baseline_required");
+      if (s.reviewEnabled && !s.baseline && !s.seed) throw new MockError(409, "baseline_required");
       if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
       {
         const chars = docChars(body.doc as DocNode);
@@ -331,6 +346,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.pre_submitted_at = now();
       return { status: "pre_done" };
     case "GET metrics":
+      if (s.seed && !adoptionState(s).complete) throw new MockError(409, "review_required");
       if (!["pre_done", "revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
       if (!s.metrics) {
         s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));
@@ -407,4 +423,11 @@ export async function mockRequest(method: string, path: string, body: unknown): 
     if (e instanceof MockError) throw { status: e.status, code: e.code, details: e.details };
     throw e;
   }
+}
+
+function adoptionState(s: MockSession) {
+  const targets = adoptionTargets(s.events);
+  return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:"accepted-even-v1",
+    complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id)),
+    revealed:["revealed","post_done"].includes(s.state.status)};
 }

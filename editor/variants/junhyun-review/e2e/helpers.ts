@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { DOC_START } from "@whomade/editor-sdk/testing";
+import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
 /** 131 characters: enough to submit (120–200). */
@@ -16,6 +16,8 @@ export async function login(page: Page, token = "dev-member3") {
 
 export async function startWriting(page: Page, topic = "바닷가 여행") {
   await page.getByLabel(SCREEN.topicLabel).fill(topic);
+  await page.getByLabel("키워드 (쉼표로 구분, 5개 내외)").fill("여행, 바다, 친구, 기차, 변화");
+  await page.getByLabel("핵심 의도·입장").fill("여행의 작은 경험이 주는 의미를 전한다");
   await page.getByRole("button", { name: SCREEN.startButton }).click();
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
 }
@@ -50,22 +52,22 @@ export function sessionId(page: Page): string {
   return new URL(page.url()).searchParams.get("sid")!;
 }
 
-export async function freezeDraft(page: Page) {
-  if (await page.getByRole("button", { name: "인간 초안 확정", exact: true }).count()) {
-    await page.getByLabel("핵심 의도·입장").fill("여행의 작은 경험이 주는 의미를 전한다");
-    await page.getByRole("button", { name: "인간 초안 확정", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "초안 확정 완료" })).toBeVisible();
-  }
+/** Cursor to the end of the text. */
+export async function toEnd(page: Page) {
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
 }
 
-/** Ask for a vocabulary change on the first word and accept it. */
-export async function acceptVocab(page: Page) {
-  await freezeDraft(page);
-  await selectStart(page, 3);
-  await page.getByRole("button", { name: SCREEN.vocabButton }).click();
-  await expect(page.locator(".cw-diff-ins")).toContainText("[수정]");
-  await page.getByRole("button", { name: FIXED.acceptButton }).click();
-  await expect(page.locator(".cw-review")).toHaveCount(0);
+export const candidates = (page: Page) => page.getByRole("listbox", { name: SCREEN.candidateList });
+
+/** Tab → candidates → ↓ → Enter: inserts the second candidate at the end. */
+export async function acceptContinue(page: Page) {
+  await toEnd(page);
+  await page.keyboard.press("Tab");
+  await expect(candidates(page).getByRole("option")).not.toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(candidates(page)).toHaveCount(0);
 }
 
 /** Submit → PRE → results → POST → done. Returns the results page's metric text. */
@@ -75,6 +77,7 @@ export async function finishResearchFlow(page: Page) {
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
   await page.getByLabel(SCREEN.preReason).fill("대부분 직접 썼다");
   await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await completeAdoption(page);
   await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
   const pct = await page.getByRole("row", { name: FIXED.sourceRow }).textContent();
@@ -86,4 +89,25 @@ export async function finishResearchFlow(page: Page) {
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   return pct;
+}
+
+export async function saveStage(page: Page) {
+  const review=page.getByRole("region",{name:"채택도 사후 평가"});
+  for (const field of await review.getByRole("group",{name:"AI 제안 채택도"}).getByRole("combobox").all()) {
+    await expect(field).toHaveValue("");
+    await field.selectOption("3");
+  }
+  await review.getByLabel("이렇게 판단한 이유").fill("내 의도를 유지하면서 제안을 일부 받아들였다");
+  await review.getByRole("button",{name:"단계 평가 저장"}).click();
+  await expect(review.getByRole("heading",{name:"이 단계의 평가를 저장했어요"})).toBeVisible();
+}
+export async function completeAdoption(page: Page) {
+  const review=page.getByRole("region",{name:"채택도 사후 평가"});
+  await expect(review).toBeVisible();
+  const steps=review.getByRole("navigation").getByRole("button");
+  for(let i=0;i<await steps.count();i++) {
+    await steps.nth(i).click();
+    await saveStage(page);
+  }
+  await review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"}).click();
 }

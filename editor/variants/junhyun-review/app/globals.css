@@ -463,3 +463,94 @@ body {
 .jr-review table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .jr-review th, .jr-review td { border-bottom: 1px solid #ccc; padding: .65rem; text-align: left; overflow-wrap: anywhere; }
 .jr-review caption { text-align: left; padding-block: .5rem; }
+
+/* Candidate popup reused from seung-coauthor. */
+.co-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.co-ai-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary, #474747);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.co-ai-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cw-ai);
+}
+
+.co-popup {
+  position: fixed;
+  z-index: 40;
+  width: min(520px, calc(100vw - 32px));
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-background-popover, #fff);
+  box-shadow: var(--cw-shadow-md);
+}
+
+.co-option {
+  padding: 9px 12px;
+  border-radius: var(--radius-element, 10px);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--color-text-primary, #000);
+  cursor: pointer;
+}
+
+.co-option:hover {
+  background: var(--color-background-muted, #f1f1f1);
+}
+
+.co-option[aria-selected="true"] {
+  background: var(--cw-ai-tint);
+  color: var(--cw-ai-strong);
+  box-shadow: inset 3px 0 0 var(--cw-ai);
+}
+
+.co-popup-help {
+  padding: 6px 12px 2px;
+  font-size: 0.75rem;
+  color: var(--cw-ink-3);
+}
+
+.co-keys {
+  display: grid;
+  gap: 10px;
+}
+
+.co-keys dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.co-keys dl > div {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.co-keys dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary, #474747);
+}
+
+.co-keys dt {
+  display: flex;
+  gap: 4px;
+}

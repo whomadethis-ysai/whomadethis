@@ -11,7 +11,7 @@ export interface Baseline {
   intent: string;
   created_at: string;
 }
-export interface BaselineState { enabled: boolean; baseline: Baseline | null }
+export interface BaselineState { enabled: boolean; baseline: Baseline | null; seed?: import("./adoption").KeywordSeed }
 export interface ReviewResponse {
   seq: number;
   event_id: string;
@@ -24,6 +24,7 @@ export interface ReviewResponse {
   change_assessment?: ChangeAssessment;
 }
 export interface ReviewState {
+  adoption?: import("./adoption").AdoptionState;
   baseline: Baseline | null;
   responses: ReviewResponse[];
   analysis_status: "not_connected";

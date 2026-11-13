@@ -4,6 +4,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Kbd } from "@astryxdesign/core/Kbd";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -15,22 +16,14 @@ import {
   type Button as AIButton,
   type SessionState,
 } from "@whomade/editor-sdk";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
-import { Header, ToolIcon } from "./ui";
+import { Header } from "./ui";
+import LegacyWriter from "./LegacyWriter";
 
 const MIN = 120;
 const MAX = 200;
 const SCALE = 220; // meter scale, so 200 is not the very end
-
-/** What each default button does, in the user's words. Unknown buttons show only their label. */
-const HINT: Record<string, string> = {
-  outline: "주제로 글의 뼈대를 받아요",
-  storyline: "문장 순서와 흐름을 바꿔요",
-  expand: "짧은 메모를 문장으로 풀어요",
-  logic: "어색한 논리를 고쳐요",
-  vocab: "뜻은 두고 단어만 바꿔요",
-};
 
 function lengthReason(count: number): string | null {
   if (count < MIN) return `${MIN - count}자 더 쓰면 제출할 수 있어요.`;
@@ -38,7 +31,16 @@ function lengthReason(count: number): string | null {
   return null;
 }
 
-export default function Writer({
+/** CoAuthor keys (Lee et al., CHI 2022, Table 1), shown next to the editor as in the paper. */
+const SHORTCUTS: [string[], string][] = [
+  [["tab"], "AI 제안 받기"],
+  [["up", "down"], "제안 고르기"],
+  [["enter"], "고른 제안 넣기"],
+  [["escape"], "제안 닫기"],
+  [["shift+tab"], "닫은 제안 다시 열기"],
+];
+
+function SeedWriter({
   sessionId,
   memberId,
   onSubmitted,
@@ -51,12 +53,10 @@ export default function Writer({
   onClosed: (session: SessionState) => void;
   onLogout: () => void;
 }) {
-  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, reviewEnabled: true });
-  const [intent, setIntent] = useState("");
-  const [baselineError, setBaselineError] = useState<string | null>(null);
   const [buttons, setButtons] = useState<AIButton[]>([]);
+  const continueButton = buttons.find((b) => b.output === "continue") ?? null;
+  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true });
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -92,17 +92,17 @@ export default function Writer({
   const state = cw.sync.state;
   const writable = state === "synced" || state === "pending" || state === "offline";
   const waiting = cw.ai.status === "requesting";
-  const busy = cw.ai.status !== "idle" || cw.submitting;
+  const choosing = cw.ai.status === "choosing";
   const count = cw.charCount;
 
+  const aiReason = !writable || state === "offline" ? "연결이 돌아오면 쓸 수 있어요." : cw.aiBlocked;
   const submitReason =
-    (!cw.baseline ? "먼저 인간 초안을 확정해 주세요." : null) ??
     lengthReason(count) ??
     (state === "offline"
       ? "연결이 돌아오면 제출할 수 있어요."
       : !writable
         ? "지금은 제출할 수 없어요."
-        : busy
+        : cw.ai.status !== "idle" || cw.submitting
           ? "AI 제안을 먼저 마무리해 주세요."
           : null);
 
@@ -113,18 +113,11 @@ export default function Writer({
     else setSubmitError(result.message);
   }
 
-  const disabledFor = (b: AIButton): string | null => {
-    if (!writable || state === "offline") return "연결이 돌아오면 쓸 수 있어요.";
-    if (cw.aiBlocked) return cw.aiBlocked;
-    if (busy) return null; // another request or review is in progress; keep the normal hint
-    if (b.input === "selection" && !cw.selectionText) return "고칠 부분을 먼저 선택하세요.";
-    return null;
+  const askButton = () => {
+    if (!continueButton) return;
+    void cw.requestAI(continueButton);
+    cw.editor?.commands.focus();
   };
-
-  const groups: { title: string; items: AIButton[] }[] = [
-    { title: "주제로 시작", items: buttons.filter((b) => b.input !== "selection") },
-    { title: "선택한 글 고치기", items: buttons.filter((b) => b.input === "selection") },
-  ];
 
   return (
     <>
@@ -137,7 +130,14 @@ export default function Writer({
 
       <div className="mt-work">
         <main className="mt-paper" aria-label="글쓰기">
-          <h1 className="mt-paper-title">{session.topic}</h1>
+          <div className="co-title-row">
+            <h1 className="mt-paper-title">{session.topic}</h1>
+            {/* As in the paper: the title spins while suggestions are fetched. */}
+            <span className="co-ai-state" aria-hidden="true">
+              {waiting ? <Spinner size="sm" /> : <span className="co-ai-dot" />}
+              AI와 함께 쓰기
+            </span>
+          </div>
 
           {state === "offline" && (
             <Banner
@@ -160,115 +160,84 @@ export default function Writer({
               description="새 글로 다시 시작할 수 있어요."
             />
           )}
-          {waiting && (
-            <p className="mt-waiting" role="status">
-              <Spinner size="sm" />
-              AI 제안을 기다리는 동안 글이 잠시 잠겨요.
-            </p>
-          )}
 
-          <div id="editor" className="mt-editor" data-state={waiting ? "waiting" : "idle"}>
-            {count === 0 && !busy && (
+          <div id="editor" className="mt-editor">
+            {count === 0 && cw.ai.status === "idle" && (
               <p className="mt-placeholder" aria-hidden="true">
-                여기에 글을 쓰세요. 120~200자를 쓰면 제출할 수 있어요.
+                여기에 글을 쓰세요. Tab을 누르면 AI가 이어 쓸 문장을 제안해요.
               </p>
             )}
             <EditorContent editor={cw.editor} />
           </div>
 
           <p className="mt-hint mt-notice" role="status" aria-live="polite">
-            {cw.notice ?? ""}
+            {waiting ? "AI 제안을 받는 중이에요. 계속 쓰면 취소돼요." : (cw.notice ?? "")}
           </p>
         </main>
 
         <aside className="mt-tools" aria-label="AI 도구">
-          <Heading level={2}>AI 도구</Heading>
-          <section className="jr-baseline" aria-label="인간 초안">
-            <h2>{cw.baseline ? "초안 확정 완료" : "AI 없이 초안을 먼저 써 주세요"}</h2>
-            {cw.baseline ? <p>초안과 핵심 의도를 저장했어요. 이제 AI와 수정할 수 있어요. 수정 기록은 제출 후 리뷰해요.</p> : <>
-              <p>이 글에서 전달하려는 의도·입장을 적고 초안을 확정하세요. 확정한 초안은 바뀌지 않아요.</p>
-              <label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label>
-              <button type="button" className="jr-button" disabled={!intent.trim() || !count || busy || cw.freezingBaseline || !writable}
-                onClick={async () => {
-                  setBaselineError(null);
-                  try { await cw.freezeBaseline(intent); }
-                  catch (e) { setBaselineError(e instanceof Error ? e.message : "초안을 저장하지 못했어요."); }
-                }}>{cw.freezingBaseline ? "초안 저장 중" : "인간 초안 확정"}</button>
-            </>}
-            {baselineError && <p role="alert">{baselineError}</p>}
+          <section className="jr-baseline" aria-label="처음 준비한 재료">
+            <h2>처음 준비한 재료</h2><p>{cw.seed?.question}</p>
+            <p><strong>키워드:</strong> {cw.seed?.keywords.join(" · ")}</p>
+            <p><strong>의도:</strong> {cw.seed?.intent}</p>
+            <p>처음부터 AI와 함께 쓸 수 있어요. 현재 AI는 고정 예시를 반환하는 mock이에요.</p>
           </section>
-          {groups
-            .filter((g) => g.items.length > 0)
-            .map((g) => (
-              <section key={g.title} className="mt-tool-group" aria-label={g.title}>
-                <Text type="label" color="secondary">
-                  {g.title}
-                </Text>
-                {g.items.map((b) => {
-                  const reason = disabledFor(b);
-                  const pending = waiting && pendingId === b.id;
-                  const error = cw.ai.status === "idle" && cw.ai.buttonId === b.id ? cw.ai.error : undefined;
-                  const hintId = `tool-${b.id}-hint`;
-                  return (
-                    <div key={b.id}>
-                      <button
-                        type="button"
-                        className="mt-tool"
-                        data-tool={b.id}
-                        onClick={() => {
-                          setPendingId(b.id);
-                          void cw.requestAI(b);
-                        }}
-                        disabled={busy || !!reason}
-                        aria-busy={pending || undefined}
-                        aria-describedby={hintId}
-                      >
-                        <ToolIcon id={b.id} stage={b.stage} />
-                        <span className="mt-tool-label">{b.label}</span>
-                        <span id={hintId} className="mt-tool-hint">
-                          {pending ? "제안을 받는 중" : (reason ?? HINT[b.id] ?? "")}
-                        </span>
-                      </button>
-                      {error && (
-                        <VStack gap={2} paddingBlock={2}>
-                          <span className="mt-error" role="alert">
-                            {error}
-                          </span>
-                          <Button
-                            label="다시 요청"
-                            size="sm"
-                            onClick={() => void cw.requestAI(b)}
-                            isDisabled={busy || !!reason}
-                          />
-                        </VStack>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-            ))}
-          {cw.outlines.length > 0 && (
-            <section className="mt-tool-group" aria-label="받은 개요">
-              <Text type="label" color="secondary">
-                받은 개요
-              </Text>
-              {cw.outlines.map((o) => (
-                <Card key={o.suggestion_id} variant="muted" padding={4}>
-                  <VStack gap={3} align="start">
-                    <p className="mt-outline-text">{o.proposed}</p>
-                    <Button
-                      label="커서 위치에 넣기"
-                      size="sm"
-                      onClick={() => cw.insertOutline(o.suggestion_id)}
-                      isDisabled={busy || !writable}
-                    />
-                  </VStack>
-                </Card>
+          <Heading level={2}>AI 도구</Heading>
+          <VStack gap={2}>
+            <Button
+              label="AI 이어쓰기"
+              endContent={<Kbd keys="tab" />}
+              onClick={askButton}
+              isLoading={waiting}
+              isDisabled={!continueButton || !!aiReason || waiting}
+              aria-describedby="continue-hint"
+              width="100%"
+            />
+            <span id="continue-hint" className="mt-hint">
+              {aiReason ?? "커서 앞까지의 글을 이어 쓸 문장을 최대 5개 제안해요."}
+            </span>
+            {cw.canReopen && cw.ai.status === "idle" && (
+              <Button label="닫은 제안 다시 열기" variant="ghost" size="sm" onClick={cw.reopenCandidates} />
+            )}
+            {cw.ai.status === "idle" && cw.ai.error && (
+              <span className="mt-error" role="alert">
+                {cw.ai.error}
+              </span>
+            )}
+          </VStack>
+
+          <section className="co-keys" aria-label="단축키">
+            <Text type="label" color="secondary">
+              단축키
+            </Text>
+            <dl>
+              {SHORTCUTS.map(([keys, what]) => (
+                <div key={what}>
+                  <dt>
+                    {keys.map((k) => (
+                      <Kbd key={k} keys={k} />
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
               ))}
-            </section>
-          )}
+            </dl>
+            <Text type="supporting" color="secondary">
+              본문에서 Esc를 누른 뒤 Tab을 누르면 다음 칸으로 이동해요.
+            </Text>
+          </section>
         </aside>
       </div>
+
+      {choosing && cw.ai.status === "choosing" && cw.editor && (
+        <CandidatePopup
+          editor={cw.editor}
+          texts={cw.ai.texts}
+          index={cw.ai.index}
+          onChoose={cw.chooseCandidate}
+          onOutside={() => cw.dismissCandidates("click_outside")}
+        />
+      )}
 
       <footer className="mt-bar">
         <div className="mt-bar-inner">
@@ -300,6 +269,92 @@ export default function Writer({
   );
 }
 
+/**
+ * The candidate list just below the cursor (paper Figure 3). Focus stays in the editor; the
+ * editor points at the highlighted option (aria-activedescendant) so screen readers follow it.
+ */
+function CandidatePopup({
+  editor,
+  texts,
+  index,
+  onChoose,
+  onOutside,
+}: {
+  editor: NonNullable<ReturnType<typeof useCowriteEditor>["editor"]>;
+  texts: string[];
+  index: number;
+  onChoose: (i: number) => void;
+  onOutside: () => void;
+}) {
+  const ref = useRef<HTMLUListElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const c = editor.view.coordsAtPos(editor.state.selection.head);
+      const width = Math.min(520, window.innerWidth - 32);
+      setPos({ top: c.bottom + 8, left: Math.max(16, Math.min(c.left, window.innerWidth - width - 16)) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [editor]);
+
+  // The editor announces the highlighted candidate.
+  useEffect(() => {
+    const dom = editor.view.dom;
+    dom.setAttribute("aria-controls", "co-candidates");
+    dom.setAttribute("aria-activedescendant", `co-candidate-${index}`);
+    return () => {
+      dom.removeAttribute("aria-controls");
+      dom.removeAttribute("aria-activedescendant");
+    };
+  }, [editor, index]);
+
+  // A click anywhere else closes the list (recorded as click_outside).
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onOutside();
+    };
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
+  }, [onOutside]);
+
+  if (!pos) return null;
+  return (
+    <ul
+      ref={ref}
+      id="co-candidates"
+      className="co-popup"
+      role="listbox"
+      aria-label="AI 제안"
+      style={{ top: pos.top, left: pos.left }}
+    >
+      {texts.map((t, i) => (
+        <li
+          key={i}
+          id={`co-candidate-${i}`}
+          role="option"
+          aria-selected={i === index}
+          className="co-option"
+          // Keep the cursor in the editor while clicking a suggestion.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onChoose(i)}
+        >
+          {t.trim()}
+        </li>
+      ))}
+      <li className="co-popup-help" aria-hidden="true">
+        ↑↓ 고르기 · Enter 넣기 · Esc 닫기
+      </li>
+    </ul>
+  );
+}
+
 function Meter({ count }: { count: number }) {
   const ok = count >= MIN && count <= MAX;
   return (
@@ -325,4 +380,19 @@ function Meter({ count }: { count: number }) {
       </div>
     </div>
   );
+}
+
+/** Existing human-draft sessions retain their original writing protocol. */
+export default function Writer(props: Parameters<typeof SeedWriter>[0]) {
+  const [seeded, setSeeded] = useState<boolean | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.getBaseline(props.sessionId).then((s) => {if(live) setSeeded(!!s.seed);})
+      .catch(() => {if(live) setError(true);});
+    return () => {live=false;};
+  }, [props.sessionId]);
+  if(error) return <p role="alert">작성 준비를 불러오지 못했어요. 새로고침해 주세요.</p>;
+  if(seeded === null) return <p role="status">작성 준비를 불러오는 중이에요.</p>;
+  return seeded ? <SeedWriter {...props}/> : <LegacyWriter {...props}/>;
 }
