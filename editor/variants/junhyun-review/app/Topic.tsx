@@ -34,7 +34,7 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, keywordSeed: {protocol: "keyword-adoption-v1", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, keywordSeed: {protocol: "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");

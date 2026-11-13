@@ -293,10 +293,13 @@ def save_adoption(sid: str, body: AdoptionResponse, member_id: str = Depends(cur
     if not seed_of(meta) or meta["status"]["S"] != "pre_done":
         raise ApiError(409, "conflict", "adoption ratings are saved before results only")
     state = adoption_state(member_id, sid, meta)
-    if not any(t["seq"] == body.seq and t["event_id"] == body.event_id for t in state["targets"]):
+    if not any(
+        t["seq"] == body.seq and t["event_id"] == body.event_id and t.get("end_seq") == body.end_seq
+        for t in state["targets"]
+    ):
         raise ApiError(400, "invalid_request", "response must match a selected event")
     sk = f"S#{sid}#ADOPTION#{body.seq:08d}"
-    value = body.model_dump()
+    value = body.model_dump(exclude_none=True)
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
     try:
         get_client().transact_write_items(

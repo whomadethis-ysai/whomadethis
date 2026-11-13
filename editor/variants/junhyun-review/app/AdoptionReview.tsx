@@ -35,7 +35,11 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
         const candidateIndex=event.payload.candidate_index;
         const chosen=typeof candidateIndex==="number" ? record.suggestion.candidates?.[candidateIndex]?.text : record.suggestion.proposed;
         if(chosen===undefined) throw new Error("선택한 후보를 확인할 수 없어요.");
-        return {target,revision,record,chosen};
+        const endSeq=target.end_seq ?? target.seq;
+        if(endSeq < target.seq || endSeq > state.final_seq) throw new Error("평가 종료 기록이 올바르지 않아요.");
+        const endpoint=revisions.filter(r => r.seq >= target.seq && r.seq <= endSeq).at(-1);
+        if(!endpoint) throw new Error("평가 종료 본문이 빠졌어요.");
+        return {target,revision:{...revision,after:endpoint.after},record,chosen};
       });
       return {items,error:null};
     } catch(e){return {items:[],error:e instanceof Error?e.message:"기록 재현 실패"};}
@@ -47,7 +51,7 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
     if(!item || !complete || busy)return;
     setBusy(true);setError(null);
     try {
-      await api.saveAdoption(sessionId,{seq:item.target.seq,event_id:item.target.event_id,rubric_version:"adoption-v1",
+      await api.saveAdoption(sessionId,{seq:item.target.seq,event_id:item.target.event_id,...(item.target.end_seq !== undefined ? {end_seq:item.target.end_seq} : {}),rubric_version:"adoption-v1",
         ratings:ratings as AdoptionResponse["ratings"],ownership:Number(ownership),reason:reason.trim()});
       setState(await api.getReview(sessionId));
     } catch(e){setError(e instanceof Error?e.message:"저장하지 못했어요.");} finally{setBusy(false);}
@@ -66,13 +70,14 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
     <p>작성은 끝났어요. 각 단계에서 선택한 AI 제안이 글에 얼마나 반영됐는지 돌아봐 주세요. 당시 감정의 실시간 측정은 아니에요.</p>
     <p><strong>처음의 키워드:</strong> {adoption.seed.keywords.join(" · ")}<br/><strong>처음의 의도:</strong> {adoption.seed.intent}</p>
     <p>AI 제안 수락 사건을 시간순으로 최대 5개 골랐어요. 모든 평가를 저장한 후 출처 결과를 열 수 있어요. 현재 LLM 평가기는 미연결이에요.</p>
+    <p>{adoption.selection_policy === "accepted-episode-v2" ? "수락 후 직접 고치거나 지운 내용까지 포함해, 다음 AI 요청 직전의 글을 평가해 주세요. 마지막 단계는 제출본까지 봐요." : "이전 방식의 세션으로, 수락 직후의 글을 평가해요."}</p>
     <p>평가 저장: {adoption.responses.length} / {adoption.targets.length}</p>
     <nav className="jr-timeline" aria-label="평가 단계 선택">{history.items.map((entry,i)=><button type="button" key={entry.target.seq} aria-pressed={index===i} onClick={()=>setIndex(i)} disabled={busy}>단계 {i+1} (기록 {entry.target.seq})</button>)}</nav>
     {!item ? <p>본문에 삽입된 AI 제안 수락 사건이 없어 단계별 평가를 생략해요.</p> : <>
       <h3>{item.revision.before.trim()?"수정 단계":"최초 생성 단계 — 직전 본문 없음"}</h3>
       <div className="jr-diff">
         <section aria-label="수정 전"><h3>직전본</h3><pre>{diff.prefix}<del>{diff.removed}</del>{diff.suffix}</pre></section>
-        <section aria-label="수정 후"><h3>수락 직후</h3><pre>{diff.prefix}<ins>{diff.inserted}</ins>{diff.suffix}</pre></section>
+        <section aria-label="수정 후"><h3>{item.target.end_seq === undefined ? "수락 직후" : "다음 AI 요청 전 또는 제출 시점"}</h3><pre>{diff.prefix}<ins>{diff.inserted}</ins>{diff.suffix}</pre></section>
       </div>
       <p><strong>선택한 AI 제안</strong></p><pre>{item.chosen}</pre>
       <details><summary>당시 후보 묶음 보기</summary><ol>{(item.record.suggestion?.candidates ?? [{text:item.chosen}]).map((c,i)=><li key={i}>{c.text}</li>)}</ol></details>

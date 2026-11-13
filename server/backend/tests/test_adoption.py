@@ -136,3 +136,60 @@ def test_no_ai_acceptance_has_no_invented_review(client):
     state = client.get(f"{s.url}/review").json()["adoption"]
     assert state["targets"] == [] and state["complete"]
     assert client.get(f"{s.url}/metrics").status_code == 200
+
+
+def test_episode_boundaries_include_edits_and_stop_at_next_request():
+    events = [
+        {
+            "seq": i,
+            "event_id": str(i),
+            "type": "ai_accept",
+            "payload": {"steps": [{}], "chars": {"inserted": 1}},
+        }
+        for i in [2, 8]
+    ]
+    targets = select_targets(events, [{"base_seq": 0}, {"base_seq": 5}, {"base_seq": 6}], 12)
+    assert [t["end_seq"] for t in targets] == [5, 12]
+    assert all("end_seq" not in t for t in select_targets(events))
+    assert select_targets(events, [{"base_seq": 2}], 12)[0]["end_seq"] == 2
+
+
+def test_episode_response_must_bind_to_server_endpoint(client):
+    response = client.post(
+        "/api/v1/sessions",
+        json=session_body(
+            review_enabled=True, keyword_seed={**SEED, "protocol": "keyword-adoption-v2"}
+        ),
+    )
+    s = Session(client, response.json()["session_id"], str(uuid.uuid4()))
+    assert s.lease().status_code == 200
+    ai = s.ai().json()
+    s.send(
+        "ai_accept",
+        resolution(
+            "ai_accept", ai, steps=[{"stepType": "replace"}], chars={"inserted": 1, "deleted": 0}
+        ),
+    )
+    s.send()
+    assert s.submit(doc_of([("고친 글", prov())])).status_code == 200
+    assert (
+        client.post(f"{s.url}/survey/pre", json={"self_pct": 80, "reason": "수정"}).status_code
+        == 200
+    )
+    state = client.get(f"{s.url}/review").json()["adoption"]
+    assert state["selection_policy"] == "accepted-episode-v2"
+    target = state["targets"][0]
+    assert target["end_seq"] == s.last_seq > target["seq"]
+    body = {
+        "seq": target["seq"],
+        "event_id": target["event_id"],
+        "rubric_version": "adoption-v1",
+        "ratings": {k: "2" for k in ["content", "structure", "expression", "word"]},
+        "ownership": 4,
+        "reason": "내가 고쳤다",
+    }
+    for extra in [{}, {"end_seq": target["seq"]}]:
+        assert client.post(f"{s.url}/adoption-review", json={**body, **extra}).status_code == 400
+    body["end_seq"] = target["end_seq"]
+    assert client.post(f"{s.url}/adoption-review", json=body).status_code == 200
+    assert client.get(f"{s.url}/review").json()["adoption"]["responses"] == [body]

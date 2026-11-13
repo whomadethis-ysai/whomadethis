@@ -23,3 +23,11 @@ describe("adoption protocol", () => {
     for(const keywords of [[],["a"," a "],[" "],Array(9).fill("a")]) expect(validKeywordSeed({...seed,keywords})).toBe(false);
   });
 });
+
+it("ends episodes at the next recorded request base, or submission, including deleted proposals", () => {
+  const ev=(seq:number):CowriteEvent => ({seq,event_id:String(seq),session_id:"s",ts:"t",content_sha256:"h",type:"ai_accept",payload:{steps:[{}],chars:{inserted:3}}});
+  const events=[ev(2),{...ev(4),type:"human_input" as const,payload:{steps:[{}],chars:{inserted:0,deleted:3}}},ev(8)];
+  expect(adoptionTargets(events,[{base_seq:0},{base_seq:5},{base_seq:6}],12).map(t=>t.end_seq)).toEqual([5,12]);
+  expect(adoptionTargets(events).every(t=>t.end_seq===undefined)).toBe(true);
+  expect(adoptionTargets(events,[{base_seq:2}],12)[0].end_seq).toBe(2);
+});

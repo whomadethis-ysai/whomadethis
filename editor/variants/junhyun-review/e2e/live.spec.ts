@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage } from "./helpers";
+import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 const API = "http://localhost:8010/api/v1";
 
@@ -16,6 +16,12 @@ test("live: empty draft continuation, seed persistence, blind review gate, expor
   await expect(editor(page)).toHaveAttribute("contenteditable","true");
   await expect(page.getByRole("complementary").getByText(base.seed.intent)).toBeVisible();
   await acceptContinue(page); await write(page); await waitSaved(page);
+  await toEnd(page); await page.keyboard.press("Tab");
+  await expect(candidates(page).getByRole("option")).toHaveCount(5);
+  await page.keyboard.press("Escape");
+  const requests=(await (await page.request.get(`${API}/sessions/${sid}/ai`,{headers})).json()).requests;
+  const boundary=requests.at(-1).base_seq;
+  await write(page," 이후의 별도 생각."); await waitSaved(page);
   expect((await page.request.get(`${API}/sessions/${sid}/review`,{headers})).status()).toBe(409);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
@@ -27,9 +33,14 @@ test("live: empty draft continuation, seed persistence, blind review gate, expor
   await expect(review.getByText("최초 생성 단계 — 직전 본문 없음")).toBeVisible();
   await expect(review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"})).toBeDisabled();
   expect((await page.request.get(`${API}/sessions/${sid}/metrics`,{headers})).status()).toBe(409);
+  await expect(review.getByRole("region",{name:"수정 후"})).toContainText("오늘은 친구와");
+  await expect(review.getByRole("region",{name:"수정 후"})).not.toContainText("이후의 별도 생각");
   await saveStage(page);
   const stored=await (await page.request.get(`${API}/sessions/${sid}/review`,{headers})).json();
   expect(stored.adoption.responses).toHaveLength(1);
+  expect(stored.adoption.selection_policy).toBe("accepted-episode-v2");
+  expect(stored.adoption.targets[0].end_seq).toBe(boundary);
+  expect(stored.adoption.responses[0].end_seq).toBe(boundary);
   expect(stored.adoption.responses[0].ratings).toEqual({content:"3",structure:"3",expression:"3",word:"3"});
   expect(stored.adoption.responses[0].ownership).toBe(3);
   await expect(review.getByRole("columnheader",{name:"AI 평가"})).toHaveCount(0);

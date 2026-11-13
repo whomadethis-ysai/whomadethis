@@ -10,7 +10,7 @@ from app.store import committed_events, query_prefix
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal["keyword-adoption-v1"]
+    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2"]
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
     intent: str = Field(min_length=1, max_length=1000)
@@ -49,6 +49,7 @@ class AdoptionResponse(BaseModel):
     rubric_version: Literal["adoption-v1"]
     ratings: AdoptionRatings
     ownership: int = Field(ge=1, le=5, strict=True)
+    end_seq: int | None = Field(default=None, ge=1, strict=True)
     reason: str = Field(min_length=1, max_length=2000)
 
     @field_validator("reason")
@@ -63,7 +64,9 @@ def seed_of(meta: dict) -> dict | None:
     return json.loads(meta["keyword_seed"]["S"]) if "keyword_seed" in meta else None
 
 
-def select_targets(events: list[dict]) -> list[dict]:
+def select_targets(
+    events: list[dict], requests: list[dict] | None = None, final_seq: int | None = None
+) -> list[dict]:
     """Up to five text-inserting acceptances, evenly spaced, with first and last included."""
     accepted = [
         e
@@ -74,7 +77,7 @@ def select_targets(events: list[dict]) -> list[dict]:
     ]
     if len(accepted) > 5:
         accepted = [accepted[i * (len(accepted) - 1) // 4] for i in range(5)]
-    return [
+    targets = [
         {
             "seq": e["seq"],
             "event_id": e["event_id"],
@@ -83,14 +86,40 @@ def select_targets(events: list[dict]) -> list[dict]:
         for e in accepted
     ]
 
+    if requests is not None:
+        if final_seq is None:
+            raise ValueError("episode selection requires final_seq")
+        for target in targets:
+            boundaries = [r["base_seq"] for r in requests if r["base_seq"] >= target["seq"]]
+            target["end_seq"] = min(boundaries, default=final_seq)
+            if not target["seq"] <= target["end_seq"] <= final_seq:
+                raise ValueError("invalid episode boundary")
+    return targets
+
 
 def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
-    targets = select_targets(committed_events(member_id, sid, 0, int(meta["final_seq"]["N"])))
+    final_seq = int(meta["final_seq"]["N"])
+    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
+    requests = (
+        [
+            {"base_seq": int(i["base_seq"]["N"])}
+            for i in query_prefix(member_id, f"S#{sid}#AI#")
+            if i["SK"]["S"].endswith("#REQ")
+        ]
+        if episode
+        else None
+    )
+    targets = select_targets(committed_events(member_id, sid, 0, final_seq), requests, final_seq)
     responses = [
         json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#ADOPTION#")
     ]
     complete = all(
-        any(r["seq"] == t["seq"] and r["event_id"] == t["event_id"] for r in responses)
+        any(
+            r["seq"] == t["seq"]
+            and r["event_id"] == t["event_id"]
+            and r.get("end_seq") == t.get("end_seq")
+            for r in responses
+        )
         for t in targets
     )
     return {
@@ -99,5 +128,5 @@ def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
         "responses": responses,
         "complete": complete,
         "revealed": meta["status"]["S"] in {"revealed", "post_done"},
-        "selection_policy": "accepted-even-v1",
+        "selection_policy": "accepted-episode-v2" if episode else "accepted-even-v1",
     }

@@ -202,7 +202,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ...(s.seed ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
     case "POST adoption-review": {
       if (!s.seed || st.status !== "pre_done") throw new MockError(409, "conflict");
-      if (!validAdoption(body) || !adoptionTargets(s.events).some((t) => t.seq === body.seq && t.event_id === body.event_id)) throw new MockError(400, "invalid_request");
+      if (!validAdoption(body) || !adoptionState(s).targets.some((t) => t.seq === body.seq && t.event_id === body.event_id && t.end_seq === body.end_seq)) throw new MockError(400, "invalid_request");
       const old = s.adoptionResponses.find((r) => r.seq === body.seq);
       if (old && sha256Json(old) !== sha256Json(body)) throw new MockError(409, "review_conflict");
       if (!old) s.adoptionResponses.push(body);
@@ -426,8 +426,9 @@ export async function mockRequest(method: string, path: string, body: unknown): 
 }
 
 function adoptionState(s: MockSession) {
-  const targets = adoptionTargets(s.events);
-  return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:"accepted-even-v1",
-    complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id)),
+  const episode = s.seed?.protocol === "keyword-adoption-v2";
+  const targets = adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
+  return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:episode ? "accepted-episode-v2" : "accepted-even-v1",
+    complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id && r.end_seq === t.end_seq)),
     revealed:["revealed","post_done"].includes(s.state.status)};
 }
