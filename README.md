@@ -1,6 +1,6 @@
-# exe
-윈도우에서 실행
-powershell -ExecutionPolicy Bypass -File .\editor\variants\junha-question\windows.ps1
+# 실행방법
+윈도우 실행환경  
+start.bat 실행
 
 # whomadethis (CoWrite)
 
