@@ -31,3 +31,9 @@ it("ends episodes at the next recorded request base, or submission, including de
   expect(adoptionTargets(events).every(t=>t.end_seq===undefined)).toBe(true);
   expect(adoptionTargets(events,[{base_seq:2}],12)[0].end_seq).toBe(2);
 });
+
+it("ignores a request past finalSeq instead of throwing (the server flags it)", () => {
+  const ev=(seq:number):CowriteEvent => ({seq,event_id:String(seq),session_id:"s",ts:"t",content_sha256:"h",type:"ai_accept",payload:{steps:[{}],chars:{inserted:3}}});
+  expect(adoptionTargets([ev(2)],[{base_seq:9}],5)[0].end_seq).toBe(5);
+  expect(adoptionTargets([ev(2)],[{base_seq:3},{base_seq:9}],5)[0].end_seq).toBe(3);
+});

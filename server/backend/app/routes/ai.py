@@ -349,6 +349,23 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
                             "ConditionExpression": "attribute_not_exists(SK)",
                         }
                     },
+                    {
+                        # The checks above read META earlier; a submit or lease change in
+                        # between must not let a REQ land on a closed session (it would move
+                        # adoption-review boundaries after the fact).
+                        "ConditionCheck": {
+                            "TableName": table(),
+                            "Key": key(member_id, meta_sk(sid)),
+                            "ConditionExpression": "#st = :w AND lease_client = :c "
+                            "AND lease_until > :now",
+                            "ExpressionAttributeNames": {"#st": "status"},
+                            "ExpressionAttributeValues": {
+                                ":w": s("writing"),
+                                ":c": s(body.client_id),
+                                ":now": s(now_iso()),
+                            },
+                        }
+                    },
                 ]
             )
             break
@@ -359,6 +376,13 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
                 # Same request_id arrived twice at once.
                 return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+            if len(codes) > 2 and codes[2] == "ConditionalCheckFailed":
+                latest = load_session_meta(member_id, sid)
+                require_writing(latest)
+                require_lease(latest, body.client_id, now_iso())
+                if attempt == 2:
+                    raise ApiError(503, "retry_later", "concurrent update, retry") from e
+                continue
             active = get_item(member_id, aiactive_sk(sid))
             if active is None or attempt == 2:
                 if attempt == 2:

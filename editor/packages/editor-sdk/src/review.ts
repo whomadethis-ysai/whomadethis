@@ -55,7 +55,9 @@ export function revisionHistory(baseline: Baseline, events: CowriteEvent[], expe
     if (eventContentHash(ev) !== ev.content_sha256) throw new Error(`수정 기록 ${ev.seq} 해시가 일치하지 않아요.`);
     if (!DOC_CHANGING.has(ev.type)) continue;
     const steps = ev.payload.steps;
-    if (!Array.isArray(steps)) continue;
+    // Same rule as replay/verify-sessions: no steps = nothing to apply; steps that are not a list = corrupt.
+    if (steps === undefined) continue;
+    if (!Array.isArray(steps)) throw new Error(`수정 기록 ${ev.seq}의 형식이 올바르지 않아요.`);
     const before = doc.textBetween(0, doc.content.size, "\n", "\n");
     const result = applySteps(doc, schema, steps);
     if (result.error) throw new Error(`수정 기록 ${ev.seq}: ${result.error}`);

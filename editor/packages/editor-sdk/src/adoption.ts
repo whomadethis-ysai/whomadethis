@@ -40,9 +40,9 @@ export function adoptionTargets(events: CowriteEvent[], requests?: ReadonlyArray
   if (requests !== undefined) {
     if (finalSeq === undefined) throw new Error("episode selection requires finalSeq");
     for (const target of targets) {
-      const boundaries = requests.filter(r => r.base_seq >= target.seq).map(r => r.base_seq);
+      // A request past finalSeq points at events never committed: not a boundary (the server flags the session).
+      const boundaries = requests.filter(r => r.base_seq >= target.seq && r.base_seq <= finalSeq).map(r => r.base_seq);
       target.end_seq = boundaries.length ? Math.min(...boundaries) : finalSeq;
-      if (target.end_seq < target.seq || target.end_seq > finalSeq) throw new Error("invalid episode boundary");
     }
   }
   return targets;

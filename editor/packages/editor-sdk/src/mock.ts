@@ -79,6 +79,8 @@ interface MockSession {
   reviewEnabled: boolean;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
+  /** Frozen once the session left "writing", like the server. */
+  adoptionTargets?: ReturnType<typeof adoptionTargets>;
   baseline: Baseline | null;
   responses: ReviewResponse[];
   state: SessionState;
@@ -427,7 +429,8 @@ export async function mockRequest(method: string, path: string, body: unknown): 
 
 function adoptionState(s: MockSession) {
   const episode = s.seed?.protocol === "keyword-adoption-v2";
-  const targets = adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
+  const targets = s.adoptionTargets ?? adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
+  if (s.state.status !== "writing") s.adoptionTargets = targets;
   return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:episode ? "accepted-episode-v2" : "accepted-even-v1",
     complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id && r.end_seq === t.end_seq)),
     revealed:["revealed","post_done"].includes(s.state.status)};

@@ -26,6 +26,18 @@ describe("post-writing revision reconstruction", () => {
     expect(() => revisionHistory(baseline, [{...event(2), content_sha256: "tampered"}])).toThrow("해시");
     expect(() => revisionHistory(baseline, [], {seq: 2, docSha256: baseline.doc_sha256})).toThrow("최종");
   });
+  it("rejects a document edit whose steps are not a list, even if the final hash matches", () => {
+    const corrupt = (() => {
+      const value = {seq: 2, type: "human_input" as const, event_id: "event-2", session_id: "sid", ts: "now", payload: {steps: "corrupt"}};
+      return {...value, content_sha256: eventContentHash(value)} as CowriteEvent;
+    })();
+    expect(() => revisionHistory(baseline, [corrupt], {seq: 2, docSha256: baseline.doc_sha256})).toThrow("형식");
+    const noSteps = (() => {
+      const value = {seq: 2, type: "human_input" as const, event_id: "event-2", session_id: "sid", ts: "now", payload: {}};
+      return {...value, content_sha256: eventContentHash(value)} as CowriteEvent;
+    })();
+    expect(revisionHistory(baseline, [noSteps], {seq: 2, docSha256: baseline.doc_sha256})).toEqual([]);
+  });
   it("keeps mark-only edits in the reconstruction without calling them text revisions", () => {
     const label = event(2, [{stepType: "addMark", from: 1, to: 3, mark: {type: "influence"}}], "label_mark");
     expect(revisionHistory(baseline, [label, event(3)])).toHaveLength(1);

@@ -5,7 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.store import committed_events, query_prefix
+from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
+
+# Set once, after the session left "writing" (no REQ can be added then; see request_ai).
+FROZEN_TARGETS = "adoption_targets"
+# A REQ whose base_seq is past final_seq points at events that were never committed
+# (e.g. a lost queue). It is not a boundary; the session is flagged instead (2장).
+BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 
 class KeywordSeed(BaseModel):
@@ -90,14 +96,17 @@ def select_targets(
         if final_seq is None:
             raise ValueError("episode selection requires final_seq")
         for target in targets:
-            boundaries = [r["base_seq"] for r in requests if r["base_seq"] >= target["seq"]]
+            boundaries = [
+                r["base_seq"] for r in requests if target["seq"] <= r["base_seq"] <= final_seq
+            ]
             target["end_seq"] = min(boundaries, default=final_seq)
-            if not target["seq"] <= target["end_seq"] <= final_seq:
-                raise ValueError("invalid episode boundary")
     return targets
 
 
-def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
+def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
+    """Targets and boundaries are computed once and never move afterwards."""
+    if FROZEN_TARGETS in meta:
+        return json.loads(meta[FROZEN_TARGETS]["S"])
     final_seq = int(meta["final_seq"]["N"])
     episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
     requests = (
@@ -110,6 +119,33 @@ def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
         else None
     )
     targets = select_targets(committed_events(member_id, sid, 0, final_seq), requests, final_seq)
+    beyond = bool(requests) and any(r["base_seq"] > final_seq for r in requests)
+    client = get_client()
+    try:
+        client.update_item(
+            TableName=table(),
+            Key=key(member_id, meta_sk(sid)),
+            UpdateExpression="SET #t = :t" + (" ADD integrity_flags :f" if beyond else ""),
+            ConditionExpression="attribute_not_exists(#t) AND #st <> :w",
+            ExpressionAttributeNames={"#t": FROZEN_TARGETS, "#st": "status"},
+            ExpressionAttributeValues={
+                ":t": {"S": json.dumps(targets, ensure_ascii=False, sort_keys=True)},
+                ":w": {"S": "writing"},
+                **({":f": {"SS": [BEYOND_FINAL_FLAG]}} if beyond else {}),
+            },
+        )
+    except client.exceptions.ConditionalCheckFailedException:
+        # Another request froze them first: use that copy so every reader agrees.
+        item = get_item(member_id, meta_sk(sid)) or {}  # strongly consistent read
+        if FROZEN_TARGETS in item:
+            return json.loads(item[FROZEN_TARGETS]["S"])
+        raise
+    return targets
+
+
+def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
+    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
+    targets = _frozen_targets(member_id, sid, meta)
     responses = [
         json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#ADOPTION#")
     ]
