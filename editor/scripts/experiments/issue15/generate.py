@@ -68,8 +68,10 @@ def make_story(index, long):
     var = (index // 10) % 3
     sentences = [f'어제 {place}에서 {event}.', f'나는 {belief}.', START[var],
                  f'그런데 {discovery}.', f'그때 {insight}.', END[var]]
+    if not long and index % 3 == 0:
+        sentences.pop(2)  # shorter short-arm stratum without the redundant self-certainty sentence
     if long:
-        sentences += EXTRA[:(5 + var)]
+        sentences += EXTRA[:(2 + index % 6)]
     minimum, maximum = (250, 400) if long else (120, 200)
     while len(' '.join(sentences)) > maximum:
         sentences.pop(-2)
