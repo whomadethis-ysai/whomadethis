@@ -33,12 +33,13 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 }): Promise<{ sessionId: string }> {
   const created = await api.createSession({
     variant: opts.variant,
     topic: opts.topic,
     ...(opts.reviewEnabled ? { review_enabled: true } : {}),
     ...(opts.keywordSeed ? {keyword_seed: opts.keywordSeed} : {}),
+    ...(opts.submitMinChars !== undefined ? { submit_min_chars: opts.submitMinChars } : {}),
     sdk_version: SDK_VERSION,
     sdk_tree_sha256: SDK_TREE_SHA256,
     schema_version: schemaVersion(),
