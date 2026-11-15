@@ -56,8 +56,9 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
 | ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
+| ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
 | ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6) |
-| ├ `outputs.tf` | GitHub Actions 변수로 등록할 값 |
+| ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
 
 값 파일을 커밋하는 이유: 비밀 값이 없고(비밀 헤더는 Terraform이 만들고, 토큰은 SSM에 손으로 넣음), CI의 plan에도 필요하고, 바꿀 때 PR 리뷰와 이력이 남습니다.

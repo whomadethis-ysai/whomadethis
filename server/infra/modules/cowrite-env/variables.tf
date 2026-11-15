@@ -98,6 +98,12 @@ variable "bedrock_model_arns" {
   default     = []
 }
 
+variable "bedrock_model_id" {
+  description = "Model or inference profile ID the server calls (same as the BEDROCK_MODEL_ID Actions variable). Only the dashboard's AI section uses it (Bedrock's ModelId metric dimension). Empty = no AI section."
+  type        = string
+  default     = ""
+}
+
 variable "table_deletion_protection" {
   description = "DynamoDB deletion protection. Keep true; set false in envs/pilot only right before deleting the pilot environment."
   type        = bool
