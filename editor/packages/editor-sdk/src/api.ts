@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.1.0";
+export const CONTRACT_VERSION = "2.5.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -87,10 +87,20 @@ async function request<T>(
 }
 
 export const api = {
+  getBaseline: (sid: string) => request<import("./review").BaselineState>("GET", `/sessions/${sid}/baseline`),
+  freezeBaseline: (sid: string, body: { client_id: string; seq: number; doc: unknown; doc_sha256: string; intent: string }) =>
+    request<import("./review").Baseline>("POST", `/sessions/${sid}/baseline`, body),
+  getReview: (sid: string) => request<import("./review").ReviewState>("GET", `/sessions/${sid}/review`),
+  saveReview: (sid: string, body: import("./review").ReviewResponse) =>
+    request<{ok: boolean; response: import("./review").ReviewResponse}>("POST", `/sessions/${sid}/review`, body),
+  saveAdoption: (sid: string, body: import("./adoption").AdoptionResponse) =>
+    request<{ok: boolean}>("POST", `/sessions/${sid}/adoption-review`, body),
   me: (token?: string) => request<{ member_id: string }>("GET", "/me", undefined, token ?? getToken()),
   createSession: (body: {
     variant: string;
     topic: string;
+    review_enabled?: boolean;
+    keyword_seed?: import("./adoption").KeywordSeed;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;

@@ -10,6 +10,8 @@
 
 1. **준비물 확인.** 터미널에서 이 저장소의 `editor` 폴더로 가서 실행합니다. 빠진 것이 있으면 설치 방법을 알려 줍니다.
 
+   Windows라면 먼저 [`editor/variants/AGENTS.md`](editor/variants/AGENTS.md) 1장 "Windows에서 처음 준비하기"를 AI와 같이 합니다(그 뒤 모든 작업은 Ubuntu 창 안에서 합니다).
+
    ```bash
    cd editor
    node scripts/check-setup.mjs
@@ -27,7 +29,7 @@
 
 **꼭 지킬 것 세 가지** (자동 검사가 막아 줍니다)
 - 글을 쓰는 동안 AI가 쓴 글과 내가 쓴 글은 똑같이 보여야 합니다. 달라 보이면 자기평가 연구가 깨집니다.
-- 내 변형 폴더(`editor/variants/<내 변형>/`) 밖은 고치지 않습니다. 필요한 게 있으면 팀장에게 요청합니다.
+- 내 변형 폴더(`editor/variants/<내 변형>/`) 밖은 고치지 않습니다. 예외: 필요한 기능은 SDK·서버에 더해서 같은 PR로 올릴 수 있고(기존 동작은 그대로, 새 기능은 켜야만 동작하게), 팀장이 리뷰하며 다듬어 합칩니다. 그 밖에 필요한 게 있으면 팀장에게 요청합니다.
 - 새 라이브러리는 팀장 승인 후에만 넣습니다.
 
 자세한 안내: [`editor/variants/AGENTS.md`](editor/variants/AGENTS.md) (사람과 AI가 함께 읽는 팀원용 안내서)
@@ -49,15 +51,16 @@
 
 ```text
 whomadethis/
-├── server/      # 공용 백엔드 (기록 저장, AI 요청, 지표). 팀장만 수정
+├── server/      # 공용 백엔드 (기록 저장, AI 요청, 지표). 팀원도 PR로 더할 수 있음
 └── editor/
-    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·연구 흐름·공통 화면 부품. 팀장만 수정
+    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·연구 흐름·공통 화면 부품. 팀원도 PR로 더할 수 있음
     └── variants/              # 에디터 변형. 팀원은 자기 폴더만 수정
         ├── _template/             # 기본 틀 (새 변형은 이것을 복사)
         ├── seung-wmt/             # 모던 미니멀 화면
         ├── seung-meta-template/   # Astryx 디자인 시스템으로 새로 만든 화면
         ├── seung-coauthor/        # 논문 CoAuthor(CHI 2022): Tab으로 이어쓰기 후보
-        └── seung-hallmark/        # 논문 HaLLMark(CHI 2024): 쓰는 동안 출처 표시 (승인된 예외)
+        ├── seung-hallmark/        # 논문 HaLLMark(CHI 2024): 쓰는 동안 출처 표시 (승인된 예외)
+        └── junhyun-review/        # 키워드로 시작하는 이어쓰기 + AI 채택도 평가 (다른 연구 조건)
 ```
 
-지금은 내 컴퓨터에서 실행하는 로컬 단계입니다. AI는 가짜 답(mock)을 쓰고, 실제 모델 연결과 배포는 다음 단계입니다.
+파일럿 사이트 https://pilot.whomadethis.dev/v/<변형>/ 에서 팀원이 받은 토큰으로 실제 AI(Amazon Nova 2 Lite)와 함께 써 볼 수 있습니다. `main`에 합쳐진 변경은 자동으로 배포됩니다. 내 컴퓨터에서 실행할 때는 AI가 가짜 답(mock)을 씁니다.

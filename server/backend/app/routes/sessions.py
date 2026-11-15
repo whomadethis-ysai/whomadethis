@@ -1,6 +1,8 @@
 """Sessions, lease, document recovery, snapshots and submit (SPEC 5.0, 5.3, 5.4, 5.6, 5.8, 5.10)."""
 
+import json
 import re
+import time
 import uuid
 from typing import Any
 
@@ -8,6 +10,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
+from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
 from app.config import BACKEND_VERSION, CONTRACT_VERSION
 from app.deps import current_member, load_session_meta, require_lease, require_writing
@@ -23,6 +26,7 @@ from app.store import (
     get_client,
     get_item,
     is_cancelled,
+    is_conflict,
     key,
     meta_sk,
     n,
@@ -37,6 +41,8 @@ from app.store import (
 router = APIRouter()
 
 LEASE_SEC = 60
+LEASE_CONFLICT_TRIES = 3
+LEASE_CONFLICT_WAIT_SEC = 0.05
 MAX_FINAL_TEXT = 8 * 1024
 # Submittable length (SPEC 7.1): characters of the document text, spaces included,
 # paragraph breaks not counted. Same count as the SDK's `charCount`.
@@ -54,6 +60,8 @@ def _uuid(v: str) -> str:
 class CreateSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    review_enabled: bool = False
+    keyword_seed: KeywordSeed | None = None
     variant: str
     topic: str = Field(max_length=100)
     sdk_version: str = Field(max_length=100)
@@ -85,6 +93,8 @@ def me(member_id: str = Depends(current_member)):
 
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
+    if body.keyword_seed and not body.review_enabled:
+        raise ApiError(400, "invalid_request", "keyword seed requires review_enabled")
     raw = load_variant_yaml(body.variant)
     parse_buttons(raw)
     sid = str(uuid.uuid4())
@@ -100,6 +110,16 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "TableName": table(),
                     "Item": {
                         **key(member_id, meta_sk(sid)),
+                        **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
+                        **(
+                            {
+                                "keyword_seed": s(
+                                    json.dumps(body.keyword_seed.model_dump(), ensure_ascii=False)
+                                )
+                            }
+                            if body.keyword_seed
+                            else {}
+                        ),
                         "variant": s(body.variant),
                         "topic": s(body.topic),
                         "status": s("writing"),
@@ -211,29 +231,40 @@ class LeaseRequest(BaseModel):
 def take_lease(sid: str, body: LeaseRequest, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     require_writing(meta)
-    now = now_iso()
-    until = now_iso(LEASE_SEC)
-    try:
-        get_client().update_item(
-            TableName=table(),
-            Key=key(member_id, meta_sk(sid)),
-            UpdateExpression="SET lease_client = :c, lease_until = :u",
-            ConditionExpression="#st = :w AND (attribute_not_exists(lease_until) "
-            "OR lease_until <= :now OR lease_client = :c)",
-            ExpressionAttributeNames={"#st": "status"},
-            ExpressionAttributeValues={
-                ":c": s(body.client_id),
-                ":u": s(until),
-                ":now": s(now),
-                ":w": s("writing"),
-            },
-        )
-    except get_client().exceptions.ConditionalCheckFailedException as e:
-        meta = load_session_meta(member_id, sid)
-        require_writing(meta)
-        details = {"lease_until": opt_s(meta, "lease_until")}
-        raise ApiError(409, "lease_held", "another tab holds the lease", details) from e
-    return {"lease_until": until}
+    # The META item is also written by every event batch's transaction. A lease write that
+    # lands during one is rejected (TransactionConflictException) and is tried again shortly:
+    # those transactions take milliseconds, and the SET below is the same on every try.
+    for attempt in range(LEASE_CONFLICT_TRIES):
+        now = now_iso()
+        until = now_iso(LEASE_SEC)
+        try:
+            get_client().update_item(
+                TableName=table(),
+                Key=key(member_id, meta_sk(sid)),
+                UpdateExpression="SET lease_client = :c, lease_until = :u",
+                ConditionExpression="#st = :w AND (attribute_not_exists(lease_until) "
+                "OR lease_until <= :now OR lease_client = :c)",
+                ExpressionAttributeNames={"#st": "status"},
+                ExpressionAttributeValues={
+                    ":c": s(body.client_id),
+                    ":u": s(until),
+                    ":now": s(now),
+                    ":w": s("writing"),
+                },
+            )
+        except get_client().exceptions.ConditionalCheckFailedException as e:
+            meta = load_session_meta(member_id, sid)
+            require_writing(meta)
+            details = {"lease_until": opt_s(meta, "lease_until")}
+            raise ApiError(409, "lease_held", "another tab holds the lease", details) from e
+        except Exception as e:
+            if not is_conflict(e):
+                raise
+            if attempt + 1 < LEASE_CONFLICT_TRIES:
+                time.sleep(LEASE_CONFLICT_WAIT_SEC * (attempt + 1))
+            continue
+        return {"lease_until": until}
+    raise ApiError(503, "retry_later", "concurrent update, retry the same request")
 
 
 class SnapshotRequest(BaseModel):
@@ -342,6 +373,12 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
             if opt_s(meta, "final_doc_sha256") == doc_sha:
                 return {"status": "submitted"}  # retry of the same submit
             raise ApiError(409, "conflict", "session was already submitted")
+        if (
+            meta.get("review_enabled", {}).get("BOOL")
+            and "baseline_seq" not in meta
+            and "keyword_seed" not in meta
+        ):
+            raise ApiError(409, "baseline_required", "freeze the human draft before submitting")
         now = now_iso()
         require_lease(meta, body.client_id, now)
         last = int(meta["last_seq"]["N"])

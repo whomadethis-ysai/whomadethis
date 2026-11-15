@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from app import blobs
-from app.store import canonical_json, get_client, item_json, load_event, table
+from app.store import canonical_json, get_client, item_json, load_ai_item, load_event, table
 
 
 def scan_all() -> list[dict]:
@@ -72,12 +72,26 @@ def export(out: Path) -> dict[str, str]:
             write(f"{base}/snapshots/{int(snap['seq']['N'])}.json", dump(doc) + "\n")
 
         ai_items = sorted(by_kind.get("AI", []), key=lambda i: i["SK"]["S"])
-        write(f"{base}/ai.jsonl", "".join(dump(item_json(i)) + "\n" for i in ai_items))
+        write(f"{base}/ai.jsonl", "".join(dump(load_ai_item(i)) + "\n" for i in ai_items))
 
         surveys = {}
         for item in by_kind.get("SURVEY", []):
             surveys[item["SK"]["S"].split("#")[3].lower()] = json.loads(item["survey"]["S"])
         write(f"{base}/surveys.json", dump(surveys) + "\n")
+
+        if meta.get("review_enabled"):
+            baseline = (
+                blobs.get_json(meta["baseline_doc_key"]) if meta.get("baseline_doc_key") else None
+            )
+            write(f"{base}/baseline.json", dump(baseline) + "\n")
+            reviews = [item_json(i) for i in by_kind.get("REVIEW", [])]
+            write(f"{base}/reviews.json", dump(reviews) + "\n")
+            if meta.get("keyword_seed"):
+                write(f"{base}/seed.json", dump(json.loads(meta["keyword_seed"])) + "\n")
+                write(
+                    f"{base}/adoption_reviews.json",
+                    dump([item_json(i) for i in by_kind.get("ADOPTION", [])]) + "\n",
+                )
 
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None

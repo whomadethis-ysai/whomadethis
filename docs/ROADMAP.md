@@ -2,7 +2,7 @@
 
 큰 흐름만 적습니다. 각 단계의 세부 범위와 확인 방법은 그 단계를 시작할 때 정하고, 정한 내용은 `AGENTS.md` 7장 "정해 둔 것"에 남깁니다.
 
-**지금:** 1단계 완료. 4단계(변형)를 로컬에서 먼저 시작함(기본 틀과 팀장 변형 4개). 2·3단계는 아직.
+**지금:** 1·2단계 완료. 파일럿 사이트 https://pilot.whomadethis.dev 에서 3단계(팀원이 써 보기)를 시작함. 4단계(변형)는 변형 6개(기본 틀, 팀장 4개, 팀원 1개).
 
 ## 1. 로컬에서 핵심 흐름 완성 (완료)
 
@@ -12,7 +12,7 @@ AWS 없이 내 컴퓨터에서 연구 흐름 전체가 돌아가게 합니다. A
 2. 제출 → 자기평가(PRE) → 텍스트 출처 지표 공개 → 재평가(POST)
 3. 새로고침해도 이어 쓰기, 저장된 기록을 재생해 최종 문서가 그대로 재현되는지 확인
 
-## 2. AWS에 올리기
+## 2. AWS에 올리기 (완료, 파일럿 환경)
 
 1. 인프라 구축(Terraform): 파일럿과 본 연구 환경 두 벌(`server/infra/README.md`)
 2. 배포 자동화(GitHub Actions)
@@ -34,7 +34,8 @@ AWS 없이 내 컴퓨터에서 연구 흐름 전체가 돌아가게 합니다. A
 - [ ] 팀원 안내(`editor/variants/AGENTS.md`)에 개인정보 안내 문구를 넣을지 정하기
 - [ ] 계약 규칙 "새 이벤트 종류 추가 = minor 버전"(두 SPEC 7.0)을 이대로 확정할지 정하기
 - [ ] GitHub Actions의 Node 20 지원 종료 경고: `.github/workflows/check.yml`의 액션 버전 올리기
-- [ ] (인프라 apply 뒤) 팀원 토큰 발급 스크립트 `server/backend/scripts/issue_token.py`: 팀장 PC에서 실행, `--env pilot|study`로 환경 선택, 새 토큰은 화면에 한 번만 보여 주고 SSM `/cowrite/<env>/member-tokens`(환경별)에는 해시만 저장, `--revoke`로 없애기, 로컬용으로 `TOKENS_LOCAL_JSON` 값 출력. 관리자 페이지는 만들지 않음(서버에 SSM 쓰기 권한을 주지 않기 위해, 관리자 페이지는 범위 밖)
+- [ ] 파일럿 기록 export → 재현 검증을 배포 환경(S3)에서 한 번 돌려 보고 명령을 `server/AGENTS.md`에 적기
+- [ ] Bedrock 모델을 Claude(Haiku 5.5)로 바꾸기: Anthropic 약관 승인 대기
 
 ## 범위 밖 (정식 연구 단계)
 

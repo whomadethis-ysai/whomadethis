@@ -5,7 +5,7 @@
 
 ## 한 줄 요약
 
-**화면은 마음대로 바꿔도 됩니다. 연구 흐름과 기록은 SDK가 하고, `pnpm check`와 브라우저 테스트가 지켜 줍니다.**
+**화면은 마음대로 바꿔도 됩니다. 연구 흐름과 기록은 SDK가 하고, `pnpm check`와 브라우저 테스트가 지켜 줍니다.** 화면에 필요한 기능이 SDK나 서버에 없으면 직접 더해서 같은 PR로 올릴 수 있습니다(10장).
 
 ## 0. 함께 일하는 AI에게 (먼저 읽기)
 
@@ -17,13 +17,14 @@
 - 끝나면 실제로 돌린 확인 결과(아래 "끝낼 때")를 말합니다. 돌리지 않은 것을 "됐다"고 하지 않습니다.
 
 **작업 범위**
-- 팀원의 변형 폴더(`editor/variants/<변형 이름>/`) 안만 고칩니다. 예외: 새 변형을 만들 때 `editor/pnpm-lock.yaml`이 함께 바뀌는 것.
-- 그 밖의 파일(SDK `packages/`, 서버 `server/`, `scripts/`, 다른 사람 변형, 루트 문서)이 필요해 보이면 **고치지 말고 멈춥니다.** 변형 폴더의 `AGENTS.md` "백엔드 요청"에 무엇이 왜 필요한지 적고, 팀원에게 "팀장에게 요청해야 해요"라고 알립니다.
+- 팀원의 변형 폴더(`editor/variants/<변형 이름>/`) 안을 고칩니다. 예외: 새 변형을 만들 때 `editor/pnpm-lock.yaml`이 함께 바뀌는 것.
+- 필요하면 SDK(`editor/packages/editor-sdk/`)와 서버(`server/backend/`)도 고칠 수 있습니다(10장). 고치기 전에 팀원에게 "공통 부분(SDK·서버)도 고쳐야 해요. 팀장이 리뷰하고 다듬어서 합쳐요"라고 알리고 진행합니다.
+- 그 밖의 파일(`server/infra/`, `.github/`, `editor/scripts/`, SDK 검사 도구 `src/testing.ts`, 다른 사람 변형, 규칙·설계 문서)이 필요해 보이면 **고치지 말고 멈춥니다.** 변형 폴더의 `AGENTS.md` "백엔드 요청"에 무엇이 왜 필요한지 적고, 팀원에게 "팀장에게 요청해야 해요"라고 알립니다.
 
 **우회 금지.** 검사나 테스트를 통과시키려고 아래를 하지 않습니다. 막히면 멈추고 팀원에게 이유를 설명합니다.
 - 쓰는 화면에서 사람 글과 AI 글을 조금이라도 다르게 보이게 하기. 방법을 가리지 않습니다: 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)에 거는 CSS(이스케이프·`:is()` 같은 변형 포함), JS로 클래스·style 붙이기, 투명도·필터·밑줄·커서 모양, AI 글만 감싸기 등.
 - 브라우저 테스트의 `await expectProvenanceHidden(page);` 줄 지우기·건너뛰기, `e2e/labels.ts`의 `FIXED` 값 바꾸기, 테스트를 `skip`·`only`로 빼기.
-- `scripts/check-rules.mjs`(특히 `PROVENANCE_VISIBLE` 목록), SDK, 서버 고치기.
+- `scripts/check-rules.mjs`(특히 `PROVENANCE_VISIBLE` 목록), SDK 검사 도구 `src/testing.ts`, CI 고치기. SDK나 서버를 고쳐서 연구 조건이나 검사를 피해 가는 것도 같은 우회입니다.
 - 승인 없이 패키지 추가하기(6장).
 - 결과 화면의 고정 문구·SDK 컴포넌트를 지우거나 숨기기(`{false && ...}`, `display: none` 포함).
 
@@ -34,8 +35,9 @@
 1. `pnpm check <변형 이름>` → "모두 통과"
 2. `pnpm e2e <변형 이름> --mock` → 모두 passed
 3. 화면을 바꿨으면 `e2e/labels.ts`의 `SCREEN`을 새 문구에 맞추고(5장), 2를 다시 돌림
-4. 변형 폴더의 `AGENTS.md`(아이디어·가설·바꾼 것)에 이번 변경을 한두 줄 적음
-5. git 커밋(9장). push·PR은 팀원에게 먼저 묻고 함
+4. SDK나 서버를 고쳤으면 10장의 확인(`pnpm check` 전체, 서버 테스트 등)도 함
+5. 변형 폴더의 `AGENTS.md`(아이디어·가설·바꾼 것)에 이번 변경을 한두 줄 적음
+6. git 커밋(9장). push·PR은 팀원에게 먼저 묻고 함
 
 ## 1. 준비물 확인
 
@@ -53,6 +55,52 @@ node scripts/check-setup.mjs    # 또는 pnpm check-setup
 | 올리기(PR) | GitHub 계정, GitHub CLI 로그인(`gh auth login`) |
 | 서버까지 켜서 볼 때 | Docker Desktop(실행 중), uv(Python은 uv가 알아서 받음) |
 
+### Windows에서 처음 준비하기 (한 번만)
+
+Windows에서는 그 안에 작은 리눅스 컴퓨터(WSL2의 Ubuntu)를 만들고, **모든 작업을 그 안에서** 합니다. 준비도 AI와 같이 합니다. 아직 Windows PC로 끝까지 따라 해 보지 않은 안내입니다. 막히면 팀장에게 알려 주세요.
+
+**시작하기**
+1. Windows에 AI 도구(Claude Code 또는 Codex)를 설치하고 켭니다(설치 방법은 각 도구의 공식 안내, 확인 필요).
+2. 아래 회색 상자 오른쪽 위의 복사 버튼을 누릅니다.
+3. AI에게 그대로 붙여 넣고 보냅니다. 그다음은 AI가 한 단계씩 안내합니다.
+
+내가 직접 할 일은 관리자 권한 창에서 "예" 누르기, 컴퓨터 다시 시작, Ubuntu 이름·비밀번호 정하기, Docker 설정에서 한 번 켜기, 로그인(AI 도구, GitHub)뿐입니다. **Ubuntu 비밀번호는 꼭 기억해 두고, AI에게는 알려 주지 않습니다.**
+
+```text
+Windows에서 WSL2(Ubuntu)를 준비하려고 해. 아래 순서대로 같이 해 줘.
+나는 개발자가 아니야. 쉬운 한국어로, 한 번에 한 단계씩 진행해 줘.
+명령은 네가 직접 실행하고, [내가 할 일]은 어디서 무엇을 누르는지 알려 준 뒤 내가 끝냈다고 할 때까지 기다려 줘.
+비밀번호는 절대 묻거나 대신 입력하지 마.
+
+1. WSL2 설치: 관리자 권한으로 `wsl --install`을 실행해 줘.
+   [내가 할 일] "이 앱이 디바이스를 변경하도록 허용하시겠어요?" 창에서 "예" 누르기
+   [내가 할 일] 컴퓨터 다시 시작하기
+   재시작하면 이 대화가 끊겨. 재시작 전에 "다시 켜면 AI에게 'WSL 준비 2단계부터 이어서 해 줘'라고 말하세요"라고 알려 주고, 이 글 전체를 다시 붙여 넣으라고 말해 줘.
+
+2. Ubuntu 사용자 만들기: 재시작 후 Ubuntu 창이 열리면 사용자 이름과 비밀번호를 물어봐. 창이 안 열리면 열어 줘.
+   [내가 할 일] 영어 소문자 이름 정하기 (Windows 계정과 상관없음)
+   [내가 할 일] 비밀번호 정하기 (칠 때 화면에 안 보이는 게 정상, 꼭 기억하기)
+
+3. Docker Desktop 설치: `winget install Docker.DockerDesktop`으로 설치해 줘. winget이 없으면 다른 설치 방법을 알려 줘.
+   [내가 할 일] Docker Desktop 앱 켜기
+   [내가 할 일] 설정(Settings) → Resources → WSL integration에서 Ubuntu 켜기
+
+4. Ubuntu 안에 AI 도구 설치: 너와 같은 AI 도구를 Ubuntu 안에 설치해 줘.
+   [내가 할 일] Ubuntu 창에서 AI 도구를 켜고 로그인하기
+
+5. 마지막으로, Ubuntu 창의 AI에게 보낼 말을 알려 줘. 이 문장 그대로:
+   "GitHub CLI(gh)를 설치하고 로그인을 도와줘. 그다음 whomadethis-ysai/whomadethis 저장소를 홈 폴더(~)에 받고, editor/variants/AGENTS.md를 읽고 준비물 확인하고 설치해 줘."
+   이제부터는 Ubuntu 창의 AI와 작업하고, Windows의 AI는 닫아도 된다고 알려 줘.
+```
+
+**Ubuntu 창의 AI가 이어서 할 일** (위 상자의 5번 문장을 받은 AI가 이 문서를 읽고 따릅니다)
+
+- 저장소는 Ubuntu 안(홈 폴더 `~`)에 받습니다. `C:\` 아래(`/mnt/c/...`)에 두면 느리고, 고친 내용이 화면에 바로 반영되지 않을 수 있습니다.
+- 그다음은 Mac과 같습니다. `node scripts/check-setup.mjs`를 돌리고 빠진 것(Node.js, git, uv 등)을 설치합니다. 설치 중 비밀번호(`sudo`)를 물으면 사람이 직접 넣게 안내합니다.
+- 브라우저 테스트용 Chrome은 Ubuntu 안에 따로 설치합니다(Windows의 Chrome과 별개).
+- 개발 서버 주소(`http://localhost:...`)는 Windows의 브라우저에서 그대로 열립니다.
+- GitHub 로그인(`gh auth login`)은 화면에 나온 주소와 코드를 사람이 Windows 브라우저에서 열어 입력합니다.
+
 ## 2. 시작하기
 
 `editor/` 폴더에서 실행합니다.
@@ -60,7 +108,7 @@ node scripts/check-setup.mjs    # 또는 pnpm check-setup
 ```bash
 pnpm new-variant <내 이름>-<아이디어> --branch   # 예: pnpm new-variant jiwoo-question --branch
 pnpm install
-pnpm dev:all <변형 이름> --mock          # 서버 없이 화면만 → http://localhost:3001/v/<변형 이름>/ (아무 토큰)
+pnpm dev:all <변형 이름> --mock          # 서버 없이 화면만 → http://localhost:3001/v/<변형 이름>/ (영문·숫자 아무 토큰)
 pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://localhost:3000/v/<변형 이름>/ (토큰 dev-member1)
 ```
 
@@ -68,7 +116,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 - `--branch`: git 브랜치 `variant/<변형 이름>`을 만들고 그 브랜치로 바꾼 뒤 폴더를 만듭니다(9장).
 - `OWNER` 파일에는 내 GitHub 아이디가 자동으로 들어갑니다(`gh` 로그인 필요). 비어 있으면 경고가 나오니 직접 적거나 `--owner <아이디>`를 씁니다.
 - 새 변형을 만들면 `editor/pnpm-lock.yaml`도 바뀝니다(수십 줄). 정상이니 함께 커밋하세요.
-- 로그인 토큰(로컬): `dev-member1` ~ `dev-member4`, `dev-lead`. mock 모드는 아무 토큰이나 됩니다.
+- 로그인 토큰(로컬): `dev-member1` ~ `dev-member4`, `dev-lead`. mock 모드는 영문·숫자로 된 아무 토큰이나 됩니다(한글·공백이 들어가면 "토큰이 맞지 않아요").
 - 끄기: 그 창에서 Ctrl+C.
 - **눈으로 확인하기:** 위 주소를 열고 토큰을 넣은 뒤, 주제 입력 → 글쓰기(120~200자, AI 버튼은 글을 선택한 뒤) → 제출 → 자기평가 → 결과 → 재평가까지 한 번 끝까지 가 봅니다.
 - 내 변형 폴더 안의 `AGENTS.md`(아이디어·가설·바꾼 것·소감)를 채워 주세요.
@@ -84,7 +132,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 5. **결과 화면 제목과 안내 문구는 그대로**: "텍스트 출처 비율 (임시 지표)", "글자의 출처만 센 값입니다. …", 검증 안내. 결과 화면에는 `<ProvenanceText>`, `<ProvenanceLegend>`, `<VerificationBadge>`가 있어야 합니다.
 6. **저장 상태는 SDK의 `<SyncStatus>`로 보여 줍니다.**
 7. **새 글은 `createSession({ variant: VARIANT, ... })`로**, 결과를 연 시각·재평가를 연 시각은 `markOnce(...)`로 기록합니다(`_template`의 `Results.tsx` 참고).
-8. **SDK(`packages/editor-sdk/`)와 서버(`server/`)는 고치지 않습니다.** 필요하면 내 폴더 `AGENTS.md`의 "백엔드 요청"에 적고 팀장에게 알려 주세요.
+8. **SDK와 서버를 고칠 때도 위 연구 조건과 기존 동작은 그대로 둡니다.** 새 기능은 켜야만 동작하게 더합니다(10장). 연구 조건을 바꾸는 기능(예: 새 화면 순서)은 PR로 제안할 수 있지만, 기본값은 지금 흐름이고 팀장 승인 후에만 합쳐집니다.
 9. 서버에 직접 요청(`fetch`)하지 말고 SDK 함수를 씁니다. 외부 폰트·이미지·스크립트(CDN)는 쓰지 않습니다(npm 패키지나 내 폴더 파일로).
 10. 제출할 수 있는 글 길이는 120~200자입니다(공백 포함). SDK와 서버도 검사합니다.
 
@@ -115,7 +163,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | `prompt` | 필수. `{{selection}}`, `{{topic}}`, `{{document}}`만 쓸 수 있음 |
 
 - 화면 코드의 양: `replace`는 기본 틀 그대로 동작합니다. `panel`은 카드 목록 화면이, `continue`는 후보 목록 화면(약 100줄)이 더 필요합니다. 팀원에게 "어떻게 동작하길 원하는지"를 먼저 물어 고릅니다.
-- **mock 모드의 AI는 프롬프트를 읽지 않습니다.** 단계별로 정해진 가짜 답을 줍니다(다듬기: 첫 단어 앞에 `[수정]`, 문장: 뒤에 `(mock 문장)`, 구성: 문장 순서 뒤집기, 아이디어: `[mock] 개요…`, 이어쓰기: 준비된 문장). 프롬프트가 잘 동작하는지는 실제 모델을 연결한 뒤(배포 단계)에 확인합니다.
+- **mock 모드의 AI는 프롬프트를 읽지 않습니다.** 단계별로 정해진 가짜 답을 줍니다(다듬기: 첫 단어 앞에 `[수정]`, 문장: 뒤에 `(mock 문장)`, 구성: 문장 순서 뒤집기, 아이디어: `[mock] 개요…`, 이어쓰기: 준비된 문장). 프롬프트가 잘 동작하는지는 배포된 파일럿 사이트(9장 "배포")에서 실제 모델로 확인합니다.
 
 **어디에 무엇이 있나** (기본 틀 `_template`에서 복사한 경우)
 
@@ -200,6 +248,7 @@ pnpm --filter <변형 이름> add --save-exact <패키지>@<버전>
 | 메시지·상황 | 해결 |
 |---|---|
 | `command not found: pnpm` 등 | `node scripts/check-setup.mjs`로 빠진 것 확인(1장) |
+| Windows에서 명령이 안 됨, "WSL2 안에서 작업하세요" | Windows용 터미널이 아니라 Ubuntu 창에서 AI 도구를 켜고 작업(1장 "Windows에서 처음 준비하기") |
 | `3000번 포트를 이미 다른 개발 서버가 쓰고 있어요` | 다른 창의 개발 서버를 Ctrl+C로 끄기. 서버까지 켜는 변형은 한 번에 하나씩 |
 | `Docker를 켜지 못했어요` | Docker Desktop 실행 후 다시 |
 | 로그인 화면에서 "서버에 연결하지 못했어요" | API가 꺼져 있음. `pnpm dev:all <변형 이름>`으로 켜기(또는 `--mock`) |
@@ -218,12 +267,56 @@ git switch variant/<변형 이름>          # 내 브랜치인지 확인 (new-va
 pnpm check <변형 이름>                  # 통과해야 올림
 pnpm e2e <변형 이름> --mock
 git add editor/variants/<변형 이름> editor/pnpm-lock.yaml
+git add editor/packages/editor-sdk server/backend   # SDK·서버를 고친 경우만 (10장)
 git commit -m "<변형 이름>: 바꾼 것 한 줄"
 git push -u origin variant/<변형 이름>
 gh pr create --fill                     # PR 만들기 (처음 한 번). 이후에는 push만 하면 PR에 반영
 ```
 
 - `main`에 직접 push하지 않습니다. 내 브랜치만 올립니다.
-- 커밋에는 내 변형 폴더와 `pnpm-lock.yaml`만 들어가야 합니다. `git status`에 다른 파일이 보이면 올리기 전에 멈추고 팀원에게 알립니다.
-- PR을 만들면 GitHub에서 같은 검사(`pnpm check`, 브라우저 mock 테스트)가 자동으로 돌고, 팀장이 리뷰한 뒤 합칩니다. SDK·서버·다른 사람 변형 폴더가 바뀌어 있으면 리뷰에서 되돌립니다.
+- 커밋에는 내 변형 폴더, `pnpm-lock.yaml`, (고쳤다면) SDK와 `server/backend/`만 들어가야 합니다. `git status`에 다른 파일이 보이면 올리기 전에 멈추고 팀원에게 알립니다.
+- SDK나 서버를 고쳤으면 PR 설명에 **"SDK·서버 변경"** 칸을 둡니다(10장).
+- PR을 만들면 GitHub에서 같은 검사(`pnpm check`, 브라우저 mock 테스트)가 자동으로 돌고, 팀장이 리뷰한 뒤 합칩니다. SDK를 고친 PR은 모든 변형을, 서버를 고친 PR은 서버 테스트도 검사합니다. `server/infra/`·`.github/`·`editor/scripts/`·다른 사람 변형 폴더가 바뀌어 있으면 리뷰에서 되돌립니다.
+- **배포:** 팀장이 PR을 합치면 내 변형이 자동으로 파일럿 사이트 `https://<사이트 주소>/v/<변형 이름>/`에 올라갑니다(몇 분). 주소와 결과는 GitHub Actions의 `deploy-variants` 실행 요약에 나옵니다. 거기서는 팀장에게 받은 내 토큰으로 들어가고, AI 버튼은 실제 모델이 답합니다. 합치기 전에는 지금처럼 내 컴퓨터에서 `pnpm dev:all <변형 이름>`으로 봅니다. 내 브랜치에 push하는 것만으로는 배포되지 않습니다.
 - 다른 사람이 `main`을 바꾼 뒤 내 PR에 충돌이 나면: AI에게 "main을 내 브랜치에 합쳐 줘"라고 요청합니다(`git pull origin main`). 내 폴더 밖의 충돌은 팀장에게 묻습니다.
+
+## 10. SDK·서버를 고칠 때
+
+내 변형에 필요한 기능이 SDK(`editor/packages/editor-sdk/`)나 서버(`server/backend/`)에 없으면, 직접 더해서 내 변형 PR에 함께 올릴 수 있습니다. 새 화면 부품, `useCowriteEditor()` 옵션, 새 API, 새 설문 항목, 새 기록 종류 등이 해당됩니다. 팀장이 리뷰하면서 **기존 코드도 그대로 쓰고 새 코드도 쓸 수 있게** 다듬어(일반화) 합칩니다. 다듬는 커밋이 내 브랜치에 올라올 수 있으니, 이어서 작업하기 전에 `git pull`합니다.
+
+**고치지 않는 곳** (필요하면 "백엔드 요청"에 적고 팀장에게): `server/infra/`(AWS), `.github/`(CI), `editor/scripts/`(검사 도구), SDK `src/testing.ts`(연구 조건 검사), 다른 사람 변형, 규칙·설계 문서(`AGENTS.md`, `README.md`, SPEC, ROADMAP. 내 변형 폴더의 `AGENTS.md`는 제외).
+
+**지킬 것**
+- **기존 동작은 그대로, 새 동작은 켜야만.** 다른 변형과 지금 흐름이 똑같이 동작해야 합니다. 새 옵션·설정은 주지 않으면 예전과 같게(기본값 유지), 기존 부품·API·응답 필드의 이름과 뜻을 바꾸거나 지우지 않습니다.
+- **연구 기록 원칙**(루트 `AGENTS.md` 2장)은 SDK·서버 안에서도 같습니다. 이벤트 `seq`는 빈틈없이, 저장된 기록을 재생하면 최종 문서가 재현되어야 하고, 글자마다 `prov` 출처가 붙고, 이상한 기록을 조용히 정상 처리하지 않습니다. 새 종류의 기록을 더할 때도 이 원칙을 지킵니다.
+- 3장 연구 조건(쓰는 동안 출처 숨김, 화면 순서, `PercentField`)을 바꾸는 기능은 PR로 **제안**할 수 있습니다. 기본값은 지금 동작으로 두고, PR 설명에 "연구 조건 변경"이라고 적습니다. 팀장 승인 후에만 합쳐집니다.
+- 서버 API를 바꾸면 그 API를 쓰는 SDK 코드도 같은 PR에서 고칩니다. 추가만 했으면 `CONTRACT_VERSION`(SDK `src/api.ts`와 서버 `app/config.py`, 두 곳 같은 값)의 가운데 숫자(minor)를 올립니다. 호환이 깨지는 변경은 하지 않습니다.
+- 서버 로그에 토큰이나 글 내용을 남기지 않습니다. 비밀 값은 저장소에 넣지 않습니다.
+- 새 패키지 추가는 SDK·서버에서도 팀장 승인 후(6장).
+- 변형에서는 `@whomade/editor-sdk`(새 것은 `src/index.ts`에서 내보내기)로 가져다 씁니다. `packages/` 상대 경로는 `pnpm check`가 막습니다.
+- 큰 기능(여러 화면·API에 걸친 것)은 PR 전에 GitHub 이슈로 설계를 공유하면 리뷰가 빨라집니다(예: #10).
+
+**확인 (끝낼 때 0장의 확인에 더해)**
+```bash
+pnpm check                      # 모든 변형 + SDK 테스트 (내 변형만이 아니라 전체)
+pnpm e2e <변형 이름> --mock     # 내 변형
+pnpm e2e _template --mock       # 기본 틀이 그대로 동작하는지
+# 서버를 고쳤으면 (server/backend에서, Docker 켜고 server에서 docker compose up -d)
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+# SDK나 서버를 고쳤으면 live 테스트까지 (editor에서): 먼저 켜 둔 API를 끄고 새 코드로 다시 켭니다(아래)
+pnpm dev:all <변형 이름>        # 다른 창. "API(:8010)를 켜는 중이에요"가 나와야 새 코드
+pnpm e2e <변형 이름>            # mock 4개 + live 6개
+```
+- **live 테스트가 필요한 이유:** mock 모드(`src/mock.ts`)는 서버의 기록 검사(이벤트 형식·해시·seq)를 하지 않고, GitHub의 자동 검사도 mock만 돌립니다. 그래서 SDK만 고쳤어도 실제 서버와 주고받는 것은 live로만 확인됩니다.
+- **새 기능을 켠 테스트:** 새 기능은 기본값에서 꺼져 있으므로, 기존 테스트는 새 코드를 지나가지 않습니다. 내 변형이 그 기능을 켜 두고, `e2e/`에 새 기능을 실제로 쓰는 테스트를 넣습니다. 서버와 주고받는 기능(새 API, 새 기록·설문 저장, 요청 필드 변경)은 **live 테스트(`e2e/live.spec.ts`)에서 그 기능을 실제로 실행하고, 서버가 받아 저장했는지(다시 불러왔을 때 보이는지, 응답 값)까지 확인**해야 합니다. mock 테스트만으로는 부족합니다.
+- **글(문서)을 바꾸는 기능이면** 기록이 재현되는지도 확인합니다. live 테스트로 새 기능을 쓴 세션을 만든 뒤 `editor/AGENTS.md`의 "기록 재현 검증 전체 순서"(export → `pnpm verify-sessions`)를 돌려 `verified`가 나와야 합니다. 결과를 서버에 기록하는 마지막 단계(`reconcile --apply-verification`)는 하지 않습니다.
+- **API는 고친 뒤 자동으로 바뀌지 않습니다.** 켜 둔 `pnpm dev:all` 창은 Ctrl+C로 끕니다. 그래도 `dev:all`이 "API(:8010)가 이미 켜져 있어서 그대로 써요"라고 하면 다른 곳에 예전 API가 떠 있는 것입니다. `lsof -nP -iTCP:8010 -sTCP:LISTEN`으로 찾아서 그 프로그램을 끈 뒤 다시 켭니다(무엇인지 팀원에게 먼저 알림). 이렇게 하지 않으면 live 테스트가 고치기 전 서버를 검사합니다.
+새로 더한 기능에는 테스트를 하나 이상 넣습니다(SDK는 `test/`, 서버는 `server/backend/tests/`). mock 모드에서도 보이게 하려면 SDK `src/mock.ts`에 가짜 응답을 더합니다.
+
+**PR 설명의 "SDK·서버 변경" 칸** (AI가 채움)
+- 무엇을 더했나(파일, 부품·옵션·API 이름)
+- 왜 필요한가(내 화면에서 어떻게 쓰나)
+- 기존 동작이 그대로인 이유(기본값, 바꾸거나 지운 것 없음)
+- 연구 기록 원칙(루트 2장)과 연구 조건(3장)에 영향이 없는 이유. 영향이 있으면 "연구 조건 변경"으로 표시하고 무엇이 바뀌는지
+- 돌린 확인과 결과

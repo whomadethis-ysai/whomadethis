@@ -8,7 +8,7 @@
 함께 일하는 사람이 팀장이 아니고 에디터 변형을 만들거나 고치려는 경우(예: "내 변형 만들어 줘", "버튼 바꿔 줘", "올려 줘"):
 
 - **지금 바로 `editor/variants/AGENTS.md`를 읽고 그 문서를 따릅니다.** Codex처럼 작업 폴더까지의 AGENTS.md만 자동으로 읽는 도구도 이 파일은 직접 열어서 읽습니다.
-- 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)뿐입니다.
+- 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)와, 필요할 때 SDK·서버(`editor/variants/AGENTS.md` 10장)입니다.
 - 이 문서의 1장(계획 승인 방식), 3장 중 SPEC·로드맵 변경, 7장(정해 둔 것)은 팀장 작업용입니다. 팀원 작업에서는 읽기만 하고 고치지 않습니다. 2장(연구 데이터 원칙)과 5장은 똑같이 지킵니다.
 - SPEC(`server/docs/SPEC.md`, `editor/docs/SPEC.md`)은 설계 참고 자료입니다. 팀원 작업에는 필요할 때만 찾아봅니다.
 
@@ -58,6 +58,17 @@
 - 커밋은 사람이 요청할 때만 합니다. push와 PR 만들기는 무엇을 올리는지 보여 주고 확인을 받은 뒤 합니다.
 - 조직이 GitHub 무료 플랜이라 비공개 저장소의 브랜치 보호가 강제되지 않습니다. 쓰기 권한이 있으면 `main`에 직접 push가 **가능하므로**, 이 규칙이 실제 방어입니다.
 
+### 팀원의 SDK·서버 변경 PR (리뷰·일반화)
+
+팀원은 변형 PR에서 SDK(`editor/packages/editor-sdk/`)와 서버(`server/backend/`)를 고칠 수 있습니다(팀원 쪽 규칙: `editor/variants/AGENTS.md` 10장). 팀장이 에이전트와 함께 리뷰하고, 기존 코드도 신규 코드도 쓸 수 있게 일반화한 뒤 합칩니다.
+
+1. **범위:** `server/infra/`, `.github/`, `editor/scripts/`, SDK `src/testing.ts`, 다른 사람 변형, 규칙·설계 문서가 바뀌었으면 되돌리거나 팀장 작업으로 따로 만듭니다.
+2. **기존 동작:** 기본값으로 다른 변형·지금 흐름·기존 API 응답·기록이 그대로인지 봅니다. 이름·뜻이 바뀐 필드나 지워진 것이 있으면 되살리고 새 것을 옆에 둡니다.
+3. **2장·연구 조건:** `seq`·재현·`prov`·"조용히 정상 처리하지 않음"이 지켜지는지, 쓰는 동안 출처가 보일 길, 화면 순서·`PercentField`에 영향이 없는지 코드로 봅니다. 바꾸는 제안이면 2장 변경 승인으로 다루고, 정한 것은 7장에 남깁니다.
+4. **일반화:** 한 변형에만 맞춘 이름·문구·값을 옵션·설정·`buttons.yaml` 항목으로 바꾸고, 새 기능은 켜야만 동작하게 합니다. API는 추가만(`CONTRACT_VERSION` minor), SDK·서버 테스트를 더하고, 공통 UI면 `editor/docs/UX-PROPOSAL.md`, 서버 명령이면 `server/AGENTS.md`, 결정이면 7장에 남깁니다. SDK가 바뀌면 변형의 `build` 스크립트(editor에서 `pnpm --filter ./variants/<변형> --fail-if-no-match build`. `NEXT_PUBLIC_SDK_TREE_SHA256`을 넣음. 배포 빌드도 이 스크립트로)로 빌드한 사이트의 `sdk_tree_sha256`이 바뀌어 이후 세션이 새 SDK로 구분됩니다. `next build`를 직접 돌리거나 개발 서버(`pnpm dev`·`dev:all`)로 만든 세션은 `"dev"`로 저장돼 SDK 버전을 구분하지 못하므로, SDK 전후 비교에 쓰지 않습니다.
+5. **올리는 곳:** 일반화 커밋은 팀원에게 알리고 그 PR 브랜치(`variant/<변형>`)에 바로 올립니다. 크면 SDK·서버 부분만 `feat/<설명>` 브랜치로 떼어 먼저 합치고, 팀원 PR은 `main`을 받아 이어 갑니다.
+6. **확인과 합치기:** `pnpm check`(전체), 바뀐 것을 쓰는 변형과 `_template`의 `pnpm e2e --mock`, 서버를 고쳤으면 `uv run pytest`. SDK나 서버를 고쳤으면 8010번의 API를 끄고 PR 코드로 다시 켠 뒤(`dev:all`은 켜져 있는 API를 그대로 씀) 새 기능을 켠 변형의 live E2E. 서버와 주고받는 새 기능은 live 테스트가 그 기능을 실제로 실행하고 서버 저장까지 확인해야 합니다(CI와 mock은 서버 검사를 하지 않음. 없으면 리뷰에서 더함). 기록·문서에 닿으면 `E2E_SLOW=1 pnpm e2e _template`와, 새 기능을 쓴 세션의 export → `pnpm verify-sessions`. CI 통과 후 팀장이 합칩니다(에이전트는 합치지 않음).
+
 ## 4. 저장소 구조
 
 ```text
@@ -67,19 +78,19 @@ whomadethis/
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR은 바뀐 곳만, main은 전체. scripts/ci-scope.sh가 범위를 정함), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
-├── server/                # 백엔드 (Python, FastAPI, 팀장만 수정)
+├── server/                # 백엔드 (Python, FastAPI. 팀원 PR 가능, infra/는 팀장만)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
 │   ├── docker-compose.yml # DynamoDB Local :8001
 │   └── backend/
 │       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, routes/(sessions·events·ai·surveys)
-│       ├── scripts/       # create_table, show_session, export, reconcile
+│       ├── scripts/       # create_table, show_session, export, reconcile, usage_report
 │       └── tests/         # pytest
 └── editor/                # 에디터 (Next.js, TipTap, pnpm 워크스페이스)
     ├── AGENTS.md          # editor 규칙 (CLAUDE.md는 @AGENTS.md)
     ├── docs/              # SPEC.md(참고: 에디터 설계), UX-PROPOSAL.md(화면 원칙)
     ├── scripts/           # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions
-    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·서버 통신·연구 흐름·공통 UI (팀장만 수정)
+    ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·서버 통신·연구 흐름·공통 UI (팀원 PR 가능)
     └── variants/          # 팀원별 에디터 변형
         ├── AGENTS.md      # 팀원용 안내
         ├── _template/     # 기본 틀 (Astryx). pnpm new-variant가 복사
@@ -155,13 +166,15 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | AI 수락은 바뀐 글자만 `ai`(앞뒤 공통 부분 유지). 수락·답 넣기는 각각 되돌리기 한 번에 취소 | SPEC 7.5 사례 2·7 |
 | 기록은 lease를 가진 탭 하나만 함. 편집·AI 요청·수락·제출은 기록 중일 때만 허용. 첫 lease 뒤와 lease 공백(65초 초과) 뒤에는 서버 `last_seq`를 확인하고 다르면 서버 문서로 다시 시작. 요청 시간 제한 10초 | 두 탭·두 기기의 seq가 겹치거나, 오래된 문서 위에 기록이 이어 붙지 않게. 세부는 editor SPEC 5.5 |
 | 서버는 이벤트 배치에서 lease를 먼저 확인(lease 없는 탭은 `lease_held`). 이미 저장된 배치의 재전송도 lease를 연장 | 오래된 탭의 이벤트가 `seq_conflict`를 남기지 않게. SDK가 저장 성공을 lease 연장으로 셈 |
+| 한 항목 쓰기가 같은 항목을 쓰는 트랜잭션(이벤트 배치 등)과 겹쳐 `TransactionConflictException`이 나면, lease는 서버가 짧게 기다렸다 2번 더 시도하고(그래도 겹치면 `503 retry_later`), 다른 경로는 모두 `503 retry_later` | 쓰기 전체가 거절된 것이라 다시 보내도 안전함. 처리하지 않으면 500으로 보여 장애와 구분되지 않음(파일럿에서 lease 500 1건) |
 | 새로고침 때 저장된 미전송 큐가 서버의 같은 seq와 해시가 다르면 큐를 버리고 `client_recovery(queue_lost)`를 남김. 복구 사유는 브라우저 저장소에 먼저 적고 서버가 저장한 것을 확인한 뒤 지움. 사유를 어디에도 적지 못하면 자동 새로고침하지 않고 편집을 멈춤 | 기록 유실이 표시 없이 숨겨지지 않게(2장 "조용히 정상 처리하지 않음") |
 | 브라우저 저장 공간이 차면 한 번 기록하고 편집을 멈추되, 메모리에 있는 기록은 서버로 보냄 | 기록을 잃지 않으면서 무한 재시도를 막음 |
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.1.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.5.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
+| export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
 ### 7.4 AI 버튼
 
@@ -187,6 +200,8 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 지표 `self_label.ai_influenced_chars`(내 글 중 AI 영향으로 표시한 글자) 추가. 텍스트 출처 비율 계산은 그대로 | 자기 보고는 공식 비율에 섞지 않음 |
 | 기여도 슬라이더는 값 없이 시작(손잡이·채움 없음), 첫 방향키는 값을 정하지 않고 안내. POST에서 PRE 값을 보여 주지 않음 | 기준점 효과 방지(SPEC 6) |
 | SDK `computeMetrics`는 서버 `metrics.py`와 같은 규칙, 서버가 만든 기대값으로 테스트. 공식 값은 서버 | 화면 비교·mock 모드용 |
+| 키워드 시작·채택도 평가(이슈 #10, PR #13)는 세션을 만들 때 `review_enabled`(+ 선택 `keyword_seed`)를 켠 경우에만 동작. API `GET·POST /sessions/{sid}/baseline`, `GET·POST /sessions/{sid}/review`, `POST /sessions/{sid}/adoption-review`. 평가 대상(AI 수락 사건 최대 5개)과 구간은 작성이 끝난 뒤 처음 계산할 때 META(`adoption_targets`)에 한 번만 저장. `final_seq`를 넘는 AI 요청은 경계로 쓰지 않고 `adoption_request_beyond_final_seq` 표시 | 다른 변형은 그대로. 평가 저장 뒤 구간이 바뀌어 결과 공개가 막히지 않게(2장 "조용히 정상 처리하지 않음") |
+| `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
 
 ### 7.6 변형과 팀원
 
@@ -202,14 +217,33 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 공통 UI(저장 상태, 제안 검토, 출처 표시·범례·검증 배지, 기여도 입력)와 `--cw-*` 토큰은 SDK가 제공(`@whomade/editor-sdk/ui.css`) | 변형마다 모양·동작이 같게 |
 | 디자인 기준은 Astryx 0.7.10(neutral) 하나. 기본 틀 `_template`은 Astryx 화면(`seung-meta-template`과 같은 코드), SDK 토큰 기본값도 Astryx neutral | 컴포넌트의 모양과 접근성은 Astryx가 맡음. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | 역할색은 "역할과 구분"만 지키고 값은 변형이 정함. `seung-wmt`는 Astryx를 쓰지 않는 자기 색 값을 `globals.css`에 고정 | 디자인 시스템마다 기본 색이 다름 |
+| 팀원은 변형 PR에서 SDK·서버(`server/backend/`)도 고칠 수 있음. 기존 동작은 그대로, 새 동작은 켜야만(기본값 유지, API는 추가만). `server/infra/`·CI·검사 도구·규칙 문서는 팀장만. 팀장이 (에이전트와) 리뷰하며 기존·신규 코드가 함께 동작하게 일반화한 뒤 합침(3장 "팀원의 SDK·서버 변경 PR", `editor/variants/AGENTS.md` 10장) | 기능이 필요할 때마다 팀장 요청을 기다리지 않게(예: 이슈 #10). 2장 원칙과 연구 조건은 CI와 팀장 리뷰·승인으로 지킴 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
+| SDK `login()`은 토큰 앞뒤 공백을 지우고, 출력 가능한 ASCII가 아니면(한글·중간 공백·빈 값) 요청 없이 `ApiError(401)` → 모든 변형이 "토큰이 맞지 않아요". mock 모드도 같음 | 브라우저가 ASCII 아닌 헤더에서 예외를 내 "서버에 연결하지 못했어요"로 잘못 보였음 |
 | `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
+
+### 7.7 배포 환경 (서버)
+
+| 결정 | 이유 |
+|---|---|
+| 서버는 `APP_ENV`가 `local`이 아니면 배포 환경으로 동작: 토큰은 SSM(5분 캐시, 못 읽으면 `503`), 비밀 헤더 검사(health 제외, 값이 없으면 모두 거절), `DATA_BUCKET`·`CONFIG_BUCKET`이 있으면 S3 | 인프라가 `pilot`·`study`를 넘김. 설정이 빠졌을 때 조용히 열리거나 모두 401이 되지 않게 |
+| 큰 이벤트 payload도 `blobs/events/...`(다른 blob과 같은 `blobs/` 아래) | 태스크 역할의 `blobs/*` 권한 하나로 씀. 인프라 변경 없음 |
+| Bedrock은 `BEDROCK_MODEL_ID`가 있을 때만(비면 mock). 서버는 재시도하지 않고, 실패는 REQ `failed` + `error_code`(`timeout`·`throttled`·`model_error`)와 RES로 기록 후 `502 llm_error`. continue 후보는 후보마다 한 번씩 동시에 부르고 하나라도 실패하면 요청 전체 실패 | SPEC 5.7 10단계. 일부 후보만 보여 주면 기록과 화면이 어긋남 |
+| 배포 태스크 정의는 `server/backend/taskdef.template.json` + `scripts/render_taskdef.py`(값은 `terraform output -json env`) | 계정 ID·버킷 이름을 저장소에 넣지 않음 |
+| 팀원 토큰은 팀장이 `scripts/issue_tokens.py`로 발급하고 SSM에 해시만 넣음. 원문은 각자에게 따로 전달, 에이전트 대화·저장소에 남기지 않음 | 2장 보안 |
+| 토큰 맵은 SSM Parameter Store SecureString(`/cowrite/<env>/member-tokens`), CloudFront 비밀 헤더는 Secrets Manager(Terraform이 만들고 ECS `secrets`로 주입) | 토큰 맵은 해시라 원문 비밀이 아니고, 교체 주기가 없고, 표준 파라미터는 무료이며, 손으로 바꾸면 재배포 없이 5분 안에 다시 읽힘. 비밀 헤더는 진짜 비밀 값이라 Secrets Manager |
+| 보안·비용(인프라, `server/infra`): 응답 헤더 HSTS(1년, preload 없음), `/api/*`는 `nosniff` + `Cache-Control: no-store`(앱 값 덮어씀). AWS WAF(IP별 `/api` 요청 한도, IP 평판, Core 규칙, 처음엔 count 모드, `SizeRestrictions_BODY`는 항상 count) + 경보 3개 → SNS 메일. IAM Access Analyzer(외부 액세스). 예산에 예측 100% 알림, 비용 이상 감지 구독(5달러 이상, 매일). 알림 받을 이메일은 git 제외 `account/terraform.tfvars` | 스캔·폭주·예상 밖 비용을 빨리 알기 위함. 이벤트 배치가 8 KB를 자주 넘어 본문 크기 규칙은 막지 않음. 세부는 `server/infra/README.md` |
+| `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
+| 사용량은 CloudWatch가 아니라 DynamoDB를 읽기만 해서 로컬 명령으로 집계(`scripts.usage_report`: 팀원별·변형별·날짜별, `[smoke]` 세션 제외. 글 내용·프롬프트·AI 응답은 읽지 않고, 주제는 smoke 판정에만 읽고 보여 주지 않음). 실행 전 DescribeTable로 예상 스캔 비용을 보여 주고 기준(기본 0.05달러, `--max-cost`)을 넘거나 프로비저닝 모드 테이블이면 `--yes` 없이는 멈춤 | 대시보드·경보 없이 팀원 사용을 바로 확인. 스캔은 테이블 전체를 읽어 크기에 비례해 비용이 들고(0.5 RRU/4 KB, 서울 온디맨드 백만 RRU당 0.1355달러), 프로비저닝 모드에서는 실제 API의 읽기 용량을 씀. 테이블 크기 값은 약 6시간마다 갱신되어 추정이 늦을 수 있음 |
+| 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시, 롤백은 수동 실행), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
+| 배포 빌드의 API 주소는 같은 사이트의 `/api/v1`(`NEXT_PUBLIC_API_BASE`) | CSP `connect-src 'self'`. 로컬 개발은 그대로 `localhost:8010` |
+| 배포 값은 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(`terraform output -json env`)와 `PILOT_BEDROCK_MODEL_ID`. CI smoke는 토큰 없이(health `git_sha`, 경로) | 계정 ID·토큰을 저장소와 GitHub 비밀 값에 두지 않음 |
 
 ## 8. 현재 상태
 
-- 단계: 로컬 단계(로드맵 1단계 완료, 4단계를 로컬에서 시작). AWS·배포(S3·SSM·Bedrock·CloudFront, GitHub Actions 배포, 비밀 헤더)는 아직 없음
-- 로컬에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
+- 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 `server/infra`(Terraform. plan·apply는 팀장 PC, 운영 대시보드 CloudWatch `cowrite-pilot`). 본 연구 환경 `study`는 아직 없음
+- 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
-- 변형 5개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외)
-- 자동 테스트: 서버 pytest 82개, SDK Vitest 45개, 브라우저 E2E 변형마다 10개(mock 4 + live 6), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
+- 자동 테스트: 서버 pytest 149개, SDK Vitest 63개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

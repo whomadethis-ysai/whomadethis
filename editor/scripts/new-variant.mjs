@@ -94,7 +94,7 @@ console.log(`variants/${name}을(를) 만들었어요.
 
 다음 순서:
   pnpm install
-  pnpm dev:all ${name} --mock    # 서버 없이 화면만 → http://localhost:3001/v/${name}/ (아무 토큰)
+  pnpm dev:all ${name} --mock    # 서버 없이 화면만 → http://localhost:3001/v/${name}/ (영문·숫자 아무 토큰)
   pnpm dev:all ${name}           # DB + API + 이 변형 → http://localhost:3000/v/${name}/ (토큰 dev-member1)
   pnpm check ${name}             # 올리기 전 검사
   pnpm e2e ${name} --mock        # 브라우저 테스트 (서버 없이)
