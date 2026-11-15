@@ -183,11 +183,6 @@ body {
   color: inherit;
 }
 
-/* Over-limit presentation only: text origin is deliberately ignored. */
-.mt-editor .tiptap .cw-overflow-text {
-  color: #bd3e18 !important; /* scarlet, 5.43:1 contrast on white */
-}
-
 .mt-editor[data-state="waiting"] .tiptap {
   color: var(--color-text-secondary, #474747);
 }
