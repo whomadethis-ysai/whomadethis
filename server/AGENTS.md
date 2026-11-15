@@ -29,6 +29,7 @@ uv run pytest                                   # DynamoDB Local이 켜져 있�
 uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json
+uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke]   # 사용량 표(팀원별·변형별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
 uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
@@ -48,6 +49,7 @@ export AWS_REGION=ap-northeast-2
 eval "$(aws configure export-credentials --format env)"   # aws login 자격 증명을 이 셸에만 넣음 (boto3는 login 방식을 직접 못 읽음)
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<terraform output env의 task_settings.data_bucket> \
   uv run python -m scripts.export --out <폴더>
+DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report [--days 7] [--by day] [--json]   # 사용량 표 (읽기만, 글 내용은 읽지 않음)
 # 이어서 editor/에서 pnpm verify-sessions --input <폴더> --output <결과 폴더> (제출된 세션만 검증)
 ```
 
