@@ -79,6 +79,12 @@ This is **rule sensitivity, not LLM/human inter-rater reliability**; the packet 
 
 No convincing C improvement in this tiny qualitative read. A/B packets from the same traces are related and sometimes recognizably similar, so blind independence is not guaranteed.
 
+## Interpretation against CoAuthor (Lee et al. 2022)
+
+See [COAUTHOR_COMPARISON.md](COAUTHOR_COMPARISON.md) for source-linked methodological analysis. CoAuthor's **418 English words** and **11.8 GPT-3 queries/session** are observational means from **63 real people and 1,445 sessions**, with writers asked to spend **at least 10 minutes** in an open-ended creative or argumentative task. The 418 English words were **not** an experimental length threshold. The current study's **120-200** and **250-400** limits count **Korean characters**, not English words, and use **3-4** versus **4-7** algorithmically assigned requests. Comparing absolute word/character counts or inferring that 800-1500 Korean characters are necessary is unsupported. Likewise, CoAuthor's 72.6% human-written text is not psychological ownership or our four ordinal adoption ratings.
+
+The apparent C advantage in the permissive accepted-candidate rule detector (**27/30** sessions vs **14/30** A/B) is confounded by **additional candidate exposure** (169 rather than 103 requests), task length and the synthetic sentence bank. The method cannot isolate a length effect. In addition, the current A arm has at most four calls per short session, so its 5-acceptance selection limit never binds. B cannot create new accepted-candidate categories but retains rejected candidates and human edits, which may still matter for real human inference. No preregistered margin or independent evaluation establishes a reason to expand length.
+
 ## Decision and limitations
 
 **Do not change the production 120-200-character limit based on this simulation.** B may improve review evidence transparency (rejections and edits are no longer outside the review blocks), but that is not verified improvement in ordinal adoption-rating stability. C appears better to the permissive rule detector for selected-proposal coverage, whereas the GPT-6 15-packet qualitative sample shows no corresponding advantage. The structural/expressive rubrics require validation and clearer handling of rejected-but-influential proposals.
