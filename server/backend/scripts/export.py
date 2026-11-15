@@ -79,6 +79,20 @@ def export(out: Path) -> dict[str, str]:
             surveys[item["SK"]["S"].split("#")[3].lower()] = json.loads(item["survey"]["S"])
         write(f"{base}/surveys.json", dump(surveys) + "\n")
 
+        if meta.get("review_enabled"):
+            baseline = (
+                blobs.get_json(meta["baseline_doc_key"]) if meta.get("baseline_doc_key") else None
+            )
+            write(f"{base}/baseline.json", dump(baseline) + "\n")
+            reviews = [item_json(i) for i in by_kind.get("REVIEW", [])]
+            write(f"{base}/reviews.json", dump(reviews) + "\n")
+            if meta.get("keyword_seed"):
+                write(f"{base}/seed.json", dump(json.loads(meta["keyword_seed"])) + "\n")
+                write(
+                    f"{base}/adoption_reviews.json",
+                    dump([item_json(i) for i in by_kind.get("ADOPTION", [])]) + "\n",
+                )
+
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")

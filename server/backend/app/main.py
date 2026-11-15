@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import CONTRACT_VERSION, get_settings
 from app.errors import ApiError, api_error_handler, error_body, validation_error_handler
-from app.routes import ai, events, sessions, surveys
+from app.routes import ai, events, review, sessions, surveys
 
 MAX_BODY = 1024 * 1024
 
@@ -61,5 +61,5 @@ def health():
     return {"status": "ok", "git_sha": s.git_sha, "contract_version": CONTRACT_VERSION}
 
 
-for module in (sessions, events, ai, surveys):
+for module in (sessions, events, ai, surveys, review):
     app.include_router(module.router, prefix="/api/v1")
