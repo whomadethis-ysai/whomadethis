@@ -145,6 +145,10 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
+    if (body.submit_min_chars !== undefined &&
+      !(body.submit_min_chars === 180 && body.variant === "junhyun-review" && (body.keyword_seed as KeywordSeed | undefined)?.protocol === "keyword-adoption-v2")) {
+      throw new MockError(400, "invalid_request");
+    }
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
@@ -156,6 +160,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         session_id: sid,
         variant: String(body.variant),
         topic: String(body.topic),
+        ...(body.submit_min_chars === 180 ? { submit_min_chars: 180 as const } : {}),
         status: "writing",
         last_seq: 0,
         lease_client: null,
@@ -334,8 +339,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
       {
         const chars = docChars(body.doc as DocNode);
-        if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
-          throw new MockError(400, "invalid_request", { chars, min: SUBMIT_MIN_CHARS, max: SUBMIT_MAX_CHARS });
+        const low = st.submit_min_chars ?? SUBMIT_MIN_CHARS;
+        if (chars < low || chars > SUBMIT_MAX_CHARS) {
+          throw new MockError(400, "invalid_request", { chars, min: low, max: SUBMIT_MAX_CHARS });
         }
       }
       for (const r of s.reqs.values()) if (r.status === "pending") r.status = "abandoned";
