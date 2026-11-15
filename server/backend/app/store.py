@@ -100,6 +100,16 @@ def is_cancelled(e: Exception) -> bool:
     )
 
 
+def is_conflict(e: Exception) -> bool:
+    """A single-item write that hit an item a transaction is writing right now. DynamoDB
+    rejected the whole write, so trying it again is safe."""
+    from botocore.exceptions import ClientError
+
+    return (
+        isinstance(e, ClientError) and e.response["Error"]["Code"] == "TransactionConflictException"
+    )
+
+
 def cancel_codes(e: Exception) -> list[str]:
     reasons = getattr(e, "response", {}).get("CancellationReasons", [])
     return [r.get("Code", "None") for r in reasons]

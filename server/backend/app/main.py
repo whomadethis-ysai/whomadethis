@@ -1,5 +1,6 @@
 import hmac
 
+from botocore.exceptions import ClientError
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.config import CONTRACT_VERSION, get_settings
 from app.errors import ApiError, api_error_handler, error_body, validation_error_handler
 from app.routes import ai, events, review, sessions, surveys
+from app.store import is_conflict
 
 MAX_BODY = 1024 * 1024
 
@@ -74,6 +76,21 @@ app.add_middleware(
 )
 app.add_exception_handler(ApiError, api_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
+
+
+async def conflict_handler(_: Request, exc: ClientError) -> JSONResponse:
+    """A write that met a running transaction on the same item was rejected whole: tell the
+    client to send it again (503 retry_later, like the routes' own conflict answers) instead
+    of an unexplained 500. Any other AWS error stays a 500."""
+    if is_conflict(exc):
+        return JSONResponse(
+            error_body("retry_later", "concurrent update, retry the same request"),
+            status_code=503,
+        )
+    raise exc
+
+
+app.add_exception_handler(ClientError, conflict_handler)
 
 
 @app.get("/api/v1/health")

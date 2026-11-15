@@ -203,3 +203,77 @@ def test_state_order_conflicts(client):
     assert client.post(f"{s.url}/survey/pre", json=pre).json() == {"status": "pre_done"}
     assert client.post(f"{s.url}/survey/pre", json=pre).status_code == 409
     assert client.post(f"{s.url}/survey/post", json=post).status_code == 409
+
+
+def _conflict(operation: str = "UpdateItem"):
+    from botocore.exceptions import ClientError
+
+    return ClientError(
+        {"Error": {"Code": "TransactionConflictException", "Message": "Transaction is ongoing"}},
+        operation,
+    )
+
+
+def _failing_update_item(monkeypatch, times: int):
+    """The next `times` update_item calls fail as if an event batch's transaction were
+    writing the META item at that moment; later calls go through."""
+    from app import store
+    from app.routes import sessions as sessions_route
+
+    client = store.get_client()
+    real = client.update_item
+    calls = {"n": 0}
+
+    def update_item(**kw):
+        calls["n"] += 1
+        if calls["n"] <= times:
+            raise _conflict()
+        return real(**kw)
+
+    monkeypatch.setattr(client, "update_item", update_item)
+    monkeypatch.setattr(sessions_route, "LEASE_CONFLICT_WAIT_SEC", 0)
+    return calls
+
+
+def test_lease_retries_a_transaction_conflict(sess, monkeypatch):
+    calls = _failing_update_item(monkeypatch, times=2)
+    resp = sess.lease()
+    assert resp.status_code == 200 and resp.json()["lease_until"]
+    assert calls["n"] == 3
+
+
+def test_lease_gives_retry_later_when_the_conflict_lasts(sess, monkeypatch):
+    calls = _failing_update_item(monkeypatch, times=10)
+    resp = sess.lease()
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "retry_later"
+    assert calls["n"] == 3
+
+
+def _raw_get(sess, monkeypatch, error):
+    """GET the session with the client's get_item raising `error`, as the deployed app would
+    answer it (server exceptions become responses instead of failing the test)."""
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.main import app
+
+    def get_item(**kw):
+        raise error
+
+    monkeypatch.setattr(store.get_client(), "get_item", get_item)
+    raw = TestClient(app, raise_server_exceptions=False)
+    return raw.get(sess.url, headers={"Authorization": "Bearer dev-member1"})
+
+
+def test_any_route_turns_a_transaction_conflict_into_retry_later(sess, monkeypatch):
+    resp = _raw_get(sess, monkeypatch, _conflict("GetItem"))
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "retry_later"
+
+
+def test_other_aws_errors_stay_500(sess, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    error = ClientError({"Error": {"Code": "InternalServerError", "Message": "x"}}, "GetItem")
+    assert _raw_get(sess, monkeypatch, error).status_code == 500
