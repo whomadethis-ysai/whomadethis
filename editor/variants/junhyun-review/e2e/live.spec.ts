@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates } from "./helpers";
+import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates, TEXT, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 const API = "http://localhost:8010/api/v1";
 
@@ -15,13 +15,13 @@ test("live: empty draft continuation, seed persistence, blind review gate, expor
   await page.reload();
   await expect(editor(page)).toHaveAttribute("contenteditable","true");
   await expect(page.getByRole("complementary").getByText(base.seed.intent)).toBeVisible();
-  await acceptContinue(page); await write(page); await waitSaved(page);
+  await acceptContinue(page); await write(page, TEXT.slice(0, 158)); await waitSaved(page);
   await toEnd(page); await page.keyboard.press("Tab");
   await expect(candidates(page).getByRole("option")).toHaveCount(5);
   await page.keyboard.press("Escape");
   const requests=(await (await page.request.get(`${API}/sessions/${sid}/ai`,{headers})).json()).requests;
   const boundary=requests.at(-1).base_seq;
-  await write(page," 이후의 별도 생각."); await waitSaved(page);
+  await write(page," 이후의 별도 생각."); await fitForSubmission(page); await waitSaved(page);
   expect((await page.request.get(`${API}/sessions/${sid}/review`,{headers})).status()).toBe(409);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
