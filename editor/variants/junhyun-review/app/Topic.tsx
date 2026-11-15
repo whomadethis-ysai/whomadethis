@@ -34,7 +34,7 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, keywordSeed: {protocol: "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, submitMinChars: 180, keywordSeed: {protocol: "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -56,7 +56,7 @@ export default function Topic({
                 </Text>
                 <Heading level={1}>무엇에 대해 쓸까요?</Heading>
                 <Text as="p" color="secondary">
-                  키워드와 의도를 준비하고 처음부터 AI와 함께 써요. 최종 글은 120~200자로 제출해요.
+                  키워드와 의도를 준비하고 AI와 함께 자유롭게 작성·퇴고하세요. 200자를 넘겨도 계속 쓸 수 있고, 최종 180-200자로 제출해요.
                 </Text>
               </VStack>
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
