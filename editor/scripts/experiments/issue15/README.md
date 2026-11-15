@@ -1,5 +1,7 @@
 # Issue #15: 3-arm reproducible engineering pilot (synthetic, 60 sessions)
 
+> **2026-11-15 policy update:** PR #16 now also implements an opt-in **180-200-character submit range for NEW junhyun-review keyword-adoption-v2 sessions** plus position-based scarlet text after 200 characters. **All data in the 60-session A/B/C fixtures below were generated under the PREVIOUS 120-200-character conditions and must NOT be relabeled as new-policy experimental results.** Existing saved sessions and other variants retain default 120-200. The UI/causal hypotheses and validation plan are detailed in [LENGTH_REVISION_UI_RFC.md](LENGTH_REVISION_UI_RFC.md). The new code has not been merged into main.
+
 **Research status:** DRAFT / scripted engineering fixtures only. This is NOT a human study, not independent CoAuthor–writer model interaction, and not independent four-dimension rubric ratings. Do not treat the generated numbers as evidence of rubric validity or psychological ownership.
 
 ## Pinned upstream
