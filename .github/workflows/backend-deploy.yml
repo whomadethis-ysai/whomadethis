@@ -1,0 +1,155 @@
+# Deploys server/backend to the pilot environment (server SPEC 3.2, 10 P3).
+# push to main (server/backend changed) → image :<sha> → new task definition revision →
+# service update → wait until stable → /api/v1/health reports this commit.
+# Rollback: run this workflow by hand (Actions → backend-deploy → Run workflow) on main with
+# the task definition revision to go back to.
+# AWS lets only the lead's pushes and dispatches on main assume the deploy role (OIDC sub,
+# server/infra iam.tf); a teammate's run fails at the AWS login step.
+# Values come from the repository variable PILOT_ENV_OUTPUTS (`terraform output -json env` of
+# server/infra/envs/pilot) and PILOT_BEDROCK_MODEL_ID (empty = mock answers).
+name: backend-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/backend/**
+      - .github/workflows/backend-deploy.yml
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Rollback: task definition revision number to run (e.g. 3)"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+
+jobs:
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: settings
+        id: cfg
+        run: |
+          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          {
+            echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
+            echo "repo=$(jq -r .task_settings.ecr_repository_url "$RUNNER_TEMP/outputs.json")"
+            echo "cluster=$(jq -r .github_actions_backend.ECS_CLUSTER "$RUNNER_TEMP/outputs.json")"
+            echo "service=$(jq -r .github_actions_backend.ECS_SERVICE "$RUNNER_TEMP/outputs.json")"
+            echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: build and push the image
+        env:
+          REPO: ${{ steps.cfg.outputs.repo }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%%/*}"
+          docker build --platform linux/amd64 -t "$REPO:$GITHUB_SHA" server/backend
+          docker push "$REPO:$GITHUB_SHA"
+          echo "DIGEST=$(aws ecr describe-images --repository-name "${REPO##*/}" --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)" >> "$GITHUB_ENV"
+      - name: register a new task definition revision
+        env:
+          REPO: ${{ steps.cfg.outputs.repo }}
+          MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+        run: |
+          python3 server/backend/scripts/render_taskdef.py --env pilot --outputs "$RUNNER_TEMP/outputs.json" \
+            --image "$REPO:$GITHUB_SHA" --git-sha "$GITHUB_SHA" --bedrock-model-id "$MODEL" > "$RUNNER_TEMP/taskdef.json"
+          echo "TASKDEF=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/taskdef.json" \
+            --query taskDefinition.taskDefinitionArn --output text)" >> "$GITHUB_ENV"
+      - name: update the service and wait until it is stable
+        env:
+          CLUSTER: ${{ steps.cfg.outputs.cluster }}
+          SERVICE: ${{ steps.cfg.outputs.service }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$TASKDEF" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          rollout=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].deployments[0].[taskDefinition,rolloutState]' --output text)
+          echo "$rollout"
+          case "$rollout" in "$TASKDEF"*COMPLETED) ;; *) echo "::error::rollout did not complete on the new revision (circuit breaker may have rolled back)"; exit 1 ;; esac
+      - name: health reports this commit
+        env:
+          SITE: ${{ steps.cfg.outputs.site }}
+        run: |
+          for _ in $(seq 20); do
+            sha=$(curl -sf "$SITE/api/v1/health" | jq -r .git_sha || true)
+            [ "$sha" = "$GITHUB_SHA" ] && break
+            sleep 6
+          done
+          [ "$sha" = "$GITHUB_SHA" ] || { echo "::error::health git_sha is '$sha', expected $GITHUB_SHA"; exit 1; }
+      - name: summary
+        if: always()
+        env:
+          MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+        run: |
+          {
+            echo "### 서버 배포 (pilot) — ${{ job.status }}"
+            echo "| 항목 | 값 |"; echo "|---|---|"
+            echo "| 커밋 | \`$GITHUB_SHA\` |"
+            echo "| 이미지 digest | \`${DIGEST:-–}\` |"
+            echo "| 태스크 정의 | \`${TASKDEF##*/}\` |"
+            echo "| Bedrock 모델 | \`${MODEL:-mock}\` |"
+            echo
+            echo "실패하면 위 단계 중 빨간 단계의 로그를 보세요. 되돌리기: Actions → backend-deploy → Run workflow(이전 리비전 번호)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: settings
+        id: cfg
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run the rollback on main"; exit 1; }
+          case "$REVISION" in ''|*[!0-9]*) echo "::error::revision must be a number"; exit 1 ;; esac
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          {
+            echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
+            echo "cluster=$(jq -r .github_actions_backend.ECS_CLUSTER "$RUNNER_TEMP/outputs.json")"
+            echo "service=$(jq -r .github_actions_backend.ECS_SERVICE "$RUNNER_TEMP/outputs.json")"
+            echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: run the earlier revision
+        env:
+          CLUSTER: ${{ steps.cfg.outputs.cluster }}
+          SERVICE: ${{ steps.cfg.outputs.service }}
+          SITE: ${{ steps.cfg.outputs.site }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          family="cowrite-pilot-api:$REVISION"
+          image=$(aws ecs describe-task-definition --task-definition "$family" \
+            --query 'taskDefinition.containerDefinitions[0].image' --output text)
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$family" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          sha=$(curl -sf "$SITE/api/v1/health" | jq -r .git_sha || true)
+          {
+            echo "### 서버 되돌리기 (pilot)"
+            echo "| 항목 | 값 |"; echo "|---|---|"
+            echo "| 태스크 정의 | \`$family\` |"
+            echo "| 이미지 | \`${image##*/}\` |"
+            echo "| health git_sha | \`$sha\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1208,7 +1208,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | **I0** 인프라 (팀장) | 4장 인프라 구축. 선행 조건: OIDC `sub` 실제 형식 확인(4.6) | `.terraform.lock.hcl` 커밋, `terraform validate`·`apply` 성공, `rewrite-index` 테스트 통과, CloudFront `/api/v1/health`(부트스트랩 이미지) 200, ALB 사설 IP 확인, 보안 그룹 할당량 확인, Budgets 알림 수신 테스트 | 없음 |
 | **C** 계약 폴더 | `contract/`(7장을 스키마 + fixture로 옮김), `export_contract.py`, `spec-sync-check.yml` | 9장 계약 정적 검증 통과, `openapi.json` 생성·커밋 | 없음 |
 | **P2** AWS 연동 | SSM 토큰, S3 저장, Bedrock Converse 호출과 오류 처리, 비밀 헤더 미들웨어(sandbox), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | I0 |
-| **P3** 배포 자동화 | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
+| **P3** 배포 자동화 (`backend-deploy.yml` 있음, `infra-ci.yml`은 README 결정 1 뒤로) | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
 
 로컬 범위에서 남은 것: `incomplete` 플래그(5.3), reconcile의 "참조는 있는데 blob이 없거나 해시가 다름" 검사(6.3), 9장에 `(아직 없음)`으로 표시한 테스트.
 
