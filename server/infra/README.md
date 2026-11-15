@@ -41,7 +41,9 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 |---|---|
 | `backend.hcl` | state 버킷 이름(세 곳이 함께 씀). 커밋함 |
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
-| `account/budget.tf` | 계정 전체 월 예산 100달러, 50·80·100% 이메일 알림 (4.10) |
+| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
+| `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
+| `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
 | `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9) |
 | `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
 | ├ `network.tf` | VPC(파일럿 10.40/16, 본 연구 10.41/16), 서브넷(퍼블릭 2, 프라이빗 2), 인터넷 게이트웨이, 보안 그룹. NAT 없음 (4.2, 4.5) |
@@ -204,6 +206,17 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
 - [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
 - [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
+
+## 계정 설정 파일과 비용 감시
+
+- `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다. 예전 커밋의 `account/budget.tf`에는 주소가 직접 들어 있어 git 기록에 남아 있습니다.
+- 비용 이상 감지: 새 계정에는 AWS가 `Default-Services-Monitor`와 기본 구독(영향 100달러 **그리고** 40% 이상일 때만 알림)을 만들어 두고, 서비스 단위 모니터는 계정당 하나만 됩니다. 그래서 모니터는 만들지 않고 처음 한 번 가져옵니다: `terraform import aws_ce_anomaly_monitor.services <ARN>`(`aws ce get-anomaly-monitors --region us-east-1`로 확인, ARN에 계정 ID가 있어 코드의 import 블록에 넣지 않음). 우리 구독 `cowrite-daily`가 5달러 이상이면 알립니다. 기본 구독은 그대로 둡니다.
+- IAM Access Analyzer(외부 액세스): GitHub OIDC 역할 3개(`deploy-backend`, `deploy-variant-lead`, `infra-plan`)가 "외부에서 맡을 수 있는 역할"로 나오는 것은 설계대로입니다(신뢰 정책의 `sub` 조건이 실제 경계, 4.6). 새 결과가 생기면 확인합니다.
+
+## 응답 헤더
+
+- 변형(`/v/*`, 기본): CSP, `nosniff`, `Referrer-Policy: same-origin`, HSTS(1년, 하위 도메인 포함, preload 없음).
+- API(`/api/*`): `nosniff`, HSTS, `Cache-Control: no-store`(앱이 보낸 값을 덮어씀. API 응답은 캐시하지 않음).
 
 ## 사이트 주소 (도메인)
 
