@@ -171,7 +171,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.1.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.5.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
 
 ### 7.4 AI 버튼
@@ -198,6 +198,8 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 지표 `self_label.ai_influenced_chars`(내 글 중 AI 영향으로 표시한 글자) 추가. 텍스트 출처 비율 계산은 그대로 | 자기 보고는 공식 비율에 섞지 않음 |
 | 기여도 슬라이더는 값 없이 시작(손잡이·채움 없음), 첫 방향키는 값을 정하지 않고 안내. POST에서 PRE 값을 보여 주지 않음 | 기준점 효과 방지(SPEC 6) |
 | SDK `computeMetrics`는 서버 `metrics.py`와 같은 규칙, 서버가 만든 기대값으로 테스트. 공식 값은 서버 | 화면 비교·mock 모드용 |
+| 키워드 시작·채택도 평가(이슈 #10, PR #13)는 세션을 만들 때 `review_enabled`(+ 선택 `keyword_seed`)를 켠 경우에만 동작. API `GET·POST /sessions/{sid}/baseline`, `GET·POST /sessions/{sid}/review`, `POST /sessions/{sid}/adoption-review`. 평가 대상(AI 수락 사건 최대 5개)과 구간은 작성이 끝난 뒤 처음 계산할 때 META(`adoption_targets`)에 한 번만 저장. `final_seq`를 넘는 AI 요청은 경계로 쓰지 않고 `adoption_request_beyond_final_seq` 표시 | 다른 변형은 그대로. 평가 저장 뒤 구간이 바뀌어 결과 공개가 막히지 않게(2장 "조용히 정상 처리하지 않음") |
+| `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
 
 ### 7.6 변형과 팀원
 
@@ -233,9 +235,9 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 
 ## 8. 현재 상태
 
-- 단계: 로컬 단계(로드맵 1단계 완료, 4단계를 로컬에서 시작). AWS·배포(S3·SSM·Bedrock·CloudFront, GitHub Actions 배포, 비밀 헤더)는 아직 없음
-- 로컬에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
+- 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 PR #4(`infra/terraform-sandbox`, 합치기 전). 본 연구 환경 `study`는 아직 없음
+- 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
-- 변형 5개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외)
-- 자동 테스트: 서버 pytest 82개, SDK Vitest 45개, 브라우저 E2E 변형마다 10개(mock 4 + live 6), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
+- 자동 테스트: 서버 pytest 131개, SDK Vitest 57개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴
