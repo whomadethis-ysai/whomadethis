@@ -1,0 +1,277 @@
+# server/infra (Terraform, 팀장 관리)
+
+AWS 인프라입니다. 설계는 `server/docs/SPEC.md` 3.2(배포 방식)와 4장(인프라 계약)이고, 이 폴더는 그 설계를 그대로 옮긴 코드입니다. 에이전트는 요청이 없으면 고치지 않습니다.
+
+**상태:** 코드만 있고 아직 AWS에 만든 적이 없습니다(`plan`·`apply` 전). `terraform validate`와 함수 테스트만 확인했습니다.
+
+## 구성도
+
+SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코드를 바꾸면 그림도 함께 고칩니다. `pilot`과 `study`는 가운데 "환경 한 벌" 구성을 각각 한 벌씩 가집니다(서울 리전 `ap-northeast-2`, 이름은 `cowrite-<env>-…`).
+
+![CoWrite AWS 구성: CloudFront, 내부 ALB, Fargate와 데이터 저장소, 배포 경로](docs/cowrite-aws-architecture.drawio.svg)
+
+그림 파일 `docs/cowrite-aws-architecture.drawio.svg`는 draw.io로 열어 바로 고칠 수 있습니다(다이어그램 원본이 파일 안에 들어 있음). 고친 뒤에는 `drawio -x -f svg -e -b 10 -o docs/cowrite-aws-architecture.drawio.svg docs/cowrite-aws-architecture.drawio.svg`처럼 같은 이름으로 다시 내보냅니다.
+
+### 요청 흐름
+
+- 서버는 NAT 없이 공인 IP로 AWS 서비스를 호출합니다. 들어오는 요청은 ALB에서 온 8000번만 허용합니다.
+- 비밀 헤더 값은 Terraform이 만들어 CloudFront origin 설정과 Secrets Manager에 같은 값으로 넣습니다.
+- 사이트 버킷은 공개하지 않고, 이 환경의 CloudFront만 OAC로 읽습니다.
+
+### 환경과 배포 경로
+
+- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. GitHub Actions는 만들어진 인프라 위에 서버 이미지와 변형 화면을 올리고, plan만 봅니다.
+- 정상 배포의 새 태스크 정의는 GitHub Actions가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
+- 두 환경은 같은 조건으로 같은 GitHub 이벤트를 받습니다. 어떤 이벤트가 어느 환경에 배포할지는 배포 워크플로를 만들 때 정합니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
+
+## 환경 두 개
+
+같은 코드(`modules/cowrite-env`)로 서로 분리된 환경 두 벌을 만듭니다. 테이블, 버킷, 서버, CloudFront 주소, 비밀 헤더, 역할이 모두 따로입니다. 예외: 각 환경의 `infra-plan` 역할은 관리형 ReadOnly라서 계정 전체 리소스의 설정(두 환경 모두)을 볼 수 있습니다. 연구 데이터(모든 환경의 데이터 버킷 객체와 DynamoDB 항목)와 다른 환경의 SSM 토큰 해시 읽기(경로 단위 조회 `GetParametersByPath` 포함)는 막혀 있고, S3 객체는 자기 환경 state 파일만 읽을 수 있습니다(다른 객체 읽기는 명시적 Deny). 다만 다른 환경의 비밀 헤더 값은 CloudFront·ALB 설정 조회로 여전히 보입니다(아래 결정 8). 두 기간이 겹칠 수 있어서, 파일럿에서 무엇을 바꿔도 본 연구 환경은 바뀌지 않게 하려는 구조입니다.
+
+| 환경 | 폴더 | 쓰는 사람 | 이름 예 |
+|---|---|---|---|
+| 파일럿 `pilot` | `envs/pilot/` | 팀원: 변형을 서로 써 보고 최종 에디터를 고름. 최종 에디터를 정하면 지움(SPEC 6.4, 아래 "파일럿 환경 지우기") | `cowrite-pilot` 테이블 |
+| 본 연구 `study` | `envs/study/` | 참여자: 최종 에디터로 실제 연구 | `cowrite-study` 테이블 |
+
+계정에 하나만 있는 것(GitHub OIDC 공급자, 계정 전체 월 예산)은 `account/`에서 한 번만 만듭니다.
+
+## 파일
+
+| 파일 | 내용 (SPEC) |
+|---|---|
+| `backend.hcl` | state 버킷 이름(세 곳이 함께 씀). 커밋함 |
+| `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
+| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
+| `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
+| `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts`(`us-east-1`), `budget_alert_emails`로 메일 구독 |
+| `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
+| `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9) |
+| `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
+| ├ `network.tf` | VPC(파일럿 10.40/16, 본 연구 10.41/16), 서브넷(퍼블릭 2, 프라이빗 2), 인터넷 게이트웨이, 보안 그룹. NAT 없음 (4.2, 4.5) |
+| ├ `storage.tf` | 사이트·설정·데이터 버킷, DynamoDB `cowrite-<env>` (4.2) |
+| ├ `secrets.tf` | 비밀 헤더(`X-Origin-Verify`), 토큰 SSM 파라미터 `/cowrite/<env>/member-tokens` (4.2, 4.5) |
+| ├ `alb.tf` | 내부 ALB, 비밀 헤더가 맞을 때만 전달하고 나머지는 403 (4.5) |
+| ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
+| ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
+| ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
+| ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
+| ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
+| ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
+| ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6) |
+| ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
+| └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
+
+값 파일을 커밋하는 이유: 비밀 값이 없고(비밀 헤더는 Terraform이 만들고, 토큰은 SSM에 손으로 넣음), CI의 plan에도 필요하고, 바꿀 때 PR 리뷰와 이력이 남습니다.
+
+팀원별 배포 역할(`deploy-variant-<팀원>`)은 아직 없습니다. 변형 이름과 팀원 prefix를 맞추는 방법을 먼저 정해야 합니다(4.6 "재설계 필요").
+
+## 팀장 결정이 필요한 것 (SPEC과 다르게 해야 할 수 있는 부분)
+
+SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드를 함께 고칩니다.
+
+1. **`infra-plan` 역할로는 지금 plan이 끝나지 않습니다.** SPEC 4.6은 "ReadOnly + state 버킷 읽기"인데, `use_lockfile = true`라 plan이 잠금 파일(`cowrite/<env>.tfstate.tflock`)을 쓰고 지워야 하고, 비밀 헤더 값을 새로 읽느라 `secretsmanager:GetSecretValue`도 필요합니다(관리형 ReadOnly에 없음). 방법: (가) 이 두 권한만 좁게 더하기, (나) `infra-ci.yml`에서 `plan -lock=false -refresh=false`로 돌리기(정확도는 낮아짐). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰입니다.
+2. **`sdk-allowlist.yml`에 읽기 권한이 없습니다.** SPEC 4.6의 `deploy-variant-lead`는 Put/Delete뿐인데, allowlist에 해시를 "추가"하려면 `config/_sdk/allowlist.json`을 먼저 읽어야 합니다. 방법: (가) `config/_sdk/*` 읽기만 더하기, (나) 해시마다 파일 하나(`config/_sdk/allowlist/<hash>`)로 저장 방식을 바꾸기.
+3. **(정함) 처음 태스크 정의에 쓸 이미지:** 서버 `Dockerfile`(`server/backend/Dockerfile`)을 P2보다 먼저 만들어 씁니다. ECR만 먼저 apply → 이미지 push → 전체 apply 순서입니다(아래 "처음 만들기"). 서비스는 정상 기동을 기다리므로(`wait_for_steady_state`) health에 응답하지 않는 이미지면 첫 apply가 실패합니다.
+4. **provider 버전 고정 표기:** SPEC 4.9는 "마이너로 고정(예: `~> 6.71`)"인데 `~> 6.71`은 6.x 전체를 허용합니다. 코드는 마이너 고정 뜻대로 `~> 6.72.0`을 썼습니다. SPEC 예시만 고치면 됩니다.
+5. **CSP가 막는 범위가 SPEC 4.3의 설명보다 좁습니다.** CSP(`connect-src`, `img-src`, `form-action`)는 fetch·이미지·폼 전송은 막지만 **페이지 이동**은 막지 못합니다. 변형 코드가 `location.href = "https://외부/?t=" + 토큰`처럼 이동하면 브라우저에 저장된 토큰이 외부로 나갈 수 있습니다. 코드는 SPEC의 CSP 문자열 그대로이고, 브라우저 설정만으로는 이동을 막을 방법이 없습니다. 파일럿은 팀원끼리라 감수할 수도 있지만, **본 연구 환경은 참여자 토큰이 걸려 있어 참여자를 받기 전에 정해야 합니다.** 방법: (가) 본 연구 환경에는 팀장이 리뷰한 최종 에디터만 올리고(변형 push 배포 없음) 위험을 문서로 남기기, (나) 토큰을 변형 코드가 읽지 못하는 구조로 바꾸기(예: 별도 origin의 인증 페이지 + 변형은 sandbox iframe, SDK 구조가 바뀌는 큰 일).
+6. **월 예산 100달러는 두 환경을 합친 금액입니다.** 환경 하나가 월 약 40달러라, 둘 다 켜 두면 기본 비용만 약 80달러여서 50%·80% 알림이 매달 울릴 수 있습니다. 금액을 올릴지, 그대로 둘지 정합니다(`account/budget.tf`).
+7. **어떤 GitHub 이벤트가 어느 환경에 배포할지:** 지금 두 환경의 팀장 역할은 같은 조건(SPEC 4.6: `main` push 등)입니다. 본 연구 환경은 수동 배포(`workflow_dispatch`)로만 바꾸는 식으로, 배포 워크플로(10장 P3)를 만들 때 정합니다.
+8. **`infra-plan` 역할이 다른 환경의 비밀 헤더 값을 볼 수 있습니다.** SPEC 4.6대로 관리형 ReadOnly를 붙였기 때문에, 한 환경의 `infra-plan` 자격 증명으로 다른 환경의 CloudFront 설정(`GetDistributionConfig`, origin 사용자 지정 헤더 값 포함)과 ALB 규칙(`DescribeRules`)을 조회할 수 있습니다. state 파일 경로는 S3 Deny로 막았지만 이 조회 경로는 남습니다. 이 역할은 팀장이 시작한 PR 실행만 받을 수 있고, 비밀 헤더만으로는 사용자 토큰 검사를 넘지 못해서 위험은 작습니다. 방법: (가) 이대로 두기, (나) ReadOnly를 plan에 필요한 조회만 담은 정책으로 바꾸고 다른 배포의 CloudFront 조회를 Deny(ALB `Describe*`는 리소스 단위로 막을 수 없어 완전히 막으려면 계정 분리 필요). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰이므로 그때 결정 1과 함께 정합니다.
+9. **`rewrite-index` 함수가 301에서 쿼리를 그대로 다시 붙이지 못합니다.** 같은 이름의 값은 하나만 남고(`?tag=a&tag=b` → `?tag=a`, `multiValue`를 쓰지 않음), 값을 다시 인코딩하지 않아 CloudFront가 디코딩한 값을 넘기면 `&`·`=`가 든 값이 깨질 수 있습니다(`?next=%2Fa%26b` → `?next=/a&b`). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`와 `encodeURIComponent`를 쓰도록 SPEC과 함수를 고치고, CloudFront의 실제 값 형태를 `aws cloudfront test-function`으로 확인하기.
+10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
+
+## 처음 만들기 체크리스트 (I0, 팀장 PC)
+
+순서대로 하나씩 체크합니다. 먼저 `account`와 `pilot`만 만들고, `study`는 본 연구가 가까워지면 5단계부터 같은 방법으로 만듭니다. apply한 순간부터 환경 비용(환경 하나 월 약 40달러)이 나갑니다.
+
+### 0. 준비
+
+- [ ] AWS CLI 로그인: IAM Identity Center(SSO) 같은 임시 자격 증명을 씁니다. 장기 Access Key는 쓰지 않습니다(루트 `AGENTS.md` 2장). `aws sts get-caller-identity`로 계정을 확인합니다.
+- [ ] 리전과 위치 고정: 이 체크리스트의 터미널에서 먼저 실행합니다. 아래 명령은 모두 `$ROOT` 기준으로 폴더를 옮기므로 어느 위치에서 이어서 실행해도 됩니다.
+
+```bash
+export AWS_REGION=ap-northeast-2            # CLI 기본 리전이 달라도 서울에 만들고 쓰게
+ROOT=$(git rev-parse --show-toplevel)       # 저장소 루트에서 실행
+```
+- [ ] 도구: Terraform(`.terraform-version`과 같은 버전), Docker, `gh`(GitHub CLI).
+
+### 1. GitHub OIDC `sub` 확인 (apply 전, SPEC 4.6)
+
+- [ ] 저장소의 OIDC `sub` 형식을 바꿉니다.
+
+```bash
+gh api -X PUT repos/whomadethis-ysai/whomadethis/actions/oidc/customization/sub \
+  -F use_default=false \
+  -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' \
+  -f 'include_claim_keys[]=event_name' -f 'include_claim_keys[]=actor'
+```
+
+- [ ] 임시 브랜치에 아래 워크플로를 push해 실제 `sub`를 로그로 확인합니다(토큰 자체는 출력하지 않음). 확인 뒤 브랜치를 지웁니다.
+
+```yaml
+# .github/workflows/oidc-sub.yml (임시 브랜치에만)
+on: push
+permissions: { id-token: write }
+jobs:
+  sub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const t = await core.getIDToken('sts.amazonaws.com');
+            core.info(JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).sub);
+```
+
+- [ ] 로그의 `sub`가 `repo:whomadethis-ysai@<owner id>/whomadethis@<repo id>:...` 꼴인지 봅니다. 두 숫자를 `envs/pilot/main.tf`와 `envs/study/main.tf`의 `github_owner_id`·`github_repo_id`에 넣습니다(참고: `gh api repos/whomadethis-ysai/whomadethis -q '.owner.id, .id'`와 같아야 함). 형식이 다르면 apply하지 말고 `iam.tf`의 `github_sub_repo`를 먼저 맞춥니다.
+
+### 2. state 버킷 (한 번만)
+
+- [ ] 서울 리전에 버킷을 만들고, 버전 관리와 공개 차단을 켭니다(암호화는 S3 기본 SSE-S3). 이름은 `cowrite-ysai-tfstate`입니다(2026-11-15 만듦). 저장소에 AWS 계정 ID가 들어가지 않게 이름에 계정 ID를 넣지 않았습니다.
+
+```bash
+B=cowrite-ysai-tfstate
+aws s3api create-bucket --bucket "$B" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2
+aws s3api put-bucket-versioning --bucket "$B" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$B" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+- [ ] 비밀 헤더 값이 state에 남으므로, 이 버킷에 접근할 사람은 팀장뿐인지 확인합니다(각 환경의 `infra-plan` 역할은 자기 환경 state만 읽음).
+
+### 3. 값 채우고 PR에 커밋
+
+- [ ] `backend.hcl`의 `bucket`과 `envs/<env>/main.tf`의 `state_bucket_name`에 2단계 버킷 이름을 넣습니다(비어 있으면 plan이 멈춤).
+- [ ] 1단계의 `github_owner_id`·`github_repo_id`와 함께 PR로 올립니다.
+
+### 4. 계정 공용 리소스 (`account`, 한 번만)
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/account"
+terraform init -backend-config=../backend.hcl
+terraform plan -out=account.tfplan     # OIDC 공급자 1개, 예산 1개만 만드는지 확인
+terraform apply account.tfplan
+```
+
+- [ ] Budgets 콘솔에서 `cowrite-monthly` 예산의 알림 3개(50·80·100%)에 수신 주소가 들어 있는지 확인합니다. 확인 메일이 오면 인증합니다(인증하지 않은 주소로는 알림이 가지 않음). 메일이 없으면 스팸함을 보고, 콘솔에서 수신자를 지웠다 다시 넣어 재발송합니다.
+
+### 5. 환경 (`pilot`)
+
+- [ ] ECR만 먼저 만들고 서버 이미지를 올립니다(태그는 바꿀 수 없으니 한 번만 쓰는 이름).
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/envs/pilot"
+terraform init -backend-config=../../backend.hcl
+terraform apply -target=module.env.aws_ecr_repository.api        # ECR만
+
+REPO=$(terraform output -raw ecr_repository_url)
+aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
+docker build --platform linux/amd64 -t "$REPO:bootstrap" ../../../backend
+docker push "$REPO:bootstrap"
+```
+
+- [ ] 전체를 만듭니다. 이미지 주소는 모듈이 ECR 주소와 `main.tf`의 `bootstrap_image_tag`(`bootstrap`)로 만들므로 따로 채울 값이 없습니다(계정 ID가 든 ECR 주소를 저장소에 넣지 않으려는 것). 이미지를 push하기 전에 전체 apply를 하면 서비스가 기동하지 못해 실패합니다. plan에서 `destroy`나 `replace`가 없는지 봅니다. 서비스가 정상 기동할 때까지 기다리므로 몇 분 걸립니다.
+
+```bash
+terraform plan -out=env.tfplan
+terraform apply env.tfplan
+```
+
+- [ ] 실패하면 오류 메시지와 어느 리소스에서 멈췄는지 기록합니다. 고친 뒤에는 저장된 plan이 낡았으므로 `terraform plan -out=env.tfplan`을 다시 만들어 검토하고 `terraform apply env.tfplan`을 합니다(이미 만들어진 것은 그대로 둠).
+
+### 6. 토큰 넣기 (P2 서버 연동 뒤)
+
+지금 서버 코드(부트스트랩 이미지)는 아직 SSM 토큰을 읽지 않습니다(SPEC 10장 P2). 그래서 이 단계는 P2 이미지를 배포할 때 합니다. 그 전에는 인증이 필요한 API가 모두 401입니다.
+
+- [ ] 팀원 토큰을 만들어 해시만 SSM에 넣습니다. 토큰 원문은 각자에게 따로 전하고 저장소나 채팅 기록에 남기지 않습니다(발급 스크립트는 `docs/ROADMAP.md`의 할 일).
+
+```bash
+# 토큰 하나 만들기와 해시 (member1~member4, lead 각각)
+T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); echo "$T"
+printf %s "$T" | shasum -a 256 | cut -d' ' -f1
+# {"<해시>": "member1", ...} 형태의 JSON을 파일로 만든 뒤
+aws ssm put-parameter --region ap-northeast-2 --name /cowrite/pilot/member-tokens --type SecureString --overwrite --value file://tokens.json
+aws ssm get-parameter --region ap-northeast-2 --name /cowrite/pilot/member-tokens --query Parameter.Version   # 버전이 올라갔는지 확인한 뒤
+rm tokens.json
+```
+
+### 7. 확인 (10장 I0)
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/envs/pilot"
+SITE=$(terraform output -json env | python3 -c 'import json,sys; print(json.load(sys.stdin)["site_url"])')
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/api/v1/health"   # 200
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/"                 # 404 (버킷 목록이 나오면 안 됨)
+curl -s -o /dev/null -w "%{http_code}\n" "$SITE/api/v1/me"       # 401 (부트스트랩 이미지는 토큰 없음, P2 뒤에는 토큰으로 200)
+dig +short "$(terraform output -json env | python3 -c 'import json,sys; print(json.load(sys.stdin)["alb_dns_name"])')"   # 사설 IP(10.40.x.x)만
+terraform plan -detailed-exitcode    # 0 = 차이 없음
+```
+
+- [ ] `aws cloudfront test-function`으로 `rewrite-index` 확인(`/v/x/` → `/v/x/index.html`, `/v/x/a` → 301).
+- [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
+- [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
+- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
+
+## 계정 설정 파일과 비용 감시
+
+- `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다. 예전 커밋의 `account/budget.tf`에는 주소가 직접 들어 있어 git 기록에 남아 있습니다.
+- 비용 이상 감지: 새 계정에는 AWS가 `Default-Services-Monitor`와 기본 구독(영향 100달러 **그리고** 40% 이상일 때만 알림)을 만들어 두고, 서비스 단위 모니터는 계정당 하나만 됩니다. 그래서 모니터는 만들지 않고 처음 한 번 가져옵니다: `terraform import aws_ce_anomaly_monitor.services <ARN>`(`aws ce get-anomaly-monitors --region us-east-1`로 확인, ARN에 계정 ID가 있어 코드의 import 블록에 넣지 않음). 우리 구독 `cowrite-daily`가 5달러 이상이면 알립니다. 기본 구독은 그대로 둡니다.
+- IAM Access Analyzer(외부 액세스): GitHub OIDC 역할 3개(`deploy-backend`, `deploy-variant-lead`, `infra-plan`)가 "외부에서 맡을 수 있는 역할"로 나오는 것은 설계대로입니다(신뢰 정책의 `sub` 조건이 실제 경계, 4.6). 새 결과가 생기면 확인합니다.
+
+## 응답 헤더
+
+- 변형(`/v/*`, 기본): CSP, `nosniff`, `Referrer-Policy: same-origin`, HSTS(1년, 하위 도메인 포함, preload 없음).
+- API(`/api/*`): `nosniff`, HSTS, `Cache-Control: no-store`(앱이 보낸 값을 덮어씀. API 응답은 캐시하지 않음).
+
+## WAF
+
+환경마다 Web ACL `cowrite-<env>-site` 하나를 CloudFront에 붙입니다(월 약 8달러: Web ACL 5 + 규칙 3 × 1 + 100만 요청당 0.6).
+
+| 규칙 | 하는 일 |
+|---|---|
+| `rate-limit-api` | `/api/*` 요청이 IP당 5분에 `waf_api_rate_limit`(기본 2000)를 넘으면 걸림. 로그인 전 요청에는 서버 한도가 없어서 둠(폭주·요청 비용). 같은 네트워크(연구실)에서 여럿이 쓰면 합산되므로 본 연구 전에 값을 다시 봄 |
+| `aws-ip-reputation` | AWS 관리 규칙 `AWSManagedRulesAmazonIpReputationList`(알려진 봇·스캐너 IP) |
+| `aws-common` | AWS 관리 규칙 `AWSManagedRulesCommonRuleSet`. 그중 `SizeRestrictions_BODY`(본문 8 KB 초과)는 항상 Count: 에디터의 이벤트 배치가 자주 8 KB를 넘음(설치 직후 smoke의 70 KB 배치가 이 규칙에 걸리는 것을 확인) |
+
+- `waf_mode = "count"`(기본)는 걸린 요청을 기록만 합니다. 처음 1주는 count로 두고, 콘솔(WAF → Web ACL → Sampled requests, 지표)에서 정상 사용이 걸리는지 본 뒤 `envs/<env>/main.tf`에 `waf_mode = "block"`을 넣어 apply합니다.
+- 국가 제한은 넣지 않았습니다(GitHub Actions의 배포 확인이 미국에서 오고, 해외 접속자도 막힘).
+- WAF 전체 로그(유료)는 켜지 않았고, 샘플 요청과 CloudWatch 지표만 씁니다.
+- **메일 알림**(`alarms.tf`, 무료 한도 안): 상태가 바뀔 때(울림·회복)만 메일이 옵니다.
+
+| 경보 | 조건 |
+|---|---|
+| `cowrite-<env>-waf-rate-limit-api` | `rate-limit-api`에 5분 동안 1건 이상 |
+| `cowrite-<env>-waf-ip-reputation` | IP 평판 목록에 1시간 동안 20건 이상 |
+| `cowrite-<env>-waf-blocked` | 차단 요청이 1시간 동안 50건 이상(block 모드에서 의미 있음. 정상 사용이 막히는지도 확인) |
+
+  `aws-common`은 경보가 없습니다(본문 크기 규칙이 정상 이벤트 배치를 계속 셈). count 모드의 관리 규칙 그룹은 지표를 그룹 안 규칙 이름(`AWSManagedIPReputationList` 등)으로 남겨서 경보가 그 이름들도 함께 더합니다. 메일 구독은 처음 한 번 "Subscription Confirmation" 메일의 링크를 눌러야 동작합니다.
+
+## 사이트 주소 (도메인)
+
+- 도메인 `whomadethis.dev`는 Route 53 콘솔에서 샀습니다(2026-11-15, 자동 갱신). 등록할 때 만들어진 공개 호스팅 영역 `whomadethis.dev`를 Terraform이 읽기만 합니다. 도메인과 호스팅 영역은 Terraform 밖에 둡니다: 등록자 개인정보를 코드·state에 넣지 않고, `destroy`가 도메인을 놓아 버리지 않게 하려는 것입니다.
+- 환경마다 `envs/<env>/main.tf`의 `site_domain`(`pilot.whomadethis.dev`, 본 연구는 만들 때 `study.whomadethis.dev`)을 정하면 `domain.tf`가 인증서(CloudFront용이라 `us-east-1`, provider `aws.us_east_1`)·검증 레코드·A/AAAA 별칭을 만들고 CloudFront에 주소를 붙입니다. 기존 `*.cloudfront.net` 주소(output `cloudfront_url`)도 계속 동작합니다.
+- 주소를 바꾸면 `terraform output -json env`를 GitHub 변수 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(배포 워크플로의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
+
+## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
+
+기록이 더 들어오지 않게 막은 뒤 마지막 export를 하고 지웁니다.
+
+1. 파일럿으로 배포하는 GitHub Actions 워크플로를 멈추고, 진행 중인 실행이 끝났는지 확인합니다.
+2. `envs/pilot/main.tf`의 `module "env"`에 `table_deletion_protection = false`를 넣고 apply해 파일럿 테이블의 삭제 보호만 끕니다(모듈 기본값은 `true`, 본 연구 환경은 그대로). 이 apply는 서비스 태스크 수를 1로 되돌리므로 API를 멈추기 전에 합니다.
+3. API를 멈춥니다: `aws ecs update-service --cluster cowrite-pilot --service cowrite-pilot-api --desired-count 0` 후 실행 중인 태스크가 0개가 될 때까지 확인합니다. 이 뒤로는 apply하지 않습니다.
+4. 마지막 export를 하고, 데이터 버킷의 현재 객체 전체(`snapshots/`, `blobs/`, `verification/`)도 함께 내려받습니다(`aws s3 sync`). export는 64 KB 넘는 AI 원문·payload를 blob 참조(`*_s3_key`, 해시)로만 남기므로, blob 사본 없이는 원문을 되살릴 수 없습니다. 팀이 보관 여부를 정하고, 보관본에서 참조 blob이 모두 있고 해시가 맞는지 확인한 뒤에 다음 단계로 갑니다.
+5. 데이터·사이트·설정 버킷을 버전까지 비웁니다(비어 있지 않으면 지워지지 않음).
+6. ECR 저장소(`cowrite-pilot-api`)의 이미지를 모두 지웁니다(`aws ecr batch-delete-image`, 정리 규칙이 없어 이미지가 모두 남아 있음).
+7. `cd envs/pilot && terraform destroy`. 비밀 헤더는 복구 기간 0일이라 같은 이름으로 다시 만들 수 있습니다.
+
+## 검사 (AWS 없이)
+
+`server/infra`를 바꾼 PR에서는 CI(`.github/workflows/check.yml`의 `infra` job)가 아래 세 가지를 같은 순서로 돌립니다.
+
+```bash
+cd server/infra
+terraform fmt -check -recursive
+for d in account envs/pilot envs/study; do (cd $d && terraform init -backend=false && terraform validate); done
+node --test modules/cowrite-env/tests/rewrite-index.test.mjs
+```
+
+provider lock 파일은 세 곳(`account/`, `envs/pilot/`, `envs/study/`)마다 두 플랫폼으로 만듭니다: `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64`.

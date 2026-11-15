@@ -232,7 +232,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 배포 태스크 정의는 `server/backend/taskdef.template.json` + `scripts/render_taskdef.py`(값은 `terraform output -json env`) | 계정 ID·버킷 이름을 저장소에 넣지 않음 |
 | 팀원 토큰은 팀장이 `scripts/issue_tokens.py`로 발급하고 SSM에 해시만 넣음. 원문은 각자에게 따로 전달, 에이전트 대화·저장소에 남기지 않음 | 2장 보안 |
 | 토큰 맵은 SSM Parameter Store SecureString(`/cowrite/<env>/member-tokens`), CloudFront 비밀 헤더는 Secrets Manager(Terraform이 만들고 ECS `secrets`로 주입) | 토큰 맵은 해시라 원문 비밀이 아니고, 교체 주기가 없고, 표준 파라미터는 무료이며, 손으로 바꾸면 재배포 없이 5분 안에 다시 읽힘. 비밀 헤더는 진짜 비밀 값이라 Secrets Manager |
-| 보안·비용(인프라, 모두 PR #4 브랜치의 `server/infra`): 응답 헤더 HSTS(1년, preload 없음), `/api/*`는 `nosniff` + `Cache-Control: no-store`(앱 값 덮어씀). AWS WAF(IP별 `/api` 요청 한도, IP 평판, Core 규칙, 처음엔 count 모드, `SizeRestrictions_BODY`는 항상 count) + 경보 3개 → SNS 메일. IAM Access Analyzer(외부 액세스). 예산에 예측 100% 알림, 비용 이상 감지 구독(5달러 이상, 매일). 알림 받을 이메일은 git 제외 `account/terraform.tfvars` | 스캔·폭주·예상 밖 비용을 빨리 알기 위함. 이벤트 배치가 8 KB를 자주 넘어 본문 크기 규칙은 막지 않음. 세부는 `server/infra/README.md` |
+| 보안·비용(인프라, `server/infra`): 응답 헤더 HSTS(1년, preload 없음), `/api/*`는 `nosniff` + `Cache-Control: no-store`(앱 값 덮어씀). AWS WAF(IP별 `/api` 요청 한도, IP 평판, Core 규칙, 처음엔 count 모드, `SizeRestrictions_BODY`는 항상 count) + 경보 3개 → SNS 메일. IAM Access Analyzer(외부 액세스). 예산에 예측 100% 알림, 비용 이상 감지 구독(5달러 이상, 매일). 알림 받을 이메일은 git 제외 `account/terraform.tfvars` | 스캔·폭주·예상 밖 비용을 빨리 알기 위함. 이벤트 배치가 8 KB를 자주 넘어 본문 크기 규칙은 막지 않음. 세부는 `server/infra/README.md` |
 | `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
 | 사용량은 CloudWatch가 아니라 DynamoDB를 읽기만 해서 로컬 명령으로 집계(`scripts.usage_report`: 팀원별·변형별·날짜별, `[smoke]` 세션 제외. 글 내용·프롬프트·AI 응답은 읽지 않고, 주제는 smoke 판정에만 읽고 보여 주지 않음). 실행 전 DescribeTable로 예상 스캔 비용을 보여 주고 기준(기본 0.05달러, `--max-cost`)을 넘거나 프로비저닝 모드 테이블이면 `--yes` 없이는 멈춤 | 대시보드·경보 없이 팀원 사용을 바로 확인. 스캔은 테이블 전체를 읽어 크기에 비례해 비용이 들고(0.5 RRU/4 KB, 서울 온디맨드 백만 RRU당 0.1355달러), 프로비저닝 모드에서는 실제 API의 읽기 용량을 씀. 테이블 크기 값은 약 6시간마다 갱신되어 추정이 늦을 수 있음 |
 | 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시, 롤백은 수동 실행), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
@@ -241,7 +241,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 
 ## 8. 현재 상태
 
-- 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 PR #4(`infra/terraform-sandbox`, 합치기 전). 본 연구 환경 `study`는 아직 없음
+- 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 `server/infra`(Terraform. plan·apply는 팀장 PC, 운영 대시보드 CloudWatch `cowrite-pilot`). 본 연구 환경 `study`는 아직 없음
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
