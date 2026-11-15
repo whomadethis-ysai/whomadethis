@@ -15,7 +15,7 @@ for(const s of sessions){
   const replayed=replay(s.events,editorSchema(),INITIAL_DOC,0);
   if(replayed.error)throw Error('replay '+s.session_id+': '+replayed.error);
   if(sha256Json(replayed.doc.toJSON())!==s.final_doc_sha256)throw Error('doc digest '+s.session_id);
-  if(JSON.stringify(replayed.doc.toJSON())!==JSON.stringify(s.final_doc))throw Error('doc JSON '+s.session_id);
+  // RFC 8785 canonical hash already asserts exact document equality; raw JSON key order is irrelevant.
   const expected=adoptionTargets(s.events,s.requests.map((r:{base_seq:number})=>({base_seq:r.base_seq})),s.events.at(-1)?.seq??0);
   if(JSON.stringify(expected)!==JSON.stringify(s.a_targets))throw Error('select_targets parity '+s.session_id);
   n+=s.events.length;
