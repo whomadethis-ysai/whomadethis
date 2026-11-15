@@ -42,6 +42,13 @@ docker run --rm -p 18000:8000 -e APP_ENV=pilot -e DDB_ENDPOINT_URL= cowrite-api 
 uv run python -m scripts.issue_tokens --out /tmp/member-tokens.json   # 토큰 발급: 원문은 화면에 한 번만, 해시 맵만 파일로(SSM에 넣고 파일은 지움)
 uv run python -m scripts.render_taskdef --env pilot --outputs <terraform output -json env 파일> --image <ECR>:<sha> --git-sha <sha>   # taskdef.template.json 채우기
 SMOKE_TOKEN_FILE=<토큰 파일> uv run python -m scripts.smoke --base https://<사이트> [--expect-sha <sha>]   # 배포 확인 (토큰은 파일·환경 변수로만)
+
+# server/backend/ 에서: 배포 환경 기록 내보내기 (팀장, 읽기만). 결과 폴더는 팀원 글이 들어 있으니 저장소 밖에 둠
+export AWS_REGION=ap-northeast-2
+eval "$(aws configure export-credentials --format env)"   # aws login 자격 증명을 이 셸에만 넣음 (boto3는 login 방식을 직접 못 읽음)
+DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<terraform output env의 task_settings.data_bucket> \
+  uv run python -m scripts.export --out <폴더>
+# 이어서 editor/에서 pnpm verify-sessions --input <폴더> --output <결과 폴더> (제출된 세션만 검증)
 ```
 
 - **컨테이너 환경 변수:** `DDB_ENDPOINT_URL`의 기본값이 로컬 DynamoDB(`http://localhost:8001`)라, AWS에서는 빈 값(`DDB_ENDPOINT_URL=`)을 꼭 넘깁니다. 이미지에는 설정이나 비밀 값을 넣지 않습니다(SPEC 4.7).
