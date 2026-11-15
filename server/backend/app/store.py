@@ -241,7 +241,8 @@ def item_json(item: dict) -> dict:
         if "S" in v:
             out[k] = v["S"]
         elif "N" in v:
-            out[k] = int(v["N"])
+            num = v["N"]
+            out[k] = int(num) if num.lstrip("-").isdigit() else float(num)
         elif "SS" in v:
             out[k] = sorted(v["SS"])
         elif "BOOL" in v:

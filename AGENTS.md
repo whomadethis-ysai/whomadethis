@@ -217,6 +217,17 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
 | `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
 
+### 7.7 배포 환경 (서버)
+
+| 결정 | 이유 |
+|---|---|
+| 서버는 `APP_ENV`가 `local`이 아니면 배포 환경으로 동작: 토큰은 SSM(5분 캐시, 못 읽으면 `503`), 비밀 헤더 검사(health 제외, 값이 없으면 모두 거절), `DATA_BUCKET`·`CONFIG_BUCKET`이 있으면 S3 | 인프라가 `pilot`·`study`를 넘김. 설정이 빠졌을 때 조용히 열리거나 모두 401이 되지 않게 |
+| 큰 이벤트 payload도 `blobs/events/...`(다른 blob과 같은 `blobs/` 아래) | 태스크 역할의 `blobs/*` 권한 하나로 씀. 인프라 변경 없음 |
+| Bedrock은 `BEDROCK_MODEL_ID`가 있을 때만(비면 mock). 서버는 재시도하지 않고, 실패는 REQ `failed` + `error_code`(`timeout`·`throttled`·`model_error`)와 RES로 기록 후 `502 llm_error`. continue 후보는 후보마다 한 번씩 동시에 부르고 하나라도 실패하면 요청 전체 실패 | SPEC 5.7 10단계. 일부 후보만 보여 주면 기록과 화면이 어긋남 |
+| 배포 태스크 정의는 `server/backend/taskdef.template.json` + `scripts/render_taskdef.py`(값은 `terraform output -json env`) | 계정 ID·버킷 이름을 저장소에 넣지 않음 |
+| 팀원 토큰은 팀장이 `scripts/issue_tokens.py`로 발급하고 SSM에 해시만 넣음. 원문은 각자에게 따로 전달, 에이전트 대화·저장소에 남기지 않음 | 2장 보안 |
+| `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
+
 ## 8. 현재 상태
 
 - 단계: 로컬 단계(로드맵 1단계 완료, 4단계를 로컬에서 시작). AWS·배포(S3·SSM·Bedrock·CloudFront, GitHub Actions 배포, 비밀 헤더)는 아직 없음
