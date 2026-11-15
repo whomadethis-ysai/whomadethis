@@ -43,6 +43,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
 | `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
+| `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts`(`us-east-1`), `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
 | `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9) |
 | `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
@@ -53,6 +54,8 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
 | ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
 | ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
+| ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
+| ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
 | ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6) |
 | ├ `outputs.tf` | GitHub Actions 변수로 등록할 값 |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
@@ -217,6 +220,29 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 
 - 변형(`/v/*`, 기본): CSP, `nosniff`, `Referrer-Policy: same-origin`, HSTS(1년, 하위 도메인 포함, preload 없음).
 - API(`/api/*`): `nosniff`, HSTS, `Cache-Control: no-store`(앱이 보낸 값을 덮어씀. API 응답은 캐시하지 않음).
+
+## WAF
+
+환경마다 Web ACL `cowrite-<env>-site` 하나를 CloudFront에 붙입니다(월 약 8달러: Web ACL 5 + 규칙 3 × 1 + 100만 요청당 0.6).
+
+| 규칙 | 하는 일 |
+|---|---|
+| `rate-limit-api` | `/api/*` 요청이 IP당 5분에 `waf_api_rate_limit`(기본 2000)를 넘으면 걸림. 로그인 전 요청에는 서버 한도가 없어서 둠(폭주·요청 비용). 같은 네트워크(연구실)에서 여럿이 쓰면 합산되므로 본 연구 전에 값을 다시 봄 |
+| `aws-ip-reputation` | AWS 관리 규칙 `AWSManagedRulesAmazonIpReputationList`(알려진 봇·스캐너 IP) |
+| `aws-common` | AWS 관리 규칙 `AWSManagedRulesCommonRuleSet`. 그중 `SizeRestrictions_BODY`(본문 8 KB 초과)는 항상 Count: 에디터의 이벤트 배치가 자주 8 KB를 넘음(설치 직후 smoke의 70 KB 배치가 이 규칙에 걸리는 것을 확인) |
+
+- `waf_mode = "count"`(기본)는 걸린 요청을 기록만 합니다. 처음 1주는 count로 두고, 콘솔(WAF → Web ACL → Sampled requests, 지표)에서 정상 사용이 걸리는지 본 뒤 `envs/<env>/main.tf`에 `waf_mode = "block"`을 넣어 apply합니다.
+- 국가 제한은 넣지 않았습니다(GitHub Actions의 배포 확인이 미국에서 오고, 해외 접속자도 막힘).
+- WAF 전체 로그(유료)는 켜지 않았고, 샘플 요청과 CloudWatch 지표만 씁니다.
+- **메일 알림**(`alarms.tf`, 무료 한도 안): 상태가 바뀔 때(울림·회복)만 메일이 옵니다.
+
+| 경보 | 조건 |
+|---|---|
+| `cowrite-<env>-waf-rate-limit-api` | `rate-limit-api`에 5분 동안 1건 이상 |
+| `cowrite-<env>-waf-ip-reputation` | IP 평판 목록에 1시간 동안 20건 이상 |
+| `cowrite-<env>-waf-blocked` | 차단 요청이 1시간 동안 50건 이상(block 모드에서 의미 있음. 정상 사용이 막히는지도 확인) |
+
+  `aws-common`은 경보가 없습니다(본문 크기 규칙이 정상 이벤트 배치를 계속 셈). count 모드의 관리 규칙 그룹은 지표를 그룹 안 규칙 이름(`AWSManagedIPReputationList` 등)으로 남겨서 경보가 그 이름들도 함께 더합니다. 메일 구독은 처음 한 번 "Subscription Confirmation" 메일의 링크를 눌러야 동작합니다.
 
 ## 사이트 주소 (도메인)
 

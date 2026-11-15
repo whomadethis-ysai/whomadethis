@@ -183,6 +183,8 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
+  web_acl_id = aws_wafv2_web_acl.site.arn
+
   aliases = local.custom_domain ? [var.site_domain] : []
 
   viewer_certificate {
