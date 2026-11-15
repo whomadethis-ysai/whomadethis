@@ -29,7 +29,6 @@ import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
-import { overflowHighlightExtension } from "./overflow";
 import type { Button, CowriteEvent, SessionState, Suggestion, VariantHooks } from "./types";
 
 export const MAX_CHARS = 2000;
@@ -187,13 +186,10 @@ export function useCowriteEditor({
   hooks,
   continueButton,
   reviewEnabled = false,
-  overflowHighlightAfter,
 }: {
   sessionId: string;
   /** Opt-in draft gate. The session must also opt in at creation. */
   reviewEnabled?: boolean;
-  /** Optional presentation-only character highlight threshold; no document changes. */
-  overflowHighlightAfter?: number;
   hooks?: VariantHooks;
   /**
    * A button with output "continue". When given, the editor handles the CoAuthor keys:
@@ -507,14 +503,9 @@ export function useCowriteEditor({
     [],
   );
 
-  const overflow = useMemo(
-    () => overflowHighlightAfter === undefined ? null : overflowHighlightExtension(overflowHighlightAfter),
-    [overflowHighlightAfter],
-  );
-
   const editor = useEditor(
     {
-      extensions: [...baseExtensions(), recorderExtension(recorder), guards, SuggestionReview, ...(overflow ? [overflow] : [])],
+      extensions: [...baseExtensions(), recorderExtension(recorder), guards, SuggestionReview],
       content: boot?.doc as never,
       editable: false,
       immediatelyRender: false,
