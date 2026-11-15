@@ -55,7 +55,7 @@ function SeedWriter({
 }) {
   const [buttons, setButtons] = useState<AIButton[]>([]);
   const continueButton = buttons.find((b) => b.output === "continue") ?? null;
-  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true, overflowHighlightAfter: MAX });
+  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true });
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
