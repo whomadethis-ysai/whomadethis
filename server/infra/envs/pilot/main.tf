@@ -97,6 +97,8 @@ module "env" {
     "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
     "arn:aws:bedrock:::foundation-model/amazon.nova-2-lite-v1:0",
   ]
+  # Dashboard AI section only (Bedrock metrics use this ID). Keep equal to BEDROCK_MODEL_ID.
+  bedrock_model_id = "global.amazon.nova-2-lite-v1:0"
 
   # Pilot is deleted after the final editor is chosen and may be made again (SPEC 6.4).
   secret_recovery_window_days = 0

@@ -14,6 +14,11 @@ output "cloudfront_distribution_id" {
   value = aws_cloudfront_distribution.main.id
 }
 
+output "dashboard_url" {
+  description = "CloudWatch operations dashboard (dashboard.tf). Also in the AWS mobile app under CloudWatch > Dashboards."
+  value       = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.main.dashboard_name}"
+}
+
 output "ecr_repository_url" {
   description = "Push the bootstrap image here before the full apply (README)."
   value       = aws_ecr_repository.api.repository_url
