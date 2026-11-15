@@ -108,7 +108,8 @@ if (!mock) {
 
 // 3. The variant
 say(`${variant}을(를) 켜는 중이에요…`);
-start(variant, "pnpm", ["--filter", variant, mock ? "dev:mock" : "dev"], editor);
+// By folder, not package name: _template's package is named "template".
+start(variant, "pnpm", ["--filter", `./variants/${variant}`, mock ? "dev:mock" : "dev"], editor);
 for (let i = 0; i < 120 && !(await listening(port)); i++) await new Promise((r) => setTimeout(r, 500));
 say(`준비됐어요: http://localhost:${port}/v/${variant}/  ${mock ? "(mock: 아무 토큰)" : "(토큰: dev-member1)"}`);
 say("끄려면 Ctrl+C");
