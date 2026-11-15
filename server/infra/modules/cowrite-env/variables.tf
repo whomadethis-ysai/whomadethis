@@ -128,3 +128,28 @@ variable "dns_zone_name" {
   type        = string
   default     = ""
 }
+
+# --- WAF (waf.tf) ---
+
+variable "waf_mode" {
+  description = "\"count\" records rule matches without blocking (start here); \"block\" enforces them."
+  type        = string
+  default     = "count"
+
+  validation {
+    condition     = contains(["count", "block"], var.waf_mode)
+    error_message = "waf_mode must be count or block."
+  }
+}
+
+variable "waf_api_rate_limit" {
+  description = "Requests to /api/* per IP per 5 minutes before the rate rule matches. One writer sends a few hundred; a shared network (a lab) adds up."
+  type        = number
+  default     = 2000
+}
+
+variable "alarm_topic_name" {
+  description = "SNS topic in us-east-1 that receives WAF alarms (account/alerts.tf). Empty = alarms without notifications."
+  type        = string
+  default     = "cowrite-alerts"
+}
