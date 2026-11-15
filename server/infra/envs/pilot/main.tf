@@ -66,7 +66,15 @@ module "env" {
   bootstrap_image_tag = "bootstrap"
 
   # Bedrock model / inference profile ARNs the API may call. Empty = no Bedrock permission yet.
-  bedrock_model_arns = []
+  # Amazon Nova 2 Lite through the global cross-region inference profile (the only way to call
+  # it from Seoul; requests may run in any commercial region). A global profile needs the
+  # regional profile, the model in each region, and the region-less global model ARN.
+  # Account "*" keeps the account ID out of the repo; a profile ARN is always the caller's own.
+  bedrock_model_arns = [
+    "arn:aws:bedrock:ap-northeast-2:*:inference-profile/global.amazon.nova-2-lite-v1:0",
+    "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
+    "arn:aws:bedrock:::foundation-model/amazon.nova-2-lite-v1:0",
+  ]
 
   # Pilot is deleted after the final editor is chosen and may be made again (SPEC 6.4).
   secret_recovery_window_days = 0
