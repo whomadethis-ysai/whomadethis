@@ -29,6 +29,7 @@ import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import { overflowHighlightExtension } from "./overflow";
 import type { Button, CowriteEvent, SessionState, Suggestion, VariantHooks } from "./types";
 
 export const MAX_CHARS = 2000;
@@ -186,10 +187,13 @@ export function useCowriteEditor({
   hooks,
   continueButton,
   reviewEnabled = false,
+  overflowHighlightAfter,
 }: {
   sessionId: string;
   /** Opt-in draft gate. The session must also opt in at creation. */
   reviewEnabled?: boolean;
+  /** Optional presentation-only character highlight threshold; no document changes. */
+  overflowHighlightAfter?: number;
   hooks?: VariantHooks;
   /**
    * A button with output "continue". When given, the editor handles the CoAuthor keys:
@@ -503,9 +507,14 @@ export function useCowriteEditor({
     [],
   );
 
+  const overflow = useMemo(
+    () => overflowHighlightAfter === undefined ? null : overflowHighlightExtension(overflowHighlightAfter),
+    [overflowHighlightAfter],
+  );
+
   const editor = useEditor(
     {
-      extensions: [...baseExtensions(), recorderExtension(recorder), guards, SuggestionReview],
+      extensions: [...baseExtensions(), recorderExtension(recorder), guards, SuggestionReview, ...(overflow ? [overflow] : [])],
       content: boot?.doc as never,
       editable: false,
       immediatelyRender: false,
@@ -1168,8 +1177,9 @@ export function useCowriteEditor({
     // lease comes, then sent by the drain below before the submit).
     if (!recorder.recording) return { ok: false, message: WAIT_FOR_LEASE };
     const chars = Array.from(editor.state.doc.textContent).length;
-    if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
-      return { ok: false, message: `${SUBMIT_MIN_CHARS}~${SUBMIT_MAX_CHARS}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
+    const minChars = load.status === "ready" ? (load.session.submit_min_chars ?? SUBMIT_MIN_CHARS) : SUBMIT_MIN_CHARS;
+    if (chars < minChars || chars > SUBMIT_MAX_CHARS) {
+      return { ok: false, message: `${minChars}-${SUBMIT_MAX_CHARS}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
     }
     setSubmitting(true);
     try {
@@ -1204,7 +1214,7 @@ export function useCowriteEditor({
     } finally {
       setSubmitting(false);
     }
-  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed]);
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed, load]);
 
   const logEvent = useCallback(
     (name: string, payload: Record<string, unknown>) => {
