@@ -3,6 +3,8 @@ terraform {
   required_providers {
     aws = {
       source = "hashicorp/aws"
+      # CloudFront certificates must live in us-east-1 (domain.tf).
+      configuration_aliases = [aws.us_east_1]
     }
     random = {
       source = "hashicorp/random"

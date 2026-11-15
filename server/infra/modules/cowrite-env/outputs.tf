@@ -2,6 +2,11 @@
 
 output "site_url" {
   description = "Base URL (SITE_BASE_URL). Variants live at <site_url>/v/<variant>/."
+  value       = local.custom_domain ? "https://${var.site_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
+}
+
+output "cloudfront_url" {
+  description = "The default *.cloudfront.net address (keeps working with a custom domain)."
   value       = "https://${aws_cloudfront_distribution.main.domain_name}"
 }
 

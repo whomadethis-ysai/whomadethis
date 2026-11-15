@@ -38,6 +38,20 @@ provider "aws" {
   }
 }
 
+# CloudFront certificates (ACM) must be in us-east-1.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+
+  default_tags {
+    tags = {
+      Project   = "cowrite"
+      Env       = "study"
+      ManagedBy = "terraform"
+    }
+  }
+}
+
 # Made once in server/infra/account (apply that first).
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
@@ -45,6 +59,10 @@ data "aws_iam_openid_connect_provider" "github" {
 
 module "env" {
   source = "../../modules/cowrite-env"
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
 
   env      = "study"
   vpc_cidr = "10.41.0.0/16"
@@ -59,6 +77,10 @@ module "env" {
 
   # Same bucket as server/infra/backend.hcl (made by hand once).
   state_bucket_name = "cowrite-ysai-tfstate"
+
+  # Site address (domain.tf), e.g. study.whomadethis.dev. Empty = *.cloudfront.net only.
+  site_domain   = ""
+  dns_zone_name = "whomadethis.dev"
 
   # First task definition only; after that GitHub Actions deploys new images (SPEC 3.2).
   # Tag in this environment's ECR repository (the module adds the URL, so no account ID here).

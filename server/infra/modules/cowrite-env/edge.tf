@@ -1,5 +1,6 @@
 # CloudFront: /v/* and default → site bucket (OAC), /api/* → VPC origin → internal ALB
-# (server SPEC 4.1, 4.3, 4.4, 4.5). Default *.cloudfront.net domain, no custom domain.
+# (server SPEC 4.1, 4.3, 4.4, 4.5). Default *.cloudfront.net domain, plus site_domain when set
+# (domain.tf).
 
 data "aws_cloudfront_cache_policy" "caching_optimized" {
   name = "Managed-CachingOptimized"
@@ -146,8 +147,13 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
+  aliases = local.custom_domain ? [var.site_domain] : []
+
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = !local.custom_domain
+    acm_certificate_arn            = local.custom_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
+    ssl_support_method             = local.custom_domain ? "sni-only" : null
+    minimum_protocol_version       = local.custom_domain ? "TLSv1.2_2021" : null
   }
 }
 

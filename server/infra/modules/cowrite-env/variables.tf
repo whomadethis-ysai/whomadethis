@@ -114,3 +114,17 @@ variable "secret_recovery_window_days" {
     error_message = "secret_recovery_window_days must be 0 or 7-30."
   }
 }
+
+# --- Site domain ---
+
+variable "site_domain" {
+  description = "Custom site address, e.g. pilot.whomadethis.dev (domain.tf). Empty = only the default *.cloudfront.net address."
+  type        = string
+  default     = ""
+}
+
+variable "dns_zone_name" {
+  description = "Public Route 53 hosted zone that holds site_domain, e.g. whomadethis.dev. The zone is made with the domain registration, outside Terraform."
+  type        = string
+  default     = ""
+}

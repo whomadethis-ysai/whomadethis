@@ -50,6 +50,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `alb.tf` | 내부 ALB, 비밀 헤더가 맞을 때만 전달하고 나머지는 403 (4.5) |
 | ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
 | ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
+| ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
 | ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6) |
 | ├ `outputs.tf` | GitHub Actions 변수로 등록할 값 |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
@@ -203,6 +204,12 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
 - [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
 - [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
+
+## 사이트 주소 (도메인)
+
+- 도메인 `whomadethis.dev`는 Route 53 콘솔에서 샀습니다(2026-11-15, 자동 갱신). 등록할 때 만들어진 공개 호스팅 영역 `whomadethis.dev`를 Terraform이 읽기만 합니다. 도메인과 호스팅 영역은 Terraform 밖에 둡니다: 등록자 개인정보를 코드·state에 넣지 않고, `destroy`가 도메인을 놓아 버리지 않게 하려는 것입니다.
+- 환경마다 `envs/<env>/main.tf`의 `site_domain`(`pilot.whomadethis.dev`, 본 연구는 만들 때 `study.whomadethis.dev`)을 정하면 `domain.tf`가 인증서(CloudFront용이라 `us-east-1`, provider `aws.us_east_1`)·검증 레코드·A/AAAA 별칭을 만들고 CloudFront에 주소를 붙입니다. 기존 `*.cloudfront.net` 주소(output `cloudfront_url`)도 계속 동작합니다.
+- 주소를 바꾸면 `terraform output -json env`를 GitHub 변수 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(배포 워크플로의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
 
 ## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
 
