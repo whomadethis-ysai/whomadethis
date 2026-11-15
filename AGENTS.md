@@ -166,6 +166,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | AI 수락은 바뀐 글자만 `ai`(앞뒤 공통 부분 유지). 수락·답 넣기는 각각 되돌리기 한 번에 취소 | SPEC 7.5 사례 2·7 |
 | 기록은 lease를 가진 탭 하나만 함. 편집·AI 요청·수락·제출은 기록 중일 때만 허용. 첫 lease 뒤와 lease 공백(65초 초과) 뒤에는 서버 `last_seq`를 확인하고 다르면 서버 문서로 다시 시작. 요청 시간 제한 10초 | 두 탭·두 기기의 seq가 겹치거나, 오래된 문서 위에 기록이 이어 붙지 않게. 세부는 editor SPEC 5.5 |
 | 서버는 이벤트 배치에서 lease를 먼저 확인(lease 없는 탭은 `lease_held`). 이미 저장된 배치의 재전송도 lease를 연장 | 오래된 탭의 이벤트가 `seq_conflict`를 남기지 않게. SDK가 저장 성공을 lease 연장으로 셈 |
+| 한 항목 쓰기가 같은 항목을 쓰는 트랜잭션(이벤트 배치 등)과 겹쳐 `TransactionConflictException`이 나면, lease는 서버가 짧게 기다렸다 2번 더 시도하고(그래도 겹치면 `503 retry_later`), 다른 경로는 모두 `503 retry_later` | 쓰기 전체가 거절된 것이라 다시 보내도 안전함. 처리하지 않으면 500으로 보여 장애와 구분되지 않음(파일럿에서 lease 500 1건) |
 | 새로고침 때 저장된 미전송 큐가 서버의 같은 seq와 해시가 다르면 큐를 버리고 `client_recovery(queue_lost)`를 남김. 복구 사유는 브라우저 저장소에 먼저 적고 서버가 저장한 것을 확인한 뒤 지움. 사유를 어디에도 적지 못하면 자동 새로고침하지 않고 편집을 멈춤 | 기록 유실이 표시 없이 숨겨지지 않게(2장 "조용히 정상 처리하지 않음") |
 | 브라우저 저장 공간이 차면 한 번 기록하고 편집을 멈추되, 메모리에 있는 기록은 서버로 보냄 | 기록을 잃지 않으면서 무한 재시도를 막음 |
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
@@ -244,5 +245,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 145개, SDK Vitest 63개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 149개, SDK Vitest 63개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴
