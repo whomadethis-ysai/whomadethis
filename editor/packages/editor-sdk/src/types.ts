@@ -93,6 +93,8 @@ export interface SessionState {
   session_id: string;
   variant: string;
   topic: string;
+  /** Optional persisted writing policy; absent means the original 120-200 range. */
+  submit_min_chars?: 180;
   status: SessionStatus;
   last_seq: number;
   lease_client: string | null;
