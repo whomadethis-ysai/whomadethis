@@ -120,10 +120,10 @@ jobs:
 
 ### 2. state 버킷 (한 번만)
 
-- [ ] 서울 리전에 버킷을 만들고, 버전 관리와 공개 차단을 켭니다(암호화는 S3 기본 SSE-S3).
+- [ ] 서울 리전에 버킷을 만들고, 버전 관리와 공개 차단을 켭니다(암호화는 S3 기본 SSE-S3). 이름은 `cowrite-ysai-tfstate`입니다(2026-11-15 만듦). 저장소에 AWS 계정 ID가 들어가지 않게 이름에 계정 ID를 넣지 않았습니다.
 
 ```bash
-B=cowrite-tfstate-$(aws sts get-caller-identity --query Account --output text)
+B=cowrite-ysai-tfstate
 aws s3api create-bucket --bucket "$B" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2
 aws s3api put-bucket-versioning --bucket "$B" --versioning-configuration Status=Enabled
 aws s3api put-public-access-block --bucket "$B" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true

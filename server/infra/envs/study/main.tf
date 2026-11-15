@@ -52,13 +52,13 @@ module "env" {
   github_oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
   github_owner             = "whomadethis-ysai"
   github_repo              = "whomadethis"
-  # "*" until the real OIDC sub is checked (SPEC 4.6, I0 prerequisite).
-  github_owner_id  = "*"
-  github_repo_id   = "*"
+  # From the OIDC sub checked on 2026-11-15 (SPEC 4.6, I0 prerequisite).
+  github_owner_id  = "353806518"
+  github_repo_id   = "1449580439"
   lead_github_user = "leo-im"
 
   # Same bucket as server/infra/backend.hcl (made by hand once).
-  state_bucket_name = ""
+  state_bucket_name = "cowrite-ysai-tfstate"
 
   # First task definition only; after that GitHub Actions deploys new images (SPEC 3.2).
   # Fill in after pushing the image (README, "처음 만들기").
