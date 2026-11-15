@@ -98,7 +98,9 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-adoption-v2"
     ):
-        raise ApiError(400, "invalid_request", "180-char minimum requires junhyun-review keyword-adoption-v2")
+        raise ApiError(
+            400, "invalid_request", "180-char minimum requires junhyun-review keyword-adoption-v2"
+        )
     raw = load_variant_yaml(body.variant)
     parse_buttons(raw)
     sid = str(uuid.uuid4())
@@ -115,7 +117,11 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "Item": {
                         **key(member_id, meta_sk(sid)),
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
-                        **({"submit_min_chars": n(body.submit_min_chars)} if body.submit_min_chars is not None else {}),
+                        **(
+                            {"submit_min_chars": n(body.submit_min_chars)}
+                            if body.submit_min_chars is not None
+                            else {}
+                        ),
                         **(
                             {
                                 "keyword_seed": s(
@@ -185,7 +191,11 @@ def get_session(sid: str, member_id: str = Depends(current_member)):
         "variant": meta["variant"]["S"],
         "topic": meta["topic"]["S"],
         "status": meta["status"]["S"],
-        **({"submit_min_chars": int(meta["submit_min_chars"]["N"])} if "submit_min_chars" in meta else {}),
+        **(
+            {"submit_min_chars": int(meta["submit_min_chars"]["N"])}
+            if "submit_min_chars" in meta
+            else {}
+        ),
         "last_seq": int(meta["last_seq"]["N"]),
         "lease_client": opt_s(meta, "lease_client"),
         "lease_until": opt_s(meta, "lease_until"),
