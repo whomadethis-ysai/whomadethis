@@ -227,6 +227,9 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 배포 태스크 정의는 `server/backend/taskdef.template.json` + `scripts/render_taskdef.py`(값은 `terraform output -json env`) | 계정 ID·버킷 이름을 저장소에 넣지 않음 |
 | 팀원 토큰은 팀장이 `scripts/issue_tokens.py`로 발급하고 SSM에 해시만 넣음. 원문은 각자에게 따로 전달, 에이전트 대화·저장소에 남기지 않음 | 2장 보안 |
 | `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
+| 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시, 롤백은 수동 실행), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
+| 배포 빌드의 API 주소는 같은 사이트의 `/api/v1`(`NEXT_PUBLIC_API_BASE`) | CSP `connect-src 'self'`. 로컬 개발은 그대로 `localhost:8010` |
+| 배포 값은 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(`terraform output -json env`)와 `PILOT_BEDROCK_MODEL_ID`. CI smoke는 토큰 없이(health `git_sha`, 경로) | 계정 ID·토큰을 저장소와 GitHub 비밀 값에 두지 않음 |
 
 ## 8. 현재 상태
 

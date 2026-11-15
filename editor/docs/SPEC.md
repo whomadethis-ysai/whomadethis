@@ -905,7 +905,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 ### 8.6 `deploy-variant.yml` (배포 단계)
 
-지금 있는 것은 5단계 `pnpm check`와 6단계 중 `sdk-hash.mjs` → `next build`(변형 `build` 스크립트) → 빌드 결과 검사(`check-rules --built`)입니다. 나머지는 설계입니다.
+**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 `pnpm check <변형>`(빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
 
 1. 트리거: `variant/**` push. 권한 `id-token: write`, `contents: read`. `concurrency: { group: deploy-<variant>, cancel-in-progress: true }`.
 2. 브랜치에서 `<variant>` 추출, `variants/<variant>/` 존재 확인.
