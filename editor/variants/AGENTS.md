@@ -108,7 +108,7 @@ Windows에서 WSL2(Ubuntu)를 준비하려고 해. 아래 순서대로 같이 �
 ```bash
 pnpm new-variant <내 이름>-<아이디어> --branch   # 예: pnpm new-variant jiwoo-question --branch
 pnpm install
-pnpm dev:all <변형 이름> --mock          # 서버 없이 화면만 → http://localhost:3001/v/<변형 이름>/ (아무 토큰)
+pnpm dev:all <변형 이름> --mock          # 서버 없이 화면만 → http://localhost:3001/v/<변형 이름>/ (영문·숫자 아무 토큰)
 pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://localhost:3000/v/<변형 이름>/ (토큰 dev-member1)
 ```
 
@@ -116,7 +116,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 - `--branch`: git 브랜치 `variant/<변형 이름>`을 만들고 그 브랜치로 바꾼 뒤 폴더를 만듭니다(9장).
 - `OWNER` 파일에는 내 GitHub 아이디가 자동으로 들어갑니다(`gh` 로그인 필요). 비어 있으면 경고가 나오니 직접 적거나 `--owner <아이디>`를 씁니다.
 - 새 변형을 만들면 `editor/pnpm-lock.yaml`도 바뀝니다(수십 줄). 정상이니 함께 커밋하세요.
-- 로그인 토큰(로컬): `dev-member1` ~ `dev-member4`, `dev-lead`. mock 모드는 아무 토큰이나 됩니다.
+- 로그인 토큰(로컬): `dev-member1` ~ `dev-member4`, `dev-lead`. mock 모드는 영문·숫자로 된 아무 토큰이나 됩니다(한글·공백이 들어가면 "토큰이 맞지 않아요").
 - 끄기: 그 창에서 Ctrl+C.
 - **눈으로 확인하기:** 위 주소를 열고 토큰을 넣은 뒤, 주제 입력 → 글쓰기(120~200자, AI 버튼은 글을 선택한 뒤) → 제출 → 자기평가 → 결과 → 재평가까지 한 번 끝까지 가 봅니다.
 - 내 변형 폴더 안의 `AGENTS.md`(아이디어·가설·바꾼 것·소감)를 채워 주세요.
