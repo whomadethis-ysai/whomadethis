@@ -73,8 +73,8 @@ export async function acceptContinue(page: Page) {
 
 /** Adjust only test fixture length via real editor commands; preserves recorded changes. */
 export async function fitForSubmission(page: Page) {
-  const meter = page.getByRole("meter", { name: SCREEN.counterMeter });
-  const count = Number(((await meter.getAttribute("aria-valuetext")) ?? "").replace(/[^0-9]/g, ""));
+  // Read the actual editable text (Unicode code points), avoiding React meter render lag.
+  const count = Array.from((await editor(page).textContent()) ?? "").length;
   if (count < 180) {
     await toEnd(page);
     await page.keyboard.insertText("가".repeat(180 - count));
