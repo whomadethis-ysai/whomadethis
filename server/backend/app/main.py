@@ -1,3 +1,5 @@
+import hmac
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +43,25 @@ async def contract_and_size(request: Request, call_next):
         response = await call_next(request)
     response.headers["X-Contract-Version"] = CONTRACT_VERSION
     return response
+
+
+@app.middleware("http")
+async def origin_verify(request: Request, call_next):
+    """Deployed environments: only CloudFront's requests, which carry the secret header,
+    reach the API (SPEC 4.5, 5.2). Health stays open for the ALB health check. With no
+    secret configured outside local, every request is refused (fail closed)."""
+    s = get_settings()
+    if s.is_local or request.url.path == "/api/v1/health":
+        return await call_next(request)
+    expected = s.origin_verify_header or ""
+    sent = request.headers.get("x-origin-verify", "")
+    if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
+        response = JSONResponse(
+            error_body("forbidden", "request did not come through the site"), status_code=403
+        )
+        response.headers["X-Contract-Version"] = CONTRACT_VERSION
+        return response
+    return await call_next(request)
 
 
 # Added last so it wraps everything, including error responses.

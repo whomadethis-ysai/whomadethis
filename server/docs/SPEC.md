@@ -305,22 +305,22 @@ function handler(event) {
 
 | 변수 | 예시 | 코드 | 설명 |
 |---|---|---|---|
-| `APP_ENV` | `local` / `sandbox` | ✅ | 기본 `local`. `local`이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 개발 토큰 사용(5.1). `sandbox`에서는 비밀 헤더 검사(배포 단계) |
+| `APP_ENV` | `local` / `pilot` / `study` | ✅ | 기본 `local`. `local`이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 개발 토큰 사용(5.1). `local`이 아니면 비밀 헤더 검사(5.2) |
 | `AWS_REGION` | `ap-northeast-2` | ✅ | |
 | `DDB_TABLE` | `cowrite-sandbox` | ✅ | 로컬 기본 `cowrite-local` |
 | `DDB_ENDPOINT_URL` | `http://localhost:8001` | ✅ | 로컬만(기본값이 이 값) |
 | `DATA_LOCAL_DIR` | `server/.local-blobs` | ✅ | 로컬에서 데이터 버킷 대신 쓰는 폴더(기본값, git 제외) |
-| `DATA_BUCKET` | `cowrite-data-xxxx` | — | 스냅샷·대용량 원문 |
-| `CONFIG_BUCKET` | `cowrite-config-xxxx` | — | |
+| `DATA_BUCKET` | `cowrite-data-xxxx` | ✅ | 스냅샷·대용량 원문. 비면 `DATA_LOCAL_DIR` |
+| `CONFIG_BUCKET` | `cowrite-config-xxxx` | ✅ | `config/<variant>/buttons.yaml`. 비면 `BUTTONS_LOCAL_DIR` |
 | `BUTTONS_LOCAL_DIR` | `editor/variants` | ✅ | 로컬에서 설정 버킷 대신. 기본은 저장소의 `editor/variants`(테스트는 `tests/fixtures`의 파일을 씀) |
-| `TOKENS_PARAM_NAME` | `/cowrite/sandbox/member-tokens` | — | |
+| `TOKENS_PARAM_NAME` | `/cowrite/pilot/member-tokens` | ✅ | `local`이 아니고 `TOKENS_LOCAL_JSON`이 없을 때 토큰 맵 |
 | `TOKENS_LOCAL_JSON` | `{"<sha256>":"member1"}` | ✅ | 로컬에서 SSM 대신 |
-| `ORIGIN_VERIFY_HEADER` | (Secrets Manager → 태스크 정의 `secrets`) | — | |
+| `ORIGIN_VERIFY_HEADER` | (Secrets Manager → 태스크 정의 `secrets`) | ✅ | |
 | `CORS_ALLOW_ORIGINS` | `["http://localhost:3000"]` | ✅ | JSON 목록. 기본 `http://localhost:3000`만. local·sandbox 모두 적용 |
-| `BEDROCK_MODEL_ID` | (비어 있음) | ✅ | 비어 있으면 mock. 로컬에서 값이 있으면 `502 llm_error`(Bedrock 호출은 배포 단계) |
+| `BEDROCK_MODEL_ID` | (비어 있음) | ✅ | 비어 있으면 mock. 로컬에서 값이 있으면 `502 llm_error`, 배포 환경에서는 Bedrock Converse(5.7 6단계) |
 | `LLM_TIMEOUT_SEC` | `25` | ✅ | CloudFront 오리진 응답 제한(기본 30초)보다 짧게. 로컬에서는 `processing_until` 계산에만 씀 |
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
-| `BEDROCK_MAX_CONCURRENCY` | `4` | — | 태스크당 동시 Bedrock 호출 |
+| `BEDROCK_MAX_CONCURRENCY` | `4` | ✅ | 태스크당 동시 Bedrock 호출 |
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 로컬의 META·AI 기록 `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
@@ -407,7 +407,7 @@ terraform {
 
 ### 5.2 미들웨어
 
-- **비밀 헤더 (배포 단계):** `APP_ENV=sandbox`에서 `X-Origin-Verify`가 다르면 `403 forbidden`(health 제외). 팀원 로컬 프론트도 CloudFront 주소를 호출하므로 정상 요청에는 항상 헤더가 붙습니다.
+- **비밀 헤더:** `APP_ENV`가 `local`이 아니면 `X-Origin-Verify`가 다를 때 `403 forbidden`(health 제외. `ORIGIN_VERIFY_HEADER`가 비어 있으면 모두 거절). 팀원 로컬 프론트도 CloudFront 주소를 호출하므로 정상 요청에는 항상 헤더가 붙습니다.
 - **CORS:** `APP_ENV`와 무관하게 `CORS_ALLOW_ORIGINS`만 허용, 허용 메서드 `GET`, `POST`, `OPTIONS`, 허용 헤더 `Authorization`, `Content-Type`, `X-Contract-Version`, 노출 헤더 `X-Contract-Version`. 배포 단계에서는 preflight(`OPTIONS`)도 CloudFront를 거쳐 옵니다.
 - **계약 버전:** 요청 헤더 `X-Contract-Version`의 major가 서버 `CONTRACT_VERSION`의 major와 다르면 `400 contract_mismatch`(`details.server`, `details.client`). 헤더가 없으면 허용합니다. 모든 응답(오류 포함)에 `X-Contract-Version` 헤더로 서버 버전을 넣습니다.
 - **요청 크기:** 본문 1 MB 초과 시 `413 payload_too_large`.
@@ -466,7 +466,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
    - `last_seq < base_seq`(중간 누락) → `409 seq_gap` + `details.expected_base_seq`.
    - **lease 확인:** lease가 다르거나 만료됐으면 `409 lease_held`(플래그 없음). 겹치는 seq를 비교하기 전에 확인하므로, 오래 오프라인이었다가 돌아온 탭이 그사이 다른 탭이 쓴 seq와 겹치는 이벤트를 보내도 `seq_conflict`가 남지 않습니다. 그 탭은 읽기 전용이 되고, lease를 다시 얻으면 서버 문서로 새로 시작합니다(editor SPEC 5.5).
    - `last_seq > base_seq`(이미 저장된 부분이 있음) → 겹친 부분의 저장된 `content_sha256`과 비교합니다. 하나라도 다르면 `409 seq_conflict` + `seq_conflict` 플래그. 모두 같고 `last_seq ≥` 배치의 마지막 seq면(응답 유실 후 재전송) 쓰기 없이 lease를 60초 연장하고 `200 {"last_seq"}`. SDK는 저장 성공 응답을 lease 연장으로 세므로(editor SPEC 5.5) 재전송도 쓰기와 같게 연장합니다. 모두 같고 일부만 저장됐으면 남은 부분만 아래 단계로 씁니다.
-2. **큰 payload를 blob으로 먼저 저장:** 정규화 JSON 64 KB 초과 이벤트의 payload를 blob으로 씁니다. 로컬은 `DATA_LOCAL_DIR/events/<member>/<sid>/<seq>-<sha12>.json`, 배포 단계에서는 데이터 버킷(6.2). 키가 seq와 내용 해시로 정해지므로 재시도해도 같은 키·같은 내용입니다. 이벤트 항목에는 payload를 뺀 이벤트 JSON + `payload_s3_key`·`payload_sha256`.
+2. **큰 payload를 blob으로 먼저 저장:** 정규화 JSON 64 KB 초과 이벤트의 payload를 blob `blobs/events/<member>/<sid>/<seq>-<sha12>.json`으로 씁니다(로컬은 `DATA_LOCAL_DIR` 아래, 배포 환경은 데이터 버킷, 6.2). 키가 seq와 내용 해시로 정해지므로 재시도해도 같은 키·같은 내용입니다. 이벤트 항목에는 payload를 뺀 이벤트 JSON + `payload_s3_key`·`payload_sha256`.
 3. **제안 해소 이벤트 사전 검증:** 배치 안에 `ai_accept`·`ai_reject`·`ai_stale`·`ai_error`·`ai_reopen`·`label_mark`·`outline_copy`가 있으면 해당 `AI#<id>#REQ`들과 `S#<sid>#AIACTIVE`를 `GetItem`으로 읽습니다. "`base_seq`와 해소 이벤트 사이에 문서 변경 이벤트가 없음" 판정을 위해, 이미 커밋된 구간(`base_seq+1`~`last_seq`)은 `Query SK BETWEEN EV#<base_seq+1> AND EV#<last_seq>`로 읽고 배치 안의 앞선 이벤트와 합쳐 봅니다. 그 뒤 5.7의 해소 규칙으로 판정합니다.
 4. **트랜잭션 (`TransactWriteItems`, 필요하면 나눠서):**
    - META `Update`: 조건 `status = writing` AND `last_seq = :base_seq` AND `lease_client = :client_id` AND `lease_until > :now`. 설정 `last_seq = :new_last`, lease 연장, 3에서 위반이 있으면 `ADD integrity_flags :flags`.
@@ -775,11 +775,11 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 | 키 | 내용 |
 |---|---|
 | `snapshots/<member>/<sid>/<seq>-<sha12>.json` | 문서 스냅샷(주기·최종) |
-| `events/<member>/<sid>/<seq>-<sha12>.json` | 64 KB 초과 이벤트 payload |
+| `blobs/events/<member>/<sid>/<seq>-<sha12>.json` | 64 KB 초과 이벤트 payload(예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음) |
 | `blobs/ai/<member>/<sid>/<suggestion_id>-req.json` / `-res-<attempt>.json` | 64 KB 초과 AI 원문. 내용은 `{"rendered_prompt": ...}` 또는 `{"raw": ...}` |
 | `verification/<member>/<sid>.json` | 재현 검증 결과 (배포 단계) |
 
-이벤트 payload 키만 `blobs/` 접두사가 없습니다. S3로 옮길 때 이벤트 키를 `blobs/events/...`로 맞출지 정합니다(11장, 4.6 태스크 역할의 `blobs/*` 권한과 함께).
+이벤트 payload도 `blobs/` 아래에 두어 태스크 역할의 `blobs/*` 권한(4.6) 하나로 씁니다.
 
 ### 6.3 저장 실패와 복구
 
@@ -1146,7 +1146,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 **단위**
 
 - 인증: 정상·잘못된 토큰. 토큰 맵 캐시 만료 후 갱신(배포 단계, SSM)
-- 미들웨어: 계약 major 불일치 400, 1 MB 초과 413. sandbox에서 비밀 헤더가 없으면 403, health 예외(배포 단계)
+- 미들웨어: 계약 major 불일치 400, 1 MB 초과 413. `local`이 아닌 환경에서 비밀 헤더가 없거나 다르면 403, health 예외
 - `buttons.yaml` 검증: 허용되지 않은 변수, 잘못된 stage, `replace` + 비 selection, `continue` + 비 document, `candidates` 범위 밖·정수 아님·continue가 아닌 버튼에 사용, 버튼 11개, 32 KB 초과 → 422. `panel`은 모든 stage에서 통과
 - mock 응답: 5.9 표의 조건별
 - 지표: 빈 문서, 전부 사람, 전부 AI, 동점, edited 포함, after_ai 포함, undo 포함, 내부 붙여넣기 포함, 7.5 표 사례 전부(사례별 fixture는 배포 단계 `contract/fixtures/metrics/`)
@@ -1222,5 +1222,5 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 - [ ] Budgets 월 예산 금액 결정
 - [ ] AI 요청 한도 값 확정(기본: 팀원당 분당 10, 하루 200)
 - [ ] SSM 파라미터에 팀원 토큰 해시 등록
-- [ ] S3로 옮길 때 이벤트 payload 키(`events/...` vs `blobs/events/...`) 통일(6.2)
+- [x] 이벤트 payload 키를 `blobs/events/...`로 통일(6.2)
 - [ ] 샌드박스 단계 종료 후 데이터 보존·삭제 결정(6.4)
