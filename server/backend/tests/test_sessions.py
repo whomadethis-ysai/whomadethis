@@ -183,16 +183,25 @@ def test_opt_in_180_to_200_is_pinned_per_new_session(client, buttons_dir):
         assert state.get("submit_min_chars") == (180 if opt_in else None)
         return s
 
-    assert client.post(
-        "/api/v1/sessions",
-        json=session_body(submit_min_chars=180),
-    ).status_code == 400
-    assert client.post(
-        "/api/v1/sessions",
-        json=session_body(
-            variant="junhyun-review", review_enabled=True, keyword_seed=seed, submit_min_chars=175
-        ),
-    ).status_code == 400
+    assert (
+        client.post(
+            "/api/v1/sessions",
+            json=session_body(submit_min_chars=180),
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/v1/sessions",
+            json=session_body(
+                variant="junhyun-review",
+                review_enabled=True,
+                keyword_seed=seed,
+                submit_min_chars=175,
+            ),
+        ).status_code
+        == 400
+    )
 
     new = start(True)
     response = new.submit(doc_of([("가" * 179, prov())]))
@@ -209,6 +218,7 @@ def test_opt_in_180_to_200_is_pinned_per_new_session(client, buttons_dir):
 
     old = start(False)
     assert old.submit(doc_of([("라" * 120, prov())])).json() == {"status": "submitted"}
+
 
 def test_submit_unsynced_then_success(sess):
     sess.send()
