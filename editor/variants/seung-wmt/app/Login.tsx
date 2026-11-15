@@ -66,7 +66,7 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
           ) : (
             (LOCAL || MOCK_MODE) && (
               <p id="token-hint" className="hint">
-                {MOCK_MODE ? "mock 모드: 아무 토큰이나 들어갈 수 있어요." : "로컬 테스트용 토큰: dev-member1 ~ dev-member4, dev-lead"}
+                {MOCK_MODE ? "mock 모드: 영문·숫자로 된 아무 토큰이나 들어갈 수 있어요(예: test)." : "로컬 테스트용 토큰: dev-member1 ~ dev-member4, dev-lead"}
               </p>
             )
           )}

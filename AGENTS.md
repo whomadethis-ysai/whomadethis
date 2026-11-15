@@ -218,6 +218,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 역할색은 "역할과 구분"만 지키고 값은 변형이 정함. `seung-wmt`는 Astryx를 쓰지 않는 자기 색 값을 `globals.css`에 고정 | 디자인 시스템마다 기본 색이 다름 |
 | 팀원은 변형 PR에서 SDK·서버(`server/backend/`)도 고칠 수 있음. 기존 동작은 그대로, 새 동작은 켜야만(기본값 유지, API는 추가만). `server/infra/`·CI·검사 도구·규칙 문서는 팀장만. 팀장이 (에이전트와) 리뷰하며 기존·신규 코드가 함께 동작하게 일반화한 뒤 합침(3장 "팀원의 SDK·서버 변경 PR", `editor/variants/AGENTS.md` 10장) | 기능이 필요할 때마다 팀장 요청을 기다리지 않게(예: 이슈 #10). 2장 원칙과 연구 조건은 CI와 팀장 리뷰·승인으로 지킴 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
+| SDK `login()`은 토큰 앞뒤 공백을 지우고, 출력 가능한 ASCII가 아니면(한글·중간 공백·빈 값) 요청 없이 `ApiError(401)` → 모든 변형이 "토큰이 맞지 않아요". mock 모드도 같음 | 브라우저가 ASCII 아닌 헤더에서 예외를 내 "서버에 연결하지 못했어요"로 잘못 보였음 |
 | `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
 
 ### 7.7 배포 환경 (서버)
@@ -229,6 +230,8 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | Bedrock은 `BEDROCK_MODEL_ID`가 있을 때만(비면 mock). 서버는 재시도하지 않고, 실패는 REQ `failed` + `error_code`(`timeout`·`throttled`·`model_error`)와 RES로 기록 후 `502 llm_error`. continue 후보는 후보마다 한 번씩 동시에 부르고 하나라도 실패하면 요청 전체 실패 | SPEC 5.7 10단계. 일부 후보만 보여 주면 기록과 화면이 어긋남 |
 | 배포 태스크 정의는 `server/backend/taskdef.template.json` + `scripts/render_taskdef.py`(값은 `terraform output -json env`) | 계정 ID·버킷 이름을 저장소에 넣지 않음 |
 | 팀원 토큰은 팀장이 `scripts/issue_tokens.py`로 발급하고 SSM에 해시만 넣음. 원문은 각자에게 따로 전달, 에이전트 대화·저장소에 남기지 않음 | 2장 보안 |
+| 토큰 맵은 SSM Parameter Store SecureString(`/cowrite/<env>/member-tokens`), CloudFront 비밀 헤더는 Secrets Manager(Terraform이 만들고 ECS `secrets`로 주입) | 토큰 맵은 해시라 원문 비밀이 아니고, 교체 주기가 없고, 표준 파라미터는 무료이며, 손으로 바꾸면 재배포 없이 5분 안에 다시 읽힘. 비밀 헤더는 진짜 비밀 값이라 Secrets Manager |
+| 보안·비용(인프라, 모두 PR #4 브랜치의 `server/infra`): 응답 헤더 HSTS(1년, preload 없음), `/api/*`는 `nosniff` + `Cache-Control: no-store`(앱 값 덮어씀). AWS WAF(IP별 `/api` 요청 한도, IP 평판, Core 규칙, 처음엔 count 모드, `SizeRestrictions_BODY`는 항상 count) + 경보 3개 → SNS 메일. IAM Access Analyzer(외부 액세스). 예산에 예측 100% 알림, 비용 이상 감지 구독(5달러 이상, 매일). 알림 받을 이메일은 git 제외 `account/terraform.tfvars` | 스캔·폭주·예상 밖 비용을 빨리 알기 위함. 이벤트 배치가 8 KB를 자주 넘어 본문 크기 규칙은 막지 않음. 세부는 `server/infra/README.md` |
 | `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
 | 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시, 롤백은 수동 실행), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
 | 배포 빌드의 API 주소는 같은 사이트의 `/api/v1`(`NEXT_PUBLIC_API_BASE`) | CSP `connect-src 'self'`. 로컬 개발은 그대로 `localhost:8010` |
@@ -240,5 +243,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 131개, SDK Vitest 57개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 134개, SDK Vitest 63개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴
