@@ -6,7 +6,7 @@ import { FIXED, SCREEN, literal } from "./labels";
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
 // CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
 
-test("mock: 179-180-200-201 boundaries and source-neutral scarlet overflow can be revised", async ({ page }) => {
+test("mock: current length gates have no color-based overflow cue", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   const area = editor(page);
@@ -16,34 +16,23 @@ test("mock: 179-180-200-201 boundaries and source-neutral scarlet overflow can b
   await page.keyboard.insertText("가".repeat(179));
   await expect(meter).toHaveAttribute("aria-valuetext", "179자");
   await expect(submit).toBeDisabled();
-  await expect(area.locator(".cw-overflow-text")).toHaveCount(0);
-
   await page.keyboard.insertText("나");
   await expect(meter).toHaveAttribute("aria-valuetext", "180자");
   await expect(submit).toBeEnabled();
-
   await page.keyboard.insertText("다".repeat(20));
   await expect(meter).toHaveAttribute("aria-valuetext", "200자");
   await expect(submit).toBeEnabled();
-  await expect(area.locator(".cw-overflow-text")).toHaveCount(0);
-
   await page.keyboard.insertText("라마");
   await expect(meter).toHaveAttribute("aria-valuetext", "202자");
   await expect(submit).toBeDisabled();
   await expect(submit).toHaveAccessibleDescription(/2자를 줄이면 제출할 수 있어요/);
-  const colored = area.locator(".cw-overflow-text");
-  await expect(colored).toHaveText("라마");
-  await expect(colored).toHaveCSS("color", "rgb(189, 62, 24)");
+  await expect(area.locator(".cw-overflow-text")).toHaveCount(0);
   await expect(area).toHaveAttribute("contenteditable", "true");
-
   await page.keyboard.press("Backspace");
-  await expect(colored).toHaveText("라");
   await page.keyboard.press("Backspace");
   await expect(meter).toHaveAttribute("aria-valuetext", "200자");
-  await expect(colored).toHaveCount(0);
   await expect(submit).toBeEnabled();
 });
-
 
 test("mock: Tab gives candidates, ↓ + Enter inserts one as AI text, then the research flow", async ({ page }) => {
   await login(page, "anything");
