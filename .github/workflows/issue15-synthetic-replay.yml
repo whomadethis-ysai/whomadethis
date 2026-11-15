@@ -1,0 +1,63 @@
+name: issue15-synthetic-replay
+
+on:
+  pull_request:
+    paths:
+      - 'editor/scripts/experiments/issue15/**'
+      - '.github/workflows/issue15-synthetic-replay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate 60 deterministic synthetic traces and text-replay audit
+        run: python3 editor/scripts/experiments/issue15/generate.py editor/scripts/experiments/issue15/data
+      - name: Verify checked-in summary is reproducible
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          folder=Path('editor/scripts/experiments/issue15')
+          actual=json.loads((folder/'data/summary.json').read_text())
+          pinned=json.loads((folder/'summary.json').read_text())
+          assert actual==pinned, (actual,pinned)
+          assert sum(x['sessions'] for k,x in actual.items() if k in ['B','C'])==60
+          print('summary reproducibility PASS')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned editor dependencies
+        working-directory: editor
+        run: corepack enable pnpm && pnpm install --frozen-lockfile
+      - name: Validate against actual SDK replay, hashes and selection
+        working-directory: editor
+        run: pnpm exec tsx scripts/experiments/issue15/validate_sdk.mts scripts/experiments/issue15/data/sessions.jsonl
+      - uses: astral-sh/setup-uv@v6
+      - name: Install pinned backend dependencies
+        working-directory: server/backend
+        run: uv sync --frozen
+      - name: Validate against actual backend select_targets
+        working-directory: server/backend
+        run: uv run python ../../editor/scripts/experiments/issue15/validate_backend.py ../../editor/scripts/experiments/issue15/data/sessions.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue15-scripted-traces-and-audit
+          path: |
+            editor/scripts/experiments/issue15/data/manifest.json
+            editor/scripts/experiments/issue15/data/summary.json
+            editor/scripts/experiments/issue15/data/index.csv
+            editor/scripts/experiments/issue15/data/sessions.jsonl
+            editor/scripts/experiments/issue15/data/review_packets.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
