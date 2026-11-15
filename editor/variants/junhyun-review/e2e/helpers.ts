@@ -71,8 +71,22 @@ export async function acceptContinue(page: Page) {
   await expect(candidates(page)).toHaveCount(0);
 }
 
+/** Adjust only test fixture length via real editor commands; preserves recorded changes. */
+export async function fitForSubmission(page: Page) {
+  const meter = page.getByRole("meter", { name: SCREEN.counterMeter });
+  const count = Number(((await meter.getAttribute("aria-valuetext")) ?? "").replace(/[^0-9]/g, ""));
+  if (count < 180) {
+    await toEnd(page);
+    await page.keyboard.insertText("가".repeat(180 - count));
+  } else if (count > 200) {
+    await toEnd(page);
+    for (let n = count; n > 200; n--) await page.keyboard.press("Backspace");
+  }
+}
+
 /** Submit → PRE → results → POST → done. Returns the results page's metric text. */
 export async function finishResearchFlow(page: Page) {
+  await fitForSubmission(page);
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
