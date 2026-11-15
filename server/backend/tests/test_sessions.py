@@ -157,6 +157,59 @@ def test_submit_length_120_to_200(sess):
     assert sess.submit(ok).json() == {"status": "submitted"}
 
 
+@pytest.mark.real_submit_length
+def test_opt_in_180_to_200_is_pinned_per_new_session(client, buttons_dir):
+    """The new v2 writing policy is opt-in; old sessions and other variants remain 120-200."""
+    folder = buttons_dir / "junhyun-review"
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    seed = {
+        "protocol": "keyword-adoption-v2",
+        "question": "최근 생각을 바꾼 순간은?",
+        "keywords": ["선택"],
+        "intent": "퇴고의 의미",
+    }
+
+    def start(opt_in):
+        body = session_body(variant="junhyun-review", review_enabled=True, keyword_seed=seed)
+        if opt_in:
+            body["submit_min_chars"] = 180
+        created = client.post("/api/v1/sessions", json=body)
+        assert created.status_code == 200, created.text
+        s = Session(client, created.json()["session_id"], str(uuid.uuid4()))
+        assert s.lease().status_code == 200
+        s.send()
+        state = client.get(s.url).json()
+        assert state.get("submit_min_chars") == (180 if opt_in else None)
+        return s
+
+    assert client.post(
+        "/api/v1/sessions",
+        json=session_body(submit_min_chars=180),
+    ).status_code == 400
+    assert client.post(
+        "/api/v1/sessions",
+        json=session_body(
+            variant="junhyun-review", review_enabled=True, keyword_seed=seed, submit_min_chars=175
+        ),
+    ).status_code == 400
+
+    new = start(True)
+    response = new.submit(doc_of([("가" * 179, prov())]))
+    assert response.status_code == 400
+    assert response.json()["error"]["details"] == {"chars": 179, "min": 180, "max": 200}
+    assert new.submit(doc_of([("가" * 180, prov())])).json() == {"status": "submitted"}
+
+    exact_max = start(True)
+    assert exact_max.submit(doc_of([("나" * 200, prov())])).json() == {"status": "submitted"}
+    over_max = start(True)
+    response = over_max.submit(doc_of([("다" * 201, prov())]))
+    assert response.status_code == 400
+    assert response.json()["error"]["details"] == {"chars": 201, "min": 180, "max": 200}
+
+    old = start(False)
+    assert old.submit(doc_of([("라" * 120, prov())])).json() == {"status": "submitted"}
+
 def test_submit_unsynced_then_success(sess):
     sess.send()
     doc = doc_of([("가나", prov())])
