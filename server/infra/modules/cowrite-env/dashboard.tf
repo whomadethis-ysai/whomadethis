@@ -7,6 +7,8 @@
 
 locals {
   dashboard_period = 300
+  # Graph times in Korea time (KST, UTC+9); metric widgets default to UTC.
+  dashboard_timezone = "+0900"
 
   alb_dims = ["LoadBalancer", aws_lb.api.arn_suffix]
   tg_dims  = ["TargetGroup", aws_lb_target_group.api.arn_suffix, "LoadBalancer", aws_lb.api.arn_suffix]
@@ -27,11 +29,12 @@ locals {
       type   = "metric"
       height = 6
       properties = {
-        title  = "호출·오류 수 (5분 합계)"
-        region = var.region
-        view   = "timeSeries"
-        stat   = "Sum"
-        period = local.dashboard_period
+        title    = "호출·오류 수 (5분 합계)"
+        region   = var.region
+        view     = "timeSeries"
+        stat     = "Sum"
+        period   = local.dashboard_period
+        timezone = local.dashboard_timezone
         metrics = [
           concat(["AWS/Bedrock", "Invocations"], local.br_dims, [{ label = "호출" }]),
           concat(["AWS/Bedrock", "InvocationClientErrors"], local.br_dims, [{ label = "요청 오류" }]),
@@ -45,10 +48,11 @@ locals {
       type   = "metric"
       height = 6
       properties = {
-        title  = "응답 시간 (ms)"
-        region = var.region
-        view   = "timeSeries"
-        period = local.dashboard_period
+        title    = "응답 시간 (ms)"
+        region   = var.region
+        view     = "timeSeries"
+        period   = local.dashboard_period
+        timezone = local.dashboard_timezone
         metrics = [
           concat(["AWS/Bedrock", "InvocationLatency"], local.br_dims, [{ stat = "Average", label = "평균 (ms)" }]),
           concat(["AWS/Bedrock", "InvocationLatency"], local.br_dims, [{ stat = "p95", label = "p95 (ms)" }]),
@@ -60,11 +64,12 @@ locals {
       type   = "metric"
       height = 6
       properties = {
-        title  = "토큰 수 (5분 합계)"
-        region = var.region
-        view   = "timeSeries"
-        stat   = "Sum"
-        period = local.dashboard_period
+        title    = "토큰 수 (5분 합계)"
+        region   = var.region
+        view     = "timeSeries"
+        stat     = "Sum"
+        period   = local.dashboard_period
+        timezone = local.dashboard_timezone
         metrics = [
           concat(["AWS/Bedrock", "InputTokenCount"], local.br_dims, [{ label = "입력 토큰" }]),
           concat(["AWS/Bedrock", "OutputTokenCount"], local.br_dims, [{ label = "출력 토큰" }]),
@@ -90,10 +95,11 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "서버 태스크 수 (정상 = 1)"
-          region = var.region
-          view   = "timeSeries"
-          period = local.dashboard_period
+          title    = "서버 태스크 수 (정상 = 1)"
+          region   = var.region
+          view     = "timeSeries"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/ApplicationELB", "HealthyHostCount"], local.tg_dims, [{ stat = "Minimum", label = "ALB 정상 대상 (최소)" }]),
             concat(["AWS/ECS", "LiveTaskCount"], local.ecs_dims, [{ stat = "Minimum", label = "실행 중 태스크 (최소)" }]),
@@ -105,10 +111,11 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "서버 CPU·메모리 (%)"
-          region = var.region
-          view   = "timeSeries"
-          period = local.dashboard_period
+          title    = "서버 CPU·메모리 (%)"
+          region   = var.region
+          view     = "timeSeries"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/ECS", "CPUUtilization"], local.ecs_dims, [{ stat = "Maximum", label = "CPU 최대" }]),
             concat(["AWS/ECS", "MemoryUtilization"], local.ecs_dims, [{ stat = "Maximum", label = "메모리 최대" }]),
@@ -123,11 +130,12 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "요청·오류 수 (5분 합계)"
-          region = var.region
-          view   = "timeSeries"
-          stat   = "Sum"
-          period = local.dashboard_period
+          title    = "요청·오류 수 (5분 합계)"
+          region   = var.region
+          view     = "timeSeries"
+          stat     = "Sum"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/ApplicationELB", "RequestCount"], local.alb_dims, [{ label = "요청" }]),
             concat(["AWS/ApplicationELB", "HTTPCode_Target_4XX_Count"], local.alb_dims, [{ label = "서버 4xx" }]),
@@ -141,10 +149,11 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "응답 시간 (초)"
-          region = var.region
-          view   = "timeSeries"
-          period = local.dashboard_period
+          title    = "응답 시간 (초)"
+          region   = var.region
+          view     = "timeSeries"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/ApplicationELB", "TargetResponseTime"], local.alb_dims, [{ stat = "p50", label = "p50 (초)" }]),
             concat(["AWS/ApplicationELB", "TargetResponseTime"], local.alb_dims, [{ stat = "p95", label = "p95 (초)" }]),
@@ -159,10 +168,11 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "요청 수 (5분 합계)"
-          region = "us-east-1"
-          view   = "timeSeries"
-          period = local.dashboard_period
+          title    = "요청 수 (5분 합계)"
+          region   = "us-east-1"
+          view     = "timeSeries"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/CloudFront", "Requests"], local.cf_dims, [{ stat = "Sum", label = "요청" }]),
           ]
@@ -173,11 +183,12 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "오류율 (%)"
-          region = "us-east-1"
-          view   = "timeSeries"
-          stat   = "Average"
-          period = local.dashboard_period
+          title    = "오류율 (%)"
+          region   = "us-east-1"
+          view     = "timeSeries"
+          stat     = "Average"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/CloudFront", "4xxErrorRate"], local.cf_dims, [{ label = "4xx %" }]),
             concat(["AWS/CloudFront", "5xxErrorRate"], local.cf_dims, [{ label = "5xx %" }]),
@@ -192,11 +203,12 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "WAF 요청 (5분 합계)"
-          region = "us-east-1"
-          view   = "timeSeries"
-          stat   = "Sum"
-          period = local.dashboard_period
+          title    = "WAF 요청 (5분 합계)"
+          region   = "us-east-1"
+          view     = "timeSeries"
+          stat     = "Sum"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/WAFV2", "AllowedRequests"], local.waf_dims, [{ label = "허용" }]),
             concat(["AWS/WAFV2", "CountedRequests"], local.waf_dims, [{ label = "기록만(count)" }]),
@@ -214,11 +226,12 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "읽기·쓰기 용량 (5분 합계)"
-          region = var.region
-          view   = "timeSeries"
-          stat   = "Sum"
-          period = local.dashboard_period
+          title    = "읽기·쓰기 용량 (5분 합계)"
+          region   = var.region
+          view     = "timeSeries"
+          stat     = "Sum"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             concat(["AWS/DynamoDB", "ConsumedReadCapacityUnits"], local.ddb_dims, [{ label = "읽기" }]),
             concat(["AWS/DynamoDB", "ConsumedWriteCapacityUnits"], local.ddb_dims, [{ label = "쓰기" }]),
@@ -230,10 +243,11 @@ locals {
         type   = "metric"
         height = 6
         properties = {
-          title  = "오류 (5분 합계)"
-          region = var.region
-          view   = "timeSeries"
-          period = local.dashboard_period
+          title    = "오류 (5분 합계)"
+          region   = var.region
+          view     = "timeSeries"
+          period   = local.dashboard_period
+          timezone = local.dashboard_timezone
           metrics = [
             [{ id = "e1", expression = "SUM(${format(local.ddb_search, "ThrottledRequests")})", label = "한도 초과 (이 테이블)" }],
             [{ id = "e2", expression = "SUM(${format(local.ddb_search, "SystemErrors")})", label = "AWS 오류 (이 테이블)" }],
