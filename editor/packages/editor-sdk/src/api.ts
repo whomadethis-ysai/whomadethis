@@ -101,6 +101,7 @@ export const api = {
     topic: string;
     review_enabled?: boolean;
     keyword_seed?: import("./adoption").KeywordSeed;
+    submit_min_chars?: 180;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;
