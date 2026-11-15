@@ -59,6 +59,7 @@ This checks imported `replay()`, `editorSchema()`, `sha256Json()`, `eventContent
 | review units | 80 | 105 | 141 |
 | all-event blocks cover entire history | N/A | PASS | PASS |
 | text-level replay + event hashes | PASS | PASS | PASS |
+| observed text range | 144-196 | 144-196 | 258-399 |
 | independent four-item rubric rating reliability | NOT MEASURED | NOT MEASURED | NOT MEASURED |
 
 A anchor/request ratio 80/105 is NOT fraction of raw event history available to reviewers; the selected acceptance episodes may show human edits until next request. This ratio is a **design-exposure proxy only**, not semantic coverage.
