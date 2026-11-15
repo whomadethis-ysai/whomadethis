@@ -46,7 +46,10 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
               id="token"
               className="cw-input"
               value={token}
-              onChange={(e) => setToken(e.target.value)}
+              onChange={(e) => {
+                setToken(e.target.value);
+                setError(null);
+              }}
               autoComplete="off"
               aria-describedby={error ? "token-error" : "token-hint"}
               aria-invalid={!!error || undefined}

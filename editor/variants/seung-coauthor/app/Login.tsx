@@ -61,10 +61,14 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
               <TextInput
                 label="토큰"
                 value={token}
-                onChange={(v) => setToken(v)}
+                onChange={(v) => {
+                  setToken(v);
+                  setError(null);
+                }}
                 description={hint}
                 autoComplete="off"
                 hasAutoFocus
+                hasClear
                 status={error ? { type: "error", message: error } : undefined}
               />
               <Button
