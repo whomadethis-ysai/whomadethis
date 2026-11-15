@@ -61,8 +61,9 @@ module "env" {
   state_bucket_name = "cowrite-ysai-tfstate"
 
   # First task definition only; after that GitHub Actions deploys new images (SPEC 3.2).
-  # Fill in after pushing the image (README, "처음 만들기").
-  bootstrap_image = ""
+  # Tag in this environment's ECR repository (the module adds the URL, so no account ID here).
+  # Push the image with this tag before the full apply (README, "처음 만들기").
+  bootstrap_image_tag = "bootstrap"
 
   # Bedrock model / inference profile ARNs the API may call. Empty = no Bedrock permission yet.
   bedrock_model_arns = []

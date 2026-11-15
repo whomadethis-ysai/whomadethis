@@ -26,12 +26,6 @@ locals {
 resource "aws_ecs_task_definition" "bootstrap" {
   family = "${local.name}-api"
 
-  lifecycle {
-    precondition {
-      condition     = var.bootstrap_image != ""
-      error_message = "Fill in bootstrap_image in envs/<env>/main.tf after pushing the image (README)."
-    }
-  }
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
@@ -46,7 +40,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
 
   container_definitions = jsonencode([{
     name      = local.container_name
-    image     = var.bootstrap_image
+    image     = "${aws_ecr_repository.api.repository_url}:${var.bootstrap_image_tag}"
     essential = true
     portMappings = [{
       containerPort = local.container_port

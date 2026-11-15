@@ -21,7 +21,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 ### 환경과 배포 경로
 
 - 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. GitHub Actions는 만들어진 인프라 위에 서버 이미지와 변형 화면을 올리고, plan만 봅니다.
-- 정상 배포의 새 태스크 정의는 GitHub Actions가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
+- 정상 배포의 새 태스크 정의는 GitHub Actions가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
 - 두 환경은 같은 조건으로 같은 GitHub 이벤트를 받습니다. 어떤 이벤트가 어느 환경에 배포할지는 배포 워크플로를 만들 때 정합니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
 
 ## 환경 두 개
@@ -154,7 +154,7 @@ terraform apply account.tfplan
 ```bash
 cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/infra/envs/pilot"
 terraform init -backend-config=../../backend.hcl
-terraform apply -target=module.env.aws_ecr_repository.api        # ECR만 (bootstrap_image는 비어 있어도 됨)
+terraform apply -target=module.env.aws_ecr_repository.api        # ECR만
 
 REPO=$(terraform output -raw ecr_repository_url)
 aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
@@ -162,7 +162,7 @@ docker build --platform linux/amd64 -t "$REPO:bootstrap" ../../../backend
 docker push "$REPO:bootstrap"
 ```
 
-- [ ] `main.tf`의 `bootstrap_image`를 `"<REPO>:bootstrap"`으로 채우고 전체를 만듭니다. plan에서 `destroy`나 `replace`가 없는지 봅니다. 서비스가 정상 기동할 때까지 기다리므로 몇 분 걸립니다.
+- [ ] 전체를 만듭니다. 이미지 주소는 모듈이 ECR 주소와 `main.tf`의 `bootstrap_image_tag`(`bootstrap`)로 만들므로 따로 채울 값이 없습니다(계정 ID가 든 ECR 주소를 저장소에 넣지 않으려는 것). 이미지를 push하기 전에 전체 apply를 하면 서비스가 기동하지 못해 실패합니다. plan에서 `destroy`나 `replace`가 없는지 봅니다. 서비스가 정상 기동할 때까지 기다리므로 몇 분 걸립니다.
 
 ```bash
 terraform plan -out=env.tfplan

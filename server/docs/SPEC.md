@@ -142,7 +142,7 @@ server/
 | 태스크 정의 리비전(이미지, 환경 변수, 시크릿 참조, CPU/메모리) | GitHub Actions (`taskdef.template.json`) |
 | 최초 부트스트랩 태스크 정의 1개 | Terraform이 만들고, 서비스에 `lifecycle { ignore_changes = [task_definition] }` 설정 |
 
-Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다만 부트스트랩 태스크 정의 리소스 자체는 계속 Terraform이 관리하므로, 그 입력(`bootstrap_image` 등)을 바꾸면 apply가 같은 family에 새 리비전을 만듭니다(서비스는 그 리비전으로 바뀌지 않음). 그래서 처음 apply 뒤에는 부트스트랩 입력을 바꾸지 않고, CPU/메모리 변경도 `taskdef.template.json`에서 합니다.
+Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다만 부트스트랩 태스크 정의 리소스 자체는 계속 Terraform이 관리하므로, 그 입력(`bootstrap_image_tag` 등)을 바꾸면 apply가 같은 family에 새 리비전을 만듭니다(서비스는 그 리비전으로 바뀌지 않음). 그래서 처음 apply 뒤에는 부트스트랩 입력을 바꾸지 않고, CPU/메모리 변경도 `taskdef.template.json`에서 합니다.
 
 **변경 예시: 무엇을 바꿀 때 어떤 파일을 고치나**
 

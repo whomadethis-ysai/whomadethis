@@ -81,9 +81,15 @@ variable "state_bucket_name" {
 
 # --- Backend container ---
 
-variable "bootstrap_image" {
-  description = "Image for the first task definition only (server SPEC 3.2). After that GitHub Actions registers new revisions and Terraform ignores them. Empty until the image is pushed; plan stops while it is empty (ecs.tf), except for the ECR-only first step."
+variable "bootstrap_image_tag" {
+  description = "Tag in this environment's ECR repository for the first task definition only (server SPEC 3.2). The module adds the repository URL, so the account ID is not committed. Push the image before the full apply (README). After that GitHub Actions registers new revisions and Terraform ignores them."
   type        = string
+  default     = "bootstrap"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$", var.bootstrap_image_tag))
+    error_message = "bootstrap_image_tag must be a valid image tag."
+  }
 }
 
 variable "bedrock_model_arns" {
