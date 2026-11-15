@@ -69,3 +69,17 @@ A anchor/request ratio 80/105 is NOT fraction of raw event history available to 
 **Do not alter the 120-200 limit on this evidence alone.** This fixture tests whether evidence packets and boundaries are operationally valid; it cannot show that C improves content/structure/expression/word coverage or inter-rater stability. That requires separately prompted writer and CoAuthor model calls, condition-blinded repeated evaluator calls, quote verification and human pilot data. With length and review strategy changed together, interpret A→B as review-policy comparison on identical logs; B→C as length comparison under equal grouping policy.
 
 Related Issue: #15. Existing `adoption-v1` contract is not silently modified.
+
+## Deterministic artifact SHA256 (UTF-8 bytes)
+
+At seed `20261115`, regenerated outputs must have these SHA256 values:
+
+```
+56f95057a45174a7895f5ffe2e4c36849c429ac84c90946dfc0a890cd7b4cbbc  sessions.jsonl
+a2633d64da39e0d7261fa02d8daab03c05c14dd11db128b7b1b6f6f64fc6da9a  review_packets.jsonl
+07679d01041dfbcd5fe0ffcd70a097540a21c264f843e2aa04934cdf0cb6c641  index.csv
+ac8de9a829425e281e668cf5ad2ecc3a874b1a07400b64d6b409b8fcf1f50e78  manifest.json
+1c5425b4bc5d3c2113c4d48454d78c5227f2bb79c47db1979c7ef834d64f5417  summary.json
+```
+
+Exactly 60 session JSONL records and 439 review packet JSONL records. These hashes are for **scripted fixtures**, not empirical study observations.
