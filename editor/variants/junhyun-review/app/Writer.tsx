@@ -21,12 +21,12 @@ import { variantHooks } from "./hooks";
 import { Header } from "./ui";
 import LegacyWriter from "./LegacyWriter";
 
-const MIN = 120;
+const MIN_DEFAULT = 120;
 const MAX = 200;
 const SCALE = 220; // meter scale, so 200 is not the very end
 
-function lengthReason(count: number): string | null {
-  if (count < MIN) return `${MIN - count}자 더 쓰면 제출할 수 있어요.`;
+function lengthReason(count: number, min: number): string | null {
+  if (count < min) return `${min - count}자 더 쓰면 제출할 수 있어요.`;
   if (count > MAX) return `${count - MAX}자를 줄이면 제출할 수 있어요.`;
   return null;
 }
@@ -55,7 +55,7 @@ function SeedWriter({
 }) {
   const [buttons, setButtons] = useState<AIButton[]>([]);
   const continueButton = buttons.find((b) => b.output === "continue") ?? null;
-  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true });
+  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true, overflowHighlightAfter: MAX });
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,10 +94,11 @@ function SeedWriter({
   const waiting = cw.ai.status === "requesting";
   const choosing = cw.ai.status === "choosing";
   const count = cw.charCount;
+  const min = session.submit_min_chars ?? MIN_DEFAULT;
 
   const aiReason = !writable || state === "offline" ? "연결이 돌아오면 쓸 수 있어요." : cw.aiBlocked;
   const submitReason =
-    lengthReason(count) ??
+    lengthReason(count, min) ??
     (state === "offline"
       ? "연결이 돌아오면 제출할 수 있어요."
       : !writable
@@ -241,7 +242,7 @@ function SeedWriter({
 
       <footer className="mt-bar">
         <div className="mt-bar-inner">
-          <Meter count={count} />
+          <Meter count={count} min={min} />
           <div className="mt-submit">
             {submitError ? (
               <span className="mt-error" role="alert">
@@ -355,15 +356,15 @@ function CandidatePopup({
   );
 }
 
-function Meter({ count }: { count: number }) {
-  const ok = count >= MIN && count <= MAX;
+function Meter({ count, min }: { count: number; min: number }) {
+  const ok = count >= min && count <= MAX;
   return (
     <div className="mt-meter" data-ok={ok || undefined} data-over={count > MAX || undefined}>
       <Text hasTabularNumbers color="secondary">
         <Text weight="semibold" color="primary">
           {count}
         </Text>{" "}
-        / 120–200자
+        / {min}-{MAX}자
       </Text>
       <div
         className="mt-meter-bar"
@@ -375,7 +376,7 @@ function Meter({ count }: { count: number }) {
         aria-valuetext={`${count}자`}
       >
         <span className="mt-meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(MIN / SCALE) * 100}%` }} aria-hidden="true" />
+        <span className="mt-meter-mark" style={{ left: `${(min / SCALE) * 100}%` }} aria-hidden="true" />
         <span className="mt-meter-mark" style={{ left: `${(MAX / SCALE) * 100}%` }} aria-hidden="true" />
       </div>
     </div>
