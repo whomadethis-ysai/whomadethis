@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from app import blobs
-from app.store import canonical_json, get_client, item_json, load_event, table
+from app.store import canonical_json, get_client, item_json, load_ai_item, load_event, table
 
 
 def scan_all() -> list[dict]:
@@ -72,7 +72,7 @@ def export(out: Path) -> dict[str, str]:
             write(f"{base}/snapshots/{int(snap['seq']['N'])}.json", dump(doc) + "\n")
 
         ai_items = sorted(by_kind.get("AI", []), key=lambda i: i["SK"]["S"])
-        write(f"{base}/ai.jsonl", "".join(dump(item_json(i)) + "\n" for i in ai_items))
+        write(f"{base}/ai.jsonl", "".join(dump(load_ai_item(i)) + "\n" for i in ai_items))
 
         surveys = {}
         for item in by_kind.get("SURVEY", []):
