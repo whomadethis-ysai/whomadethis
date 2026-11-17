@@ -9,6 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -197,6 +198,7 @@ export default function Writer({
             </>}
             {baselineError && <p role="alert">{baselineError}</p>}
           </section>
+          <ModelPicker cw={cw} />
           {groups
             .filter((g) => g.items.length > 0)
             .map((g) => (

@@ -1,10 +1,13 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.model_catalog import parse_choices
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.5.0"
+CONTRACT_VERSION = "2.6.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -27,11 +30,27 @@ class Settings(BaseSettings):
     tokens_param_name: str | None = None
     origin_verify_header: str | None = None
     bedrock_model_id: str | None = None
+    # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
+    # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.
+    bedrock_model_choices: str | None = None
     bedrock_max_concurrency: int = 4
     ai_rate_per_min: int = 10
     ai_rate_per_day: int = 200
     llm_timeout_sec: int = 25
     git_sha: str = "local"
+
+    @field_validator("bedrock_model_choices")
+    @classmethod
+    def check_model_choices(cls, v: str | None) -> str | None:
+        parse_choices(v)
+        return v
+
+    @model_validator(mode="after")
+    def model_choices_pilot_only(self) -> Settings:
+        # The study keeps one model for every request (research condition, AGENTS 7.4).
+        if self.app_env == "study" and parse_choices(self.bedrock_model_choices):
+            raise ValueError("BEDROCK_MODEL_CHOICES is pilot only (APP_ENV=study)")
+        return self
 
     @property
     def is_local(self) -> bool:

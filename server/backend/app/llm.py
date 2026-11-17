@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.config import get_settings
+from app.model_catalog import REASONING_MIN_TOKENS, ModelSpec, default_of, parse_choices
 
 SYSTEM = "한국어로 답합니다. 결과 텍스트만 출력하고 설명, 따옴표, 머리말을 붙이지 않습니다."
 SYSTEM_REPLACE = " 선택된 부분을 대체할 텍스트만 출력합니다."
@@ -38,6 +39,13 @@ class Reply:
     text: str
     latency_ms: int
     stop_reason: str
+    # The model's text as returned (before the picked-model strip); None = same as text.
+    # Stored as the RES `raw` so the AI original is never silently normalized (AGENTS 2).
+    raw: str | None = None
+
+    @property
+    def original(self) -> str:
+        return self.text if self.raw is None else self.raw
 
 
 @lru_cache
@@ -55,6 +63,25 @@ def model_id() -> str:
     return get_settings().bedrock_model_id if enabled() else "mock"  # type: ignore[return-value]
 
 
+def choices() -> tuple[ModelSpec, ...]:
+    """Models a writer may pick (pilot-only model picker). Empty = off. Deployed: only with
+    Bedrock on. Locally the list is served so the picker can be tried; the mock answers."""
+    s = get_settings()
+    if not s.is_local and not enabled():
+        return ()
+    return parse_choices(s.bedrock_model_choices)
+
+
+def default_choice() -> ModelSpec | None:
+    return default_of(choices(), get_settings().bedrock_model_id)
+
+
+def sent_params(spec: ModelSpec, max_tokens: int) -> tuple[bool, int]:
+    """(temperature sent?, maxTokens sent) for a call with a picked model."""
+    sent = max(max_tokens, REASONING_MIN_TOKENS) if spec.reasoning else max_tokens
+    return spec.temperature, sent
+
+
 def _classify(e: Exception) -> str:
     if type(e).__name__ in _TIMEOUT_ERRORS:
         return "timeout"
@@ -66,7 +93,10 @@ def _classify(e: Exception) -> str:
     return "model_error"
 
 
-def complete(prompt: str, output: str, temperature: float, max_tokens: int) -> Reply:
+def complete(
+    prompt: str, output: str, temperature: float, max_tokens: int, spec: ModelSpec | None = None
+) -> Reply:
+    """spec: a picked model (its id, region and parameter rules). None = BEDROCK_MODEL_ID."""
     from app.aws import client
 
     s = get_settings()
@@ -80,28 +110,54 @@ def complete(prompt: str, output: str, temperature: float, max_tokens: int) -> R
         raise LlmError("throttled", elapsed())
     try:
         system = SYSTEM + (SYSTEM_REPLACE if output == "replace" else "")
-        r = client("bedrock-runtime").converse(
-            modelId=model_id(),
-            system=[{"text": system}],
-            messages=[{"role": "user", "content": [{"text": prompt}]}],
-            inferenceConfig={"temperature": temperature, "maxTokens": max_tokens},
-        )
+        messages = [{"role": "user", "content": [{"text": prompt}]}]
+        if spec is None:
+            r = client("bedrock-runtime").converse(
+                modelId=model_id(),
+                system=[{"text": system}],
+                messages=messages,
+                inferenceConfig={"temperature": temperature, "maxTokens": max_tokens},
+            )
+        else:
+            send_temperature, send_max = sent_params(spec, max_tokens)
+            config: dict = {"maxTokens": send_max}
+            if send_temperature:
+                config["temperature"] = temperature
+            r = client("bedrock-runtime", spec.region).converse(
+                modelId=spec.id,
+                system=[{"text": system}],
+                messages=messages,
+                inferenceConfig=config,
+            )
     except Exception as e:
         raise LlmError(_classify(e), elapsed()) from e
     finally:
         _slots().release()
     blocks = r.get("output", {}).get("message", {}).get("content", [])
+    # Text blocks only (reasoning models add reasoningContent blocks).
     text = "".join(b.get("text", "") for b in blocks)
-    return Reply(text=text, latency_ms=elapsed(), stop_reason=r.get("stopReason", ""))
+    stop_reason = r.get("stopReason", "")
+    if spec is None:
+        return Reply(text=text, latency_ms=elapsed(), stop_reason=stop_reason)
+    if not text.strip() and stop_reason == "max_tokens":
+        # A reasoning model spent the whole budget thinking: no answer, not an empty one.
+        raise LlmError("model_error", elapsed())
+    return Reply(text=text.strip(), latency_ms=elapsed(), stop_reason=stop_reason, raw=text)
 
 
 def complete_many(
-    prompt: str, output: str, temperature: float, max_tokens: int, n: int
+    prompt: str,
+    output: str,
+    temperature: float,
+    max_tokens: int,
+    n: int,
+    spec: ModelSpec | None = None,
 ) -> list[Reply]:
     """n independent answers (output "continue" candidates), asked in parallel. All or
     nothing: if any call fails the request fails with that call's error."""
+    args = (prompt, output, temperature, max_tokens) + ((spec,) if spec is not None else ())
     if n == 1:
-        return [complete(prompt, output, temperature, max_tokens)]
+        return [complete(*args)]
     with ThreadPoolExecutor(max_workers=n) as pool:
-        futures = [pool.submit(complete, prompt, output, temperature, max_tokens) for _ in range(n)]
+        futures = [pool.submit(complete, *args) for _ in range(n)]
         return [f.result() for f in futures]

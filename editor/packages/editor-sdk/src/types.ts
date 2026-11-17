@@ -87,6 +87,21 @@ export interface AiRecord {
   suggestion: Suggestion | null;
 }
 
+/** One model the writer may pick (GET /models, pilot only). */
+export interface ModelOption {
+  id: string;
+  label: string;
+  provider: string;
+  /** AWS region the model runs in, e.g. "ap-northeast-2". */
+  region: string;
+}
+
+/** GET /models: empty `models` and null `default` when the picker is off. */
+export interface ModelList {
+  models: ModelOption[];
+  default: string | null;
+}
+
 export type SessionStatus = "writing" | "submitted" | "pre_done" | "revealed" | "post_done";
 
 export interface SessionState {

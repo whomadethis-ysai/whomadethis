@@ -9,6 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -180,6 +181,7 @@ export default function Writer({
 
         <aside className="mt-tools" aria-label="AI 도구">
           <Heading level={2}>AI 도구</Heading>
+          <ModelPicker cw={cw} />
           {groups
             .filter((g) => g.items.length > 0)
             .map((g) => (

@@ -11,7 +11,7 @@ import { INITIAL_DOC } from "./schema";
 import { isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
-import type { Button, CowriteEvent, SessionState, Stage } from "./types";
+import type { Button, CowriteEvent, ModelList, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
 /** Characters in text nodes (same count as the server's submit check). */
@@ -39,6 +39,15 @@ function variantButtons(): Button[] {
   return DEFAULT_BUTTONS;
 }
 const BUTTONS = variantButtons();
+
+/** Two fake models so the pilot model picker can be seen offline (answers do not depend on them). */
+export const MOCK_MODELS: ModelList = {
+  models: [
+    { id: "mock-a", label: "Mock A", provider: "Mock", region: "local" },
+    { id: "mock-b", label: "Mock B", provider: "Mock", region: "local" },
+  ],
+  default: "mock-a",
+};
 
 /** Same as server/backend/app/mock_ai.py mock_continuations + app/continuation.py. */
 const CONTINUATIONS = [
@@ -142,6 +151,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   path = path.split("?")[0];
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
+  if (method === "GET" && path === "/models") return MOCK_MODELS;
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
@@ -272,6 +282,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const existing = s.reqs.get(id);
       if (existing) return existing.response;
       if (activeSuggestion(s)) throw new MockError(409, "ai_busy", { active_suggestion_id: activeSuggestion(s)!.suggestion_id });
+      // Like the server: a named model must be one GET /models offers.
+      if (body.model !== undefined && body.model !== null && !MOCK_MODELS.models.some((m) => m.id === body.model)) {
+        throw new MockError(400, "invalid_request");
+      }
+      // Mock only: the "model" each new AI request named (null = none), for the E2E picker test.
+      const seen = globalThis as { __cowriteMockAiModels?: (string | null)[] };
+      (seen.__cowriteMockAiModels ??= []).push(typeof body.model === "string" ? body.model : null);
       const button = BUTTONS.find((b) => b.id === body.button_id);
       if (!button) throw new MockError(400, "invalid_request");
       if (button.output === "continue") {
