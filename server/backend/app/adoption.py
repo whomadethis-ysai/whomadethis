@@ -3,7 +3,7 @@
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
 
@@ -16,7 +16,8 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"]
+    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"]
+    study_role: Literal["free", "ai_ideas_human_writes", "human_ideas_ai_writes"] | None = None
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
     intent: str = Field(min_length=1, max_length=1000)
@@ -38,6 +39,12 @@ class KeywordSeed(BaseModel):
 
 
 Rating = Literal["1", "2", "3", "4", "5", "uncertain", "not_applicable"]
+
+    @model_validator(mode="after")
+    def role_is_versioned(self) -> "KeywordSeed":
+        if (self.protocol == "keyword-chapter-v2") != (self.study_role is not None):
+            raise ValueError("study_role is required only for keyword-chapter-v2")
+        return self
 
 
 class AdoptionRatings(BaseModel):
