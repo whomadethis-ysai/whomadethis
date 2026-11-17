@@ -183,7 +183,7 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   useEffect(() => {
     let live=true;
     Promise.all([api.getBaseline(props.sessionId), api.getSession(props.sessionId)])
-      .then(([base, session]) => {if(live) setReady({seeded:!!base.seed, revealed:["revealed","post_done"].includes(session.status),chapter:base.seed?.protocol === "keyword-chapter-v1"});})
+      .then(([base, session]) => {if(live) setReady({seeded:!!base.seed, revealed:["revealed","post_done"].includes(session.status),chapter:base.seed?.protocol === "keyword-chapter-v1" || base.seed?.protocol === "keyword-chapter-v2"});})
       .catch(() => {if(live) setFailed(true);});
     return () => {live=false;};
   },[props.sessionId]);
