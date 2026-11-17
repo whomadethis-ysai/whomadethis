@@ -57,7 +57,6 @@ def inventory(root, dest):
         seed = load_json(seed_path)
         if seed.get("protocol") not in ("keyword-chapter-v1", "keyword-chapter-v2"):
             continue
-        meta = load_json(meta_path)
         events = read_jsonl(folder / "events.jsonl")
         ai = read_jsonl(folder / "ai.jsonl")
         requests = [a for a in ai if str(a.get("SK", "")).endswith("#REQ")]
@@ -78,10 +77,7 @@ def inventory(root, dest):
             else:
                 status = "REQUIRES_QUALITATIVE_ASSESSMENT"
             rows.append({
-                "member_id": meta.get("member_id", folder.parent.name),
-                "session_id": meta.get("session_id", folder.name),
-                "protocol": seed["protocol"],
-                "study_role": seed.get("study_role", "not_assigned"),
+                "case_id": hashlib.sha256(f"{folder.parent.name}/{folder.name}".encode()).hexdigest()[:20],
                 "code": code,
                 "candidate_evidence_status": status,
                 "event_count": len(events),
@@ -96,7 +92,7 @@ def inventory(root, dest):
             })
     dest.parent.mkdir(parents=True, exist_ok=True)
     cols = (
-        "member_id", "session_id", "protocol", "study_role", "code",
+        "case_id", "code",
         "candidate_evidence_status", "event_count", "ai_request_count",
         "human_input_count", "ai_accept_count", "ai_reject_count",
         "coder_decision", "coder_evidence_ref", "coder_reason", "coder_uncertainty",
@@ -105,7 +101,7 @@ def inventory(root, dest):
         writer = csv.DictWriter(out, fieldnames=cols)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"wrote {len(rows)} coding rows for {len(rows)//len(CODES)} sessions: {dest}")
+    print(f"wrote {len(rows)} blinded coding rows for {len(rows)//len(CODES)} sessions: {dest}")
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
