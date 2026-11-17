@@ -229,7 +229,8 @@ def get_review(sid: str, member_id: str = Depends(current_member)):
         "responses": responses,
         **(
             {"adoption": adoption_state(member_id, sid, meta)}
-            if seed_of(meta) and seed_of(meta)["protocol"] not in {"keyword-chapter-v1", "keyword-chapter-v2"}
+            if seed_of(meta)
+            and seed_of(meta)["protocol"] not in {"keyword-chapter-v1", "keyword-chapter-v2"}
             else {}
         ),
         "analysis_status": "not_connected",
