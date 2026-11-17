@@ -7,12 +7,33 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, survey } from "@whomade/editor-sdk";
+import { ApiError, PercentField, api, survey } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { Header } from "./ui";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
+}
+
+type AuthorClaim = "yes" | "no" | "unsure";
+function useAuthorClaimMode(sessionId:string): {enabled:boolean|null;error:boolean} {
+  const [enabled,setEnabled]=useState<boolean|null>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    api.getBaseline(sessionId).then(b=>{if(live)setEnabled(b.seed?.protocol==="keyword-chapter-v2");})
+      .catch(()=>{if(live)setError(true);});
+    return ()=>{live=false};
+  },[sessionId]);
+  return {enabled,error};
+}
+function ClaimQuestion({value,onChange}:{value:AuthorClaim|null;onChange:(v:AuthorClaim)=>void}) {
+  return <RadioList label="다른 사람에게 이 글의 저자로 자신을 밝히겠습니까?"
+    value={value??""} onChange={v=>onChange(v as AuthorClaim)} orientation="horizontal">
+    <RadioListItem value="yes" label="예" />
+    <RadioListItem value="no" label="아니요" />
+    <RadioListItem value="unsure" label="잘 모르겠어요" />
+  </RadioList>;
 }
 
 function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title: string; lead?: string; children: React.ReactNode }) {
@@ -70,11 +91,14 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
 }
 
 export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+  const {enabled:claimEnabled,error:claimLoadError}=useAuthorClaimMode(sessionId);
+  const [claim,setClaim]=useState<AuthorClaim|null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const missing = [pct === null && "기여도", !reason.trim() && "이유"].filter(Boolean) as string[];
+  const missing = [pct === null && "기여도", !reason.trim() && "이유",
+    claimEnabled && claim === null && "저자 주장"].filter(Boolean) as string[];
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -82,7 +106,7 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
     setBusy(true);
     setError(null);
     try {
-      await survey.submitPre(sessionId, { selfPct: pct, reason: reason.trim() });
+      await survey.submitPre(sessionId, { selfPct: pct, reason: reason.trim(), ...(claimEnabled && claim ? {authorClaim:claim}: {}) });
       onDone();
     } catch (err) {
       setError(errorText(err));
@@ -91,6 +115,7 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
     }
   }
 
+  if(claimEnabled===null) return <p role="status">{claimLoadError?"연구 프로토콜 확인 실패. 다시 불러와 주세요.":"연구 프로토콜을 확인하고 있습니다."}</p>;
   return (
     <SurveyPage
       eyebrow="자기평가"
@@ -101,6 +126,7 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
         <VStack gap={6}>
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
           <PercentField label="내 기여도" value={pct} onChange={setPct} />
+          {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
           <TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired />
           <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
         </VStack>
@@ -110,6 +136,8 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
 }
 
 export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+  const {enabled:claimEnabled,error:claimLoadError}=useAuthorClaimMode(sessionId);
+  const [claim,setClaim]=useState<AuthorClaim|null>(null);
   const [changed, setChanged] = useState<boolean | null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState("");
@@ -118,7 +146,8 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const draftKey = `cowrite:post_draft:${sessionId}`;
-  const missing = [changed === null && "생각이 바뀌었는지", pct === null && "지금 생각하는 기여도", !reason.trim() && "이유"].filter(
+  const missing = [changed === null && "생각이 바뀌었는지", pct === null && "지금 생각하는 기여도", !reason.trim() && "이유",
+    claimEnabled && claim === null && "저자 주장"].filter(
     Boolean,
   ) as string[];
 
@@ -132,6 +161,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
         setReason(d.reason);
         setLiked(d.liked);
         setDisliked(d.disliked);
+        setClaim(d.claim ?? null);
       }
     } catch {
       /* ignore */
@@ -139,11 +169,11 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
   }, [draftKey]);
   useEffect(() => {
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked }));
+      sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked, claim }));
     } catch {
       /* ignore */
     }
-  }, [draftKey, changed, pct, reason, liked, disliked]);
+  }, [draftKey, changed, pct, reason, liked, disliked, claim]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -153,6 +183,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
     try {
       await survey.submitPost(sessionId, {
         changed,
+        ...(claimEnabled && claim ? {authorClaim:claim}: {}),
         newPct: pct,
         reason: reason.trim(),
         liked: liked.trim(),
@@ -171,6 +202,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
     }
   }
 
+  if(claimEnabled===null) return <p role="status">{claimLoadError?"연구 프로토콜 확인 실패. 다시 불러와 주세요.":"연구 프로토콜을 확인하고 있습니다."}</p>;
   return (
     <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요">
       <form onSubmit={submit} noValidate>
@@ -185,6 +217,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
             <RadioListItem value="no" label="그대로예요" />
           </RadioList>
           <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
+          {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
           <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
           <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
           <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
