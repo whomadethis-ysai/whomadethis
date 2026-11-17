@@ -1176,7 +1176,7 @@ export function useCowriteEditor({
     }
     if (minChars === 400 && maxChars === 700) {
       try { chapterManifest(editor.state.doc.toJSON(), 0); }
-      catch { return {ok:false,message:"Chapter 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
+      catch { return {ok:false,message:"글뭉치 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
     }
     setSubmitting(true);
     try {

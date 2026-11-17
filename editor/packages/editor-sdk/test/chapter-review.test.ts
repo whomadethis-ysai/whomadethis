@@ -1,4 +1,4 @@
-import {describe,expect,it} from "vitest";
+import {describe,expect,it,vi} from "vitest";
 import {CHAPTER_OPTIONS,CHAPTER_RUBRIC} from "../src/chapter-review";
 import {chapterManifest} from "../src/chapter-analysis";
 
@@ -17,4 +17,25 @@ describe("chapter-contribution-v1 is not adoption-v1",()=>{
     expect(manifest.chapters.length).toBeGreaterThanOrEqual(3);
     expect(manifest.covered_cp).toBeGreaterThanOrEqual(400);
   });
+});
+
+it("mock freeze rejects processing AI and succeeds after requests settle",async()=>{
+  const {mockRequest}=await import("../src/mock");
+  const chapterModule=await import("../src/chapter-review");
+  expect(chapterModule.hasProcessingChapterRequests([{status:"processing"}])).toBe(true);
+  expect(chapterModule.hasProcessingChapterRequests([{status:"abandoned"}])).toBe(false);
+  const created=await mockRequest("POST","/sessions",{
+    variant:"junhyun-review",review_enabled:true,submit_min_chars:400,submit_max_chars:700,
+    keyword_seed:{protocol:"keyword-chapter-v1",question:"질문",keywords:["키워드"],intent:"의도"},topic:"주제",
+  }) as {session_id:string};
+  const url=`/sessions/${created.session_id}`;
+  const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(400)}]}]};
+  await mockRequest("POST",`${url}/submit`,{doc,final_seq:0});
+  await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
+  const body={manifest:chapterManifest(doc,0),evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),
+    coverage:{events_expected:0,events_accounted:0,ai_requests_expected:0,ai_requests_accounted:0,missing_ids:[]}};
+  const spy=vi.spyOn(chapterModule,"hasProcessingChapterRequests").mockReturnValue(true);
+  try { await expect(mockRequest("POST",`${url}/chapters`,body)).rejects.toMatchObject({status:409,code:"ai_in_progress"}); }
+  finally { spy.mockRestore(); }
+  await expect(mockRequest("POST",`${url}/chapters`,body)).resolves.toMatchObject({evidence_schema:"chapter-evidence-v2"});
 });

@@ -417,7 +417,6 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
     doc_sha = _check_doc_hash(body.doc, body.doc_sha256)
     if len(body.text.encode("utf-8")) > MAX_FINAL_TEXT:
         raise ApiError(400, "invalid_request", "text is larger than 8 KB")
-    chars = doc_char_count(body.doc)
 
     for _ in range(2):
         meta = load_session_meta(member_id, sid)
@@ -429,6 +428,7 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
         low, high = SUBMIT_CHARS
         if is_chapter(meta):
             validate_chapter_document(body.doc)
+        chars = doc_char_count(body.doc)
         if "submit_min_chars" in meta:
             low = int(meta["submit_min_chars"]["N"])
         if "submit_max_chars" in meta:

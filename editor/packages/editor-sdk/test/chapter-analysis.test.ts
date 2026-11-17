@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { ReplaceStep } from "@tiptap/pm/transform";
-import { chapterEvidence, chapterManifest } from "../src/chapter-analysis";
-import { eventContentHash, sha256Text } from "../src/hash";
+import { chapterEvidence, chapterManifest, chapterRequestSourceHash } from "../src/chapter-analysis";
+import { eventContentHash, sha256Text, sha256Json } from "../src/hash";
 import { editorSchema, INITIAL_DOC } from "../src/schema";
 import type { AiRecord, CowriteEvent } from "../src/types";
 
@@ -179,4 +179,32 @@ it("binds frozen evidence to original event metadata even if a tampered event is
   const changed=chapterEvidence([edited],[],f.doc(),1);
   expect(original.manifest_sha256).toBe(changed.manifest_sha256);
   expect(original.ledger[0].source_sha256).not.toBe(changed.ledger[0].source_sha256);
+});
+
+
+it("immutable request hash excludes mutable status",()=>{
+  expect(chapterRequestSourceHash(request("stable",0,"pending"))).toBe(chapterRequestSourceHash(request("stable",0,"abandoned")));
+});
+it("immutable request hash ignores unknown future API fields",()=>{
+  const original=request("stable",0);
+  const extended={...original,future_field:{status:"later"},usage:{tokens:42}};
+  expect(chapterRequestSourceHash(extended)).toBe(chapterRequestSourceHash(original));
+  expect(chapterRequestSourceHash({...original,context:"different input"})).not.toBe(chapterRequestSourceHash(original));
+});
+it("v2 whole evidence stays stable when status or unknown response fields change",()=>{
+  const f=fixture();f.insert("사람이 쓴 글입니다.",1);
+  const original=request("stable",0,"pending");
+  const first=chapterEvidence(f.events,[original],f.doc(),1);
+  const later=chapterEvidence(f.events,[{...original,status:"abandoned",extra:"future"} as AiRecord],f.doc(),1);
+  expect(first.schema).toBe("chapter-evidence-v2");
+  expect(sha256Json(later)).toBe(sha256Json(first));
+});
+it("explicit v1 evidence reproduces the preserved legacy digest",()=>{
+  const text="과거 기록을 그대로 보존합니다.";
+  const doc=schema.nodeFromJSON({type:"doc",content:[{type:"paragraph",content:[{type:"text",text}]}]}).toJSON();
+  const event={event_id:"legacy1",session_id:"s",seq:1,ts:"fixed",type:"human_input" as const,
+    payload:{steps:[{stepType:"replace",from:1,to:1,slice:{content:[{type:"text",text}]}}],chars:{inserted:text.length,deleted:0}}};
+  const evidence=chapterEvidence([{...event,content_sha256:eventContentHash(event)}],[],doc,1,"chapter-evidence-v1");
+  expect(evidence.schema).toBe("chapter-evidence-v1");
+  expect(sha256Json(evidence)).toBe("526f228430ad12be3e6b9c4aefe2fd3e8530845bf291866c3be4ab4d38bbadf2");
 });

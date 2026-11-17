@@ -13,7 +13,7 @@ import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, typ
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, type ChapterResponse } from "./chapter-review";
+import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
 import type { Button, CowriteEvent, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
@@ -84,6 +84,7 @@ interface MockSession {
   adoptionResponses: AdoptionResponse[];
   chapterManifest?:ChapterManifest;
   chapterEvidenceHash?:string;
+  chapterEvidenceSchema?:import("./chapter-analysis").ChapterEvidenceSchema;
   chapterCoverage?:unknown;
   chapterResponses:ChapterResponse[];
   /** Frozen once the session left "writing", like the server. */
@@ -221,12 +222,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "GET chapters": {
       if(s.seed?.protocol!=="keyword-chapter-v1"||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
       return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
-        evidence_sha256:s.chapterEvidenceHash??null,evidence_verified:false,responses:s.chapterResponses,
+        evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:!!s.chapterManifest&&s.chapterResponses.length===s.chapterManifest.chapters.length,
         revealed:st.status!=="pre_done"};
     }
     case "POST chapters": {
       if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
+      if(hasProcessingChapterRequests(s.reqs.values()))throw new MockError(409,"ai_in_progress");
+      const evidenceSchema=body.evidence_schema??"chapter-evidence-v1";
+      if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(String(evidenceSchema)))throw new MockError(400,"invalid_request");
       const expected=chapterManifest(s.finalDoc,st.last_seq);
       const coverage=body.coverage as {events_expected?:number;events_accounted?:number;ai_requests_expected?:number;ai_requests_accounted?:number;missing_ids?:unknown[]}|undefined;
       if(!coverage || coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
@@ -235,9 +239,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         || typeof body.evidence_sha256!=="string" || !/^[a-f0-9]{64}$/.test(body.evidence_sha256)
         || sha256Json(expected)!==sha256Json(body.manifest))throw new MockError(400,"invalid_manifest");
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
-        || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
-      s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterCoverage=coverage;
-      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,
+        || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
+      s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
+      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
         evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
     }
     case "POST chapter-reviews": {

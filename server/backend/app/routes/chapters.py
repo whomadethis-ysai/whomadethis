@@ -7,6 +7,7 @@ must verify the declared evidence SHA-256 before any scientific use.
 
 import json
 import re
+from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -17,12 +18,15 @@ from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
 from app.store import (
+    cancel_codes,
     get_client,
     get_item,
     is_cancelled,
+    is_conflict,
     key,
     meta_sk,
     now_iso,
+    opt_s,
     query_prefix,
     s,
     table,
@@ -89,6 +93,7 @@ class FreezeRequest(BaseModel):
     manifest: ChapterManifest
     evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     coverage: Coverage
+    evidence_schema: Literal["chapter-evidence-v1", "chapter-evidence-v2"] = "chapter-evidence-v1"
 
 
 Rating = str
@@ -135,15 +140,29 @@ def _require_chapter(meta: dict) -> None:
 
 def validate_chapter_document(doc: dict) -> None:
     """Reject unsupported structure before submission becomes immutable."""
-    if doc.get("type") != "doc" or not isinstance(doc.get("content"), list):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("type") != "doc"
+        or not isinstance(doc.get("content"), list)
+    ):
         raise ApiError(400, "invalid_request", "Chapter requires a paragraph document")
     for paragraph in doc["content"]:
-        if paragraph.get("type") != "paragraph" or any(
-            node.get("type") != "text" for node in paragraph.get("content", [])
-        ):
-            raise ApiError(
-                400, "invalid_request", "Chapter does not support inline atoms/hard breaks"
-            )
+        if not isinstance(paragraph, dict) or paragraph.get("type") != "paragraph":
+            raise ApiError(400, "invalid_request", "Chapter requires paragraph objects")
+        content = paragraph.get("content", [])
+        if not isinstance(content, list):
+            raise ApiError(400, "invalid_request", "paragraph content must be a list")
+        for node in content:
+            if (
+                not isinstance(node, dict)
+                or node.get("type") != "text"
+                or not isinstance(node.get("text"), str)
+            ):
+                raise ApiError(
+                    400,
+                    "invalid_request",
+                    "Chapter requires text nodes without inline atoms/hard breaks",
+                )
 
 
 def _verify_manifest(manifest: ChapterManifest, doc: dict, meta: dict) -> None:
@@ -218,6 +237,7 @@ def chapter_state(member_id: str, sid: str, meta: dict) -> dict:
             "manifest": None,
             "manifest_sha256": None,
             "evidence_sha256": None,
+            "evidence_schema": None,
             "evidence_verified": False,
             "responses": responses,
             "complete": False,
@@ -234,6 +254,7 @@ def chapter_state(member_id: str, sid: str, meta: dict) -> dict:
         "manifest": manifest,
         "manifest_sha256": item["manifest_sha256"]["S"],
         "evidence_sha256": item["evidence_sha256"]["S"],
+        "evidence_schema": opt_s(item, "evidence_schema") or "chapter-evidence-v1",
         "evidence_verified": False,
         "responses": responses,
         "complete": complete,
@@ -254,9 +275,10 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
         raise ApiError(409, "conflict", "chapter manifest must be frozen before results")
     _verify_manifest(body.manifest, blobs.get_json(meta["final_doc_s3_key"]["S"]), meta)
     events = int(meta["final_seq"]["N"])
-    reqs = len(
-        [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
-    )
+    requests = [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+    if any(opt_s(item, "status") == "processing" for item in requests):
+        raise ApiError(409, "ai_in_progress", "AI responses are still processing")
+    reqs = len(requests)
     coverage = body.coverage
     if (
         coverage.events_expected != events
@@ -277,6 +299,9 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
         "evidence_sha256": body.evidence_sha256,
         "coverage": coverage.model_dump(),
     }
+    # Omit the new field for legacy receipts: existing v1 bytes remain comparable.
+    if body.evidence_schema != "chapter-evidence-v1":
+        stored["evidence_schema"] = body.evidence_schema
     payload = json.dumps(stored, ensure_ascii=False, sort_keys=True)
     old = get_item(member_id, manifest_sk(sid))
     if old:
@@ -303,6 +328,11 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
                             "manifest": s(json.dumps(manifest, ensure_ascii=False, sort_keys=True)),
                             "manifest_sha256": s(digest),
                             "evidence_sha256": s(body.evidence_sha256),
+                            **(
+                                {"evidence_schema": s(body.evidence_schema)}
+                                if body.evidence_schema != "chapter-evidence-v1"
+                                else {}
+                            ),
                             "coverage": s(json.dumps(coverage.model_dump(), sort_keys=True)),
                             "receipt": s(payload),
                             "created_at": s(now_iso()),
@@ -313,9 +343,12 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
             ]
         )
     except Exception as exc:
-        if not is_cancelled(exc):
+        codes = cancel_codes(exc)
+        if not is_cancelled(exc) and not is_conflict(exc):
             raise
         old = get_item(member_id, manifest_sk(sid))
+        if old is None and (is_conflict(exc) or "TransactionConflict" in codes):
+            raise ApiError(503, "retry_later", "concurrent update, retry the same request") from exc
         if not old or old["receipt"]["S"] != payload:
             raise ApiError(
                 409, "manifest_conflict", "manifest differs or session advanced"
@@ -370,9 +403,12 @@ def save_chapter_review(sid: str, body: ChapterRating, member_id: str = Depends(
             ]
         )
     except Exception as exc:
-        if not is_cancelled(exc):
+        codes = cancel_codes(exc)
+        if not is_cancelled(exc) and not is_conflict(exc):
             raise
         old = get_item(member_id, sk)
+        if old is None and (is_conflict(exc) or "TransactionConflict" in codes):
+            raise ApiError(503, "retry_later", "concurrent update, retry the same request") from exc
         if not old or old["response"]["S"] != payload:
             raise ApiError(409, "review_conflict", "session advanced or response differs") from exc
     return {"ok": True, "response": value}

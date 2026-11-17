@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.7.0";
+export const CONTRACT_VERSION = "2.8.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -94,7 +94,7 @@ export const api = {
   saveReview: (sid: string, body: import("./review").ReviewResponse) =>
     request<{ok: boolean; response: import("./review").ReviewResponse}>("POST", `/sessions/${sid}/review`, body),
   getChapters: (sid: string) => request<import("./chapter-review").ChapterState>("GET", `/sessions/${sid}/chapters`),
-  freezeChapters: (sid: string, body: {manifest: import("./chapter-analysis").ChapterManifest; evidence_sha256:string;coverage:import("./chapter-analysis").ChapterEvidence["coverage"]}) =>
+  freezeChapters: (sid: string, body: {manifest: import("./chapter-analysis").ChapterManifest; evidence_sha256:string;evidence_schema?:import("./chapter-analysis").ChapterEvidenceSchema;coverage:import("./chapter-analysis").ChapterEvidence["coverage"]}) =>
     request<import("./chapter-review").ChapterState>("POST", `/sessions/${sid}/chapters`, body),
   saveChapterReview: (sid: string, body: import("./chapter-review").ChapterResponse) =>
     request<{ok:boolean;response:import("./chapter-review").ChapterResponse}>("POST", `/sessions/${sid}/chapter-reviews`, body),

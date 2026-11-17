@@ -1,5 +1,5 @@
 /** Opt-in document-grounded assessment, separate from per-acceptance `adoption-v1`. */
-import type { ChapterManifest } from "./chapter-analysis";
+import type { ChapterManifest, ChapterEvidenceSchema } from "./chapter-analysis";
 export const CHAPTER_RUBRIC = [
   {id:"content", label:"핵심 내용", hint:"이 글뭉치의 관점·근거·주제에 AI가 끼친 영향"},
   {id:"structure", label:"전개·구성", hint:"이 글뭉치가 조직되고 전체 글과 연결되는 방식에 끼친 영향"},
@@ -26,8 +26,14 @@ export interface ChapterState {
   manifest:ChapterManifest|null;
   manifest_sha256:string|null;
   evidence_sha256:string|null;
+  evidence_schema?:ChapterEvidenceSchema|null;
   evidence_verified:boolean;
   responses:ChapterResponse[];
   complete:boolean;
   revealed:boolean;
+}
+
+/** Shared by the mock freeze path; the server checks actual stored REQ rows. */
+export function hasProcessingChapterRequests(requests: Iterable<{status:string}>): boolean {
+  return [...requests].some(request=>request.status==="processing");
 }
