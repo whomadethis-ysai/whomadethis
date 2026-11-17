@@ -122,7 +122,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
             or body.keyword_seed.protocol not in {"keyword-chapter-v1", "keyword-chapter-v2"}
         ):
             raise ApiError(
-                400, "invalid_request", "400-700 Chapter policy requires keyword-chapter-v1"
+                400, "invalid_request", "400-700 Chapter policy requires a Chapter protocol"
             )
     elif body.submit_max_chars is not None:
         raise ApiError(400, "invalid_request", "submit_max_chars is only allowed for Chapter pilot")
@@ -155,7 +155,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         **(
                             {
                                 "keyword_seed": s(
-                                    json.dumps(body.keyword_seed.model_dump(), ensure_ascii=False)
+                                    json.dumps(body.keyword_seed.model_dump(exclude_none=True), ensure_ascii=False)
                                 )
                             }
                             if body.keyword_seed
