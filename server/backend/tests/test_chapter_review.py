@@ -330,3 +330,22 @@ def test_chapter_v2_author_claim_required_and_recorded(client):
         client.post(f"{sess.url}/survey/post", json={**body, "author_claim": "no"}).status_code
         == 200
     )
+
+
+def test_chapter_v2_role_assignment_is_required_and_versioned(client):
+    for seed in (
+        {**SEED, "protocol": "keyword-chapter-v2"},
+        {**SEED, "study_role": "free"},
+        {**SEED, "protocol": "keyword-chapter-v2", "study_role": "invented"},
+    ):
+        result = client.post(
+            "/api/v1/sessions",
+            json=session_body(
+                variant="junhyun-review",
+                review_enabled=True,
+                keyword_seed=seed,
+                submit_min_chars=400,
+                submit_max_chars=700,
+            ),
+        )
+        assert result.status_code == 422, result.text
