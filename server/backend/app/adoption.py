@@ -16,7 +16,12 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"]
+    protocol: Literal[
+        "keyword-adoption-v1",
+        "keyword-adoption-v2",
+        "keyword-chapter-v1",
+        "keyword-chapter-v2",
+    ]
     study_role: Literal["free", "ai_ideas_human_writes", "human_ideas_ai_writes"] | None = None
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
@@ -39,7 +44,7 @@ class KeywordSeed(BaseModel):
 
 
     @model_validator(mode="after")
-    def role_is_versioned(self) -> "KeywordSeed":
+    def role_is_versioned(self) -> KeywordSeed:
         if (self.protocol == "keyword-chapter-v2") != (self.study_role is not None):
             raise ValueError("study_role is required only for keyword-chapter-v2")
         return self
