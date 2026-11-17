@@ -131,15 +131,16 @@ export function readMark(key: string): string | undefined {
 }
 
 export const survey = {
-  submitPre: (sid: string, v: { selfPct: number; reason: string }) =>
-    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason }),
+  submitPre: (sid: string, v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure" }) =>
+    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason, ...(v.authorClaim ? {author_claim:v.authorClaim}: {}) }),
   getMetrics: (sid: string) => api.metrics(sid),
   submitPost: (
     sid: string,
-    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string },
+    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string; authorClaim?: "yes" | "no" | "unsure" },
   ) =>
     api.surveyPost(sid, {
       changed: v.changed,
+      ...(v.authorClaim ? {author_claim:v.authorClaim}: {}),
       new_pct: v.newPct,
       reason: v.reason,
       liked: v.liked,
