@@ -15,7 +15,7 @@ editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
 │   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, testing(변형 E2E용 [연구] 검사)
 │   └── test/              # Vitest
-├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions
+├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions, upload-variant·smoke-routes(배포 CI용)
 └── variants/
     ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
     ├── _template/         # 기본 틀: Astryx(neutral)로 만든 에디터 (Next.js 정적 사이트, /v/_template/), buttons.yaml
@@ -49,7 +49,7 @@ pnpm install
 pnpm dev                 # 기본 에디터: http://localhost:3000/v/_template/ (API는 localhost:8010, 토큰 dev-member1 등)
 pnpm dev:all <변형>      # DynamoDB Local + API + 변형을 한 번에 (이미 켜진 것은 재사용, Ctrl+C로 함께 끔). --mock: 서버 없이 :3001
 pnpm --filter <변형> dev  # 변형만: http://localhost:3000/v/<변형>/ (예: seung-wmt). 서버 CORS가 3000번만 허용하므로 한 번에 하나씩(동시에 둘: 루트 AGENTS.md 6장)
-pnpm dev:mock            # 서버 없이 화면만: http://localhost:3001/v/_template/ (아무 토큰, 기록은 콘솔, 새로고침하면 사라짐)
+pnpm dev:mock            # 서버 없이 화면만: http://localhost:3001/v/_template/ (영문·숫자로 된 아무 토큰, 기록은 콘솔, 새로고침하면 사라짐)
 pnpm check               # 타입 검사 + SDK 테스트 + 규칙 검사 + 빌드 + 빌드 결과 검사 (모든 변형, push 전에 항상)
 pnpm check <변형>        # 그 변형만 (약 10초)
 pnpm test                # SDK 테스트 (Vitest)

@@ -27,7 +27,7 @@
 
 ## 1. 목적과 범위
 
-인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(샌드박스)** 프론트엔드입니다.
+인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경을 씁니다(server SPEC 1장, 4장).
 
 - 팀장이 공통 SDK(`packages/editor-sdk`)와 기본 틀(`variants/_template`)을 만듭니다.
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
@@ -244,7 +244,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 - 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.1.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
-- 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 아무 토큰이나 `member1`.
+- 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
 
 ### 5.2 변형 훅
 
@@ -447,7 +447,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 5.12 mock 모드
 
-`NEXT_PUBLIC_AI_MODE=mock`이면 SDK가 백엔드 없이 메모리 서버(`src/mock.ts`)로 동작합니다. AI 응답은 서버 `mock_ai.py`·`continuation.py`와 같은 규칙(replace·panel·continue), 버튼은 변형 자신의 `buttons.yaml`(`NEXT_PUBLIC_BUTTONS`, 없으면 기본 5개), `login`은 아무 토큰이나 `member1`로 처리, 이벤트는 콘솔에 출력, seq 검증(`seq_gap`·`seq_conflict`)·제안 해소(`ai_conflict`·`label_conflict` 플래그 포함)·세션 상태 전이·지표(`computeMetrics`)는 서버와 같은 규칙으로 흉내 냅니다. lease는 항상 허용합니다(두 탭 읽기 전용은 흉내 내지 않음). 새로고침하면 모두 사라집니다.
+`NEXT_PUBLIC_AI_MODE=mock`이면 SDK가 백엔드 없이 메모리 서버(`src/mock.ts`)로 동작합니다. AI 응답은 서버 `mock_ai.py`·`continuation.py`와 같은 규칙(replace·panel·continue), 버튼은 변형 자신의 `buttons.yaml`(`NEXT_PUBLIC_BUTTONS`, 없으면 기본 5개), `login`은 출력 가능한 ASCII 토큰이면 `member1`로 처리(한글·공백·빈 값은 401), 이벤트는 콘솔에 출력, seq 검증(`seq_gap`·`seq_conflict`)·제안 해소(`ai_conflict`·`label_conflict` 플래그 포함)·세션 상태 전이·지표(`computeMetrics`)는 서버와 같은 규칙으로 흉내 냅니다. lease는 항상 허용합니다(두 탭 읽기 전용은 흉내 내지 않음). 새로고침하면 모두 사라집니다.
 
 - 실행: `pnpm dev:mock`(기본 틀) 또는 `pnpm dev:all <변형> --mock` → `http://localhost:3001/v/<변형>/`. 빌드 폴더는 `.next-mock`이라 일반 개발 서버(:3000)와 동시에 띄울 수 있습니다.
 - 인터넷·Docker 없이 화면 작업을 할 때 씁니다. **mock은 실제 저장·S3·인증·비밀 헤더를 확인하지 않으므로**, 연동 확인은 live E2E(로컬 API)로만 합니다.
@@ -892,7 +892,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 **위험 구분: 1단계에서 받아들이는 것과 2단계 전에 반드시 해결할 것**
 
-| 위험 | 1단계(팀원 샌드박스) | 2단계(실제 참가자) 전 필수 조치 |
+| 위험 | 1단계(팀원 파일럿) | 2단계(본 연구 참가자) 전 필수 조치 |
 |---|---|---|
 | 팀원이 다른 팀원 prefix에 배포 | IAM에서 거부 | 유지 |
 | 워크플로 수정으로 다른 AWS 리소스 접근 | 역할 권한 밖이라 거부 | 유지 |
@@ -905,7 +905,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 ### 8.6 `deploy-variant.yml` (배포 단계)
 
-지금 있는 것은 5단계 `pnpm check`와 6단계 중 `sdk-hash.mjs` → `next build`(변형 `build` 스크립트) → 빌드 결과 검사(`check-rules --built`)입니다. 나머지는 설계입니다.
+**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 `pnpm check <변형>`(빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
 
 1. 트리거: `variant/**` push. 권한 `id-token: write`, `contents: read`. `concurrency: { group: deploy-<variant>, cancel-in-progress: true }`.
 2. 브랜치에서 `<variant>` 추출, `variants/<variant>/` 존재 확인.

@@ -1,0 +1,105 @@
+# Deploys editor variants to the pilot site (editor SPEC 8.6) when main changes:
+# only the variants that changed, or every variant when the SDK, scripts or this workflow
+# changed (.github/scripts/ci-scope.sh decides, as for PR checks).
+# Each variant: pnpm check (build with the API at the same address, /api/v1) → upload
+# (static files first, then pages) + buttons.yaml → route smoke test.
+# Teammates' variants deploy when the lead merges their PR; before that they preview locally
+# with `pnpm dev:all <variant>`. AWS lets only the lead's pushes assume the deploy role.
+name: deploy-variants
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - editor/**
+      - .github/workflows/deploy-variants.yml
+      - .github/scripts/ci-scope.sh
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-variants
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: what to deploy
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            scope="editor=all"
+          else
+            scope=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | ../.github/scripts/ci-scope.sh)
+          fi
+          echo "$scope"
+          editor=$(echo "$scope" | sed -n 's/^editor=//p')
+          variants=$(echo "$scope" | sed -n 's/^variants=//p')
+          if [ "$editor" = all ]; then variants=$(for d in variants/*/; do basename "$d"; done | tr '\n' ' '); fi
+          [ "$editor" = none ] && variants=""
+          echo "variants=$variants" >> "$GITHUB_OUTPUT"
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          {
+            echo "role=$(jq -r .github_actions_editor.DEPLOY_ROLE_ARN_LEAD "$RUNNER_TEMP/outputs.json")"
+            echo "site_bucket=$(jq -r .github_actions_editor.SITE_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "config_bucket=$(jq -r .github_actions_editor.CONFIG_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.variants != ''
+        with:
+          node-version: 24
+      - name: pnpm
+        if: steps.scope.outputs.variants != ''
+        run: corepack enable pnpm && pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.scope.outputs.variants != ''
+        with:
+          role-to-assume: ${{ steps.scope.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: check, build, upload, smoke
+        if: steps.scope.outputs.variants != ''
+        env:
+          VARIANTS: ${{ steps.scope.outputs.variants }}
+          SITE_BUCKET: ${{ steps.scope.outputs.site_bucket }}
+          CONFIG_BUCKET: ${{ steps.scope.outputs.config_bucket }}
+          SITE: ${{ steps.scope.outputs.site }}
+          NEXT_PUBLIC_API_BASE: /api/v1
+        run: |
+          printf '%s\n' "### 변형 배포 (pilot)" "| 변형 | 결과 | 주소 |" "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for v in $VARIANTS; do
+            echo "::group::$v"
+            step=""
+            if ! { step="검사·빌드(pnpm check)"; pnpm check "$v"; } ||
+               ! { step="업로드"; node scripts/upload-variant.mjs "$v" --site-bucket "$SITE_BUCKET" --config-bucket "$CONFIG_BUCKET"; } ||
+               ! { step="경로 확인(smoke-routes)"; node scripts/smoke-routes.mjs "$v" --base "$SITE" --sha "$GITHUB_SHA"; }; then
+              echo "| \`$v\` | ❌ $step 실패 | |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::$v: $step failed"
+              failed=1
+            else
+              echo "| \`$v\` | ✅ | $SITE/v/$v/ |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
+      - name: nothing to deploy
+        if: steps.scope.outputs.variants == ''
+        run: echo "변형·SDK 변경 없음 (문서만 바뀜)" >> "$GITHUB_STEP_SUMMARY"

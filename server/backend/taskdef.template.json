@@ -1,0 +1,42 @@
+{
+  "family": "${FAMILY}",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "${TASK_EXEC_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "runtimePlatform": { "operatingSystemFamily": "LINUX", "cpuArchitecture": "X86_64" },
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "${IMAGE}",
+      "essential": true,
+      "portMappings": [{ "containerPort": 8000, "protocol": "tcp" }],
+      "environment": [
+        { "name": "APP_ENV", "value": "${APP_ENV}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
+        { "name": "DDB_TABLE", "value": "${DDB_TABLE}" },
+        { "name": "DDB_ENDPOINT_URL", "value": "" },
+        { "name": "DATA_BUCKET", "value": "${DATA_BUCKET}" },
+        { "name": "CONFIG_BUCKET", "value": "${CONFIG_BUCKET}" },
+        { "name": "TOKENS_PARAM_NAME", "value": "${TOKENS_PARAM_NAME}" },
+        { "name": "BEDROCK_MODEL_ID", "value": "${BEDROCK_MODEL_ID}" },
+        { "name": "BEDROCK_MAX_CONCURRENCY", "value": "4" },
+        { "name": "LLM_TIMEOUT_SEC", "value": "25" },
+        { "name": "AI_RATE_PER_MIN", "value": "10" },
+        { "name": "AI_RATE_PER_DAY", "value": "200" },
+        { "name": "GIT_SHA", "value": "${GIT_SHA}" }
+      ],
+      "secrets": [{ "name": "ORIGIN_VERIFY_HEADER", "valueFrom": "${ORIGIN_VERIFY_ARN}" }],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "${LOG_GROUP}",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "api"
+        }
+      }
+    }
+  ]
+}

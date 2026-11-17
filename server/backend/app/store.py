@@ -100,6 +100,16 @@ def is_cancelled(e: Exception) -> bool:
     )
 
 
+def is_conflict(e: Exception) -> bool:
+    """A single-item write that hit an item a transaction is writing right now. DynamoDB
+    rejected the whole write, so trying it again is safe."""
+    from botocore.exceptions import ClientError
+
+    return (
+        isinstance(e, ClientError) and e.response["Error"]["Code"] == "TransactionConflictException"
+    )
+
+
 def cancel_codes(e: Exception) -> list[str]:
     reasons = getattr(e, "response", {}).get("CancellationReasons", [])
     return [r.get("Code", "None") for r in reasons]
@@ -217,6 +227,26 @@ def load_event(item: dict) -> dict:
     return event
 
 
+def load_ai_item(item: dict) -> dict:
+    """AI REQ/RES item as plain JSON with every text that went to the blob store (over 64 KB,
+    blobs.text_attr) read back under its own name. The *_s3_key / *_sha256 references stay.
+    Like load_event, a missing blob or a hash mismatch stops the caller (2장)."""
+    import hashlib
+
+    from app import blobs
+
+    out = item_json(item)
+    for name in list(out):
+        if not name.endswith("_s3_key"):
+            continue
+        field = name[: -len("_s3_key")]
+        text = blobs.get_json(out[name])[field]
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != out.get(f"{field}_sha256"):
+            raise RuntimeError(f"AI text blob does not match its hash: {item['SK']['S']} {field}")
+        out[field] = text
+    return out
+
+
 def add_flag(member_id: str, sid: str, flag: str) -> None:
     get_client().update_item(
         TableName=table(),
@@ -241,7 +271,8 @@ def item_json(item: dict) -> dict:
         if "S" in v:
             out[k] = v["S"]
         elif "N" in v:
-            out[k] = int(v["N"])
+            num = v["N"]
+            out[k] = int(num) if num.lstrip("-").isdigit() else float(num)
         elif "SS" in v:
             out[k] = sorted(v["SS"])
         elif "BOOL" in v:

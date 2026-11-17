@@ -37,7 +37,7 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
   }
 
   const hint = MOCK_MODE
-    ? "mock 모드: 아무 토큰이나 들어갈 수 있어요."
+    ? "mock 모드: 영문·숫자로 된 아무 토큰이나 들어갈 수 있어요(예: test)."
     : LOCAL
       ? "로컬 테스트용 토큰: dev-member1 ~ dev-member4, dev-lead"
       : "팀장에게 받은 토큰을 넣어 주세요.";
@@ -61,10 +61,14 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
               <TextInput
                 label="토큰"
                 value={token}
-                onChange={(v) => setToken(v)}
+                onChange={(v) => {
+                  setToken(v);
+                  setError(null);
+                }}
                 description={hint}
                 autoComplete="off"
                 hasAutoFocus
+                hasClear
                 status={error ? { type: "error", message: error } : undefined}
               />
               <Button

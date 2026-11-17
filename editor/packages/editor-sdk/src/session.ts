@@ -10,10 +10,17 @@ export const VARIANT = process.env.NEXT_PUBLIC_VARIANT ?? "";
 // Per variant: every variant shares one origin, so a shared key would reopen another variant's session.
 const CURRENT_SID_KEY = `cowrite:current_sid:${VARIANT}`;
 
-/** Check the token with the server and keep it for later requests. */
+// Issued tokens are URL-safe ASCII. Anything else (e.g. Korean typed with the IME on) cannot go
+// into an Authorization header: fetch would throw and the screen would wrongly say "no connection".
+const TOKEN_CHARS = /^[\x21-\x7E]+$/;
+
+/** Check the token with the server and keep it for later requests. A token that cannot be
+ * valid (empty, spaces inside, non-ASCII) is refused here as a 401, without a request. */
 export async function login(token: string): Promise<{ memberId: string }> {
-  const { member_id } = await api.me(token.trim());
-  setToken(token.trim());
+  const t = token.trim();
+  if (!TOKEN_CHARS.test(t)) throw new ApiError(401, "unauthorized", "token has characters a token never has");
+  const { member_id } = await api.me(t);
+  setToken(t);
   return { memberId: member_id };
 }
 

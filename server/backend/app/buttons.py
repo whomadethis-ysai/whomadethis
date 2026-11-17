@@ -28,6 +28,22 @@ def _invalid(reason: str) -> ApiError:
 
 
 def load_variant_yaml(variant: str) -> bytes:
+    """The variant's buttons.yaml: s3://CONFIG_BUCKET/config/<variant>/buttons.yaml when the
+    bucket is set (SPEC 5.8), else BUTTONS_LOCAL_DIR/<variant>/buttons.yaml."""
+    if bucket := get_settings().config_bucket:
+        from app.aws import client
+
+        s3 = client("s3")
+        try:
+            obj = s3.get_object(Bucket=bucket, Key=f"config/{variant}/buttons.yaml")
+        except s3.exceptions.NoSuchKey as e:
+            raise _invalid(f"buttons.yaml not found for variant {variant}") from e
+        except s3.exceptions.ClientError as e:
+            # Without s3:ListBucket a missing key reads as AccessDenied, not NoSuchKey.
+            if e.response.get("Error", {}).get("Code") in ("AccessDenied", "403"):
+                raise _invalid(f"buttons.yaml not found for variant {variant}") from e
+            raise ApiError(503, "retry_later", "config store is unavailable") from e
+        return obj["Body"].read(MAX_BYTES + 1)
     path = Path(get_settings().buttons_local_dir) / variant / "buttons.yaml"
     if not path.is_file():
         raise _invalid(f"buttons.yaml not found for variant {variant}")

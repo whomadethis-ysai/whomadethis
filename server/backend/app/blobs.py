@@ -1,4 +1,5 @@
-"""Local stand-in for the S3 data bucket (SPEC 6.2): files under DATA_LOCAL_DIR."""
+"""Blob store (SPEC 6.2): the S3 data bucket when DATA_BUCKET is set, otherwise files under
+DATA_LOCAL_DIR. Keys are the same in both."""
 
 import json
 from pathlib import Path
@@ -12,17 +13,32 @@ def root() -> Path:
     return Path(get_settings().data_local_dir)
 
 
+def _bucket() -> str | None:
+    return get_settings().data_bucket or None
+
+
+def _s3():
+    from app.aws import client
+
+    return client("s3")
+
+
 def snapshot_key(member_id: str, sid: str, seq: int, doc_sha256: str) -> str:
     return f"snapshots/{member_id}/{sid}/{seq}-{doc_sha256[:12]}.json"
 
 
 def event_payload_key(member_id: str, sid: str, seq: int, payload_sha256: str) -> str:
-    return f"events/{member_id}/{sid}/{seq}-{payload_sha256[:12]}.json"
+    # Under blobs/ like the AI texts, so the task role's blobs/* grant covers it (SPEC 6.2).
+    # Older local records keep their stored events/... key, which reads still follow.
+    return f"blobs/events/{member_id}/{sid}/{seq}-{payload_sha256[:12]}.json"
 
 
 def put_json(blob_key: str, value: Any) -> int:
     """Write canonical JSON; same key always gets the same content. Returns size."""
     data = jcs_bytes(value)
+    if bucket := _bucket():
+        _s3().put_object(Bucket=bucket, Key=blob_key, Body=data, ContentType="application/json")
+        return len(data)
     path = root() / blob_key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -30,10 +46,21 @@ def put_json(blob_key: str, value: Any) -> int:
 
 
 def get_json(blob_key: str) -> Any:
+    if bucket := _bucket():
+        return json.loads(_s3().get_object(Bucket=bucket, Key=blob_key)["Body"].read())
     return json.loads((root() / blob_key).read_bytes())
 
 
 def exists(blob_key: str) -> bool:
+    if bucket := _bucket():
+        s3 = _s3()
+        try:
+            s3.head_object(Bucket=bucket, Key=blob_key)
+        except s3.exceptions.ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                return False
+            raise
+        return True
     return (root() / blob_key).is_file()
 
 
