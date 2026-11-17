@@ -109,7 +109,10 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         body.variant != "junhyun-review"
         or body.keyword_seed is None
         or (body.submit_min_chars == 180 and body.keyword_seed.protocol != "keyword-adoption-v2")
-        or (body.submit_min_chars == 400 and body.keyword_seed.protocol not in {"keyword-chapter-v1", "keyword-chapter-v2"})
+        or (
+            body.submit_min_chars == 400
+            and body.keyword_seed.protocol not in {"keyword-chapter-v1", "keyword-chapter-v2"}
+        )
     ):
         raise ApiError(
             400, "invalid_request", "180-char minimum requires junhyun-review keyword-adoption-v2"
