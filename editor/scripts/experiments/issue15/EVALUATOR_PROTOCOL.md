@@ -72,3 +72,8 @@ The JSON example is **format only** and not a scored study result. Inputs must b
 ## Decision status
 
 NO independently generated CoAuthor/author conversations. NO judge calls. NO human participants. Current fixture only establishes engineering replay, target parity, full event partition and reproducible packet construction. The live-model and human test remain pending explicit research approval, model access and cost/privacy constraints.
+
+
+## 2026-11-17 amendment: independent Chapter LLM assessment (not this historical A/B/C protocol)
+
+The earlier **A/B/C** design above compares *review packet coverage and writing length*; it must **not** be confused with the separate proposed randomized disclosure factor `log_only` vs `log_plus_judge`. Their estimands and units differ. New Chapter judgment work is specified in [JUDGE_COMPARISON_V1.md](JUDGE_COMPARISON_V1.md), not silently inserted into the original adoption-v1 evaluator rubric. Existing `adoption-v1` measures *per-proposal adoption*; Chapter `chapter-contribution-v1` measures *per-Chapter perceived AI influence*. The offline scripted test bundle checks JSONL seals, four item labels, evidence quotations and agreement computations only. Its perfect repeat stability is by construction and **not a demonstration that an LLM is stable or valid**. PRE/POST global self_pct cannot be subtracted from a Chapter-specific 1-5 LLM judgment.
