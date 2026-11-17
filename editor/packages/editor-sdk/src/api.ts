@@ -157,13 +157,14 @@ export const api = {
     sid: string,
     body: { client_id: string; final_seq: number; doc: unknown; doc_sha256: string; text: string },
   ) => request<{ status: string }>("POST", `/sessions/${sid}/submit`, body),
-  surveyPre: (sid: string, body: { self_pct: number; reason: string }) =>
+  surveyPre: (sid: string, body: { self_pct: number; reason: string; author_claim?: "yes" | "no" | "unsure" }) =>
     request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
   metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),
   surveyPost: (
     sid: string,
     body: {
       changed: boolean;
+      author_claim?: "yes" | "no" | "unsure";
       new_pct: number;
       reason: string;
       liked: string;
