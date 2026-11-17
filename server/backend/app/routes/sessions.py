@@ -158,7 +158,10 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         **(
                             {
                                 "keyword_seed": s(
-                                    json.dumps(body.keyword_seed.model_dump(exclude_none=True), ensure_ascii=False)
+                                    json.dumps(
+                                        body.keyword_seed.model_dump(exclude_none=True),
+                                        ensure_ascii=False,
+                                    )
                                 )
                             }
                             if body.keyword_seed
