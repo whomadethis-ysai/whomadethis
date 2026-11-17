@@ -1,7 +1,9 @@
 import type { CowriteEvent } from "./types";
 
 export interface KeywordSeed {
-  protocol: "keyword-adoption-v1" | "keyword-adoption-v2" | "keyword-chapter-v1";
+  protocol: "keyword-adoption-v1" | "keyword-adoption-v2" | "keyword-chapter-v1" | "keyword-chapter-v2";
+  /** Only in opt-in v2: role emphasis assigned before writing, not proof of actual behavior. */
+  study_role?: "free" | "ai_ideas_human_writes" | "human_ideas_ai_writes";
   question: string;
   keywords: string[];
   intent: string;
@@ -61,7 +63,10 @@ export function validAdoption(value: unknown): value is AdoptionResponse {
 export function validKeywordSeed(value: unknown): value is KeywordSeed {
   if (!value || typeof value !== "object") return false;
   const v = value as KeywordSeed;
-  return Object.keys(v).length === 4 && ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"].includes(v.protocol)
+  return (v.protocol === "keyword-chapter-v2"
+      ? Object.keys(v).length === 5 && ["free", "ai_ideas_human_writes", "human_ideas_ai_writes"].includes(v.study_role ?? "")
+      : Object.keys(v).length === 4)
+    && ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"].includes(v.protocol)
     && [v.question,v.intent].every((s) => typeof s === "string" && !!s.trim() && s.length <= 1000)
     && Array.isArray(v.keywords) && v.keywords.length >= 1 && v.keywords.length <= 8
     && v.keywords.every((s) => typeof s === "string" && !!s.trim() && s.trim().length <= 100)
