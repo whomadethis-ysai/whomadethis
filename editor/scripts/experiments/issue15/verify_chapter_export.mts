@@ -25,7 +25,9 @@ for(const member of readdirSync(root)){
     if(!statSync(join(root,member,sid)).isDirectory())continue;
     const dir=join(root,member,sid),mfile=join(dir,"chapter_manifest.json");
     const seedFile=join(dir,"seed.json");
-    const chapter=existsSync(seedFile) && (asJson(seedFile) as {protocol?:string}|null)?.protocol==="keyword-chapter-v1";
+    const seed=existsSync(seedFile) ? asJson(seedFile) as {protocol?:string;study_role?:string} : null;
+    const chapter=seed?.protocol==="keyword-chapter-v1" || seed?.protocol==="keyword-chapter-v2";
+    const v2=seed?.protocol==="keyword-chapter-v2";
     const status=(asJson(join(dir,"meta.json")) as {status:string}).status;
     if(!existsSync(mfile)){
       if(chapter && ["revealed","post_done"].includes(status)) throw Error(`${sid}: missing Chapter manifest`);
@@ -37,6 +39,18 @@ for(const member of readdirSync(root)){
       skipped++;continue;
     }
     const meta=asJson(join(dir,"meta.json")) as {final_seq:number;final_doc_sha256:string;status:string};
+    if(v2){
+      if(!["free","ai_ideas_human_writes","human_ideas_ai_writes"].includes(seed?.study_role??""))
+        throw Error(`${sid}: invalid or missing study role`);
+      const surveys=asJson(join(dir,"surveys.json")) as {pre?:{author_claim?:string};post?:{author_claim?:string;author_claim_changed_computed?:boolean}};
+      const valid=(v:string|undefined)=>["yes","no","unsure"].includes(v??"");
+      if(["pre_done","revealed","post_done"].includes(meta.status) && !valid(surveys.pre?.author_claim))
+        throw Error(`${sid}: missing v2 PRE authorship claim`);
+      if(meta.status==="post_done"){
+        if(!valid(surveys.post?.author_claim) || surveys.post?.author_claim_changed_computed!==(surveys.pre?.author_claim!==surveys.post?.author_claim))
+          throw Error(`${sid}: missing or inconsistent v2 POST authorship claim`);
+      }
+    }
     const ev=asRows(join(dir,"events.jsonl")) as unknown as CowriteEvent[];
     const ai=asRows(join(dir,"ai.jsonl"))
       .filter(r=>typeof r.SK==="string" && r.SK.endsWith("#REQ"))
