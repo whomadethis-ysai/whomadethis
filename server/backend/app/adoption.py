@@ -38,13 +38,14 @@ class KeywordSeed(BaseModel):
         return values
 
 
-Rating = Literal["1", "2", "3", "4", "5", "uncertain", "not_applicable"]
-
     @model_validator(mode="after")
     def role_is_versioned(self) -> "KeywordSeed":
         if (self.protocol == "keyword-chapter-v2") != (self.study_role is not None):
             raise ValueError("study_role is required only for keyword-chapter-v2")
         return self
+
+
+Rating = Literal["1", "2", "3", "4", "5", "uncertain", "not_applicable"]
 
 
 class AdoptionRatings(BaseModel):
