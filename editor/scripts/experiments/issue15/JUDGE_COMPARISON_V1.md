@@ -83,3 +83,15 @@ The prototype is **offline** and does not modify server PRE/POST, UI disclosure 
 ## Fixed prompt handoff
 
 The intended independent judge's system instruction, 1-5 anchors and minimal JSON response shape are pinned separately in [JUDGE_PROMPT_V1.md](JUDGE_PROMPT_V1.md). That prompt has **not been executed** against a real model; it is not the scripted mock's scoring logic. Capture its SHA-256 and actual model/version/parameters before genuine repeated evaluations.
+
+---
+
+## 2026-11-17 실행 제약 업데이트 — Bedrock 단일 Nova 2 Lite
+
+현재 파일럿의 사용 가능 모델로 공유된 것은 **Amazon Nova 2 Lite 1종**이다. 이는 사용 경험 기반 작업 가정이며 AWS 계정 전체의 IAM/Bedrock 접근 가능 모델 목록을 실시간 확인한 사실은 아니다. 현 PR #16 로컬 서버는 `mock` 구현으로, 실제 Bedrock 연결 및 LLM 평가를 수행한 상태가 아니다.
+
+따라서 앞선 "두 독립 공급자/모델 계열 비교"는 **후속 검증**으로 둔다. 현재 실행 경로는 **Nova 2 Lite 단일 기반 모델, 독립 평가 호출·프롬프트·응답 기록, 12개 통제 단위 × 각 3회 = 계획 36회**이다. 동일 기반 모델의 생성/평가는 모델 계열 독립성을 제공하지 않으며, 반복 일치도가 높아도 타당성이 증명되지 않는다. 완전한 평가 패킷과 원본 증거를 먼저 고정한 뒤 편향/견고성 평가, 두 명 이상의 블라인드 인간 코딩을 수행한다. 참가자 대상 기계평가 공개 무작위 실험은 여전히 **미구현·미승인**이다.
+
+현재 `chapter-evidence-v1`의 `influence` 자기표시 및 그 표시에서 유래한 후보 연결/설명은 평가자 블라인드 입력에서 반드시 제외한다. 원본-발췌 해시 검증, 전체 문서 구조적 맥락 제공, 실제 Nova 호출의 모델 ID/region/inference profile 기록이 별도의 구현 체크포인트다.
+
+실행 순서·보류 기준: [BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md](BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md). 기존 규칙 기반 모의평가 48레코드 성적은 실제 Nova 모델 평가 성능의 근거가 아니다.
