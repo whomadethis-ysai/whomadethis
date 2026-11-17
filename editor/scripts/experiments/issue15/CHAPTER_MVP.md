@@ -157,3 +157,8 @@ pnpm exec tsx scripts/experiments/issue15/verify_chapter_export.mts /tmp/chapter
 - `server/backend/scripts/export.py`
 - `server/backend/tests/test_chapter_review.py`
 - `server/backend/tests/test_sessions.py`
+
+
+## 2026-11-17 amendment: blinded independent judge comparison (offline only)
+
+See [JUDGE_COMPARISON_V1.md](JUDGE_COMPARISON_V1.md). This additive research design distinguishes replay-verifiable records, LLM rubric judgments and participant authorship perception, retaining the legacy `human_pct` solely for compatibility. A portable, checksum-verified scripted judge fixture + validator + regression tests is available through `unpack_judge_sim.py` and `judge_sim_source_bundle.b64`. **No production judge endpoint, real LLM run, randomization/reveal UI or participant survey extension has been implemented; neither the legacy Chapter v1 tests above nor the mock run establishes judge validity.** The proposed `log_only` and `log_plus_judge` conditions are disclosure arms, separate from the already implemented Chapter v2 writing-role emphases. PR remains Draft.
