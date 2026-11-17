@@ -418,3 +418,25 @@ def test_v1_receipt_is_not_migrated_when_read_or_retried(client):
         == 409
     )
     assert get_item("member1", manifest_sk(sess.sid)) == original
+
+
+def test_export_keeps_chapter_metadata_and_omits_files_for_legacy(client, tmp_path):
+    import json
+
+    from app.routes.chapters import rating_sk
+    from app.store import get_item, item_json
+    from scripts.export import export
+
+    sess, manifest = chapter_setup(client)
+    frozen = client.post(f"{sess.url}/chapters", json=freeze_body(manifest))
+    body = rating("C01", frozen.json()["manifest_sha256"])
+    assert client.post(f"{sess.url}/chapter-reviews", json=body).status_code == 200
+    legacy = Session.create(client)
+    export(tmp_path)
+    base = tmp_path / "member1" / sess.sid
+    rows = json.loads((base / "chapter_reviews.json").read_text())
+    assert rows == [item_json(get_item("member1", rating_sk(sess.sid, "C01")))]
+    assert rows[0]["created_at"] and rows[0]["response_sha256"] == json_sha256(body)
+    assert json.loads(rows[0]["response"]) == body
+    assert not (tmp_path / "member1" / legacy.sid / "chapter_manifest.json").exists()
+    assert not (tmp_path / "member1" / legacy.sid / "chapter_reviews.json").exists()

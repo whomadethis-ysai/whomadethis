@@ -12,8 +12,16 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const live = testInfo.project.name === "live";
   const headers = {Authorization:"Bearer dev-member3"};
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
+  let freezeBlocked=live;
+  if(live){
+    await page.route("**/api/v1/sessions/*/chapters",async route=>{
+      if(route.request().method()==="POST" && freezeBlocked){
+        await route.fulfill({status:409,headers:{"access-control-allow-origin":"http://localhost:3000"},contentType:"application/json",body:JSON.stringify({error:{code:"ai_in_progress",message:"internal English processing error",details:{}}})});
+      } else await route.continue();
+    });
+  }
   await login(page);
-  await page.getByLabel(/Chapter 평가 파일럿/).check();
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
   await startWriting(page);
   await write(page,TEXT.repeat(3));
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
@@ -42,22 +50,55 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
   await page.getByRole("button",{name:SCREEN.preDone}).click();
-  const review=page.getByRole("region",{name:"Chapter 기반 기여 평가"});
+  if(live){
+    await expect(page.getByRole("alert").filter({hasText:"AI 응답을 정리하는 중이에요. 잠시 뒤 다시 시도해 주세요."})).toBeVisible();
+    await expect(page.getByText("internal English processing error")).toHaveCount(0);
+    freezeBlocked=false;
+    await page.getByRole("button",{name:"다시 시도",exact:true}).click();
+  }
+  const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});
   await expect(review).toBeVisible();
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
+  if(live){
+    const records=await (await page.request.get(`${url()}/ai`,{headers})).json();
+    const accepted=records.requests.find((request:{status:string})=>request.status==="accepted");
+    const unlinked=review.locator("details").filter({has:page.locator("summary").filter({hasText:"연결이 확정되지 않은 AI 요청·거절 후보 보기"})});
+    expect(accepted).toBeTruthy();
+    await expect(unlinked).not.toContainText(accepted.suggestion_id);
+  }
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
   const countChapters=await nav.getByRole("button").count();
   expect(countChapters).toBeGreaterThanOrEqual(3);
   expect(countChapters).toBeLessThanOrEqual(5);
-  const reveal=review.getByRole("button",{name:"모든 Chapter 평가를 마치고 결과 보기"});
+  const reveal=review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"});
   await expect(reveal).toBeDisabled();
   for(let i=0;i<countChapters;i++){
     await nav.getByRole("button").nth(i).click();
     const form=review.locator("form");
     for(const select of await form.locator("fieldset select").all())await select.selectOption("3");
+    if(i===0){
+      await form.getByRole("combobox").nth(0).selectOption("uncertain");
+      await form.getByRole("combobox").nth(3).selectOption("not_applicable");
+      await expect(form.getByRole("option",{name:"1 · 전혀 내 글 같지 않다",exact:true})).toHaveCount(1);
+      await expect(form.getByRole("option",{name:"5 · 완전히 내 글 같다",exact:true})).toHaveCount(1);
+      if(live) await page.route("**/api/v1/sessions/*/chapter-reviews",async route=>{
+        await page.unroute("**/api/v1/sessions/*/chapter-reviews");
+        await route.fulfill({status:503,headers:{"access-control-allow-origin":"http://localhost:3000"},contentType:"application/json",body:JSON.stringify({error:{code:"retry_later",message:"English transaction conflict",details:{}}})});
+      });
+    }
     await form.locator("textarea").fill(`이 부분은 ${i+1}번째 글뭉치입니다`);
     await form.getByRole("button",{name:"평가 저장"}).click();
+    if(live && i===0){
+      await expect(review.getByRole("alert")).toHaveText("서버가 기록을 정리하는 중이에요. 잠시 뒤 다시 시도해 주세요.");
+      await review.getByRole("button",{name:"다시 시도",exact:true}).click();
+    }
     await expect(review.getByText("저장된 평가")).toBeVisible();
+    if(i===0){
+      await expect(review.locator(".jr-saved")).toContainText("판단 불가");
+      await expect(review.locator(".jr-saved")).toContainText("해당 없음");
+      await expect(review.locator(".jr-saved")).not.toContainText("not_applicable");
+      await expect(review.locator(".jr-saved")).not.toContainText("uncertain");
+    }
     if(live && i===0){
       const state=await (await page.request.get(`${url()}/chapters`,{headers})).json();
       expect(state.evidence_verified).toBe(false);
@@ -70,9 +111,9 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(reveal).toBeEnabled();
   if(live) await page.reload();
   await expect(review.getByText(`평가 저장 ${countChapters} / ${countChapters}`)).toBeVisible();
-  await review.getByRole("button",{name:"모든 Chapter 평가를 마치고 결과 보기"}).click();
+  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
-  await expect(review.getByText("완료된 평가입니다.",{exact:false})).toBeVisible();
+  await expect(review.getByText("완료된 평가예요.",{exact:false})).toBeVisible();
   if(live){
     const state = await (await page.request.get(`${url()}/chapters`,{headers})).json();
     expect(state.complete).toBe(true);
@@ -92,7 +133,7 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
     execFileSync("uv",["run","python","-m","scripts.export","--out",exported],{cwd:join(repo,"server/backend")});
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
     expect(JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8")).status).toBe("verified");
-    const audit=execFileSync("pnpm",["exec","tsx","scripts/experiments/issue15/verify_chapter_export.mts",exported],{cwd:join(repo,"editor"),encoding:"utf8"});
+    const audit=execFileSync("pnpm",["exec","tsx","packages/editor-sdk/test/verify-chapter-export.ts",exported],{cwd:join(repo,"editor"),encoding:"utf8"});
     expect(JSON.parse(audit).verified).toBeGreaterThan(0);
     console.log(`CHAPTER_EXPORT=${exported} REPLAY=${verified} ${audit}`);
   }
@@ -101,7 +142,7 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
 
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
-  await page.getByLabel(/Chapter 평가 파일럿/).check();
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
   await startWriting(page);
   const submit=page.getByRole("button",{name:SCREEN.submitButton,exact:true});
   for(const size of [399,400,700,701,400]){
