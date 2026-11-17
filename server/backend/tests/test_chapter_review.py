@@ -23,13 +23,13 @@ SEED = {
 }
 
 
-def chapter_setup(client):
+def chapter_setup(client, seed=SEED, pre_claim=None):
     created = client.post(
         "/api/v1/sessions",
         json=session_body(
             variant="junhyun-review",
             review_enabled=True,
-            keyword_seed=SEED,
+            keyword_seed=seed,
             submit_min_chars=400,
             submit_max_chars=700,
         ),
@@ -56,7 +56,7 @@ def chapter_setup(client):
     assert sess.submit(doc, text=text).status_code == 200
     assert (
         client.post(
-            f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"}
+            f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단", **({"author_claim": pre_claim} if pre_claim else {})}
         ).status_code
         == 200
     )
@@ -277,3 +277,30 @@ def test_unsupported_chapter_structure_rejected_before_submission(client):
     assert response.status_code == 400, response.text
     assert client.get(sess.url).json()["status"] == "writing"
     assert sess.submit(doc_of([("가" * 400, prov())])).status_code == 200
+
+
+def test_chapter_v2_author_claim_required_and_recorded(client):
+    seed = {**SEED, "protocol": "keyword-chapter-v2", "study_role": "ai_ideas_human_writes"}
+    sess, manifest = chapter_setup(client, seed=seed, pre_claim="yes")
+    stored_seed = client.get(f"{sess.url}/baseline").json()["seed"]
+    assert stored_seed["study_role"] == "ai_ideas_human_writes"
+    missing = client.post(
+        f"{sess.url}/survey/post",
+        json={"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""},
+    )
+    assert missing.status_code == 409  # PRE completed, but results still gated by Chapter reviews
+    resp = client.post(
+        f"{sess.url}/chapters",
+        json={"manifest": manifest, "evidence_sha256": "a" * 64,
+              "coverage": {"events_expected": 1, "events_accounted": 1,
+                           "ai_requests_expected": 0, "ai_requests_accounted": 0, "missing_ids": []}},
+    )
+    assert resp.status_code == 200, resp.text
+    for chapter in manifest["chapters"]:
+        assert client.post(f"{sess.url}/chapter-reviews",
+                           json=rating(chapter["chapter_id"], resp.json()["manifest_sha256"])).status_code == 200
+    assert client.get(f"{sess.url}/metrics").status_code == 200
+    body = {"changed": False, "new_pct": 50, "reason": "결과 확인", "liked": "", "disliked": ""}
+    assert client.post(f"{sess.url}/survey/post", json=body).status_code == 400
+    assert client.post(f"{sess.url}/survey/post",
+                       json={**body, "author_claim": "no"}).status_code == 200
