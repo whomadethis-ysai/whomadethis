@@ -79,3 +79,7 @@ Use `python3 -m unittest` to run. Bundle source is deterministic and integrity-v
 ## Non-claims and required next checkpoint
 
 The prototype is **offline** and does not modify server PRE/POST, UI disclosure screens, production `human_pct` or existing exported sessions. It is an evaluator interface + mock validation, **not** a deployed LLM evaluator, production reliability study or valid human-machine agreement result. Before live use: bind to real replay-verified raw exports, independently audit lineage, call at least two real models, validate semantic quote relevance and consistency, and implement versioned randomization/consent/survey/UI gating. Existing Chapter v2/K1-K7 and legacy A/B/C fixtures are retained independently.
+
+## Fixed prompt handoff
+
+The intended independent judge's system instruction, 1-5 anchors and minimal JSON response shape are pinned separately in [JUDGE_PROMPT_V1.md](JUDGE_PROMPT_V1.md). That prompt has **not been executed** against a real model; it is not the scripted mock's scoring logic. Capture its SHA-256 and actual model/version/parameters before genuine repeated evaluations.
