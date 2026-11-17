@@ -6,9 +6,11 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
+import { VARIANT, createSession, SEED_QUESTION, type KeywordSeed } from "@whomade/editor-sdk";
 import { useState } from "react";
 import { Header } from "./ui";
+
+const STUDY_ROLES: NonNullable<KeywordSeed["study_role"]>[] = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 
 export default function Topic({
   memberId,
@@ -35,9 +37,11 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
+      // Opt-in study arm is assigned without participant self-selection.
+      const role=chapterPilot ? STUDY_ROLES[window.crypto.getRandomValues(new Uint32Array(1))[0] % STUDY_ROLES.length] : null;
       const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
   ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const} : {submitMinChars:180 as const}),
-  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v1" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim(), ...(role ? {study_role:role} : {})} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -63,7 +67,8 @@ export default function Topic({
                 </Text>
               </VStack>
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
-              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> Chapter 평가 파일럿 (400-700자, 전체 작성 이력 기반)</label>
+              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> Chapter 연구 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
+              {chapterPilot && <p>실험 역할은 시작할 때 세 조건 중 하나로 무작위 배정됩니다. AI 후보는 자유롭게 선택·거절·수정할 수 있습니다.</p>}
               <label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label>
               <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
               <label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label>
