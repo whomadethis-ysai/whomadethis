@@ -29,14 +29,14 @@ from app.store import (
 )
 
 router = APIRouter()
-PROTOCOL = "keyword-chapter-v1"
+PROTOCOLS = {"keyword-chapter-v1", "keyword-chapter-v2"}
 RUBRIC = "chapter-contribution-v1"
 _SHA = re.compile(r"^[a-f0-9]{64}$")
 
 
 def is_chapter(meta: dict) -> bool:
     seed = seed_of(meta)
-    return bool(seed and seed.get("protocol") == PROTOCOL)
+    return bool(seed and seed.get("protocol") in PROTOCOLS)
 
 
 def manifest_sk(sid: str) -> str:
