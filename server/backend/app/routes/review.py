@@ -227,7 +227,11 @@ def get_review(sid: str, member_id: str = Depends(current_member)):
     return {
         "baseline": baseline_of(meta),
         "responses": responses,
-        **({"adoption": adoption_state(member_id, sid, meta)} if seed_of(meta) else {}),
+        **(
+            {"adoption": adoption_state(member_id, sid, meta)}
+            if seed_of(meta) and seed_of(meta)["protocol"] != "keyword-chapter-v1"
+            else {}
+        ),
         "analysis_status": "not_connected",
         "final_seq": int(meta["final_seq"]["N"]),
         "final_doc_sha256": meta["final_doc_sha256"]["S"],
@@ -290,7 +294,11 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
 @router.post("/sessions/{sid}/adoption-review")
 def save_adoption(sid: str, body: AdoptionResponse, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
-    if not seed_of(meta) or meta["status"]["S"] != "pre_done":
+    if (
+        not seed_of(meta)
+        or seed_of(meta)["protocol"] == "keyword-chapter-v1"
+        or meta["status"]["S"] != "pre_done"
+    ):
         raise ApiError(409, "conflict", "adoption ratings are saved before results only")
     state = adoption_state(member_id, sid, meta)
     if not any(

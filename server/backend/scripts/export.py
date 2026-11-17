@@ -93,6 +93,17 @@ def export(out: Path) -> dict[str, str]:
                     dump([item_json(i) for i in by_kind.get("ADOPTION", [])]) + "\n",
                 )
 
+        chapter_manifest_items = by_kind.get("CHAPTER", [])
+        chapter_manifest = item_json(chapter_manifest_items[0]) if chapter_manifest_items else None
+        if chapter_manifest:
+            for k in ("manifest", "coverage"):
+                if k in chapter_manifest:
+                    chapter_manifest[k] = json.loads(chapter_manifest[k])
+        write(f"{base}/chapter_manifest.json", dump(chapter_manifest) + "\n")
+        chapter_ratings = [
+            json.loads(item_json(i)["response"]) for i in by_kind.get("CHAPTERREVIEW", [])
+        ]
+        write(f"{base}/chapter_reviews.json", dump(chapter_ratings) + "\n")
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")

@@ -22,12 +22,12 @@ import { Header } from "./ui";
 import LegacyWriter from "./LegacyWriter";
 
 const MIN_DEFAULT = 120;
-const MAX = 200;
+const MAX_DEFAULT = 200;
 const SCALE = 220; // meter scale, so 200 is not the very end
 
-function lengthReason(count: number, min: number): string | null {
+function lengthReason(count: number, min: number, max: number): string | null {
   if (count < min) return `${min - count}자 더 쓰면 제출할 수 있어요.`;
-  if (count > MAX) return `${count - MAX}자를 줄이면 제출할 수 있어요.`;
+  if (count > max) return `${count - max}자를 줄이면 제출할 수 있어요.`;
   return null;
 }
 
@@ -95,10 +95,11 @@ function SeedWriter({
   const choosing = cw.ai.status === "choosing";
   const count = cw.charCount;
   const min = session.submit_min_chars ?? MIN_DEFAULT;
+  const max = session.submit_max_chars ?? MAX_DEFAULT;
 
   const aiReason = !writable || state === "offline" ? "연결이 돌아오면 쓸 수 있어요." : cw.aiBlocked;
   const submitReason =
-    lengthReason(count, min) ??
+    lengthReason(count, min, max) ??
     (state === "offline"
       ? "연결이 돌아오면 제출할 수 있어요."
       : !writable
@@ -242,7 +243,7 @@ function SeedWriter({
 
       <footer className="mt-bar">
         <div className="mt-bar-inner">
-          <Meter count={count} min={min} />
+          <Meter count={count} min={min} max={max} />
           <div className="mt-submit">
             {submitError ? (
               <span className="mt-error" role="alert">
@@ -356,28 +357,29 @@ function CandidatePopup({
   );
 }
 
-function Meter({ count, min }: { count: number; min: number }) {
-  const ok = count >= min && count <= MAX;
+function Meter({ count, min, max }: { count: number; min: number; max: number }) {
+  const ok = count >= min && count <= max;
+  const scale = Math.max(SCALE, max + 20);
   return (
-    <div className="mt-meter" data-ok={ok || undefined} data-over={count > MAX || undefined}>
+    <div className="mt-meter" data-ok={ok || undefined} data-over={count > max || undefined}>
       <Text hasTabularNumbers color="secondary">
         <Text weight="semibold" color="primary">
           {count}
         </Text>{" "}
-        / {min}-{MAX}자
+        / {min}-{max}자
       </Text>
       <div
         className="mt-meter-bar"
         role="meter"
         aria-label="글자 수"
         aria-valuemin={0}
-        aria-valuemax={MAX}
-        aria-valuenow={Math.min(count, MAX)}
+        aria-valuemax={max}
+        aria-valuenow={Math.min(count, max)}
         aria-valuetext={`${count}자`}
       >
-        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(min / SCALE) * 100}%` }} aria-hidden="true" />
-        <span className="mt-meter-mark" style={{ left: `${(MAX / SCALE) * 100}%` }} aria-hidden="true" />
+        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, scale) / scale) * 100}%` }} />
+        <span className="mt-meter-mark" style={{ left: `${(min / scale) * 100}%` }} aria-hidden="true" />
+        <span className="mt-meter-mark" style={{ left: `${(max / scale) * 100}%` }} aria-hidden="true" />
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.6.0";
+export const CONTRACT_VERSION = "2.7.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -93,6 +93,11 @@ export const api = {
   getReview: (sid: string) => request<import("./review").ReviewState>("GET", `/sessions/${sid}/review`),
   saveReview: (sid: string, body: import("./review").ReviewResponse) =>
     request<{ok: boolean; response: import("./review").ReviewResponse}>("POST", `/sessions/${sid}/review`, body),
+  getChapters: (sid: string) => request<import("./chapter-review").ChapterState>("GET", `/sessions/${sid}/chapters`),
+  freezeChapters: (sid: string, body: {manifest: import("./chapter-analysis").ChapterManifest; evidence_sha256:string;coverage:import("./chapter-analysis").ChapterEvidence["coverage"]}) =>
+    request<import("./chapter-review").ChapterState>("POST", `/sessions/${sid}/chapters`, body),
+  saveChapterReview: (sid: string, body: import("./chapter-review").ChapterResponse) =>
+    request<{ok:boolean;response:import("./chapter-review").ChapterResponse}>("POST", `/sessions/${sid}/chapter-reviews`, body),
   saveAdoption: (sid: string, body: import("./adoption").AdoptionResponse) =>
     request<{ok: boolean}>("POST", `/sessions/${sid}/adoption-review`, body),
   me: (token?: string) => request<{ member_id: string }>("GET", "/me", undefined, token ?? getToken()),
@@ -101,7 +106,8 @@ export const api = {
     topic: string;
     review_enabled?: boolean;
     keyword_seed?: import("./adoption").KeywordSeed;
-    submit_min_chars?: 180;
+    submit_min_chars?: 180 | 400;
+    submit_max_chars?: 700;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;

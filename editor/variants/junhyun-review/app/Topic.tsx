@@ -26,6 +26,7 @@ export default function Topic({
   const seedValid = words.length > 0 && words.length <= 8 && new Set(words).size === words.length && words.every((w) => w.length <= 100) && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [chapterPilot,setChapterPilot]=useState(false);
   const tooLong = topic.length > 100;
 
   async function start(e: React.FormEvent) {
@@ -34,7 +35,9 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true, submitMinChars: 180, keywordSeed: {protocol: "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
+  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const} : {submitMinChars:180 as const}),
+  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v1" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -56,10 +59,11 @@ export default function Topic({
                 </Text>
                 <Heading level={1}>무엇에 대해 쓸까요?</Heading>
                 <Text as="p" color="secondary">
-                  키워드와 의도를 준비하고 AI와 함께 자유롭게 작성·퇴고하세요. 200자를 넘겨도 계속 쓸 수 있고, 최종 180-200자로 제출해요.
+                  키워드와 의도를 준비해 공동 작성합니다. 일반 평가 180-200자, Chapter 파일럿 400-700자입니다.
                 </Text>
               </VStack>
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
+              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> Chapter 평가 파일럿 (400-700자, 전체 작성 이력 기반)</label>
               <label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label>
               <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
               <label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label>

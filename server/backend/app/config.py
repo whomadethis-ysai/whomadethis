@@ -4,7 +4,7 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.6.0"
+CONTRACT_VERSION = "2.7.0"
 BACKEND_VERSION = "0.2.0"
 
 

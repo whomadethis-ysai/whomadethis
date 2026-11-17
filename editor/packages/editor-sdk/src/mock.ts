@@ -11,6 +11,9 @@ import { INITIAL_DOC } from "./schema";
 import { isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import { chapterManifest } from "./chapter-analysis";
+import type { ChapterManifest } from "./chapter-analysis";
+import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, type ChapterResponse } from "./chapter-review";
 import type { Button, CowriteEvent, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
@@ -79,6 +82,10 @@ interface MockSession {
   reviewEnabled: boolean;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
+  chapterManifest?:ChapterManifest;
+  chapterEvidenceHash?:string;
+  chapterCoverage?:unknown;
+  chapterResponses:ChapterResponse[];
   /** Frozen once the session left "writing", like the server. */
   adoptionTargets?: ReturnType<typeof adoptionTargets>;
   baseline: Baseline | null;
@@ -145,7 +152,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
-    if (body.submit_min_chars !== undefined &&
+    if ((body.keyword_seed as KeywordSeed | undefined)?.protocol === "keyword-chapter-v1" &&
+      (body.variant !== "junhyun-review" || body.submit_min_chars !== 400 || body.submit_max_chars !== 700)) throw new MockError(400,"invalid_request");
+    if (body.submit_max_chars !== undefined && body.submit_min_chars !== 400) throw new MockError(400,"invalid_request");
+    if (body.submit_min_chars === 400 && !(body.submit_max_chars === 700 && body.variant === "junhyun-review"
+        && (body.keyword_seed as KeywordSeed|undefined)?.protocol === "keyword-chapter-v1"))throw new MockError(400,"invalid_request");
+    if (body.submit_min_chars !== undefined && body.submit_min_chars !== 400 &&
       !(body.submit_min_chars === 180 && body.variant === "junhyun-review" && (body.keyword_seed as KeywordSeed | undefined)?.protocol === "keyword-adoption-v2")) {
       throw new MockError(400, "invalid_request");
     }
@@ -154,6 +166,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       reviewEnabled: body.review_enabled === true,
       seed: (body.keyword_seed as KeywordSeed | undefined) ?? null,
       adoptionResponses: [],
+      chapterResponses: [],
       baseline: null,
       responses: [],
       state: {
@@ -161,6 +174,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         variant: String(body.variant),
         topic: String(body.topic),
         ...(body.submit_min_chars === 180 ? { submit_min_chars: 180 as const } : {}),
+        ...(body.submit_min_chars === 400 ? { submit_min_chars: 400 as const, submit_max_chars: 700 as const } : {}),
         status: "writing",
         last_seq: 0,
         lease_client: null,
@@ -204,11 +218,47 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       s.baseline = next;
       return next;
     }
+    case "GET chapters": {
+      if(s.seed?.protocol!=="keyword-chapter-v1"||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
+      return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
+        evidence_sha256:s.chapterEvidenceHash??null,evidence_verified:false,responses:s.chapterResponses,
+        complete:!!s.chapterManifest&&s.chapterResponses.length===s.chapterManifest.chapters.length,
+        revealed:st.status!=="pre_done"};
+    }
+    case "POST chapters": {
+      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
+      const expected=chapterManifest(s.finalDoc,st.last_seq);
+      const coverage=body.coverage as {events_expected?:number;events_accounted?:number;ai_requests_expected?:number;ai_requests_accounted?:number;missing_ids?:unknown[]}|undefined;
+      if(!coverage || coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
+        || coverage.ai_requests_expected!==s.reqs.size || coverage.ai_requests_accounted!==s.reqs.size
+        || !Array.isArray(coverage.missing_ids) || coverage.missing_ids.length
+        || typeof body.evidence_sha256!=="string" || !/^[a-f0-9]{64}$/.test(body.evidence_sha256)
+        || sha256Json(expected)!==sha256Json(body.manifest))throw new MockError(400,"invalid_manifest");
+      if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
+        || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
+      s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterCoverage=coverage;
+      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,
+        evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
+    }
+    case "POST chapter-reviews": {
+      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done"||!s.chapterManifest)throw new MockError(409,"conflict");
+      const rating=body as unknown as ChapterResponse;
+      if(Object.keys(body).length!==6 || !rating.ratings || Object.keys(rating.ratings).length!==4
+        || !CHAPTER_RUBRIC.every(x=>CHAPTER_OPTIONS.some(o=>o.value===rating.ratings[x.id]))
+        || !Number.isInteger(rating.ownership) || rating.ownership<1 || rating.ownership>5
+        || typeof rating.reason!=="string" || !rating.reason.trim() || rating.reason.length>2000
+        || rating.rubric_version!=="chapter-contribution-v1"||rating.manifest_sha256!==sha256Json(s.chapterManifest)
+        ||!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_request");
+      rating.reason=rating.reason.trim();
+      const previous=s.chapterResponses.find(r=>r.chapter_id===rating.chapter_id);
+      if(previous&&sha256Json(previous)!==sha256Json(rating))throw new MockError(409,"review_conflict");
+      if(!previous)s.chapterResponses.push(rating);return {ok:true,response:rating};
+    }
     case "GET review":
       if (!s.reviewEnabled || !(s.seed ? ["pre_done", "revealed", "post_done"] : ["revealed", "post_done"]).includes(st.status)) throw new MockError(409, "conflict");
-      return { ...(s.seed ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
+      return { ...(s.seed && s.seed.protocol!=="keyword-chapter-v1" ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
     case "POST adoption-review": {
-      if (!s.seed || st.status !== "pre_done") throw new MockError(409, "conflict");
+      if (!s.seed || s.seed.protocol === "keyword-chapter-v1" || st.status !== "pre_done") throw new MockError(409, "conflict");
       if (!validAdoption(body) || !adoptionState(s).targets.some((t) => t.seq === body.seq && t.event_id === body.event_id && t.end_seq === body.end_seq)) throw new MockError(400, "invalid_request");
       const old = s.adoptionResponses.find((r) => r.seq === body.seq);
       if (old && sha256Json(old) !== sha256Json(body)) throw new MockError(409, "review_conflict");
@@ -235,6 +285,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return {
         requests: [...s.reqs.entries()].map(([id, r]) => ({
           suggestion_id: id,
+          model_id: "mock",
           button_id: r.button_id,
           stage: r.stage,
           output: r.output,
@@ -335,17 +386,24 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST submit":
       writing(s);
+      if(s.seed?.protocol==="keyword-chapter-v1") {
+        try { chapterManifest(body.doc,st.last_seq); }
+        catch { throw new MockError(400,"invalid_request"); }
+      }
       if (s.reviewEnabled && !s.baseline && !s.seed) throw new MockError(409, "baseline_required");
       if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
       {
         const chars = docChars(body.doc as DocNode);
         const low = st.submit_min_chars ?? SUBMIT_MIN_CHARS;
-        if (chars < low || chars > SUBMIT_MAX_CHARS) {
-          throw new MockError(400, "invalid_request", { chars, min: low, max: SUBMIT_MAX_CHARS });
+        const high = st.submit_max_chars ?? SUBMIT_MAX_CHARS;
+        if (chars < low || chars > high) {
+          throw new MockError(400, "invalid_request", { chars, min: low, max: high });
         }
       }
       for (const r of s.reqs.values()) if (r.status === "pending") r.status = "abandoned";
       s.finalDoc = body.doc;
+      st.final_seq = st.last_seq;
+      st.final_doc_sha256 = sha256Json(body.doc);
       st.status = "submitted";
       return { status: "submitted" };
     case "POST survey/pre":
@@ -354,7 +412,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.pre_submitted_at = now();
       return { status: "pre_done" };
     case "GET metrics":
-      if (s.seed && !adoptionState(s).complete) throw new MockError(409, "review_required");
+      if (s.seed?.protocol==="keyword-chapter-v1" && (!s.chapterManifest||s.chapterResponses.length!==s.chapterManifest.chapters.length))throw new MockError(409,"review_required");
+      if (s.seed && s.seed.protocol!=="keyword-chapter-v1" && !adoptionState(s).complete) throw new MockError(409, "review_required");
       if (!["pre_done", "revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
       if (!s.metrics) {
         s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));

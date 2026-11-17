@@ -1,7 +1,7 @@
 import type { CowriteEvent } from "./types";
 
 export interface KeywordSeed {
-  protocol: "keyword-adoption-v1" | "keyword-adoption-v2";
+  protocol: "keyword-adoption-v1" | "keyword-adoption-v2" | "keyword-chapter-v1";
   question: string;
   keywords: string[];
   intent: string;
@@ -61,7 +61,7 @@ export function validAdoption(value: unknown): value is AdoptionResponse {
 export function validKeywordSeed(value: unknown): value is KeywordSeed {
   if (!value || typeof value !== "object") return false;
   const v = value as KeywordSeed;
-  return Object.keys(v).length === 4 && ["keyword-adoption-v1", "keyword-adoption-v2"].includes(v.protocol)
+  return Object.keys(v).length === 4 && ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"].includes(v.protocol)
     && [v.question,v.intent].every((s) => typeof s === "string" && !!s.trim() && s.length <= 1000)
     && Array.isArray(v.keywords) && v.keywords.length >= 1 && v.keywords.length <= 8
     && v.keywords.every((s) => typeof s === "string" && !!s.trim() && s.trim().length <= 100)
