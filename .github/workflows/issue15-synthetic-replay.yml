@@ -19,6 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Verify pinned judge source bundle and unpack mock-only harness
+        run: python3 editor/scripts/experiments/issue15/unpack_judge_sim.py
+      - name: Unit test evidence-bound Chapter judge output contract
+        working-directory: editor/scripts/experiments/issue15/judge_sim
+        run: python3 -m unittest -v test_judge_protocol.py
+      - name: Simulate two scripted judge policies without LLM calls
+        working-directory: editor/scripts/experiments/issue15/judge_sim
+        run: |
+          python3 mock_judge_pilot.py ./out
+          python3 judge_protocol.py --packets out/judge_packets.jsonl --ratings out/judge_ratings.jsonl
       - name: Generate 60 deterministic synthetic traces and text-replay audit
         run: python3 editor/scripts/experiments/issue15/generate.py editor/scripts/experiments/issue15/data
       - name: Verify checked-in summary is reproducible
@@ -76,6 +86,16 @@ jobs:
       - name: Validate role-separated traces against original backend target selection
         working-directory: server/backend
         run: uv run python ../../editor/scripts/experiments/issue15/validate_backend.py ../../editor/scripts/experiments/issue15/role_sim/data/sessions.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue15-judge-mock-only-audit
+          path: |
+            editor/scripts/experiments/issue15/judge_sim/out/judge_mock_report.json
+            editor/scripts/experiments/issue15/judge_sim/out/judge_packets.jsonl
+            editor/scripts/experiments/issue15/judge_sim/out/judge_ratings.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
