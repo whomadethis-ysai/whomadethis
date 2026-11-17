@@ -162,3 +162,13 @@ pnpm exec tsx scripts/experiments/issue15/verify_chapter_export.mts /tmp/chapter
 ## 2026-11-17 amendment: blinded independent judge comparison (offline only)
 
 See [JUDGE_COMPARISON_V1.md](JUDGE_COMPARISON_V1.md). This additive research design distinguishes replay-verifiable records, LLM rubric judgments and participant authorship perception, retaining the legacy `human_pct` solely for compatibility. A portable, checksum-verified scripted judge fixture + validator + regression tests is available through `unpack_judge_sim.py` and `judge_sim_source_bundle.b64`. **No production judge endpoint, real LLM run, randomization/reveal UI or participant survey extension has been implemented; neither the legacy Chapter v1 tests above nor the mock run establishes judge validity.** The proposed `log_only` and `log_plus_judge` conditions are disclosure arms, separate from the already implemented Chapter v2 writing-role emphases. PR remains Draft.
+
+---
+
+## 2026-11-17 추가 연구 체크포인트 — 단일 Bedrock 모델 평가
+
+현재 사용 가능 모델로 공유된 **Amazon Nova 2 Lite 1종**으로 평가기 실험을 준비하고, 복수 공급자 평가를 필수 선행 조건에서 후속 검증으로 옮겼다. 현재 소스의 생성/평가 엔드포인트는 실제 Bedrock이 아닌 로컬 Mock 구현임을 유지한다. 동일 기반 모델을 생성/평가에 쓰는 경우 모델 계열 독립성은 없으며, 평가 호출의 논리적 분리만 수행한다.
+
+실제 호출은 **0회**, 인간 평가/본 실험 **0건**이다. 계획 규모는 12개 통제 평가 단위 × Nova 1개 모델 × 3회 반복 = 36회이다. blind 패킷에서 참가자 자기표시 유래 `influence` 연결을 제거하고, 전체 문맥 및 원본-발췌 증거 해시를 검증하는 것이 첫 구현 단계이다. 실제 Bedrock 권한/모델 ID/readback은 아직 확인하지 않았다.
+
+참고: [BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md](BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md). PR은 Draft 유지, 실제 모델 검증 및 승인 전 공개/배포 금지.
