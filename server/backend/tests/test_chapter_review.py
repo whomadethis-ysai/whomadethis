@@ -55,14 +55,14 @@ def chapter_setup(client, seed=SEED, pre_claim=None):
     doc = doc_of([(text, prov())])
     assert sess.submit(doc, text=text).status_code == 200
     if pre_claim is not None:
-        absent = client.post(f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"})
+        absent = client.post(
+            f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"}
+        )
         assert absent.status_code == 400
-    assert (
-        client.post(
-            f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단", **({"author_claim": pre_claim} if pre_claim else {})}
-        ).status_code
-        == 200
-    )
+    pre_body = {"self_pct": 50, "reason": "처음 판단"}
+    if pre_claim is not None:
+        pre_body["author_claim"] = pre_claim
+    assert client.post(f"{sess.url}/survey/pre", json=pre_body).status_code == 200
     spans = []
     pos = 0
     for segment in sentences:
@@ -283,7 +283,11 @@ def test_unsupported_chapter_structure_rejected_before_submission(client):
 
 
 def test_chapter_v2_author_claim_required_and_recorded(client):
-    seed = {**SEED, "protocol": "keyword-chapter-v2", "study_role": "ai_ideas_human_writes"}
+    seed = {
+        **SEED,
+        "protocol": "keyword-chapter-v2",
+        "study_role": "ai_ideas_human_writes",
+    }
     sess, manifest = chapter_setup(client, seed=seed, pre_claim="yes")
     stored_seed = client.get(f"{sess.url}/baseline").json()["seed"]
     assert stored_seed["study_role"] == "ai_ideas_human_writes"
@@ -291,19 +295,38 @@ def test_chapter_v2_author_claim_required_and_recorded(client):
         f"{sess.url}/survey/post",
         json={"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""},
     )
-    assert missing.status_code == 409  # PRE completed, but results still gated by Chapter reviews
+    assert missing.status_code == 409  # Result reveal is still gated
     resp = client.post(
         f"{sess.url}/chapters",
-        json={"manifest": manifest, "evidence_sha256": "a" * 64,
-              "coverage": {"events_expected": 1, "events_accounted": 1,
-                           "ai_requests_expected": 0, "ai_requests_accounted": 0, "missing_ids": []}},
+        json={
+            "manifest": manifest,
+            "evidence_sha256": "a" * 64,
+            "coverage": {
+                "events_expected": 1,
+                "events_accounted": 1,
+                "ai_requests_expected": 0,
+                "ai_requests_accounted": 0,
+                "missing_ids": [],
+            },
+        },
     )
     assert resp.status_code == 200, resp.text
     for chapter in manifest["chapters"]:
-        assert client.post(f"{sess.url}/chapter-reviews",
-                           json=rating(chapter["chapter_id"], resp.json()["manifest_sha256"])).status_code == 200
+        saved = client.post(
+            f"{sess.url}/chapter-reviews",
+            json=rating(chapter["chapter_id"], resp.json()["manifest_sha256"]),
+        )
+        assert saved.status_code == 200
     assert client.get(f"{sess.url}/metrics").status_code == 200
-    body = {"changed": False, "new_pct": 50, "reason": "결과 확인", "liked": "", "disliked": ""}
+    body = {
+        "changed": False,
+        "new_pct": 50,
+        "reason": "결과 확인",
+        "liked": "",
+        "disliked": "",
+    }
     assert client.post(f"{sess.url}/survey/post", json=body).status_code == 400
-    assert client.post(f"{sess.url}/survey/post",
-                       json={**body, "author_claim": "no"}).status_code == 200
+    assert (
+        client.post(f"{sess.url}/survey/post", json={**body, "author_claim": "no"}).status_code
+        == 200
+    )
