@@ -13,8 +13,13 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const headers = {Authorization:"Bearer dev-member3"};
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
   await login(page);
-  await page.getByLabel(/Chapter 평가 파일럿/).check();
+  await page.getByLabel(/Chapter.*파일럿/).check();
   await startWriting(page);
+  if(live) {
+    const baseline=await (await page.request.get(`${url()}/baseline`,{headers})).json();
+    expect(baseline.seed.protocol).toBe("keyword-chapter-v2");
+    expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
+  }
   await write(page,TEXT.repeat(3));
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
@@ -41,6 +46,7 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   if(live) expect((await page.request.get(`${url()}/chapters`,{headers})).status()).toBe(409);
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
+  await page.getByText("예",{exact:true}).click();
   await page.getByRole("button",{name:SCREEN.preDone}).click();
   const review=page.getByRole("region",{name:"Chapter 기반 기여 평가"});
   await expect(review).toBeVisible();
@@ -83,8 +89,14 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
   await page.getByLabel(SCREEN.postReason).fill("최종 결과를 확인했습니다");
+  await page.getByText("잘 모르겠어요",{exact:true}).click();
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  if(live) {
+    const exportedSurvey=await page.request.get(`${url()}/survey/post`,{headers});
+    // The POST endpoint has no GET; independently inspect stored survey in export below.
+    expect(exportedSurvey.status()).toBe(405);
+  }
   if(live){
     const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
@@ -101,7 +113,7 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
 
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
-  await page.getByLabel(/Chapter 평가 파일럿/).check();
+  await page.getByLabel(/Chapter.*파일럿/).check();
   await startWriting(page);
   const submit=page.getByRole("button",{name:SCREEN.submitButton,exact:true});
   for(const size of [399,400,700,701,400]){
