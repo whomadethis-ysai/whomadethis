@@ -311,9 +311,9 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             ),
         }[seed["study_role"]]
         rendered = (
-            "연구용 AI 역할 강조 (선택과 수정의 자유는 참가자에게 있음):\\n"
+            "연구용 AI 역할 강조 (선택과 수정의 자유는 참가자에게 있음):\n"
             + role_instruction
-            + "\\n\\n"
+            + "\n\n"
             + rendered
         )
     started = now_dt()
