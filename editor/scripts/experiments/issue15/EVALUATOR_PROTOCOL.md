@@ -77,3 +77,15 @@ NO independently generated CoAuthor/author conversations. NO judge calls. NO hum
 ## 2026-11-17 amendment: independent Chapter LLM assessment (not this historical A/B/C protocol)
 
 The earlier **A/B/C** design above compares *review packet coverage and writing length*; it must **not** be confused with the separate proposed randomized disclosure factor `log_only` vs `log_plus_judge`. Their estimands and units differ. New Chapter judgment work is specified in [JUDGE_COMPARISON_V1.md](JUDGE_COMPARISON_V1.md), not silently inserted into the original adoption-v1 evaluator rubric. Existing `adoption-v1` measures *per-proposal adoption*; Chapter `chapter-contribution-v1` measures *per-Chapter perceived AI influence*. The offline scripted test bundle checks JSONL seals, four item labels, evidence quotations and agreement computations only. Its perfect repeat stability is by construction and **not a demonstration that an LLM is stable or valid**. PRE/POST global self_pct cannot be subtracted from a Chapter-specific 1-5 LLM judgment.
+
+---
+
+## 2026-11-17 Bedrock 단일 모델 가용성 제약
+
+기존의 **복수 독립 LLM 평가자** 설계는 가능한 경우의 확장안으로 유지하되, 현재 확인·공유된 파일럿 사용 가능 모델인 **Amazon Nova 2 Lite 1종**을 넘는 모델 접근은 가정하지 않는다. AWS 전체 허용 목록은 아직 확인되지 않았다. 로컬 PR #16의 `mock`는 실제 Bedrock 응답이 아니다.
+
+실제 초기 평가기 검증 순서는 원본 로그의 블라인드 패킷 고정 → Nova 2 Lite 단일 모델의 반복 독립 호출(제안: 12 통제 단위 × 3회 = 36회) → 근거/재현성/표시 변경 견고성 검사 → 블라인드 인간 코딩이다. 같은 모델로 글을 생성하고 평가해도 **서로 독립된 모델 계열이라고 주장할 수 없다.** 교차 공급자 `kappa`는 **NOT MEASURED**로 기록한다.
+
+전체 문서의 구조적 문맥은 제공하되 참가자 `influence` 표시·그 유래의 Ledger 연결은 제외한다. 기존 평가 루브릭/서열 척도 및 `uncertain`, `not_applicable` 규칙은 바꾸지 않는다. 실제 호출·권한·연결·예산/동의는 미확정이다.
+
+상세: [BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md](BEDROCK_SINGLE_MODEL_JUDGE_PLAN_V1.md).
