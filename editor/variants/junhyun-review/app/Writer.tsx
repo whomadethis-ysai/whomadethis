@@ -182,7 +182,12 @@ function SeedWriter({
             <h2>처음 준비한 재료</h2><p>{cw.seed?.question}</p>
             <p><strong>키워드:</strong> {cw.seed?.keywords.join(" · ")}</p>
             <p><strong>의도:</strong> {cw.seed?.intent}</p>
-            <p>처음부터 AI와 함께 쓸 수 있어요. 현재 AI는 고정 예시를 반환하는 mock이에요.</p>
+            {cw.seed?.study_role && <p><strong>이번 작성 조건:</strong> {{
+              free:"자유 공동작성 — 내용·전개·표현을 사람과 AI가 자유롭게 제안합니다.",
+              ai_ideas_human_writes:"AI 아이디어 지원 — AI가 제안한 새 관점과 전개를 참고하되 가능한 한 자신의 문장으로 작성해 보세요.",
+              human_ideas_ai_writes:"인간 아이디어·AI 문장 지원 — 직접 정한 논지와 구성을 유지하며 AI가 제안하는 표현을 활용해 보세요.",
+            }[cw.seed.study_role]}</p>}
+            <p>AI 후보의 채택·거절·수정은 자유입니다. 현재 AI는 고정 예시를 반환하는 mock이에요.</p>
           </section>
           <Heading level={2}>AI 도구</Heading>
           <VStack gap={2}>
