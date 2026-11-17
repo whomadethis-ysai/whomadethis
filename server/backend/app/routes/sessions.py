@@ -97,7 +97,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         raise ApiError(400, "invalid_request", "keyword seed requires review_enabled")
     if (
         body.keyword_seed
-        and body.keyword_seed.protocol == "keyword-chapter-v1"
+        and body.keyword_seed.protocol in {"keyword-chapter-v1", "keyword-chapter-v2"}
         and (
             body.variant != "junhyun-review"
             or body.submit_min_chars != 400
@@ -109,7 +109,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         body.variant != "junhyun-review"
         or body.keyword_seed is None
         or (body.submit_min_chars == 180 and body.keyword_seed.protocol != "keyword-adoption-v2")
-        or (body.submit_min_chars == 400 and body.keyword_seed.protocol != "keyword-chapter-v1")
+        or (body.submit_min_chars == 400 and body.keyword_seed.protocol not in {"keyword-chapter-v1", "keyword-chapter-v2"})
     ):
         raise ApiError(
             400, "invalid_request", "180-char minimum requires junhyun-review keyword-adoption-v2"
@@ -119,7 +119,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
             body.variant != "junhyun-review"
             or body.submit_max_chars != 700
             or not body.keyword_seed
-            or body.keyword_seed.protocol != "keyword-chapter-v1"
+            or body.keyword_seed.protocol not in {"keyword-chapter-v1", "keyword-chapter-v2"}
         ):
             raise ApiError(
                 400, "invalid_request", "400-700 Chapter policy requires keyword-chapter-v1"
