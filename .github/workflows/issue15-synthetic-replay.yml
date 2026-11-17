@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'editor/scripts/experiments/issue15/**'
+      - 'editor/packages/editor-sdk/**'
+      - 'editor/variants/junhyun-review/**'
+      - 'server/backend/**'
       - '.github/workflows/issue15-synthetic-replay.yml'
   workflow_dispatch:
 
@@ -117,3 +120,73 @@ jobs:
             editor/scripts/experiments/issue15/data/review_packets.jsonl
           if-no-files-found: ignore
           retention-days: 30
+
+  chapter-v2-regression:
+    # Separate job: the historical 60-session synthetic replay results stay comparable.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AWS_ACCESS_KEY_ID: local-test
+      AWS_SECRET_ACCESS_KEY: local-test
+      AWS_DEFAULT_REGION: ap-northeast-2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Set up isolated DynamoDB Local for backend contract tests
+        working-directory: server
+        run: |
+          docker compose up -d
+          python3 - <<'PY'
+          import socket
+          import time
+          for i in range(60):
+              try:
+                  with socket.create_connection(("127.0.0.1", 8001), timeout=2):
+                      print("DynamoDB Local socket ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("DynamoDB Local did not open port 8001")
+          PY
+      - name: Validate Chapter v2 and legacy server behavior
+        working-directory: server/backend
+        run: |
+          uv sync --frozen
+          uv run pytest -q
+          uv run ruff check .
+          uv run ruff format --check .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install editor dependencies and validate SDK plus review variant
+        working-directory: editor
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+          pnpm --filter @whomade/editor-sdk typecheck
+          pnpm --filter @whomade/editor-sdk test
+          pnpm --filter junhyun-review typecheck
+          node scripts/check-rules.mjs --only junhyun-review
+      - name: Make Chrome available for opt-in Chapter v2 mock E2E
+        working-directory: editor/variants/junhyun-review
+        run: pnpm exec playwright install --with-deps chrome
+      - name: Validate Chapter v2 UI, PRE/POST claim, review and length gates (mock)
+        working-directory: editor/variants/junhyun-review
+        env:
+          E2E_ONLY: mock
+        run: pnpm exec playwright test e2e/chapter-pilot.spec.ts --project=mock
+      - name: Upload chapter-v2 regression evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue15-chapter-v2-regression-failure
+          path: |
+            editor/variants/junhyun-review/test-results/
+            editor/variants/junhyun-review/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Clean up local test service
+        if: always()
+        working-directory: server
+        run: docker compose down
