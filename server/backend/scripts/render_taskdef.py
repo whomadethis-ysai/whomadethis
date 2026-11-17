@@ -9,12 +9,19 @@ so nothing account-specific is committed:
     aws ecs register-task-definition --cli-input-json file:///tmp/taskdef.json
 
 BEDROCK_MODEL_ID stays empty (mock answers) unless --bedrock-model-id is given.
+BEDROCK_MODEL_CHOICES stays empty (no model picker) unless --bedrock-model-choices is given
+("*" or comma-separated ids from app/model_catalog.py; pilot only).
 """
 
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
+
+# The catalog module has no dependencies, so the deploy job's plain python3 can import it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.model_catalog import parse_choices  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
@@ -28,10 +35,18 @@ def render(values: dict[str, str]) -> dict:
     return json.loads(PLACEHOLDER.sub(lambda m: json.dumps(values[m.group(1)])[1:-1], text))
 
 
-def values_from(env: str, outputs: dict, image: str, git_sha: str, model: str) -> dict:
+def values_from(
+    env: str, outputs: dict, image: str, git_sha: str, model: str, model_choices: str = ""
+) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
         raise SystemExit("image must be in this environment's ECR repository")
+    if model_choices.strip() and env != "pilot":
+        raise SystemExit("--bedrock-model-choices is pilot only")
+    try:
+        parse_choices(model_choices)  # fail here, not when the new task starts
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     return {
         "FAMILY": f"cowrite-{env}-api",
         "APP_ENV": env,
@@ -39,6 +54,7 @@ def values_from(env: str, outputs: dict, image: str, git_sha: str, model: str) -
         "IMAGE": image,
         "GIT_SHA": git_sha,
         "BEDROCK_MODEL_ID": model,
+        "BEDROCK_MODEL_CHOICES": model_choices,
         "TASK_EXEC_ROLE_ARN": backend["TASK_EXEC_ROLE_ARN"],
         "TASK_ROLE_ARN": backend["TASK_ROLE_ARN"],
         "DDB_TABLE": task["ddb_table"],
@@ -57,9 +73,14 @@ def main() -> None:
     p.add_argument("--image", required=True)
     p.add_argument("--git-sha", required=True)
     p.add_argument("--bedrock-model-id", default="")
+    p.add_argument(
+        "--bedrock-model-choices", default="", help='"*" or comma-separated ids; empty = off'
+    )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
-    values = values_from(a.env, outputs, a.image, a.git_sha, a.bedrock_model_id)
+    values = values_from(
+        a.env, outputs, a.image, a.git_sha, a.bedrock_model_id, a.bedrock_model_choices
+    )
     print(json.dumps(render(values), indent=2))
 
 

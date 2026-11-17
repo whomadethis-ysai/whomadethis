@@ -9,6 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   provenanceCounts,
@@ -344,6 +345,7 @@ export default function Writer({
 
         <aside className="mt-tools hm-col" aria-label="AI 도구" hidden={!shown.prompt}>
           <Heading level={2}>AI에게 묻기</Heading>
+          <ModelPicker cw={cw} />
           <div className="hm-context-box" aria-live="polite">
             <Text type="label" color="secondary">
               맥락

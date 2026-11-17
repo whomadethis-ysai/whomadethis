@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, CowriteEvent, Metrics, SessionState, Suggestion } from "./types";
+import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.5.0";
+export const CONTRACT_VERSION = "2.6.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -95,6 +95,8 @@ export const api = {
     request<{ok: boolean; response: import("./review").ReviewResponse}>("POST", `/sessions/${sid}/review`, body),
   saveAdoption: (sid: string, body: import("./adoption").AdoptionResponse) =>
     request<{ok: boolean}>("POST", `/sessions/${sid}/adoption-review`, body),
+  /** Pilot-only model picker: the models a request may name. Empty list + null default when off. */
+  listModels: () => request<ModelList>("GET", "/models"),
   me: (token?: string) => request<{ member_id: string }>("GET", "/me", undefined, token ?? getToken()),
   createSession: (body: {
     variant: string;
@@ -141,6 +143,8 @@ export const api = {
       selection?: { from: number; to: number; text: string };
       selection_sha256?: string;
       document: string;
+      /** Only when the server offers models (GET /models); omitted otherwise. */
+      model?: string;
     },
   ) => request<Suggestion>("POST", `/sessions/${sid}/ai`, body),
   /** This session's AI requests, oldest first (prompt history). */
@@ -166,3 +170,8 @@ export const api = {
     },
   ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
 };
+
+/** GET /models (pilot-only model picker). Throws like every API call; `useCowriteEditor` treats a failure as "off". */
+export function listModels(): Promise<ModelList> {
+  return api.listModels();
+}

@@ -15,7 +15,7 @@
 
 ## 호환성과 저장
 
-- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.5.0.
+- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.6.0.
 - 기존 keyword-adoption-v1 세션은 수락 직후 비교를 유지합니다. 새 v2 응답은 end_seq를 서버 선정 구간과 일치시켜 저장합니다.
 - 기존 인간 초안/change-v1 세션은 LegacyWriter·Review로 기존 의미를 유지합니다. 이전 세션의 공식 출처 공개 후 리뷰 순서도 그대로입니다.
 - 새 응답은 `/adoption-review`와 별도 ADOPTION 레코드로 저장합니다. export에 seed.json·adoption_reviews.json을 추가하며 원본 사건은 기존 재생 검증을 따릅니다.

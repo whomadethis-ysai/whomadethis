@@ -172,7 +172,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.5.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.6.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
@@ -189,6 +189,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | continue 제안: 닫으면 `dismissed`(`ai_reopen`으로 다시 열기), 후보가 없으면 `empty`. 기다리는 동안 편집을 잠그지 않고, 타이핑하면 그 요청은 `dismissed`(`typed_while_waiting`) | 논문의 "계속 쓰기·다시 열기" 흐름 |
 | 수락률 = accepted ÷ (accepted + rejected + dismissed) | 닫은 이어쓰기 제안도 "수락 안 함"으로 셈 |
 | `GET /sessions/{sid}/doc?from_start=true`: 초기 문서와 모든 이벤트 | 제출 후 변형 자체 지표 계산용 |
+| 모델 선택은 파일럿 전용: `BEDROCK_MODEL_CHOICES`(`*` 또는 `app/model_catalog.py`의 ID, 모르는 ID는 서버가 시작하지 않음)가 있고 `BEDROCK_MODEL_ID`도 있을 때만 켜짐. `GET /models`, AI 요청의 선택 `model`(목록 밖이면 `400 invalid_request`), 변형은 SDK `<ModelPicker>`(목록이 비면 안 보임). REQ에 실제로 부른 `model_id`와, `model`을 보낸 요청만 `model_choice`(Bedrock을 실제로 부를 때는 `temperature_sent`·`max_tokens_sent`도). RES의 `raw`는 모델이 준 그대로. 본 연구(`study`)는 끔(서버가 시작하지 않고 `render_taskdef`도 거절). 로컬은 목록만 보이고 답은 mock | 팀원이 계정에서 쓸 수 있는 모델을 돌려 가며 써 보게. 모델이 요청마다 달라지므로 연구 조건이 아님(본 연구에 쓰지 않고, 파일럿 기록은 모델별로 나눠 봄). 끄면 요청·기록이 예전과 같음 |
 
 ### 7.5 출처 표시와 자기평가
 
@@ -237,7 +238,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 사용량은 CloudWatch가 아니라 DynamoDB를 읽기만 해서 로컬 명령으로 집계(`scripts.usage_report`: 팀원별·변형별·날짜별, `[smoke]` 세션 제외. 글 내용·프롬프트·AI 응답은 읽지 않고, 주제는 smoke 판정에만 읽고 보여 주지 않음). 실행 전 DescribeTable로 예상 스캔 비용을 보여 주고 기준(기본 0.05달러, `--max-cost`)을 넘거나 프로비저닝 모드 테이블이면 `--yes` 없이는 멈춤 | 대시보드·경보 없이 팀원 사용을 바로 확인. 스캔은 테이블 전체를 읽어 크기에 비례해 비용이 들고(0.5 RRU/4 KB, 서울 온디맨드 백만 RRU당 0.1355달러), 프로비저닝 모드에서는 실제 API의 읽기 용량을 씀. 테이블 크기 값은 약 6시간마다 갱신되어 추정이 늦을 수 있음 |
 | 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시, 롤백은 수동 실행), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
 | 배포 빌드의 API 주소는 같은 사이트의 `/api/v1`(`NEXT_PUBLIC_API_BASE`) | CSP `connect-src 'self'`. 로컬 개발은 그대로 `localhost:8010` |
-| 배포 값은 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(`terraform output -json env`)와 `PILOT_BEDROCK_MODEL_ID`. CI smoke는 토큰 없이(health `git_sha`, 경로) | 계정 ID·토큰을 저장소와 GitHub 비밀 값에 두지 않음 |
+| 배포 값은 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(`terraform output -json env`), `PILOT_BEDROCK_MODEL_ID`, `PILOT_BEDROCK_MODEL_CHOICES`(비면 모델 선택 끔. 고르는 모델은 모두 `envs/pilot/main.tf`의 `bedrock_model_arns`에 있어야 함). CI smoke는 토큰 없이(health `git_sha`, 경로) | 계정 ID·토큰을 저장소와 GitHub 비밀 값에 두지 않음 |
 
 ## 8. 현재 상태
 

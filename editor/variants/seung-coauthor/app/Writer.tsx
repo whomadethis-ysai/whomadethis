@@ -10,6 +10,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -176,6 +177,7 @@ export default function Writer({
 
         <aside className="mt-tools" aria-label="AI 도구">
           <Heading level={2}>AI 도구</Heading>
+          <ModelPicker cw={cw} />
           <VStack gap={2}>
             <Button
               label="AI 이어쓰기"

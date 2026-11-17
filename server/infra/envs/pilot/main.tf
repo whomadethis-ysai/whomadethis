@@ -52,6 +52,69 @@ provider "aws" {
   }
 }
 
+# Models the pilot-only model picker may call: the same IDs as the server catalog
+# (server/backend/app/model_catalog.py, BEDROCK_MODEL_CHOICES). Keep the two lists equal.
+# A model not listed here fails with AccessDenied (llm_error) when a teammate picks it.
+locals {
+  # Global cross-region inference profiles called from Seoul (requests may run in any
+  # commercial region). A global profile needs the regional profile, the model in each
+  # region, and the region-less global model ARN.
+  bedrock_global_profiles = [
+    "global.amazon.nova-2-lite-v1:0", # default (BEDROCK_MODEL_ID)
+    "global.moonshotai.kimi-k3.1",
+    "global.moonshotai.kimi-k3",
+  ]
+  # APAC cross-region inference profiles called from Seoul: the regional profile and the
+  # model in each region the profile routes to.
+  bedrock_apac_profiles = [
+    "apac.amazon.nova-pro-v1:0",
+    "apac.amazon.nova-lite-v1:0",
+    "apac.amazon.nova-micro-v1:0",
+  ]
+  # On-demand models called directly in us-east-1 (no inference profile).
+  bedrock_us_east_1_models = [
+    "moonshotai.kimi-k2.5",
+    "deepseek.v3.2",
+    "openai.gpt-oss-120b-1:0",
+    "openai.gpt-oss-20b-1:0",
+    "qwen.qwen3-vl-235b-a22b",
+    "qwen.qwen3-next-80b-a3b",
+    "qwen.qwen3-32b-v1:0",
+    "zai.glm-5",
+    "zai.glm-4.7",
+    "zai.glm-4.7-flash",
+    "mistral.mistral-large-3-675b-instruct",
+    "mistral.mistral-large-2402-v1:0",
+    "mistral.magistral-small-2509",
+    "mistral.ministral-3-14b-instruct",
+    "mistral.ministral-3-8b-instruct",
+    "mistral.ministral-3-3b-instruct",
+    "minimax.minimax-m2.5",
+    "minimax.minimax-m2.1",
+    "minimax.minimax-m2",
+    "nvidia.nemotron-super-3-120b",
+    "nvidia.nemotron-nano-3-30b",
+    "nvidia.nemotron-nano-12b-v2",
+    "google.gemma-3-27b-it",
+    "google.gemma-3-12b-it",
+    "google.gemma-3-4b-it",
+  ]
+
+  # Account "*" keeps the account ID out of the repo; a profile ARN is always the caller's own.
+  bedrock_model_arns = concat(
+    flatten([for p in local.bedrock_global_profiles : [
+      "arn:aws:bedrock:ap-northeast-2:*:inference-profile/${p}",
+      "arn:aws:bedrock:*::foundation-model/${trimprefix(p, "global.")}",
+      "arn:aws:bedrock:::foundation-model/${trimprefix(p, "global.")}",
+    ]]),
+    flatten([for p in local.bedrock_apac_profiles : [
+      "arn:aws:bedrock:ap-northeast-2:*:inference-profile/${p}",
+      "arn:aws:bedrock:*::foundation-model/${trimprefix(p, "apac.")}",
+    ]]),
+    [for m in local.bedrock_us_east_1_models : "arn:aws:bedrock:us-east-1::foundation-model/${m}"],
+  )
+}
+
 # Made once in server/infra/account (apply that first).
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
@@ -87,16 +150,9 @@ module "env" {
   # Push the image with this tag before the full apply (README, "처음 만들기").
   bootstrap_image_tag = "bootstrap"
 
-  # Bedrock model / inference profile ARNs the API may call. Empty = no Bedrock permission yet.
-  # Amazon Nova 2 Lite through the global cross-region inference profile (the only way to call
-  # it from Seoul; requests may run in any commercial region). A global profile needs the
-  # regional profile, the model in each region, and the region-less global model ARN.
-  # Account "*" keeps the account ID out of the repo; a profile ARN is always the caller's own.
-  bedrock_model_arns = [
-    "arn:aws:bedrock:ap-northeast-2:*:inference-profile/global.amazon.nova-2-lite-v1:0",
-    "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
-    "arn:aws:bedrock:::foundation-model/amazon.nova-2-lite-v1:0",
-  ]
+  # Bedrock model / inference profile ARNs the API may call: every model in the pilot-only
+  # model picker (locals above). Empty = no Bedrock permission yet.
+  bedrock_model_arns = local.bedrock_model_arns
   # Dashboard AI section only (Bedrock metrics use this ID). Keep equal to BEDROCK_MODEL_ID.
   bedrock_model_id = "global.amazon.nova-2-lite-v1:0"
 

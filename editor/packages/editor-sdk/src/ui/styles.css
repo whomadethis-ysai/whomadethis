@@ -445,8 +445,70 @@
   color: var(--cw-ink-2);
 }
 
+/* ---------- AI model picker (pilot only; hidden when the server offers no models) ---------- */
+.cw-model-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cw-2);
+  max-width: 100%;
+  padding: var(--cw-1) var(--cw-2);
+  border: 1px solid var(--cw-line);
+  border-radius: var(--cw-radius);
+  background: var(--cw-subtle);
+  color: var(--cw-ink-2);
+  font: var(--cw-text-xs) / var(--cw-leading-ui) var(--cw-font);
+}
+
+.cw-model-picker-label {
+  font-weight: 600;
+  color: var(--cw-ink-2);
+  white-space: nowrap;
+}
+
+.cw-model-picker-select,
+.cw-model-picker-next {
+  min-height: 28px;
+  border: 1px solid var(--cw-line-ui);
+  border-radius: var(--cw-radius-sm);
+  background: var(--cw-bg);
+  color: var(--cw-ink);
+  font: inherit;
+}
+
+.cw-model-picker-select {
+  min-width: 0;
+  max-width: 16rem;
+  padding: 0 var(--cw-1);
+}
+
+.cw-model-picker-next {
+  padding: 0 var(--cw-2);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms var(--cw-ease);
+}
+
+.cw-model-picker-next:hover:not(:disabled) {
+  background: var(--cw-subtle);
+}
+
+.cw-model-picker-select:focus-visible,
+.cw-model-picker-next:focus-visible {
+  outline: none;
+  box-shadow: var(--cw-focus);
+}
+
+.cw-model-picker-select:disabled,
+.cw-model-picker-next:disabled {
+  cursor: not-allowed;
+  color: var(--cw-ink-3);
+  background: var(--cw-subtle);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .cw-btn {
+  .cw-btn,
+  .cw-model-picker-next {
     transition: none;
   }
 }
