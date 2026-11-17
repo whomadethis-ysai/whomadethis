@@ -1,5 +1,9 @@
 # PR #16 · Chapter 기여 평가 MVP (Phase 2)
 
+> **2026-11-17 후속 연구 보완:** 새 `keyword-chapter-v2` 선택형 세션에서만 저자 주장 PRE/POST 문항과 3개 역할 강조 조건을 적용합니다. K1-K7은 사후 독립 코딩용 근거 목록으로만 사용합니다. 기존 Chapter v1·adoption 세션의 질문과 데이터는 유지합니다. 상세: [ROLE_AUTHORSHIP_RUBRIC_V2.md](ROLE_AUTHORSHIP_RUBRIC_V2.md), [posthoc_k1k7_inventory.py](posthoc_k1k7_inventory.py).
+>
+> **이번 v2 변경은 코드 수정 단계이며 로컬 전체 테스트, 실제 모델 생성, 사람 파일럿 실행을 완료했다고 주장하지 않습니다.** 아래 과거 테스트 수치는 Chapter v1 기준입니다.
+
 ## 적용 범위
 
 - **신규 선택형 세션만** `keyword-chapter-v1` + 작성 400-700자 정책 적용. 기존 `keyword-adoption-v1/v2` 및 과거 세션은 유지.
