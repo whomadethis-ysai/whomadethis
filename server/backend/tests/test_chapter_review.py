@@ -54,6 +54,9 @@ def chapter_setup(client, seed=SEED, pre_claim=None):
     )
     doc = doc_of([(text, prov())])
     assert sess.submit(doc, text=text).status_code == 200
+    if pre_claim is not None:
+        absent = client.post(f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"})
+        assert absent.status_code == 400
     assert (
         client.post(
             f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단", **({"author_claim": pre_claim} if pre_claim else {})}
