@@ -92,16 +92,17 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByText("잘 모르겠어요",{exact:true}).click();
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
-  if(live) {
-    const exportedSurvey=await page.request.get(`${url()}/survey/post`,{headers});
-    // The POST endpoint has no GET; independently inspect stored survey in export below.
-    expect(exportedSurvey.status()).toBe(405);
-  }
   if(live){
     const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
     const verified=mkdtempSync(join(tmpdir(),"pr16-chapter-replay-"));
     execFileSync("uv",["run","python","-m","scripts.export","--out",exported],{cwd:join(repo,"server/backend")});
+    const surveys=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"surveys.json"),"utf8"));
+    expect(surveys.pre.author_claim).toBe("yes");
+    expect(surveys.post.author_claim).toBe("unsure");
+    expect(surveys.post.author_claim_changed_computed).toBe(true);
+    const seed=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"seed.json"),"utf8"));
+    expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
     expect(JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8")).status).toBe("verified");
     const audit=execFileSync("pnpm",["exec","tsx","scripts/experiments/issue15/verify_chapter_export.mts",exported],{cwd:join(repo,"editor"),encoding:"utf8"});
