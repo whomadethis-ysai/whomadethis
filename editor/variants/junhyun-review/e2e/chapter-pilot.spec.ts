@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
-import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd } from "./helpers";
+import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
@@ -163,3 +163,62 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
   await expect(page.getByRole("alert").filter({hasText:"수동 줄바꿈"})).toBeVisible();
   await expect(editor(page)).toHaveAttribute("contenteditable","true");
 });
+
+
+for(const chapter of [false,true]){
+  test(`model picker integrates with ${chapter?"Chapter":"adoption-v2"} sessions`,async({page},testInfo)=>{
+    const live=testInfo.project.name==="live";
+    const sent:Array<Record<string,unknown>>=[];
+    page.on("request",request=>{
+      if(request.method()==="POST" && /\/sessions\/[^/]+\/ai$/.test(new URL(request.url()).pathname))sent.push(request.postDataJSON());
+    });
+    await login(page);
+    if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
+    await startWriting(page);
+    const picker=page.getByLabel("AI 모델",{exact:true});
+    await expect(picker).toBeVisible();
+    const ids=await picker.locator("option").evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value));
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    const selected=ids.at(-1)!;
+    await picker.selectOption(selected);
+    await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();
+    await expect(picker).toHaveValue(ids[0]);
+    await picker.selectOption(selected);
+    await write(page,chapter?TEXT.repeat(3):TEXT);
+    await acceptContinue(page);
+    await waitSaved(page);
+    if(!chapter)await fitForSubmission(page);
+    await waitSaved(page);
+    if(live){
+      expect(sent).toHaveLength(1);
+      expect(sent[0].model).toBe(selected);
+      await page.reload();
+      await expect(editor(page)).toHaveAttribute("contenteditable","true");
+      await expect(picker).toHaveValue(selected);
+      await waitSaved(page);
+    }else{
+      const models=await page.evaluate(()=>(globalThis as {__cowriteMockAiModels?:Array<string|null>}).__cowriteMockAiModels);
+      expect(models).toEqual([selected]);
+    }
+    await waitSaved(page);
+    await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+    await expect(page.getByRole("heading",{name:SCREEN.preHeading})).toBeVisible();
+    if(live){
+      const repo=join(__dirname,"../../../..");
+      const exported=mkdtempSync(join(tmpdir(),"pr16-model-integration-export-"));
+      const verified=mkdtempSync(join(tmpdir(),"pr16-model-integration-replay-"));
+      execFileSync("uv",["run","python","-m","scripts.export","--out",exported],{cwd:join(repo,"server/backend")});
+      const dir=join(exported,"member3",sessionId(page));
+      const rows=readFileSync(join(dir,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line));
+      const request=rows.find(row=>row.SK.endsWith("#REQ"));
+      expect(request.model_choice).toBe(selected);
+      expect(request.model_id).toBe("mock"); // local mock answers; never claim the selected real model was invoked
+      const meta=JSON.parse(readFileSync(join(dir,"meta.json"),"utf8"));
+      expect(meta.submit_min_chars).toBe(chapter?400:180);
+      if(chapter)expect(meta.submit_max_chars).toBe(700);
+      execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
+      expect(JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8")).status).toBe("verified");
+      console.log(`MODEL_INTEGRATION=${chapter?"chapter":"adoption-v2"} EXPORT=${exported}`);
+    }
+  });
+}

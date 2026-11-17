@@ -7,8 +7,10 @@
  * Styles: import "@whomade/editor-sdk/ui.css".
  */
 import { useId, useState } from "react";
+import type { CowriteEditor } from "../editor";
+import { regionLabel } from "../models";
 import type { QueueStatus } from "../queue";
-import type { Metrics, Stage, SyncState, WordOrigin } from "../types";
+import type { Metrics, ModelOption, Stage, SyncState, WordOrigin } from "../types";
 
 const SYNC_LABEL: Record<SyncState, string> = {
   synced: "저장됨",
@@ -190,6 +192,60 @@ export function PercentField({
             : "아직 고르지 않았어요."
           : `${value}%를 골랐어요.`}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Pilot-only AI model picker. Renders nothing unless the server offers models (GET /models),
+ * so variants can always place it next to their AI buttons. Locked while an AI request is open.
+ */
+export function ModelPicker({ cw, className }: { cw: CowriteEditor; className?: string }) {
+  const id = useId();
+  // Announced only after "다음 모델": focus stays on the button, so the new choice is read out.
+  const [cycled, setCycled] = useState(false);
+  if (!cw.models.length) return null;
+  const current = cw.models.find((m) => m.id === cw.model);
+  const busy = cw.ai.status !== "idle";
+  const groups = new Map<string, ModelOption[]>();
+  for (const m of cw.models) groups.set(m.provider, [...(groups.get(m.provider) ?? []), m]);
+  return (
+    <div className={className ? `cw-model-picker ${className}` : "cw-model-picker"}>
+      <label className="cw-model-picker-label" htmlFor={id}>
+        AI 모델
+      </label>
+      <select
+        id={id}
+        className="cw-model-picker-select"
+        value={cw.model ?? ""}
+        disabled={busy}
+        onChange={(e) => cw.setModel(e.target.value)}
+      >
+        {[...groups].map(([provider, list]) => (
+          <optgroup key={provider} label={provider}>
+            {list.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} · {regionLabel(m.region)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="cw-model-picker-next"
+        aria-label="다음 모델 고르기"
+        disabled={busy || cw.models.length < 2}
+        onClick={() => {
+          cw.nextModel();
+          setCycled(true);
+        }}
+      >
+        다음 모델
+      </button>
+      <span className="cw-sr-only" role="status" aria-live="polite">
+        {cycled && current ? `${current.label} · ${regionLabel(current.region)} 선택됨` : ""}
+      </span>
     </div>
   );
 }

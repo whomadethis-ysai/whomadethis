@@ -1,4 +1,4 @@
-export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, onUnauthorized } from "./api";
+export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { MAX_CHARS, docText, useCowriteEditor } from "./editor";
 export { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
@@ -30,6 +30,8 @@ export type {
   Button,
   CowriteEvent,
   Metrics,
+  ModelList,
+  ModelOption,
   SessionState,
   SessionStatus,
   Stage,
@@ -41,6 +43,7 @@ export type {
 export { EditorContent } from "@tiptap/react";
 export { ACCEPT_SHORTCUT } from "./suggestion";
 export {
+  ModelPicker,
   PercentField,
   ProvenanceLegend,
   ProvenanceText,

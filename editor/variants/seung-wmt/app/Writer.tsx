@@ -2,6 +2,7 @@
 
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -239,6 +240,7 @@ export default function Writer({
             <span className="ai-mark" aria-hidden="true" />
             AI 도구
           </p>
+          <ModelPicker cw={cw} />
           {topicButtons.length > 0 && <ToolGroup title="주제로 시작" buttons={topicButtons} {...toolProps} />}
           {selectionButtons.length > 0 && (
             <ToolGroup title="선택한 글 고치기" buttons={selectionButtons} {...toolProps} />

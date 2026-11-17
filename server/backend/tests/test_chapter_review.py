@@ -440,3 +440,56 @@ def test_export_keeps_chapter_metadata_and_omits_files_for_legacy(client, tmp_pa
     assert json.loads(rows[0]["response"]) == body
     assert not (tmp_path / "member1" / legacy.sid / "chapter_manifest.json").exists()
     assert not (tmp_path / "member1" / legacy.sid / "chapter_reviews.json").exists()
+
+
+@pytest.mark.parametrize("chapter", [False, True])
+def test_model_picker_preserves_both_review_protocols(client, monkeypatch, chapter):
+    from app.config import get_settings
+    from app.store import ai_req_sk, get_item
+    from tests.helpers import resolution
+
+    chosen = "qwen.qwen3-32b-v1:0"
+    monkeypatch.setattr(get_settings(), "bedrock_model_choices", chosen)
+    seed = {**SEED, "protocol": "keyword-chapter-v1" if chapter else "keyword-adoption-v2"}
+    policy = (
+        {"submit_min_chars": 400, "submit_max_chars": 700} if chapter else {"submit_min_chars": 180}
+    )
+    response = client.post(
+        "/api/v1/sessions",
+        json=session_body(
+            variant="junhyun-review",
+            review_enabled=True,
+            keyword_seed=seed,
+            **policy,
+        ),
+    )
+    assert response.status_code == 200, response.text
+    sess = Session(client, response.json()["session_id"], str(uuid.uuid4()))
+    assert sess.lease().status_code == 200
+    text = "가" * (400 if chapter else 180)
+    document = doc_of([(text, prov())])
+    sess.send(
+        payload={
+            "steps": [
+                {
+                    "stepType": "replace",
+                    "from": 1,
+                    "to": 1,
+                    "slice": {"content": document["content"][0]["content"]},
+                }
+            ],
+            "chars": {"inserted": len(text), "deleted": 0},
+        }
+    )
+    rid = str(uuid.uuid4())
+    answer = sess.ai(text=text[:3], request_id=rid, model=chosen)
+    assert answer.status_code == 200, answer.text
+    # Retrying that request preserves its original selection rather than calling another model.
+    assert sess.ai(text=text[:3], request_id=rid).json() == answer.json()
+    item = get_item("member1", ai_req_sk(sess.sid, rid))
+    assert item["model_choice"]["S"] == chosen
+    assert item["model_id"]["S"] == "mock"
+    assert client.get(sess.url).json()["submit_min_chars"] == (400 if chapter else 180)
+    sess.send("ai_reject", resolution("ai_reject", answer.json()))
+    assert sess.submit(document, text=text).status_code == 200
+    assert client.get(sess.url).json()["status"] == "submitted"

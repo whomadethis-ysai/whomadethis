@@ -369,10 +369,19 @@ def test_taskdef_template_renders_like_the_bootstrap_definition():
     assert td["family"] == "cowrite-pilot-api" and c["image"] == image
     assert env["APP_ENV"] == "pilot" and env["GIT_SHA"] == "abc123"
     assert env["DDB_ENDPOINT_URL"] == "" and env["BEDROCK_MODEL_ID"] == ""
+    assert env["BEDROCK_MODEL_CHOICES"] == ""  # model picker off unless asked
     assert c["secrets"] == [{"name": "ORIGIN_VERIFY_HEADER", "valueFrom": "arn:secret"}]
     assert "${" not in json.dumps(td)
     with pytest.raises(SystemExit):
         render_taskdef.values_from("pilot", outputs, "elsewhere/repo:abc123", "abc123", "")
+    values = render_taskdef.values_from("pilot", outputs, image, "abc123", "m", "*")
+    td = render_taskdef.render(values)
+    env = {e["name"]: e["value"] for e in td["containerDefinitions"][0]["environment"]}
+    assert env["BEDROCK_MODEL_ID"] == "m" and env["BEDROCK_MODEL_CHOICES"] == "*"
+    with pytest.raises(SystemExit, match="pilot only"):
+        render_taskdef.values_from("study", outputs, image, "abc123", "m", "*")
+    with pytest.raises(SystemExit, match="not-a-model"):
+        render_taskdef.values_from("pilot", outputs, image, "abc123", "m", "*,not-a-model")
 
 
 def test_issued_token_map_matches_the_server(tmp_path, capsys, monkeypatch):

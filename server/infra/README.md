@@ -45,7 +45,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
 | `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts`(`us-east-1`), `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
-| `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9) |
+| `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9). 파일럿의 `locals`는 모델 선택(파일럿 전용)에 쓰는 Bedrock 모델 목록이고 여기서 `bedrock_model_arns`를 만듦. 서버 목록(`server/backend/app/model_catalog.py`)과 같게 유지. 배포 값은 GitHub 저장소 변수 `PILOT_BEDROCK_MODEL_ID`(기본 모델, 비면 mock)와 `PILOT_BEDROCK_MODEL_CHOICES`(`*` 또는 쉼표로 나눈 모델 ID, 비면 모델 선택 끔) |
 | `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
 | ├ `network.tf` | VPC(파일럿 10.40/16, 본 연구 10.41/16), 서브넷(퍼블릭 2, 프라이빗 2), 인터넷 게이트웨이, 보안 그룹. NAT 없음 (4.2, 4.5) |
 | ├ `storage.tf` | 사이트·설정·데이터 버킷, DynamoDB `cowrite-<env>` (4.2) |

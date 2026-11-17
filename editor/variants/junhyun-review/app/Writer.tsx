@@ -10,6 +10,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
+  ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -185,6 +186,7 @@ function SeedWriter({
             <p>처음부터 AI와 함께 쓸 수 있어요. 현재 AI는 고정 예시를 반환하는 mock이에요.</p>
           </section>
           <Heading level={2}>AI 도구</Heading>
+          <ModelPicker cw={cw} />
           <VStack gap={2}>
             <Button
               label="AI 이어쓰기"

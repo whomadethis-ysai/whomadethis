@@ -21,6 +21,7 @@ from app.deps import current_member, load_session_meta, require_lease, require_w
 from app.errors import ApiError
 from app.hashing import str_sha256
 from app.mock_ai import mock_continuations, mock_panel, mock_suggestion
+from app.model_catalog import BY_ID, ModelSpec
 from app.store import (
     ai_req_sk,
     ai_res_sk,
@@ -77,12 +78,27 @@ class AiRequest(BaseModel):
     selection: Selection | None = None
     selection_sha256: str | None = None
     document: str | None = Field(default=None, max_length=8000)
+    # Pilot-only model picker: one of GET /models. Omitted -> BEDROCK_MODEL_ID (or mock).
+    model: str | None = Field(default=None, max_length=200)
 
     @field_validator("request_id", "client_id")
     @classmethod
     def check_uuid(cls, v: str) -> str:
         uuid.UUID(v)
         return v
+
+
+def _spec_of(req: dict) -> ModelSpec | None:
+    """The picked model of a REQ item; None when the request did not name one (or the model
+    has left the catalog since; _call_model then fails the attempt)."""
+    return BY_ID.get(req["model_choice"]["S"]) if "model_choice" in req else None
+
+
+def _invoked_model_id(spec: ModelSpec | None) -> str:
+    """The model actually called: the picked one with Bedrock on, else as before."""
+    if spec is not None and llm.enabled():
+        return spec.id
+    return llm.model_id()
 
 
 def _stored_result(req: dict) -> dict:
@@ -283,6 +299,11 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             "base_seq is out of range",
             {"last_seq": last, "base_seq": body.base_seq},
         )
+    spec = None
+    if body.model is not None:
+        spec = next((m for m in llm.choices() if m.id == body.model), None)
+        if spec is None:
+            raise ApiError(400, "invalid_request", f"unknown model: {body.model}")
     if get_settings().bedrock_model_id and get_settings().is_local:
         raise ApiError(502, "llm_error", "Bedrock is not configured locally")
 
@@ -317,7 +338,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
         "selection": s(json.dumps(selection, ensure_ascii=False)),
         **blobs.text_attr(member_id, sid, body.request_id, "req", "rendered_prompt", rendered),
         "topic": s(topic),
-        "model_id": s(llm.model_id()),
+        "model_id": s(_invoked_model_id(spec)),
         "temperature": {"N": str(button.get("temperature", llm.DEFAULT_TEMPERATURE))},
         "max_tokens": n(button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)),
         "backend_version": s(BACKEND_VERSION),
@@ -328,6 +349,14 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
         req_item["selection_sha256"] = s(body.selection_sha256)
     if button["output"] == "continue":
         req_item["candidates"] = n(button.get("candidates", 1))
+    if spec is not None:
+        req_item["model_choice"] = s(spec.id)
+        if llm.enabled():  # locally the mock answers: nothing is sent to a model
+            temperature_sent, max_tokens_sent = llm.sent_params(
+                spec, button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)
+            )
+            req_item["temperature_sent"] = {"BOOL": temperature_sent}
+            req_item["max_tokens_sent"] = n(max_tokens_sent)
 
     # Claim the session's single active slot together with the REQ item.
     for attempt in range(3):
@@ -434,11 +463,13 @@ def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attemp
         replies = _call_model(member_id, sid, req_id, req, attempt, 1)
         if isinstance(replies, dict):
             return replies
-        proposed, model_id, latency_ms = replies[0].text, llm.model_id(), replies[0].latency_ms
+        proposed, latency_ms = replies[0].text, replies[0].latency_ms
+        raw = replies[0].original
+        model_id = _invoked_model_id(_spec_of(req))
     else:
         mock = mock_panel if output == "panel" else mock_suggestion
         proposed = mock(stage, selection_text or document, req["topic"]["S"])
-        model_id, latency_ms = "mock", 0
+        raw, model_id, latency_ms = proposed, "mock", 0
     response = {
         "suggestion_id": req_id,
         "button_id": req["button_id"]["S"],
@@ -450,9 +481,7 @@ def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attemp
         "proposed_sha256": str_sha256(proposed),
         "base_seq": int(req["base_seq"]["N"]),
     }
-    return finalize(
-        member_id, sid, req_id, output, response, proposed, attempt, model_id, latency_ms
-    )
+    return finalize(member_id, sid, req_id, output, response, raw, attempt, model_id, latency_ms)
 
 
 def _run_continue(
@@ -464,8 +493,10 @@ def _run_continue(
         replies = _call_model(member_id, sid, req_id, req, attempt, count)
         if isinstance(replies, dict):
             return replies
-        raws = [r.text for r in replies]
-        model_id, latency_ms = llm.model_id(), max(r.latency_ms for r in replies)
+        # The unstripped text, like the default path: build_candidates trims it itself.
+        raws = [r.original for r in replies]
+        model_id = _invoked_model_id(_spec_of(req))
+        latency_ms = max(r.latency_ms for r in replies)
     else:
         raws = mock_continuations(before_cursor, count)
         model_id, latency_ms = "mock", 0
@@ -501,15 +532,29 @@ def _call_model(
     if another attempt already settled the request, its stored answer (a dict) instead."""
     temperature = float(req["temperature"]["N"]) if "temperature" in req else 0.2
     max_tokens = int(req["max_tokens"]["N"]) if "max_tokens" in req else 600
+    spec = _spec_of(req)
+    if "model_choice" in req and spec not in llm.choices():
+        # The picked model left the catalog or the choices since attempt 1 (a redeploy):
+        # never call an unlisted model; record the failure instead of a 500.
+        return _fail(member_id, sid, req_id, attempt, "model_error", 0, req["model_id"]["S"])
+    picked = (spec,) if spec is not None else ()
     try:
         return llm.complete_many(
-            _prompt_of(req), req["output"]["S"], temperature, max_tokens, count
+            _prompt_of(req), req["output"]["S"], temperature, max_tokens, count, *picked
         )
     except llm.LlmError as e:
-        return _fail(member_id, sid, req_id, attempt, e.code, e.latency_ms)
+        return _fail(member_id, sid, req_id, attempt, e.code, e.latency_ms, _invoked_model_id(spec))
 
 
-def _fail(member_id: str, sid: str, req_id: str, attempt: int, code: str, latency_ms: int) -> dict:
+def _fail(
+    member_id: str,
+    sid: str,
+    req_id: str,
+    attempt: int,
+    code: str,
+    latency_ms: int,
+    model_id: str,
+) -> dict:
     """processing -> failed(error_code) + RES with the error + AIACTIVE release, in one
     transaction conditioned on this attempt; then 502 llm_error (SPEC 5.7 step 10)."""
     now = now_iso()
@@ -538,7 +583,7 @@ def _fail(member_id: str, sid: str, req_id: str, attempt: int, code: str, latenc
                         "Item": {
                             **key(member_id, ai_res_sk(sid, req_id, attempt)),
                             "error_code": s(code),
-                            "model_id": s(llm.model_id()),
+                            "model_id": s(model_id),
                             "latency_ms": n(latency_ms),
                             "created_at": s(now),
                         },

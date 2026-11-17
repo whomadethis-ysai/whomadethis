@@ -6,7 +6,11 @@
 # AWS lets only the lead's pushes and dispatches on main assume the deploy role (OIDC sub,
 # server/infra iam.tf); a teammate's run fails at the AWS login step.
 # Values come from the repository variable PILOT_ENV_OUTPUTS (`terraform output -json env` of
-# server/infra/envs/pilot) and PILOT_BEDROCK_MODEL_ID (empty = mock answers).
+# server/infra/envs/pilot), PILOT_BEDROCK_MODEL_ID (empty = mock answers) and
+# PILOT_BEDROCK_MODEL_CHOICES (pilot-only model picker: "*" or comma-separated ids from
+# server/backend/app/model_catalog.py; empty = off). Every choice needs bedrock_model_arns in
+# server/infra/envs/pilot/main.tf. The rollback job reruns an earlier task definition revision
+# as it was registered, so it keeps that revision's model and choices (nothing is rendered).
 name: backend-deploy
 
 on:
@@ -68,9 +72,11 @@ jobs:
         env:
           REPO: ${{ steps.cfg.outputs.repo }}
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+          MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
         run: |
           python3 server/backend/scripts/render_taskdef.py --env pilot --outputs "$RUNNER_TEMP/outputs.json" \
-            --image "$REPO:$GITHUB_SHA" --git-sha "$GITHUB_SHA" --bedrock-model-id "$MODEL" > "$RUNNER_TEMP/taskdef.json"
+            --image "$REPO:$GITHUB_SHA" --git-sha "$GITHUB_SHA" --bedrock-model-id "$MODEL" \
+            --bedrock-model-choices "$MODEL_CHOICES" > "$RUNNER_TEMP/taskdef.json"
           echo "TASKDEF=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/taskdef.json" \
             --query taskDefinition.taskDefinitionArn --output text)" >> "$GITHUB_ENV"
       - name: update the service and wait until it is stable
@@ -98,6 +104,7 @@ jobs:
         if: always()
         env:
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+          MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
         run: |
           {
             echo "### 서버 배포 (pilot) — ${{ job.status }}"
@@ -106,6 +113,8 @@ jobs:
             echo "| 이미지 digest | \`${DIGEST:-–}\` |"
             echo "| 태스크 정의 | \`${TASKDEF##*/}\` |"
             echo "| Bedrock 모델 | \`${MODEL:-mock}\` |"
+            # The server turns the picker off without a Bedrock model (mock answers).
+            echo "| 모델 선택(파일럿) | \`$([ -n "$MODEL" ] && echo "${MODEL_CHOICES:-끔}" || echo 끔)\` |"
             echo
             echo "실패하면 위 단계 중 빨간 단계의 로그를 보세요. 되돌리기: Actions → backend-deploy → Run workflow(이전 리비전 번호)."
           } >> "$GITHUB_STEP_SUMMARY"
