@@ -56,6 +56,7 @@ const ASTRYX_PENDING = new Set([
 const ASTRYX_RAW_ALLOWED = {
   "seung-hallmark/app/Hallmark.tsx": ["button"], // timeline tiles (HaLLMark figure 4)
   "seung-coauthor/app/Writer.tsx": ["role=listbox"], // CoAuthor candidates; Popover breaks activedescendant/click_outside (plan 2.4)
+  "junhyun-review/app/Writer.tsx": ["role=listbox"], // Tab candidates; same research structure as seung-coauthor (plan 2.4)
 };
 const ASTRYX_FOR = {
   button: "Button, IconButton, ToggleButton, ClickableCard",
