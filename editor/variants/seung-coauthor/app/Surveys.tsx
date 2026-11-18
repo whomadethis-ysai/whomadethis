@@ -1,15 +1,15 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
+import { HStack } from "@astryxdesign/core/HStack";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
 import { ApiError, PercentField, survey } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle } from "./ui";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
@@ -19,24 +19,12 @@ function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title
   return (
     <>
       <Header />
-      <main className="mt-page">
-        <Card padding={8} elevation="low">
-          <VStack gap={6}>
-            <VStack gap={2}>
-              <Text type="label" color="secondary">
-                {eyebrow}
-              </Text>
-              <Heading level={1}>{title}</Heading>
-              {lead && (
-                <Text as="p" color="secondary">
-                  {lead}
-                </Text>
-              )}
-            </VStack>
-            {children}
-          </VStack>
-        </Card>
-      </main>
+      <CardPage>
+        <VStack gap={6}>
+          <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
+          {children}
+        </VStack>
+      </CardPage>
     </>
   );
 }
@@ -44,7 +32,7 @@ function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title
 function Footer({ busy, label, missing, missingId, error }: { busy: boolean; label: string; missing: string[]; missingId: string; error: string | null }) {
   return (
     <VStack gap={3}>
-      <div className="mt-form-actions">
+      <HStack gap={3} align="center" wrap="wrap">
         <Button
           label={label}
           variant="primary"
@@ -55,16 +43,13 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
           aria-describedby={missing.length ? missingId : undefined}
         />
         {missing.length > 0 && (
-          <span id={missingId} className="mt-hint">
+          <Text id={missingId} type="supporting" color="secondary">
             아직 남은 항목: {missing.join(", ")}
-          </span>
+          </Text>
         )}
-      </div>
-      {error && (
-        <p className="mt-error" role="alert">
-          {error}
-        </p>
-      )}
+      </HStack>
+      {/* FieldStatus announces the error itself (assertive live region). */}
+      {error && <FieldStatus type="error" message={error} variant="detached" />}
     </VStack>
   );
 }
