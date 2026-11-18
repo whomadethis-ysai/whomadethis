@@ -10,9 +10,14 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { ApiError, PercentField, api, survey } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { Header } from "./ui";
+import { FieldState } from "./FieldState";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
+}
+
+function percentError(value: number | null): string | undefined {
+  return value !== null && (!Number.isFinite(value) || value < 0 || value > 100) ? "기여도는 0~100 사이의 값이에요." : undefined;
 }
 
 type AuthorClaim = "yes" | "no" | "unsure";
@@ -28,12 +33,12 @@ function useAuthorClaimMode(sessionId:string): {enabled:boolean|null;error:boole
   return {enabled,error};
 }
 function ClaimQuestion({value,onChange}:{value:AuthorClaim|null;onChange:(v:AuthorClaim)=>void}) {
-  return <RadioList label="다른 사람에게 이 글의 저자로 자신을 밝히겠습니까?"
+  return <FieldState label="저자 주장" ready={value !== null}><RadioList label="다른 사람에게 이 글의 저자로 자신을 밝히겠습니까?"
     value={value??""} onChange={v=>onChange(v as AuthorClaim)} orientation="horizontal">
     <RadioListItem value="yes" label="예" />
     <RadioListItem value="no" label="아니요" />
     <RadioListItem value="unsure" label="잘 모르겠어요" />
-  </RadioList>;
+  </RadioList></FieldState>;
 }
 
 function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title: string; lead?: string; children: React.ReactNode }) {
@@ -65,6 +70,7 @@ function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title
 function Footer({ busy, label, missing, missingId, error }: { busy: boolean; label: string; missing: string[]; missingId: string; error: string | null }) {
   return (
     <VStack gap={3}>
+      <p className="mt-hint" role="status">{busy ? "서버에 저장하는 중이에요." : "준비됨은 입력 검사 결과예요. 제출 후 서버가 확인해야 저장돼요."}</p>
       <div className="mt-form-actions">
         <Button
           label={label}
@@ -125,9 +131,9 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
       <form onSubmit={submit} noValidate>
         <VStack gap={6}>
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
-          <PercentField label="내 기여도" value={pct} onChange={setPct} />
+          <FieldState label="내 기여도" ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
-          <TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired />
+          <FieldState label="왜 그렇게 생각했나요?" ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired /></FieldState>
           <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
         </VStack>
       </form>
@@ -207,7 +213,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
     <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요">
       <form onSubmit={submit} noValidate>
         <VStack gap={6}>
-          <RadioList
+          <FieldState label="생각이 바뀌었는지" ready={changed !== null}><RadioList
             label="처음 고른 기여도에서 생각이 바뀌었나요?"
             value={changed === null ? "" : changed ? "yes" : "no"}
             onChange={(v) => setChanged(v === "yes")}
@@ -215,10 +221,10 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
           >
             <RadioListItem value="yes" label="바뀌었어요" />
             <RadioListItem value="no" label="그대로예요" />
-          </RadioList>
-          <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
+          </RadioList></FieldState>
+          <FieldState label="지금 생각하는 내 기여도" ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
-          <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
+          <FieldState label="그렇게 생각한 이유" ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
           <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
           <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
           <Footer busy={busy} label="제출하기" missing={missing} missingId="post-missing" error={error} />

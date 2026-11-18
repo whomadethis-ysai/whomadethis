@@ -21,6 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { Header } from "./ui";
 import LegacyWriter from "./LegacyWriter";
+import { MobileContinue, visibleViewport } from "./MobileContinue";
 
 const MIN_DEFAULT = 120;
 const MAX_DEFAULT = 200;
@@ -238,6 +239,8 @@ function SeedWriter({
         </aside>
       </div>
 
+      <MobileContinue cw={cw} button={continueButton} />
+
       {choosing && cw.ai.status === "choosing" && cw.editor && (
         <CandidatePopup
           editor={cw.editor}
@@ -301,13 +304,19 @@ function CandidatePopup({
   useLayoutEffect(() => {
     const place = () => {
       const c = editor.view.coordsAtPos(editor.state.selection.head);
-      const width = Math.min(520, window.innerWidth - 32);
-      setPos({ top: c.bottom + 8, left: Math.max(16, Math.min(c.left, window.innerWidth - width - 16)) });
+      const v = visibleViewport();
+      const width = Math.min(520, v.width - 32);
+      const height = Math.min(ref.current?.offsetHeight || 280, v.height - 32);
+      setPos({ top: c.bottom + 8 + height <= v.top + v.height ? c.bottom + 8 : Math.max(v.top + 16, c.top - height - 8),
+        left: Math.max(v.left + 16, Math.min(c.left, v.left + v.width - width - 16)) });
     };
     place();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", place); viewport?.addEventListener("scroll", place);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      viewport?.removeEventListener("resize", place); viewport?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
@@ -341,7 +350,7 @@ function CandidatePopup({
       className="co-popup"
       role="listbox"
       aria-label="AI 제안"
-      style={{ top: pos.top, left: pos.left }}
+      style={{ top: pos.top, left: pos.left, width: Math.min(520, visibleViewport().width - 32), maxHeight: Math.max(44, visibleViewport().top + visibleViewport().height - pos.top - 16) }}
     >
       {texts.map((t, i) => (
         <li
@@ -351,7 +360,7 @@ function CandidatePopup({
           aria-selected={i === index}
           className="co-option"
           // Keep the cursor in the editor while clicking a suggestion.
-          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.preventDefault()}
           onClick={() => onChoose(i)}
         >
           {t.trim()}

@@ -49,6 +49,7 @@ export default function Page() {
             <Card padding={8} elevation="low">
               <VStack gap={5} align="start">
                 <Heading level={1}>모두 저장했어요. 고마워요</Heading>
+                <p role="status" className="mt-hint">사후 평가 저장됨</p>
                 <Text as="p" color="secondary">
                   쓴 글과 답변은 연구 기록으로 남아요.
                 </Text>

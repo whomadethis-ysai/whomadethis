@@ -1,4 +1,5 @@
 "use client";
+import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useState } from "react";
 import {
   api, ApiError, chapterEvidence, replay, editorSchema, sha256Json,
@@ -150,21 +151,21 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
           <pre style={{whiteSpace:"pre-wrap"}}>{r.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??r.suggestion?.proposed??"제안 본문 없음"}</pre>
         </li>)}</ol>
       </details>
-      {saved?<div className="jr-saved"><h4>저장된 평가</h4>
+      {saved?<FieldState label="저장된 평가" ready saved><div className="jr-saved"><h4>저장된 평가</h4>
         <p>{CHAPTER_RUBRIC.map(x=>`${x.label}: ${ratingLabel(saved.ratings[x.id])}`).join(" · ")}</p>
         <p>내 글이라는 느낌: {ownershipLabel(saved.ownership)} / 5</p><p>{saved.reason}</p>
-      </div>:<form onSubmit={e=>{e.preventDefault();void save();}}>
+      </div></FieldState>:<form onSubmit={e=>{e.preventDefault();void save();}}>
         <fieldset disabled={busy||state.revealed}>
           <legend>이 글뭉치에 대한 AI의 기여·영향 인식</legend>
-          {CHAPTER_RUBRIC.map(x=><label key={x.id}>{x.label} — {x.hint}
+          {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={CHAPTER_OPTIONS.some(option=>option.value===ratings[x.id])}><label>{x.label} — {x.hint}
             <select required value={ratings[x.id]??""} onChange={e=>setRatings(p=>({...p,[x.id]:e.target.value as ChapterRatingValue}))}>
               <option value="">선택해 주세요</option>{CHAPTER_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
-          </label>)}
-          <label>이 부분이 얼마나 내 글이라고 느껴지나요?<select required value={ownership} onChange={e=>setOwnership(e.target.value)}>
+          </label></FieldState>)}
+          <FieldState label="내 글이라는 느낌" ready={!!ownership}><label>이 부분이 얼마나 내 글이라고 느껴지나요?<select required value={ownership} onChange={e=>setOwnership(e.target.value)}>
             <option value="">선택해 주세요</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>{ownershipLabel(n)}</option>)}
-          </select></label>
-          <label>그렇게 판단한 이유<textarea required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+          </select></label></FieldState>
+          <FieldState label="그렇게 판단한 이유" ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><label>그렇게 판단한 이유<textarea required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label></FieldState>
         </fieldset><button type="submit" className="jr-button" disabled={!ready||busy||state.revealed}>평가 저장</button>
       </form>}
     </>}

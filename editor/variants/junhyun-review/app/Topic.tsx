@@ -9,6 +9,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { VARIANT, createSession, SEED_QUESTION, type KeywordSeed } from "@whomade/editor-sdk";
 import { useState } from "react";
 import { Header } from "./ui";
+import { FieldState } from "./FieldState";
 
 const STUDY_ROLES: NonNullable<KeywordSeed["study_role"]>[] = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 
@@ -25,7 +26,8 @@ export default function Topic({
   const [keywords, setKeywords] = useState("");
   const [intent, setIntent] = useState("");
   const words = keywords.split(",").map((s) => s.trim()).filter(Boolean);
-  const seedValid = words.length > 0 && words.length <= 8 && new Set(words).size === words.length && words.every((w) => w.length <= 100) && !!intent.trim();
+  const keywordsValid = words.length > 0 && words.length <= 8 && new Set(words).size === words.length && words.every((w) => w.length <= 100);
+  const seedValid = keywordsValid && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [chapterPilot,setChapterPilot]=useState(false);
@@ -69,10 +71,10 @@ export default function Topic({
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
               <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> 글뭉치 평가 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
               {chapterPilot && <p>실험 역할은 시작할 때 세 조건 중 하나로 무작위 배정됩니다. AI 후보는 자유롭게 선택·거절·수정할 수 있습니다.</p>}
-              <label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label>
+              <FieldState label="키워드" ready={keywordsValid} error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}><label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label></FieldState>
               <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
-              <label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label>
-              <TextInput
+              <FieldState label="핵심 의도·입장" ready={!!intent.trim()} error={intent.length > 0 && !intent.trim() ? "공백 이외의 내용을 입력해 주세요." : undefined}><label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label></FieldState>
+              <FieldState label="주제" ready={!!topic.trim() && !tooLong} error={tooLong ? "주제는 100자 이내로 입력해 주세요." : topic.length > 0 && !topic.trim() ? "공백 이외의 주제를 입력해 주세요." : undefined}><TextInput
                 label="주제"
                 value={topic}
                 onChange={(v) => setTopic(v)}
@@ -80,13 +82,13 @@ export default function Topic({
                 autoComplete="off"
                 hasAutoFocus
                 status={
-                  error
-                    ? { type: "error", message: error }
-                    : tooLong
+                  tooLong
                       ? { type: "error", message: `주제는 100자까지 쓸 수 있어요. (지금 ${topic.length}자)` }
                       : undefined
                 }
               />
+              </FieldState>
+              {error && <p role="alert">{error}</p>}
               <Button
                 label={busy ? "준비하는 중" : "쓰기 시작"}
                 variant="primary"

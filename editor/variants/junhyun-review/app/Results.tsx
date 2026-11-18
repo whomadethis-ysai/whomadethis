@@ -105,6 +105,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
     <>
       <Header />
       <main className="mt-results">
+        <p role="status" className="mt-hint">사전 평가 저장됨</p>
         <VStack gap={3}>
           {/* Title and notice are fixed by SPEC 6 — do not change the wording. */}
           <div className="mt-results-title">
@@ -189,7 +190,7 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   },[props.sessionId]);
   if(failed) return <p role="alert">평가 준비를 불러오지 못했어요. 새로고침해 주세요.</p>;
   if(!ready) return <p role="status">평가 준비를 불러오는 중이에요.</p>;
-  if(ready.chapter && !ready.revealed) return <><Header/><main className="mt-results"><ChapterReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
-  if(ready.seeded && !ready.revealed) return <><Header/><main className="mt-results"><AdoptionReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
+  if(ready.chapter && !ready.revealed) return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
+  if(ready.seeded && !ready.revealed) return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
   return <OfficialResults {...props} seeded={ready.seeded} chapter={ready.chapter}/>;
 }
