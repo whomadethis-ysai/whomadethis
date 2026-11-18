@@ -1082,13 +1082,9 @@ export function useCowriteEditor({
     // While reviewing, the old selection highlight would cover the diff and the buttons:
     // collapse it to the end of the change (the range is kept in `ai` for accept/reject).
     if (view) tr.setSelection(TextSelection.create(editor.state.doc, view.delTo));
+    // Focus moves to "바꾸기" when the bar mounts (ui/review-bar.tsx): the bar is a React portal,
+    // so it is not in the DOM yet when this dispatch returns.
     editor.view.dispatch(tr);
-    if (view) {
-      requestAnimationFrame(() => {
-        window.getSelection()?.removeAllRanges();
-        (editor.view.dom.querySelector(".cw-review-accept") as HTMLElement | null)?.focus();
-      });
-    }
   }, [editor, ai, acceptSuggestion, rejectSuggestion]);
 
   // ⌘/Ctrl+Enter accepts, Esc keeps the text as it is (only while reviewing).

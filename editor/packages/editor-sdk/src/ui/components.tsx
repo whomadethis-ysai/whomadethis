@@ -4,13 +4,26 @@
  * Shared UI that must look and behave the same in every variant (UX-PROPOSAL 5장):
  * save status, origin display on the results screen, verification badge, and the
  * self-rating input. Variants place these; they do not restyle their meaning.
+ * Drawn with Astryx (root AGENTS.md 7.6), so the app must be wrapped in <CowriteProviders>.
+ * Only what Astryx has no part for keeps SDK CSS: origin underlines, inline diff, the rating track.
  * Styles: import "@whomade/editor-sdk/ui.css".
  */
+import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
+import { Field } from "@astryxdesign/core/Field";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon, type IconName } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Selector, SelectorOption } from "@astryxdesign/core/Selector";
+import { StatusDot, type StatusDotVariant } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { VStack } from "@astryxdesign/core/VStack";
 import { useId, useState } from "react";
 import type { CowriteEditor } from "../editor";
 import { regionLabel } from "../models";
 import type { QueueStatus } from "../queue";
-import type { Metrics, ModelOption, Stage, SyncState, WordOrigin } from "../types";
+import type { Metrics, Stage, SyncState, WordOrigin } from "../types";
 
 const SYNC_LABEL: Record<SyncState, string> = {
   synced: "저장됨",
@@ -20,18 +33,26 @@ const SYNC_LABEL: Record<SyncState, string> = {
   conflict: "기록 문제로 멈춤",
 };
 
+const SYNC_DOT: Record<SyncState, StatusDotVariant> = {
+  synced: "success",
+  pending: "neutral",
+  offline: "error",
+  readonly: "accent",
+  conflict: "error",
+};
+
 /** One place, one wording for the save state (UX 1-A). */
 export function SyncStatus({ sync, localSeq }: { sync: QueueStatus; localSeq: number }) {
+  // BaseProps leaves out `title`, but Stack passes every prop to its element; the counts stay on hover.
+  const hover = { title: `서버가 확인한 기록 ${sync.ackedSeq}개 / 만든 기록 ${localSeq}개` };
   return (
-    <span
-      className="cw-sync"
-      data-state={sync.state}
-      role="status"
-      title={`서버가 확인한 기록 ${sync.ackedSeq}개 / 만든 기록 ${localSeq}개`}
-    >
-      <span className="cw-sync-dot" aria-hidden="true" />
-      {SYNC_LABEL[sync.state]}
-    </span>
+    <HStack as="span" gap={2} align="center" className="cw-sync" data-state={sync.state} role="status" {...hover}>
+      {/* The words carry the state; the dot is decoration, so its label must not join the status text. */}
+      <StatusDot variant={SYNC_DOT[sync.state]} label={SYNC_LABEL[sync.state]} aria-hidden="true" />
+      <Text type="supporting" color="inherit">
+        {SYNC_LABEL[sync.state]}
+      </Text>
+    </HStack>
   );
 }
 
@@ -39,6 +60,12 @@ const ORIGIN_LABEL: Record<WordOrigin, string> = {
   human: "사람",
   ai: "AI",
   ai_edited: "AI 글을 사람이 고침",
+};
+
+const ORIGIN_PATTERN: Record<WordOrigin, string> = {
+  human: "실선 밑줄",
+  ai: "물결 밑줄",
+  ai_edited: "점선 밑줄",
 };
 
 const STAGE_LABEL: Record<Stage, string> = {
@@ -51,16 +78,17 @@ const STAGE_LABEL: Record<Stage, string> = {
 /** Legend: same colour + underline style as the words themselves. */
 export function ProvenanceLegend() {
   return (
-    <ul className="cw-legend" aria-label="범례">
+    <HStack as="ul" gap={6} align="center" wrap="wrap" className="cw-legend" aria-label="범례">
       {(Object.keys(ORIGIN_LABEL) as WordOrigin[]).map((o) => (
-        <li key={o}>
+        <HStack as="li" key={o} gap={2} align="center">
+          {/* The sample uses the very class of the words below (Astryx has no origin mark). */}
           <span className={`cw-word cw-word-${o}`}>{ORIGIN_LABEL[o]}</span>
-          <span className="cw-legend-pattern">
-            {o === "human" ? "실선 밑줄" : o === "ai" ? "물결 밑줄" : "점선 밑줄"}
-          </span>
-        </li>
+          <Text type="supporting" color="secondary">
+            {ORIGIN_PATTERN[o]}
+          </Text>
+        </HStack>
       ))}
-    </ul>
+    </HStack>
   );
 }
 
@@ -72,10 +100,10 @@ export function ProvenanceText({ words }: { words: Metrics["text_source"]["words
   );
   return (
     <div className="cw-prov">
-      <p className="cw-sr-only">
+      <VisuallyHidden as="p">
         사람 {counts.human}어절, AI {counts.ai}어절, AI 글을 사람이 고친 어절 {counts.ai_edited}개.
-      </p>
-      <p className="cw-prov-text" aria-hidden="true">
+      </VisuallyHidden>
+      <Text as="p" type="large" weight="normal" className="cw-prov-text" aria-hidden="true">
         {words.map((w, i) => (
           <span
             key={i}
@@ -85,7 +113,7 @@ export function ProvenanceText({ words }: { words: Metrics["text_source"]["words
             {w.text}
           </span>
         ))}
-      </p>
+      </Text>
     </div>
   );
 }
@@ -96,14 +124,22 @@ const VERIFY_LABEL = {
   failed: "기록 재현 검증 실패",
 } as const;
 
+const VERIFY_LOOK = {
+  unverified: { variant: "neutral", icon: "clock" },
+  verified: { variant: "success", icon: "check" },
+  failed: { variant: "error", icon: "warning" },
+} as const satisfies Record<Metrics["verification"], { variant: BadgeVariant; icon: IconName }>;
+
 export function VerificationBadge({ state }: { state: Metrics["verification"] }) {
+  const look = VERIFY_LOOK[state];
   return (
-    <span className="cw-badge" data-state={state}>
-      <span className="cw-badge-mark" aria-hidden="true">
-        {state === "verified" ? "✓" : state === "failed" ? "!" : "…"}
-      </span>
-      {VERIFY_LABEL[state]}
-    </span>
+    <Badge
+      className="cw-badge"
+      data-state={state}
+      variant={look.variant}
+      icon={<Icon icon={look.icon} />}
+      label={VERIFY_LABEL[state]}
+    />
   );
 }
 
@@ -111,6 +147,8 @@ export function VerificationBadge({ state }: { state: Metrics["verification"] })
  * 0–100 self-rating that starts with NO value (no anchoring, SPEC 6). The slider shows
  * no handle until a value is chosen by clicking the track or typing a number. Arrow keys
  * do not pick a first value; they explain how to choose (UX decision 5).
+ * Label, number box and wording are Astryx (Field, TextInput, Text). The range body stays a
+ * native input drawn with Astryx tokens: Astryx Slider cannot start empty (root AGENTS.md 7.5, D4).
  */
 export function PercentField({
   label,
@@ -129,11 +167,8 @@ export function PercentField({
   const unset = value === null;
 
   return (
-    <div className="cw-pct" data-unset={unset || undefined}>
-      <label className="cw-label" htmlFor={`${id}-range`}>
-        {label}
-      </label>
-      <div className="cw-pct-row">
+    <Field label={label} inputID={`${id}-range`} className="cw-pct" data-unset={unset || undefined}>
+      <HStack gap={5} align="start" className="cw-pct-row">
         <div className="cw-pct-track">
           <input
             id={`${id}-range`}
@@ -161,91 +196,125 @@ export function PercentField({
               }
             }}
           />
-          <div className="cw-pct-scale" aria-hidden="true">
-            <span>0</span>
-            <span>50</span>
-            <span>100</span>
-          </div>
+          <HStack justify="between" className="cw-pct-scale" aria-hidden="true">
+            <Text type="supporting" size="sm">0</Text>
+            <Text type="supporting" size="sm">50</Text>
+            <Text type="supporting" size="sm">100</Text>
+          </HStack>
         </div>
-        <div className="cw-pct-number">
-          <input
+        <HStack gap={1} align="center" className="cw-pct-number">
+          {/* Text box, not NumberInput: NumberInput commits only on blur/Enter and its arrow
+              keys step an empty box to 0, which would pick a first value by keyboard.
+              It keeps the spinbutton role the old native number box had (e2e and screen
+              readers rely on it); arrow keys step only once a value exists. */}
+          <TextInput
             id={`${id}-number`}
-            className="cw-input"
-            type="number"
+            label={`${label} 숫자 입력`}
+            isLabelHidden
             inputMode="numeric"
-            min={0}
-            max={100}
-            value={value ?? ""}
-            aria-label={`${label} 숫자 입력`}
-            onChange={(e) => {
+            autoComplete="off"
+            width="5.5em"
+            role="spinbutton"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={value ?? undefined}
+            aria-valuetext={unset ? "선택 안 함" : `${value}%`}
+            value={value === null ? "" : String(value)}
+            onChange={(text) => {
+              // Whole numbers only: a keystroke that would add "." or "-" is ignored,
+              // so "12.5" or "-3" never turns silently into 125 or 3.
+              if (!/^\d*$/.test(text)) return;
               setHint(false);
-              onChange(e.target.value === "" ? null : clamp(Number(e.target.value)));
+              onChange(text === "" ? null : clamp(Number(text)));
+            }}
+            onKeyDown={(e) => {
+              const step = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+              if (step === undefined) return;
+              e.preventDefault();
+              if (unset) setHint(true);
+              else onChange(clamp(value + step));
             }}
           />
-          <span aria-hidden="true">%</span>
-        </div>
-      </div>
-      <p id={`${id}-status`} className="cw-pct-status" aria-live="polite">
+          <Text color="secondary" aria-hidden="true">
+            %
+          </Text>
+        </HStack>
+      </HStack>
+      <Text as="p" type="supporting" id={`${id}-status`} className="cw-pct-status" aria-live="polite">
         {unset
           ? hint
             ? "처음 값은 막대를 누르거나 숫자로 입력해 고르세요."
             : "아직 고르지 않았어요."
           : `${value}%를 골랐어요.`}
-      </p>
-    </div>
+      </Text>
+    </Field>
   );
 }
 
 /**
  * Pilot-only AI model picker. Renders nothing unless the server offers models (GET /models),
  * so variants can always place it next to their AI buttons. Locked while an AI request is open.
+ * Options are grouped by provider; each row shows "provider · region" and an "비쌈" badge.
  */
 export function ModelPicker({ cw, className }: { cw: CowriteEditor; className?: string }) {
-  const id = useId();
   // Announced only after "다음 모델": focus stays on the button, so the new choice is read out.
   const [cycled, setCycled] = useState(false);
   if (!cw.models.length) return null;
-  const current = cw.models.find((m) => m.id === cw.model);
+  const byId = new Map(cw.models.map((m) => [m.id, m]));
+  const current = cw.model ? byId.get(cw.model) : undefined;
   const busy = cw.ai.status !== "idle";
-  const groups = new Map<string, ModelOption[]>();
-  for (const m of cw.models) groups.set(m.provider, [...(groups.get(m.provider) ?? []), m]);
+  const sections = [...new Set(cw.models.map((m) => m.provider))].map((provider) => ({
+    type: "section" as const,
+    title: provider,
+    options: cw.models.filter((m) => m.provider === provider).map((m) => ({ value: m.id, label: m.label })),
+  }));
+  const row = (id: string, label?: string) => {
+    const m = byId.get(id);
+    return (
+      <SelectorOption
+        label={label ?? id}
+        description={m ? `${m.provider} · ${regionLabel(m.region)}` : undefined}
+        endContent={m?.expensive ? <Badge variant="warning" label="비쌈" /> : null}
+      />
+    );
+  };
   return (
-    <div className={className ? `cw-model-picker ${className}` : "cw-model-picker"}>
-      <label className="cw-model-picker-label" htmlFor={id}>
-        AI 모델
-      </label>
-      <select
-        id={id}
-        className="cw-model-picker-select"
-        value={cw.model ?? ""}
-        disabled={busy}
-        onChange={(e) => cw.setModel(e.target.value)}
-      >
-        {[...groups].map(([provider, list]) => (
-          <optgroup key={provider} label={provider}>
-            {list.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label} · {regionLabel(m.region)}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="cw-model-picker-next"
-        aria-label="다음 모델 고르기"
-        disabled={busy || cw.models.length < 2}
-        onClick={() => {
-          cw.nextModel();
-          setCycled(true);
-        }}
-      >
-        다음 모델
-      </button>
-      <span className="cw-sr-only" role="status" aria-live="polite">
-        {cycled && current ? `${current.label} · ${regionLabel(current.region)} 선택됨` : ""}
-      </span>
-    </div>
+    <VStack gap={2} className={className ? `cw-model-picker ${className}` : "cw-model-picker"}>
+      {/* The visible title is the Selector's own label (one name for the eye, the click and e2e). */}
+      <HStack gap={2} align="end">
+        <div className="cw-model-picker-select">
+          <Selector
+            label="AI 모델"
+            options={sections}
+            value={cw.model ?? undefined}
+            onChange={(v) => {
+              setCycled(false); // the Selector reads its own new value; don't announce twice
+              cw.setModel(v);
+            }}
+            isDisabled={busy}
+            disabledMessage="AI 답을 처리하는 동안에는 바꿀 수 없어요"
+            renderOption={(o) => row(o.value, o.label)}
+            renderValue={(o) => row(o.value, o.label)}
+          />
+        </div>
+        <IconButton
+          className="cw-model-picker-next"
+          label="다음 모델 고르기"
+          tooltip="다음 모델"
+          variant="secondary"
+          icon={<Icon icon="chevronRight" />}
+          isDisabled={busy || cw.models.length < 2}
+          onClick={() => {
+            cw.nextModel();
+            setCycled(true);
+          }}
+        />
+      </HStack>
+      <VisuallyHidden role="status" aria-live="polite">
+        {cycled && current
+          ? `${current.label} · ${regionLabel(current.region)}${current.expensive ? " · 비쌈" : ""} 선택됨`
+          : ""}
+      </VisuallyHidden>
+    </VStack>
   );
 }

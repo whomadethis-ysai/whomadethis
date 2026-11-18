@@ -11,6 +11,7 @@
 - 그 사람은 개발자가 아닐 수 있습니다. 쉬운 한국어로 말하고, 고치는 곳은 그 사람의 변형 폴더(`editor/variants/<변형>/`)와, 필요할 때 SDK·서버(`editor/variants/AGENTS.md` 10장)입니다.
 - 이 문서의 1장(계획 승인 방식), 3장 중 SPEC·로드맵 변경, 7장(정해 둔 것)은 팀장 작업용입니다. 팀원 작업에서는 읽기만 하고 고치지 않습니다. 2장(연구 데이터 원칙)과 5장은 똑같이 지킵니다.
 - SPEC(`server/docs/SPEC.md`, `editor/docs/SPEC.md`)은 설계 참고 자료입니다. 팀원 작업에는 필요할 때만 찾아봅니다.
+- 화면 부품은 Astryx로만 만듭니다(7.6). 다른 UI 라이브러리는 쓰지 않습니다.
 
 ## 1. 진행 방식
 
@@ -172,7 +173,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.6.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.7.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
@@ -216,8 +217,8 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | E2E가 찾는 문구는 `e2e/labels.ts`: `SCREEN`(변형이 바꿔도 됨) / `FIXED`(연구 조건·SDK) | 문구 변경과 연구 조건 위반을 구분 |
 | 변형만의 동작은 `app/hooks.ts`의 `variantHooks`(postprocess, computeMetrics)와 `logEvent(name, payload)` → `x_<name>` | SDK를 건드리지 않고 바꿀 수 있게 |
 | 공통 UI(저장 상태, 제안 검토, 출처 표시·범례·검증 배지, 기여도 입력)와 `--cw-*` 토큰은 SDK가 제공(`@whomade/editor-sdk/ui.css`) | 변형마다 모양·동작이 같게 |
-| 디자인 기준은 Astryx 0.7.10(neutral) 하나. 기본 틀 `_template`은 Astryx 화면(`seung-meta-template`과 같은 코드), SDK 토큰 기본값도 Astryx neutral | 컴포넌트의 모양과 접근성은 Astryx가 맡음. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
-| 역할색은 "역할과 구분"만 지키고 값은 변형이 정함. `seung-wmt`는 Astryx를 쓰지 않는 자기 색 값을 `globals.css`에 고정 | 디자인 시스템마다 기본 색이 다름 |
+| 화면 UI는 Astryx 0.7.10(`@astryxdesign/core` + `@astryxdesign/theme-neutral`, 정확한 버전 고정, SDK와 변형이 같은 버전)으로만 만듦. SDK 공통 부품(`SyncStatus`, `PercentField`, `ProvenanceText`/`ProvenanceLegend`, `VerificationBadge`, 제안 검토 막대, `ModelPicker`)도 SDK 안에서 Astryx로 그려지고, 변형은 `app/providers.tsx`에서 SDK `CowriteProviders`로 Theme를 감쌈. 기본 틀, 팀장 변형, 팀원 변형 모두 같음. 버튼·입력·선택·라디오·표·배너·대화상자·진행 막대·접기는 Astryx 컴포넌트를 쓰고, 같은 역할의 HTML 요소(`<button>` `<input>` `<select>` `<textarea>` `<table>` `<dialog>` `<progress>` `<meter>` `<details>`)를 직접 꾸미거나 다른 UI 라이브러리를 쓰지 않음. 예외: ① 연구 조건 때문에 Astryx로 표현할 수 없는 부분(에디터 본문과 인라인 diff, `PercentField`의 값 없이 시작하는 슬라이더 본체, 결과 화면의 어절 출처 표시)은 SDK가 Astryx 토큰으로 그림, ② 대응 부품이 없는 시각화는 `editor/scripts/check-rules.mjs`의 `ASTRYX_RAW_ALLOWED`(팀장만 추가). `pnpm check`의 `[디자인]` 검사가 확인함. 아직 옮기지 않은 변형은 `ASTRYX_PENDING`에 있어 경고만 나옴(지금은 6개 모두) | 변형마다 부품의 모양·키보드·스크린리더 수준이 다르면 화면 품질이 비교 연구의 또 다른 변수가 됨. 사람이나 AI가 잊어도 검사가 잡게. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
+| 역할색은 "역할과 구분"만 지키고 값은 변형이 정함(`[data-astryx-theme]`의 `--color-*`, SDK `--cw-*`). 대비 4.5:1 이상 | 디자인 시스템은 하나지만 변형마다 분위기는 다르게 |
 | 팀원은 변형 PR에서 SDK·서버(`server/backend/`)도 고칠 수 있음. 기존 동작은 그대로, 새 동작은 켜야만(기본값 유지, API는 추가만). `server/infra/`·CI·검사 도구·규칙 문서는 팀장만. 팀장이 (에이전트와) 리뷰하며 기존·신규 코드가 함께 동작하게 일반화한 뒤 합침(3장 "팀원의 SDK·서버 변경 PR", `editor/variants/AGENTS.md` 10장) | 기능이 필요할 때마다 팀장 요청을 기다리지 않게(예: 이슈 #10). 2장 원칙과 연구 조건은 CI와 팀장 리뷰·승인으로 지킴 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
 | SDK `login()`은 토큰 앞뒤 공백을 지우고, 출력 가능한 ASCII가 아니면(한글·중간 공백·빈 값) 요청 없이 `ApiError(401)` → 모든 변형이 "토큰이 맞지 않아요". mock 모드도 같음 | 브라우저가 ASCII 아닌 헤더에서 예외를 내 "서버에 연결하지 못했어요"로 잘못 보였음 |
@@ -245,6 +246,6 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 `server/infra`(Terraform. plan·apply는 팀장 PC, 운영 대시보드 CloudWatch `cowrite-pilot`). 본 연구 환경 `study`는 아직 없음
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
-- 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 149개, SDK Vitest 63개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 테마 값으로. 지금은 Provider와 SDK 부품만 Astryx이고 화면 부품은 아직 직접 CSS), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
+- 자동 테스트: 서버 pytest 182개, SDK Vitest 88개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

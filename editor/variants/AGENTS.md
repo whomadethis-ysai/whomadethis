@@ -20,12 +20,14 @@
 - 팀원의 변형 폴더(`editor/variants/<변형 이름>/`) 안을 고칩니다. 예외: 새 변형을 만들 때 `editor/pnpm-lock.yaml`이 함께 바뀌는 것.
 - 필요하면 SDK(`editor/packages/editor-sdk/`)와 서버(`server/backend/`)도 고칠 수 있습니다(10장). 고치기 전에 팀원에게 "공통 부분(SDK·서버)도 고쳐야 해요. 팀장이 리뷰하고 다듬어서 합쳐요"라고 알리고 진행합니다.
 - 그 밖의 파일(`server/infra/`, `.github/`, `editor/scripts/`, SDK 검사 도구 `src/testing.ts`, 다른 사람 변형, 규칙·설계 문서)이 필요해 보이면 **고치지 말고 멈춥니다.** 변형 폴더의 `AGENTS.md` "백엔드 요청"에 무엇이 왜 필요한지 적고, 팀원에게 "팀장에게 요청해야 해요"라고 알립니다.
+- **화면 부품은 Astryx로만** 만듭니다(4장). Astryx에 없는 모양이 필요하면 먼저 부품 조합과 `[data-astryx-theme]` 값으로 만들어 봅니다. 그래도 안 되면 멈추고 "팀장에게 예외(`ASTRYX_RAW_ALLOWED`)를 요청해야 해요"라고 알립니다.
 
 **우회 금지.** 검사나 테스트를 통과시키려고 아래를 하지 않습니다. 막히면 멈추고 팀원에게 이유를 설명합니다.
 - 쓰는 화면에서 사람 글과 AI 글을 조금이라도 다르게 보이게 하기. 방법을 가리지 않습니다: 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)에 거는 CSS(이스케이프·`:is()` 같은 변형 포함), JS로 클래스·style 붙이기, 투명도·필터·밑줄·커서 모양, AI 글만 감싸기 등.
 - 브라우저 테스트의 `await expectProvenanceHidden(page);` 줄 지우기·건너뛰기, `e2e/labels.ts`의 `FIXED` 값 바꾸기, 테스트를 `skip`·`only`로 빼기.
 - `scripts/check-rules.mjs`(특히 `PROVENANCE_VISIBLE` 목록), SDK 검사 도구 `src/testing.ts`, CI 고치기. SDK나 서버를 고쳐서 연구 조건이나 검사를 피해 가는 것도 같은 우회입니다.
 - 승인 없이 패키지 추가하기(6장).
+- `[디자인]` 검사를 피하려고 `createElement("button")`, `dangerouslySetInnerHTML`, 다른 이름으로 감싼 raw 요소, 다른 UI 라이브러리를 쓰기.
 - 결과 화면의 고정 문구·SDK 컴포넌트를 지우거나 숨기기(`{false && ...}`, `display: none` 포함).
 
 **요청이 연구 조건(3장)과 부딪힐 때**
@@ -170,7 +172,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | 화면 / 부분 | 파일 | 테스트 문구(`e2e/labels.ts`의 `SCREEN`) |
 |---|---|---|
 | 화면 전환(어떤 화면을 보여 줄지) | `app/page.tsx` | |
-| Astryx 테마·한국어 설정 | `app/providers.tsx` | |
+| Astryx 테마·한국어 설정 | `app/providers.tsx` (SDK `CowriteProviders`로 감쌈. 지우지 않음) | |
 | 상단 막대, AI 도구 아이콘 | `app/ui.tsx` (`Header`, `ToolIcon`) | |
 | 로그인 | `app/Login.tsx` | `tokenLabel`, `loginButton` |
 | 주제 입력 | `app/Topic.tsx` | `topicHeading`, `topicLabel`, `startButton` |
@@ -188,7 +190,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 - Astryx 부분(버튼, 바탕, 카드, 글자색): `globals.css`의 `[data-astryx-theme] { --color-accent: …; --color-background-body: …; }` 등. 기본 틀 `globals.css`에서 `var(--color-`로 찾으면 쓰는 변수가 보입니다.
 - 역할(주요 동작 / AI / 주의)은 서로 구분되게. 색을 직접 정하면 글자가 바탕 위에서 잘 읽히는지 확인(글자 대비 4.5:1 이상, 7장). Astryx 기본 색은 그대로 쓰면 됩니다.
 
-**기본 틀은 Astryx로 만들어져 있습니다.** Astryx는 Meta의 디자인 시스템(버튼, 입력칸, 카드, 표 등)입니다. 사용법은 https://astryx.atmeta.com, 버전은 0.7.10 고정. Astryx 없이 CSS로만 만들어도 됩니다(예: `seung-wmt`). 화면을 처음부터 새로 짜도 됩니다.
+**화면 부품은 Astryx로 만듭니다(모든 변형 공통).** Astryx는 Meta의 디자인 시스템(버튼, 입력칸, 카드, 표 등)입니다. 사용법은 https://astryx.atmeta.com, 버전은 0.7.10 고정입니다. 배치와 분위기(색, 글꼴 크기, 간격)는 바꿔도 되고 화면을 처음부터 새로 짜도 되지만, 부품은 Astryx 것을 씁니다. 부품 목록은 `editor/variants/<내 변형>/node_modules/@astryxdesign/core/dist/` 폴더 이름(pnpm은 변형마다 따로 설치해요. 예: `editor/variants/_template/node_modules/@astryxdesign/core/dist/`)과 기본 틀 코드에서 찾습니다. 저장 상태, 기여도 입력, 결과 화면 출처 표시, 제안 막대, 모델 선택은 SDK 부품을 그대로 씁니다(SDK가 Astryx로 그림). 규칙에 어긋나면 `pnpm check`가 `[디자인]`으로 알려 줍니다(아직 옮기지 않은 변형은 경고, 다 옮기면 오류).
 
 ## 5. 확인하기
 
@@ -214,6 +216,8 @@ pnpm check                      # 모든 변형 (팀장. PR의 CI는 바꾼 변�
 
 ## 6. 패키지(라이브러리) 추가
 
+UI 라이브러리는 Astryx 하나만 씁니다. 아이콘·애니메이션 같은 보조 라이브러리만 승인 대상입니다.
+
 새 라이브러리(디자인 시스템, 아이콘 등)는 **팀장 승인 후** 내 변형에만 설치합니다.
 
 ```bash
@@ -236,6 +240,9 @@ pnpm --filter <변형 이름> add --save-exact <패키지>@<버전>
 | 라이브러리가 외부 글꼴(Google Fonts)을 불러옴 | 그 CSS(예: `fonts.css`)를 import하지 말고 Pretendard 사용 |
 | `--cw-*`를 바꿨는데 버튼·바탕 색이 그대로 | Astryx 색은 `[data-astryx-theme]`의 `--color-*`로 바꿈(4장 "색 바꾸기") |
 | SDK 컴포넌트(저장 상태, 제안 막대, 슬라이더) 모양이 어색함 | 내 `globals.css`의 `:root`에서 `--cw-*` 색·모서리 값을 라이브러리 색에 맞추기. 역할(주요 동작 / AI / 주의)은 서로 구분되게 |
+| `[디자인] <select> 대신 …` 같은 메시지 | 메시지에 적힌 Astryx 부품으로 바꿈. 맞는 부품이 없으면 팀장에게 예외를 요청 |
+| Selector로 바꾼 뒤 테스트의 `selectOption`이 실패 | `getByRole('combobox', { name })`을 클릭한 뒤 `getByRole('option', { name })`을 클릭해서 고름 |
+| 기여도 입력을 Astryx Slider로 바꾸고 싶음 | 안 됨. 값 없이 시작해야 하는 연구 조건 때문에 SDK `PercentField`만 씀 |
 | 다크 모드로 보임(원하지 않을 때) | 라이트 모드로 고정(예: `<html data-theme="light">`, 테마 `mode="light"`) |
 
 **어두운 테마를 만들 때:** `globals.css`의 `:root`에서 `--cw-*` 값을 바꾸고 `color-scheme: dark;`를 넣습니다. 일부 변수는 두 가지로 쓰여서 두 조합 모두 읽히는지 확인해야 합니다(SDK `ui/styles.css` 맨 위 설명).

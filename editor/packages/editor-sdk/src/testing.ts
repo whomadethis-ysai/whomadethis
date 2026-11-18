@@ -127,3 +127,36 @@ export async function expectProvenanceHidden(page: PageLike): Promise<void> {
     );
   }
 }
+
+/**
+ * Root AGENTS.md 7.6: every screen is drawn inside the Astryx theme, which the variant gets from
+ * the SDK's `CowriteProviders` (in `app/providers.tsx`). Without it the SDK's shared UI loses its
+ * look. Returns the problems in Korean; empty means the theme is there. Call it on the writing
+ * screen. Not yet required in mock.spec.ts (decided when every variant has moved to Astryx).
+ */
+export function astryxThemeProblems(page: PageLike): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    if (!document.querySelector("[data-astryx-theme]")) {
+      out.push("Astryx 테마([data-astryx-theme])가 없어요. app/providers.tsx에서 SDK <CowriteProviders>로 감싸세요.");
+      return out;
+    }
+    for (const [sel, name] of [
+      [".cw-sync", "저장 상태(SyncStatus)"],
+      [".tiptap", "에디터 본문"],
+    ] as const) {
+      const el = document.querySelector(sel);
+      if (!el) out.push(`${name}(${sel})을 찾지 못했어요. 글쓰기 화면에서 불러 주세요.`);
+      else if (!el.closest("[data-astryx-theme]")) out.push(`${name}(${sel})이 Astryx 테마 밖에 그려져 있어요.`);
+    }
+    return out;
+  });
+}
+
+/** Fails the test when the writing screen is not drawn inside the Astryx theme (see above). */
+export async function expectAstryxTheme(page: PageLike): Promise<void> {
+  const problems = await astryxThemeProblems(page);
+  if (problems.length) {
+    throw new Error("[디자인] 화면이 Astryx 테마 안에 있지 않아요.\n" + problems.map((p) => `  - ${p}`).join("\n"));
+  }
+}

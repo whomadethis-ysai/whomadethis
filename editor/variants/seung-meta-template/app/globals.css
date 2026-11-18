@@ -1,5 +1,7 @@
 /*
- * seung-meta-template: screens built with Astryx (Meta's design system, neutral theme).
+ * seung-meta-template: screens built with Astryx (Meta's design system, neutral theme,
+ * https://github.com/meta/astryx). The SDK's --cw-* defaults already match the neutral palette;
+ * override them in a :root block here to restyle.
  * Astryx styles live in cascade layers (reset, astryx-base, astryx-theme); everything below is
  * unlayered, so the SDK's CoWrite components and these rules always win over the Astryx reset.
  *
@@ -15,38 +17,6 @@
 [data-astryx-theme] {
   --font-family-body: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-family-heading: var(--font-family-body);
-}
-
-/*
- * CoWrite SDK tokens mapped onto the Astryx neutral palette. Roles stay the same:
- * action = main actions and focus (Astryx accent, near-black), AI = AI tools and suggestions
- * (Astryx info blue), alert = offline / record problems (Astryx error red).
- */
-:root {
-  --cw-font: var(--font-family-body);
-  --cw-bg: #ffffff;
-  --cw-rail: #f1f1f1;
-  --cw-subtle: #f1f1f1;
-  --cw-ink: #1b1b1b;
-  --cw-ink-2: #474747; /* 9.0:1 on white */
-  --cw-ink-3: #666666; /* 5.7:1 on white, 5.0:1 on #f1f1f1 */
-  --cw-line: #e6e6e6;
-  --cw-line-ui: #8c8c8c; /* 3.4:1 */
-  --cw-action: #1b1b1b;
-  --cw-action-strong: #000000;
-  --cw-action-tint: #ebebeb;
-  --cw-ai: #0067ce; /* 5.6:1; white text on it 5.6:1 */
-  --cw-ai-strong: #00529f; /* 7.0:1 on its tint */
-  --cw-ai-tint: #e8f1fc;
-  --cw-alert: #c0262c; /* 5.9:1 */
-  --cw-alert-strong: #a01f24;
-  --cw-alert-tint: #fdeceb;
-  --cw-ok: #2f7d33;
-  --cw-radius: 10px;
-  --cw-radius-sm: 6px;
-  --cw-shadow-sm: 0 1px 2px rgb(0 0 0 / 6%);
-  --cw-shadow-md: 0 0 0 1px rgb(0 0 0 / 8%), 0 4px 12px rgb(0 0 0 / 8%), 0 16px 32px -16px rgb(0 0 0 / 20%);
-  --cw-focus: 0 0 0 2px #fff, 0 0 0 4px var(--cw-action);
 }
 
 body {
