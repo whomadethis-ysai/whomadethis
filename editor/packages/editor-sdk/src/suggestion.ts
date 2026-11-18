@@ -1,11 +1,14 @@
-import { Extension } from "@tiptap/core";
+import { type Editor, Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { ReactRenderer } from "@tiptap/react";
+import { ReviewBar, type ReviewBarProps } from "./ui/review-bar";
 
 /**
  * Inline review of an AI suggestion (SPEC 5.6 step 4): the characters that would be
  * removed are struck through in place, the new characters appear right after them,
- * and a decision bar sits below the paragraph. Nothing here changes the document.
+ * and a decision bar (Astryx, see ui/review-bar.tsx) sits below the paragraph.
+ * Nothing here changes the document.
  */
 export interface SuggestionView {
   /** suggestion_id; widget DOM is rebuilt when it changes. */
@@ -26,31 +29,35 @@ export const suggestionKey = new PluginKey<SuggestionView | null>("cowrite-sugge
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const ACCEPT_SHORTCUT = isMac ? "⌘↵" : "Ctrl+Enter";
 
-function decisionBar(view: SuggestionView): HTMLElement {
-  const bar = document.createElement("span");
-  bar.className = "cw-review";
-  bar.contentEditable = "false";
-  bar.setAttribute("role", "group");
-  bar.setAttribute("aria-label", `${view.label} 제안`);
+/** Mounted review bars by their slot span, so the widget's `destroy` can unmount them. */
+const renderers = new WeakMap<Node, ReactRenderer>();
 
-  const title = document.createElement("span");
-  title.className = "cw-review-label";
-  title.textContent = `${view.label} 제안`;
-
-  const accept = document.createElement("button");
-  accept.type = "button";
-  accept.className = "cw-btn cw-btn-ai cw-review-accept";
-  accept.innerHTML = `바꾸기 <kbd>${ACCEPT_SHORTCUT}</kbd>`;
-  accept.addEventListener("click", () => view.onAccept());
-
-  const reject = document.createElement("button");
-  reject.type = "button";
-  reject.className = "cw-btn cw-review-reject";
-  reject.innerHTML = "그대로 두기 <kbd>Esc</kbd>";
-  reject.addEventListener("click", () => view.onReject());
-
-  bar.append(title, accept, reject);
-  return bar;
+/**
+ * The decision bar's place: an empty span named like the group (FIXED reviewGroup). The bar
+ * itself is the Astryx <ReviewBar>, rendered into this span by Tiptap's <EditorContent> through a
+ * React portal (ReactRenderer), so it shares the variant's Theme context. The widget is keyed by
+ * suggestion id, so ProseMirror keeps this span (and the mounted bar, and its focus) across
+ * transactions; `destroy` unmounts the bar when the suggestion leaves.
+ */
+function barSlot(editor: Editor, view: SuggestionView): HTMLElement {
+  // Read the current callbacks at click time: the same suggestion can be shown again with newer ones.
+  const current = () => suggestionKey.getState(editor.state);
+  const renderer = new ReactRenderer(ReviewBar, {
+    editor,
+    as: "span",
+    className: "cw-review",
+    props: {
+      label: view.label,
+      onAccept: () => current()?.onAccept(),
+      onReject: () => current()?.onReject(),
+    } satisfies ReviewBarProps,
+  });
+  const slot = renderer.element as HTMLElement;
+  slot.contentEditable = "false";
+  slot.setAttribute("role", "group");
+  slot.setAttribute("aria-label", `${view.label} 제안`);
+  renderers.set(slot, renderer);
+  return slot;
 }
 
 function insertedText(text: string): HTMLElement {
@@ -63,6 +70,7 @@ function insertedText(text: string): HTMLElement {
 export const SuggestionReview = Extension.create({
   name: "cowriteSuggestionReview",
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [
       new Plugin<SuggestionView | null>({
         key: suggestionKey,
@@ -87,11 +95,16 @@ export const SuggestionReview = Extension.create({
             }
             const end = state.doc.resolve(view.delTo).end();
             decos.push(
-              Decoration.widget(end, () => decisionBar(view), {
+              Decoration.widget(end, () => barSlot(editor, view), {
                 side: 1,
                 key: `bar-${view.id}`,
+                // ProseMirror must not take the bar's clicks, keys or focus as editing.
                 stopEvent: () => true,
                 ignoreSelection: true,
+                destroy: (node) => {
+                  renderers.get(node)?.destroy();
+                  renderers.delete(node);
+                },
               }),
             );
             return DecorationSet.create(state.doc, decos);

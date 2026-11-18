@@ -33,6 +33,11 @@ test("mock: shortcuts — Esc keeps the text, ⌘/Ctrl+Enter replaces it, focus 
   await selectStart(page, 3);
   await page.getByRole("button", { name: SCREEN.vocabButton }).click();
   await expect(page.getByRole("button", { name: FIXED.acceptButton })).toBeFocused();
+  // Both choices are Tab stops (keyboard users must reach 그대로 두기 without knowing Esc).
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: FIXED.keepButton })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: FIXED.acceptButton })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator(".cw-review")).toHaveCount(0);
   await expect(page.locator('.tiptap span[data-origin="ai"]')).toHaveCount(0);
@@ -118,32 +123,38 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(page.getByRole("rowheader", { name: FIXED.sourceRow })).toBeVisible();
 });
 
-// Pilot model picker (contract 2.6.0): the mock offers Mock A (default) and Mock B.
+// Pilot model picker (contract 2.7.0, SDK <ModelPicker>): the mock offers Mock A (default) and Mock B (marked expensive).
 test("mock: model picker — 다음 모델 cycles, and the chosen model goes with the AI request", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   await write(page);
 
-  const select = page.getByLabel("AI 모델");
+  const select = page.getByRole("combobox", { name: "AI 모델" });
   const next = page.getByRole("button", { name: "다음 모델" });
-  await expect(select).toHaveValue("mock-a");
+  const badge = select.getByText("비쌈");
+  await expect(select).toContainText("Mock A");
+  await expect(badge).toHaveCount(0);
   await next.click();
-  await expect(select).toHaveValue("mock-b");
+  await expect(select).toContainText("Mock B");
+  await expect(badge).toBeVisible();
   // Focus stays on the button, so the new choice is announced.
-  await expect(page.locator(".cw-model-picker [role=status]")).toHaveText("Mock B · local 선택됨");
+  await expect(page.locator(".cw-model-picker > [role=status]")).toHaveText("Mock B · local · 비쌈 선택됨");
   await next.click();
-  await expect(select).toHaveValue("mock-a"); // wraps around
+  await expect(select).toContainText("Mock A"); // wraps around
+  await expect(badge).toHaveCount(0);
 
-  await select.selectOption("mock-b");
+  await select.click();
+  await page.getByRole("option", { name: /Mock B/ }).click();
+  await expect(select).toContainText("Mock B");
   await selectStart(page, 3);
   await page.getByRole("button", { name: SCREEN.vocabButton }).click();
   await expect(page.locator(".cw-diff-ins")).toContainText("[수정]");
   // Locked while the suggestion is reviewed.
-  await expect(select).toBeDisabled();
   await expect(next).toBeDisabled();
+  await expect(select).toHaveAttribute("aria-disabled", "true");
   const sent = await page.evaluate(() => (globalThis as { __cowriteMockAiModels?: (string | null)[] }).__cowriteMockAiModels);
   expect(sent).toEqual(["mock-b"]);
   await page.getByRole("button", { name: FIXED.keepButton }).click();
-  await expect(select).toBeEnabled();
-  await expect(select).toHaveValue("mock-b");
+  await expect(next).toBeEnabled();
+  await expect(select).toContainText("Mock B");
 });

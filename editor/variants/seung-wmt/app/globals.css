@@ -10,6 +10,40 @@
  */
 
 /*
+ * Astryx components and the neutral theme tokens, for the SDK's shared UI (save status, badge,
+ * legend, model picker). The Astryx reset is left out on purpose: this variant's own screens keep
+ * their CSS. Astryx styles sit in cascade layers, so every rule below still wins.
+ *
+ * theme.css also carries a small `reset` layer that gives bare p, h1–h6, small, code, pre and hr
+ * the theme's type and colour (e.g. editor paragraphs dropped from 19px to the body size).
+ * `wmt-elements` sits right after it and sends those elements back to the browser defaults this
+ * variant was designed on. Astryx components (astryx-base) and the rules below still win over it.
+ */
+@layer reset, wmt-elements, astryx-base, astryx-theme;
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+
+@layer wmt-elements {
+  :where(h1, h2, h3, h4, h5, h6, p, small, code, pre) {
+    font: revert;
+    color: revert;
+  }
+
+  :where(hr) {
+    border: revert;
+  }
+}
+
+/*
+ * The Theme wrapper (CowriteProviders) is a [data-astryx-theme] element that sets the theme's body
+ * font (Figtree: no Hangul and not loaded) on everything inside it. Point it at this variant's font.
+ */
+[data-astryx-theme] {
+  --font-family-body: var(--cw-font);
+  --font-family-heading: var(--cw-font);
+}
+
+/*
  * This variant's colours, type and spacing (cool greys, indigo action, azure AI, vermilion alert),
  * pinned here so a change to the SDK defaults does not change this design.
  */
