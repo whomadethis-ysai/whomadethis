@@ -4,7 +4,9 @@ Usage:
   uv run python -m scripts.export --out <dir>
 
 Writes <dir>/<member>/<sid>/{meta.json, events.jsonl, snapshots/<seq>.json, ai.jsonl,
-surveys.json, metrics.json} and <dir>/manifest.json with the sha256 of each file.
+surveys.json, metrics.json}; Chapter sessions also have chapter_manifest.json and
+chapter_reviews.json (full stored response items, including timestamps and hashes).
+<dir>/manifest.json contains the sha256 of every exported file.
 """
 
 import argparse
@@ -14,7 +16,7 @@ import sys
 from pathlib import Path
 
 from app import blobs
-from app.store import canonical_json, get_client, item_json, load_event, table
+from app.store import canonical_json, get_client, item_json, load_ai_item, load_event, table
 
 
 def scan_all() -> list[dict]:
@@ -72,7 +74,7 @@ def export(out: Path) -> dict[str, str]:
             write(f"{base}/snapshots/{int(snap['seq']['N'])}.json", dump(doc) + "\n")
 
         ai_items = sorted(by_kind.get("AI", []), key=lambda i: i["SK"]["S"])
-        write(f"{base}/ai.jsonl", "".join(dump(item_json(i)) + "\n" for i in ai_items))
+        write(f"{base}/ai.jsonl", "".join(dump(load_ai_item(i)) + "\n" for i in ai_items))
 
         surveys = {}
         for item in by_kind.get("SURVEY", []):
@@ -93,17 +95,19 @@ def export(out: Path) -> dict[str, str]:
                     dump([item_json(i) for i in by_kind.get("ADOPTION", [])]) + "\n",
                 )
 
-        chapter_manifest_items = by_kind.get("CHAPTER", [])
-        chapter_manifest = item_json(chapter_manifest_items[0]) if chapter_manifest_items else None
-        if chapter_manifest:
-            for k in ("manifest", "coverage"):
-                if k in chapter_manifest:
-                    chapter_manifest[k] = json.loads(chapter_manifest[k])
-        write(f"{base}/chapter_manifest.json", dump(chapter_manifest) + "\n")
-        chapter_ratings = [
-            json.loads(item_json(i)["response"]) for i in by_kind.get("CHAPTERREVIEW", [])
-        ]
-        write(f"{base}/chapter_reviews.json", dump(chapter_ratings) + "\n")
+        seed = json.loads(meta["keyword_seed"]) if meta.get("keyword_seed") else None
+        if seed and seed.get("protocol") in {"keyword-chapter-v1", "keyword-chapter-v2"}:
+            chapter_manifest_items = by_kind.get("CHAPTER", [])
+            chapter_manifest = (
+                item_json(chapter_manifest_items[0]) if chapter_manifest_items else None
+            )
+            if chapter_manifest:
+                for k in ("manifest", "coverage"):
+                    if k in chapter_manifest:
+                        chapter_manifest[k] = json.loads(chapter_manifest[k])
+            write(f"{base}/chapter_manifest.json", dump(chapter_manifest) + "\n")
+            chapter_ratings = [item_json(i) for i in by_kind.get("CHAPTERREVIEW", [])]
+            write(f"{base}/chapter_reviews.json", dump(chapter_ratings) + "\n")
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")

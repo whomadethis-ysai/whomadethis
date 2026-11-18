@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 import uuid
 from typing import Any, Literal
 
@@ -26,6 +27,7 @@ from app.store import (
     get_client,
     get_item,
     is_cancelled,
+    is_conflict,
     key,
     meta_sk,
     n,
@@ -40,6 +42,8 @@ from app.store import (
 router = APIRouter()
 
 LEASE_SEC = 60
+LEASE_CONFLICT_TRIES = 3
+LEASE_CONFLICT_WAIT_SEC = 0.05
 MAX_FINAL_TEXT = 8 * 1024
 # Submittable length (SPEC 7.1): characters of the document text, spaces included,
 # paragraph breaks not counted. Same count as the SDK's `charCount`.
@@ -294,29 +298,40 @@ class LeaseRequest(BaseModel):
 def take_lease(sid: str, body: LeaseRequest, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     require_writing(meta)
-    now = now_iso()
-    until = now_iso(LEASE_SEC)
-    try:
-        get_client().update_item(
-            TableName=table(),
-            Key=key(member_id, meta_sk(sid)),
-            UpdateExpression="SET lease_client = :c, lease_until = :u",
-            ConditionExpression="#st = :w AND (attribute_not_exists(lease_until) "
-            "OR lease_until <= :now OR lease_client = :c)",
-            ExpressionAttributeNames={"#st": "status"},
-            ExpressionAttributeValues={
-                ":c": s(body.client_id),
-                ":u": s(until),
-                ":now": s(now),
-                ":w": s("writing"),
-            },
-        )
-    except get_client().exceptions.ConditionalCheckFailedException as e:
-        meta = load_session_meta(member_id, sid)
-        require_writing(meta)
-        details = {"lease_until": opt_s(meta, "lease_until")}
-        raise ApiError(409, "lease_held", "another tab holds the lease", details) from e
-    return {"lease_until": until}
+    # The META item is also written by every event batch's transaction. A lease write that
+    # lands during one is rejected (TransactionConflictException) and is tried again shortly:
+    # those transactions take milliseconds, and the SET below is the same on every try.
+    for attempt in range(LEASE_CONFLICT_TRIES):
+        now = now_iso()
+        until = now_iso(LEASE_SEC)
+        try:
+            get_client().update_item(
+                TableName=table(),
+                Key=key(member_id, meta_sk(sid)),
+                UpdateExpression="SET lease_client = :c, lease_until = :u",
+                ConditionExpression="#st = :w AND (attribute_not_exists(lease_until) "
+                "OR lease_until <= :now OR lease_client = :c)",
+                ExpressionAttributeNames={"#st": "status"},
+                ExpressionAttributeValues={
+                    ":c": s(body.client_id),
+                    ":u": s(until),
+                    ":now": s(now),
+                    ":w": s("writing"),
+                },
+            )
+        except get_client().exceptions.ConditionalCheckFailedException as e:
+            meta = load_session_meta(member_id, sid)
+            require_writing(meta)
+            details = {"lease_until": opt_s(meta, "lease_until")}
+            raise ApiError(409, "lease_held", "another tab holds the lease", details) from e
+        except Exception as e:
+            if not is_conflict(e):
+                raise
+            if attempt + 1 < LEASE_CONFLICT_TRIES:
+                time.sleep(LEASE_CONFLICT_WAIT_SEC * (attempt + 1))
+            continue
+        return {"lease_until": until}
+    raise ApiError(503, "retry_later", "concurrent update, retry the same request")
 
 
 class SnapshotRequest(BaseModel):
@@ -408,7 +423,6 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
     doc_sha = _check_doc_hash(body.doc, body.doc_sha256)
     if len(body.text.encode("utf-8")) > MAX_FINAL_TEXT:
         raise ApiError(400, "invalid_request", "text is larger than 8 KB")
-    chars = doc_char_count(body.doc)
 
     for _ in range(2):
         meta = load_session_meta(member_id, sid)
@@ -420,6 +434,7 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
         low, high = SUBMIT_CHARS
         if is_chapter(meta):
             validate_chapter_document(body.doc)
+        chars = doc_char_count(body.doc)
         if "submit_min_chars" in meta:
             low = int(meta["submit_min_chars"]["N"])
         if "submit_max_chars" in meta:

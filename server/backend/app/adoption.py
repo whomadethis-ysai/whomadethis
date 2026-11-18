@@ -42,7 +42,6 @@ class KeywordSeed(BaseModel):
             raise ValueError("keywords must be distinct, nonblank, at most 100 characters")
         return values
 
-
     @model_validator(mode="after")
     def role_is_versioned(self) -> KeywordSeed:
         if (self.protocol == "keyword-chapter-v2") != (self.study_role is not None):

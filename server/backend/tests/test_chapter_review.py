@@ -55,9 +55,7 @@ def chapter_setup(client, seed=SEED, pre_claim=None):
     doc = doc_of([(text, prov())])
     assert sess.submit(doc, text=text).status_code == 200
     if pre_claim is not None:
-        absent = client.post(
-            f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"}
-        )
+        absent = client.post(f"{sess.url}/survey/pre", json={"self_pct": 50, "reason": "처음 판단"})
         assert absent.status_code == 400
     pre_body = {"self_pct": 50, "reason": "처음 판단"}
     if pre_claim is not None:
@@ -348,4 +346,240 @@ def test_chapter_v2_role_assignment_is_required_and_versioned(client):
                 submit_max_chars=700,
             ),
         )
-        assert result.status_code == 422, result.text
+        assert result.status_code == 400, result.text
+        assert result.json()["error"]["code"] == "invalid_request"
+
+
+def freeze_body(manifest, requests=0, schema="chapter-evidence-v2"):
+    return {
+        "manifest": manifest,
+        "evidence_sha256": "c" * 64,
+        "evidence_schema": schema,
+        "coverage": {
+            "events_expected": manifest["final_seq"],
+            "events_accounted": manifest["final_seq"],
+            "ai_requests_expected": requests,
+            "ai_requests_accounted": requests,
+            "missing_ids": [],
+        },
+    }
+
+
+def test_processing_request_blocks_freeze_until_finished(client):
+    from app.routes.chapters import manifest_sk
+    from app.store import ai_req_sk, get_client, get_item, key, n, s, table
+
+    sess, manifest = chapter_setup(client)
+    request_key = key("member1", ai_req_sk(sess.sid, str(uuid.uuid4())))
+    get_client().put_item(
+        TableName=table(), Item={**request_key, "status": s("processing"), "base_seq": n(1)}
+    )
+    body = freeze_body(manifest, requests=1)
+    response = client.post(f"{sess.url}/chapters", json=body)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ai_in_progress"
+    assert get_item("member1", manifest_sk(sess.sid)) is None
+    get_client().update_item(
+        TableName=table(),
+        Key=request_key,
+        UpdateExpression="SET #st = :st",
+        ExpressionAttributeNames={"#st": "status"},
+        ExpressionAttributeValues={":st": s("abandoned")},
+    )
+    assert client.post(f"{sess.url}/chapters", json=body).status_code == 200
+    assert client.get(f"{sess.url}/chapters").json()["evidence_schema"] == "chapter-evidence-v2"
+
+
+@pytest.mark.parametrize("operation", ["freeze", "rating"])
+@pytest.mark.parametrize(
+    "code,expected",
+    [("TransactionConflict", 503), ("ConditionalCheckFailed", 409), ("single", 503)],
+)
+def test_chapter_write_conflict_is_retryable(client, monkeypatch, operation, code, expected):
+    from botocore.exceptions import ClientError
+
+    from app.routes import chapters
+
+    sess, manifest = chapter_setup(client)
+    body = freeze_body(manifest)
+    if operation == "rating":
+        response = client.post(f"{sess.url}/chapters", json=body)
+        assert response.status_code == 200
+        body = rating("C01", response.json()["manifest_sha256"])
+    actual_client = chapters.get_client()
+
+    class ConflictClient:
+        def __getattr__(self, attr):
+            return getattr(actual_client, attr)
+
+        def transact_write_items(self, **kwargs):
+            error = {
+                "Error": {
+                    "Code": "TransactionConflictException"
+                    if code == "single"
+                    else "TransactionCanceledException"
+                },
+                "CancellationReasons": [{"Code": code}],
+            }
+            raise ClientError(error, "TransactWriteItems")
+
+    monkeypatch.setattr(chapters, "get_client", lambda: ConflictClient())
+    endpoint = "chapters" if operation == "freeze" else "chapter-reviews"
+    response = client.post(f"{sess.url}/{endpoint}", json=body)
+    assert response.status_code == expected, response.text
+    assert response.json()["error"]["code"] == (
+        "retry_later"
+        if expected == 503
+        else "manifest_conflict"
+        if operation == "freeze"
+        else "review_conflict"
+    )
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        {"type": "doc", "content": ["x"]},
+        {"type": "doc", "content": [None]},
+        {"type": "doc", "content": [{"type": "paragraph", "content": {}}]},
+        {"type": "doc", "content": [{"type": "paragraph", "content": None}]},
+        {"type": "doc", "content": [{"type": "paragraph", "content": ["x"]}]},
+        {
+            "type": "doc",
+            "content": [{"type": "paragraph", "content": [{"type": "text", "text": 5}]}],
+        },
+        {"type": "doc", "content": 5},
+    ],
+)
+def test_malformed_chapter_document_is_400(client, doc):
+    created = client.post(
+        "/api/v1/sessions",
+        json=session_body(
+            variant="junhyun-review",
+            review_enabled=True,
+            keyword_seed=SEED,
+            submit_min_chars=400,
+            submit_max_chars=700,
+        ),
+    )
+    sess = Session(client, created.json()["session_id"], str(uuid.uuid4()))
+    assert sess.lease().status_code == 200
+    sess.send()
+    response = sess.submit(doc, text="")
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert client.get(sess.url).json()["status"] == "writing"
+
+
+def test_v1_receipt_is_not_migrated_when_read_or_retried(client):
+    from app.routes.chapters import manifest_sk
+    from app.store import get_item
+
+    sess, manifest = chapter_setup(client)
+    body = freeze_body(manifest, schema="chapter-evidence-v1")
+    assert client.post(f"{sess.url}/chapters", json=body).status_code == 200
+    original = get_item("member1", manifest_sk(sess.sid))
+    assert "evidence_schema" not in original
+    assert client.get(f"{sess.url}/chapters").json()["evidence_schema"] == "chapter-evidence-v1"
+    assert client.post(f"{sess.url}/chapters", json=body).status_code == 200
+    assert (
+        client.post(
+            f"{sess.url}/chapters", json={**body, "evidence_schema": "chapter-evidence-v2"}
+        ).status_code
+        == 409
+    )
+    assert get_item("member1", manifest_sk(sess.sid)) == original
+
+
+@pytest.mark.parametrize("protocol", ["keyword-chapter-v1", "keyword-chapter-v2"])
+def test_export_keeps_chapter_metadata_and_omits_files_for_legacy(client, tmp_path, protocol):
+    import json
+
+    from app.routes.chapters import rating_sk
+    from app.store import get_item, item_json
+    from scripts.export import export
+
+    seed = {**SEED, "protocol": protocol}
+    if protocol == "keyword-chapter-v2":
+        seed["study_role"] = "free"
+    sess, manifest = chapter_setup(
+        client, seed=seed, pre_claim="yes" if protocol == "keyword-chapter-v2" else None
+    )
+    frozen = client.post(f"{sess.url}/chapters", json=freeze_body(manifest))
+    body = rating("C01", frozen.json()["manifest_sha256"])
+    assert client.post(f"{sess.url}/chapter-reviews", json=body).status_code == 200
+    legacy = Session.create(client)
+    export(tmp_path)
+    base = tmp_path / "member1" / sess.sid
+    rows = json.loads((base / "chapter_reviews.json").read_text())
+    assert rows == [item_json(get_item("member1", rating_sk(sess.sid, "C01")))]
+    assert rows[0]["created_at"] and rows[0]["response_sha256"] == json_sha256(body)
+    assert json.loads(rows[0]["response"]) == body
+    assert not (tmp_path / "member1" / legacy.sid / "chapter_manifest.json").exists()
+    assert not (tmp_path / "member1" / legacy.sid / "chapter_reviews.json").exists()
+
+
+@pytest.mark.parametrize(
+    "protocol,study_role",
+    [
+        ("keyword-adoption-v2", None),
+        ("keyword-chapter-v1", None),
+        ("keyword-chapter-v2", "free"),
+        ("keyword-chapter-v2", "ai_ideas_human_writes"),
+        ("keyword-chapter-v2", "human_ideas_ai_writes"),
+    ],
+)
+def test_model_picker_preserves_both_review_protocols(client, monkeypatch, protocol, study_role):
+    from app.config import get_settings
+    from app.store import ai_req_sk, get_item
+    from tests.helpers import resolution
+
+    chosen = "qwen.qwen3-32b-v1:0"
+    monkeypatch.setattr(get_settings(), "bedrock_model_choices", chosen)
+    chapter = protocol.startswith("keyword-chapter-")
+    seed = {**SEED, "protocol": protocol}
+    if protocol == "keyword-chapter-v2":
+        seed["study_role"] = study_role
+    policy = (
+        {"submit_min_chars": 400, "submit_max_chars": 700} if chapter else {"submit_min_chars": 180}
+    )
+    response = client.post(
+        "/api/v1/sessions",
+        json=session_body(
+            variant="junhyun-review",
+            review_enabled=True,
+            keyword_seed=seed,
+            **policy,
+        ),
+    )
+    assert response.status_code == 200, response.text
+    sess = Session(client, response.json()["session_id"], str(uuid.uuid4()))
+    assert client.get(f"{sess.url}/baseline").json()["seed"].get("study_role") == study_role
+    assert sess.lease().status_code == 200
+    text = "가" * (400 if chapter else 180)
+    document = doc_of([(text, prov())])
+    sess.send(
+        payload={
+            "steps": [
+                {
+                    "stepType": "replace",
+                    "from": 1,
+                    "to": 1,
+                    "slice": {"content": document["content"][0]["content"]},
+                }
+            ],
+            "chars": {"inserted": len(text), "deleted": 0},
+        }
+    )
+    rid = str(uuid.uuid4())
+    answer = sess.ai(text=text[:3], request_id=rid, model=chosen)
+    assert answer.status_code == 200, answer.text
+    # Retrying that request preserves its original selection rather than calling another model.
+    assert sess.ai(text=text[:3], request_id=rid).json() == answer.json()
+    item = get_item("member1", ai_req_sk(sess.sid, rid))
+    assert item["model_choice"]["S"] == chosen
+    assert item["model_id"]["S"] == "mock"
+    assert client.get(sess.url).json()["submit_min_chars"] == (400 if chapter else 180)
+    sess.send("ai_reject", resolution("ai_reject", answer.json()))
+    assert sess.submit(document, text=text).status_code == 200
+    assert client.get(sess.url).json()["status"] == "submitted"

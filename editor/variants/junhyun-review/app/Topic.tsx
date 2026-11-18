@@ -63,11 +63,11 @@ export default function Topic({
                 </Text>
                 <Heading level={1}>무엇에 대해 쓸까요?</Heading>
                 <Text as="p" color="secondary">
-                  키워드와 의도를 준비해 공동 작성합니다. 일반 평가 180-200자, Chapter 파일럿 400-700자입니다.
+                  키워드와 의도를 준비해 공동 작성합니다. 일반 평가 180-200자, 글뭉치 파일럿 400-700자입니다.
                 </Text>
               </VStack>
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
-              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> Chapter 연구 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
+              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> 글뭉치 평가 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
               {chapterPilot && <p>실험 역할은 시작할 때 세 조건 중 하나로 무작위 배정됩니다. AI 후보는 자유롭게 선택·거절·수정할 수 있습니다.</p>}
               <label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label>
               <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>

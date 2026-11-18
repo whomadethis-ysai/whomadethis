@@ -1,4 +1,4 @@
-export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, onUnauthorized } from "./api";
+export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { MAX_CHARS, docText, useCowriteEditor } from "./editor";
 export { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
@@ -30,6 +30,8 @@ export type {
   Button,
   CowriteEvent,
   Metrics,
+  ModelList,
+  ModelOption,
   SessionState,
   SessionStatus,
   Stage,
@@ -41,6 +43,7 @@ export type {
 export { EditorContent } from "@tiptap/react";
 export { ACCEPT_SHORTCUT } from "./suggestion";
 export {
+  ModelPicker,
   PercentField,
   ProvenanceLegend,
   ProvenanceText,
@@ -54,7 +57,7 @@ export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, vali
 export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, AdoptionDimension } from "./adoption";
 
 // Opt-in offline analysis for document-grounded, whole-record Chapter reviews.
-export { CHAPTER_POLICY, chapterManifest, chapterEvidence } from "./chapter-analysis";
-export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
+export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash } from "./chapter-analysis";
+export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
 export { CHAPTER_RUBRIC, CHAPTER_OPTIONS } from "./chapter-review";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";

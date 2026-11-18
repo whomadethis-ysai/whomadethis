@@ -113,7 +113,7 @@ def test_large_payload_goes_to_blob_store(sess):
     item = get_item("member1", event_sk(sess.sid, 1))
     assert "payload" not in json.loads(item["event"]["S"])
     blob_key = item["payload_s3_key"]["S"]
-    assert blob_key.startswith(f"events/member1/{sess.sid}/1-")
+    assert blob_key.startswith(f"blobs/events/member1/{sess.sid}/1-")
     assert blobs.exists(blob_key)
     assert "payload_s3_key" not in get_item("member1", event_sk(sess.sid, 2))
 

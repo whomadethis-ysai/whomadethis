@@ -61,8 +61,9 @@ export interface EvidenceEntry {
   model_id?: string | null;
   candidate_sha256s?: string[];
 }
+export type ChapterEvidenceSchema = "chapter-evidence-v1" | "chapter-evidence-v2";
 export interface ChapterEvidence {
-  schema: "chapter-evidence-v1";
+  schema: ChapterEvidenceSchema;
   manifest: ChapterManifest;
   manifest_sha256: string;
   ledger: EvidenceEntry[];
@@ -246,6 +247,16 @@ function markedText(doc: PMNode, manifest: ChapterManifest, markName: "prov" | "
   return result;
 }
 
+/** Explicit immutable projection. Mutable request status and future API fields are excluded. */
+export function chapterRequestSourceHash(req: AiRecord): string {
+  return sha256Json({
+    suggestion_id:req.suggestion_id, base_seq:req.base_seq, context:req.context,
+    model_id:req.model_id??null,
+    proposed_sha256:req.suggestion?.proposed_sha256??null,
+    candidate_sha256s:req.suggestion?.candidates?.map(c=>c.sha256)??[],
+  });
+}
+
 /**
  * Replay the *entire* input. Input events MUST start at seq=1 and have no gaps;
  * `aiRequests` MUST contain the complete request records, even unaccepted ones.
@@ -254,6 +265,7 @@ function markedText(doc: PMNode, manifest: ChapterManifest, markName: "prov" | "
 export function chapterEvidence(
   events: readonly CowriteEvent[], aiRequests: readonly AiRecord[],
   finalDocJson: unknown, finalSeq: number,
+  evidenceSchema: ChapterEvidenceSchema = "chapter-evidence-v2",
 ): ChapterEvidence {
   const schema = editorSchema();
   const expected = chapterManifest(finalDocJson, finalSeq);
@@ -363,8 +375,8 @@ export function chapterEvidence(
     const selfLabeled = Object.keys(finalInfluence).filter(ch=>(finalInfluence[ch][req.suggestion_id]??0)>0);
     const chapters = [...new Set([...accepted.flatMap(a=>a.chapter_ids),...selfLabeled])].sort();
     entries.set(`R:${req.suggestion_id}`,{evidence_id:`R:${req.suggestion_id}`,kind:"ai_request",seq:req.base_seq,
-      event_type:`ai_request:${req.status}`,suggestion_id:req.suggestion_id,
-      source_sha256:sha256Json({...req,model_id:req.model_id??null}),
+      event_type:evidenceSchema==="chapter-evidence-v1"?`ai_request:${req.status}`:"ai_request",suggestion_id:req.suggestion_id,
+      source_sha256:evidenceSchema==="chapter-evidence-v1"?sha256Json({...req,model_id:req.model_id??null}):chapterRequestSourceHash(req),
       model_id:req.model_id??null,candidate_sha256s:req.suggestion?.candidates?.map(c=>c.sha256)??[],
       level:chapters.length?"candidate":req.context===""?"global":"unattributed",chapter_ids:chapters,
       reason:chapters.length?(selfLabeled.length?"writer labeled AI influence or accepted text survives; no independent semantic causation claim":"request associated with an accepted suggestion; no independent semantic influence claim"):req.context===""?"topic/document request has global scope, without verified Chapter influence":"request retained without final chapter attribution",
@@ -380,7 +392,7 @@ export function chapterEvidence(
   const missingIds=[...ordered.map(e=>`E:${e.event_id}`),...aiRequests.map(r=>`R:${r.suggestion_id}`)]
     .filter(id=>!entries.has(id));
   if (missingIds.length || entries.size!==ordered.length+aiRequests.length) throw new Error("ledger coverage mismatch");
-  return {schema:"chapter-evidence-v1",manifest:expected,manifest_sha256:sha256Json(expected),
+  return {schema:evidenceSchema,manifest:expected,manifest_sha256:sha256Json(expected),
     ledger,coverage:{events_expected:events.length,events_accounted:ledger.filter(l=>l.kind==="event").length,
       ai_requests_expected:aiRequests.length,ai_requests_accounted:ledger.filter(l=>l.kind==="ai_request").length,missing_ids:missingIds},
     final_ai_chars_by_chapter:finalAi,final_self_labeled_influence_by_chapter:finalInfluence};

@@ -13,8 +13,8 @@ import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, typ
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, type ChapterResponse } from "./chapter-review";
-import type { Button, CowriteEvent, SessionState, Stage } from "./types";
+import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import type { Button, CowriteEvent, ModelList, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
 /** Characters in text nodes (same count as the server's submit check). */
@@ -42,6 +42,15 @@ function variantButtons(): Button[] {
   return DEFAULT_BUTTONS;
 }
 const BUTTONS = variantButtons();
+
+/** Two fake models so the pilot model picker can be seen offline (answers do not depend on them). */
+export const MOCK_MODELS: ModelList = {
+  models: [
+    { id: "mock-a", label: "Mock A", provider: "Mock", region: "local" },
+    { id: "mock-b", label: "Mock B", provider: "Mock", region: "local" },
+  ],
+  default: "mock-a",
+};
 
 /** Same as server/backend/app/mock_ai.py mock_continuations + app/continuation.py. */
 const CONTINUATIONS = [
@@ -84,6 +93,7 @@ interface MockSession {
   adoptionResponses: AdoptionResponse[];
   chapterManifest?:ChapterManifest;
   chapterEvidenceHash?:string;
+  chapterEvidenceSchema?:import("./chapter-analysis").ChapterEvidenceSchema;
   chapterCoverage?:unknown;
   chapterResponses:ChapterResponse[];
   /** Frozen once the session left "writing", like the server. */
@@ -150,6 +160,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   path = path.split("?")[0];
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
+  if (method === "GET" && path === "/models") return MOCK_MODELS;
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
@@ -222,12 +233,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "GET chapters": {
       if(!isChapterProtocol(s.seed?.protocol)||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
       return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
-        evidence_sha256:s.chapterEvidenceHash??null,evidence_verified:false,responses:s.chapterResponses,
+        evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:!!s.chapterManifest&&s.chapterResponses.length===s.chapterManifest.chapters.length,
         revealed:st.status!=="pre_done"};
     }
     case "POST chapters": {
       if(!isChapterProtocol(s.seed?.protocol)||st.status!=="pre_done")throw new MockError(409,"conflict");
+      if(hasProcessingChapterRequests(s.reqs.values()))throw new MockError(409,"ai_in_progress");
+      const evidenceSchema=body.evidence_schema??"chapter-evidence-v1";
+      if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(String(evidenceSchema)))throw new MockError(400,"invalid_request");
       const expected=chapterManifest(s.finalDoc,st.last_seq);
       const coverage=body.coverage as {events_expected?:number;events_accounted?:number;ai_requests_expected?:number;ai_requests_accounted?:number;missing_ids?:unknown[]}|undefined;
       if(!coverage || coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
@@ -236,9 +250,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         || typeof body.evidence_sha256!=="string" || !/^[a-f0-9]{64}$/.test(body.evidence_sha256)
         || sha256Json(expected)!==sha256Json(body.manifest))throw new MockError(400,"invalid_manifest");
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
-        || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
-      s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterCoverage=coverage;
-      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,
+        || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
+      s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
+      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
         evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
     }
     case "POST chapter-reviews": {
@@ -329,6 +343,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const existing = s.reqs.get(id);
       if (existing) return existing.response;
       if (activeSuggestion(s)) throw new MockError(409, "ai_busy", { active_suggestion_id: activeSuggestion(s)!.suggestion_id });
+      // Like the server: a named model must be one GET /models offers.
+      if (body.model !== undefined && body.model !== null && !MOCK_MODELS.models.some((m) => m.id === body.model)) {
+        throw new MockError(400, "invalid_request");
+      }
+      // Mock only: the "model" each new AI request named (null = none), for the E2E picker test.
+      const seen = globalThis as { __cowriteMockAiModels?: (string | null)[] };
+      (seen.__cowriteMockAiModels ??= []).push(typeof body.model === "string" ? body.model : null);
       const button = BUTTONS.find((b) => b.id === body.button_id);
       if (!button) throw new MockError(400, "invalid_request");
       if (button.output === "continue") {

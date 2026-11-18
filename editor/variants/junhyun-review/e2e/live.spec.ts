@@ -73,3 +73,61 @@ test("live: second tab has no writer lease", async ({page,context}) => {
   await expect(editor(second)).toHaveAttribute("contenteditable","false");
   await expect(second.getByRole("button",{name:/이어쓰기/})).toBeDisabled();
 });
+
+
+// Restore the existing v1 protocol through the public creation API; do not add a new UI condition.
+test("live: existing Chapter v1 keeps model selection, blind review and export compatibility",async({page})=>{
+  await page.route("**/api/v1/sessions",async route=>{
+    if(route.request().method()!=="POST")return route.continue();
+    const body=route.request().postDataJSON();
+    body.keyword_seed.protocol="keyword-chapter-v1";
+    delete body.keyword_seed.study_role;
+    await route.continue({postData:JSON.stringify(body)});
+  });
+  await login(page);
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await startWriting(page);
+  const sid=sessionId(page),headers={Authorization:"Bearer dev-member3"};
+  const picker=page.getByLabel("AI 모델",{exact:true});
+  const selected=await picker.locator("option").last().getAttribute("value");
+  await picker.selectOption(selected!);
+  await write(page,TEXT.repeat(3));await acceptContinue(page);await waitSaved(page);
+  await page.reload();await expect(editor(page)).toHaveAttribute("contenteditable","true");
+  await expect(picker).toHaveValue(selected!);await waitSaved(page);
+  const seed=(await (await page.request.get(`${API}/sessions/${sid}/baseline`,{headers})).json()).seed;
+  expect(seed.protocol).toBe("keyword-chapter-v1");expect(seed.study_role).toBeUndefined();
+  await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
+  await page.getByLabel(SCREEN.preReason).fill("기존 글뭉치 세션을 평가합니다");
+  await expect(page.getByRole("radio",{name:"예",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:SCREEN.preDone}).click();
+  const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});await expect(review).toBeVisible();
+  expect((await page.request.get(`${API}/sessions/${sid}/metrics`,{headers})).status()).toBe(409);
+  const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
+  const count=await nav.getByRole("button").count();expect(count).toBeGreaterThan(0);
+  for(let i=0;i<count;i++){
+    await nav.getByRole("button").nth(i).click();
+    const form=review.locator("form");
+    for(const select of await form.locator("fieldset select").all())await select.selectOption("3");
+    await form.locator("textarea").fill("작성 기록과 최종 글을 함께 확인했습니다");
+    await form.getByRole("button",{name:"평가 저장"}).click();
+    await expect(review.getByText("저장된 평가")).toBeVisible();
+  }
+  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
+  await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
+  await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+  await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
+  await page.getByLabel(SCREEN.postReason).fill("기존 조건을 유지했습니다");
+  await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
+  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  const repo=join(__dirname,"../../../.."),out=mkdtempSync(join(tmpdir(),"pr32-v1-export-")),verified=mkdtempSync(join(tmpdir(),"pr32-v1-replay-"));
+  execFileSync("uv",["run","python","-m","scripts.export","--out",out],{cwd:join(repo,"server/backend")});
+  const folder=join(out,"member3",sid),surveys=JSON.parse(readFileSync(join(folder,"surveys.json"),"utf8"));
+  expect(surveys.pre.author_claim).toBeUndefined();expect(surveys.post.author_claim).toBeUndefined();
+  const request=readFileSync(join(folder,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line)).find(row=>row.SK.endsWith("#REQ"));
+  expect(request.model_choice).toBe(selected);expect(request.model_id).toBe("mock");
+  execFileSync("pnpm",["verify-sessions","--input",out,"--output",verified],{cwd:join(repo,"editor")});
+  expect(JSON.parse(readFileSync(join(verified,`${sid}.json`),"utf8")).status).toBe("verified");
+  console.log(`PR32_V1_EXPORT=${out} ${execFileSync("pnpm",["exec","tsx","packages/editor-sdk/test/verify-chapter-export.ts",out],{cwd:join(repo,"editor"),encoding:"utf8"})}`);
+});

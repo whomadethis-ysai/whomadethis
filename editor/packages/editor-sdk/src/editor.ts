@@ -30,7 +30,8 @@ import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
-import type { Button, CowriteEvent, SessionState, Suggestion, VariantHooks } from "./types";
+import type { Button, CowriteEvent, ModelList, ModelOption, SessionState, Suggestion, VariantHooks } from "./types";
+import { initialModel, loadModels, nextModelId, storeModel, storedModel, withModel } from "./models";
 
 export const MAX_CHARS = 2000;
 const DRAIN_BEFORE_AI_MS = 5000;
@@ -174,6 +175,18 @@ export interface CowriteEditor {
   notice: string | null;
   /** Record a variant-defined event `x_<name>` (name ^[a-z0-9_]{1,40}$, payload up to 8 KB). */
   logEvent(name: string, payload: Record<string, unknown>): void;
+  /**
+   * Pilot-only model picker: models the server offers (empty = off, requests unchanged).
+   * Empty until the list arrives; an AI request waits for that first load, so it never goes
+   * out without the model the picker is about to show.
+   */
+  models: ModelOption[];
+  /** The chosen model id (sent with every AI request while `models` is non-empty), or null when off. */
+  model: string | null;
+  /** Choose a model from `models` (remembered in this browser). Unknown ids are ignored. */
+  setModel(id: string): void;
+  /** Choose the next model in `models`, wrapping around after the last. */
+  nextModel(): void;
 }
 
 interface Boot {
@@ -226,6 +239,42 @@ export function useCowriteEditor({
   /** Last dismissed continue set (Shift+Tab). */
   const lastSet = useRef<{ suggestion: Suggestion; texts: string[]; label: string } | null>(null);
   const [canReopen, setCanReopen] = useState(false);
+  // Model picker (off unless the server lists models): fetched once per mount, failure = off.
+  // `pick` mirrors the state for requestAI, which reads it after awaiting the load.
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [model, setModelState] = useState<string | null>(null);
+  const pick = useRef<{ models: ModelOption[]; model: string | null }>({ models: [], model: null });
+  const modelsLoaded = useRef<Promise<void>>(Promise.resolve());
+  const applyModels = useCallback((list: ModelList) => {
+    const chosen = initialModel(list, storedModel());
+    pick.current = { models: list.models, model: chosen };
+    setModels(list.models);
+    setModelState(chosen);
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    modelsLoaded.current = loadModels().then((list) => {
+      if (alive) applyModels(list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [applyModels]);
+  const chooseModel = useCallback((id: string) => {
+    pick.current = { ...pick.current, model: id };
+    setModelState(id);
+    storeModel(id);
+  }, []);
+  const setModel = useCallback(
+    (id: string) => {
+      if (pick.current.models.some((m) => m.id === id)) chooseModel(id);
+    },
+    [chooseModel],
+  );
+  const nextModel = useCallback(() => {
+    const id = nextModelId(pick.current.models, pick.current.model);
+    if (id !== null) chooseModel(id);
+  }, [chooseModel]);
   const continueRef = useRef<Button | null>(continueButton ?? null);
   continueRef.current = continueButton ?? null;
   const keyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
@@ -663,8 +712,8 @@ export function useCowriteEditor({
         return;
       }
 
-      const body = {
-        request_id: crypto.randomUUID(),
+      await modelsLoaded.current; // the first list load (quick; failure = off)
+      const plain = {
         client_id: queue.clientId,
         button_id: button.id,
         base_seq: recorder.localSeq,
@@ -674,6 +723,8 @@ export function useCowriteEditor({
           ? { selection: { from, to, text }, selection_sha256: sha256Text(text) }
           : {}),
       };
+      let body = withModel({ request_id: crypto.randomUUID(), ...plain }, pick.current.models, pick.current.model);
+      let modelRechecked = false;
       if (continuing) contReq.current = { id: body.request_id, cancelled: false };
       const deadline = Date.now() + AI_RETRY_FOR_MS;
       for (;;) {
@@ -752,6 +803,7 @@ export function useCowriteEditor({
           setAiNow({ status: "reviewing", suggestion, applied, label: button.label, from, to });
           return;
         } catch (e) {
+          const typedWhileWaiting = contReq.current?.cancelled ?? false;
           if (!(e instanceof NetworkError || (e instanceof ApiError && (e.code === "ai_in_progress" || e.status === 504))))
             contReq.current = null;
           const retryable =
@@ -782,13 +834,27 @@ export function useCowriteEditor({
             unlock("이전 제안을 정리했어요. 다시 눌러 주세요.", button.id);
             return;
           }
+          // The server may have dropped the picked model since this tab loaded the list (picker
+          // turned off, or a rollback to a server without "model"). The 400 created no request;
+          // reload the list and, if the model is gone, ask once more as a new request.
+          if (e instanceof ApiError && e.status === 400 && e.code === "invalid_request" && "model" in body && !modelRechecked) {
+            modelRechecked = true;
+            const sent = body.model;
+            const list = await loadModels();
+            if (!list.models.some((m) => m.id === sent)) {
+              applyModels(list);
+              body = withModel({ request_id: crypto.randomUUID(), ...plain }, pick.current.models, pick.current.model);
+              if (continuing) contReq.current = { id: body.request_id, cancelled: typedWhileWaiting };
+              continue;
+            }
+          }
           const code = e instanceof ApiError ? e.code : "unknown";
           unlock(`AI 제안을 받지 못했어요 (${code}). 다시 눌러 주세요.`, button.id);
           return;
         }
       }
     },
-    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce, reviewEnabled, baseline, seed],
+    [editor, recorder, queue, sessionId, unlock, settleLeftover, hooks, setAiNow, announce, reviewEnabled, baseline, seed, applyModels],
   );
 
   const acceptSuggestion = useCallback(() => {
@@ -1176,7 +1242,7 @@ export function useCowriteEditor({
     }
     if (minChars === 400 && maxChars === 700) {
       try { chapterManifest(editor.state.doc.toJSON(), 0); }
-      catch { return {ok:false,message:"Chapter 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
+      catch { return {ok:false,message:"글뭉치 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
     }
     setSubmitting(true);
     try {
@@ -1269,5 +1335,9 @@ export function useCowriteEditor({
     submit,
     logEvent,
     notice,
+    models,
+    model,
+    setModel,
+    nextModel,
   };
 }
