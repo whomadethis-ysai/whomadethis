@@ -1,16 +1,13 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
 import Results from "./Results";
 import { PostSurvey, PreSurvey } from "./Surveys";
 import Topic from "./Topic";
-import { Header } from "./ui";
+import { CardPage, Header, Loading, PageTitle } from "./ui";
 import Writer from "./Writer";
 
 export default function Page() {
@@ -19,7 +16,7 @@ export default function Page() {
 
   switch (s.name) {
     case "booting":
-      return <p className="mt-loading">잠시만요.</p>;
+      return <Loading label="잠시만요." />;
     case "login":
       return <Login onLogin={f.signedIn} />;
     case "topic":
@@ -45,17 +42,12 @@ export default function Page() {
       return (
         <>
           <Header />
-          <main className="mt-page">
-            <Card padding={8} elevation="low">
-              <VStack gap={5} align="start">
-                <Heading level={1}>모두 저장했어요. 고마워요</Heading>
-                <Text as="p" color="secondary">
-                  쓴 글과 답변은 연구 기록으로 남아요.
-                </Text>
-                <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
-              </VStack>
-            </Card>
-          </main>
+          <CardPage>
+            <VStack gap={5} align="start">
+              <PageTitle title="모두 저장했어요. 고마워요" lead="쓴 글과 답변은 연구 기록으로 남아요." />
+              <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
+            </VStack>
+          </CardPage>
         </>
       );
   }
