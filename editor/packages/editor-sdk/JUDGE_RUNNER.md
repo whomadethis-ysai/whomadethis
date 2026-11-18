@@ -1,0 +1,68 @@
+# 32-B1: 독립 Multi-LLM Judge Runner (Mock 실행 전용)
+
+새 코드는 SDK의 `src/offline/`, `tools/`, `test/` 안에만 있다. 일반 SDK 진입점과 참가자 화면에서는 import하지 않는다. 32-A Packet 계약·원본 이벤트/해시·연구 프로토콜·기존 팀장 관리 스크립트는 변경하지 않는다. 실제 Bedrock 연결·유료 호출은 없다.
+
+## 실행 조건과 독립성
+
+- 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 리전을 바꾸면 그 리전의 요금표가 없을 때 비용은 unknown이다. 실제 지원 여부는 B2에서 확인한다.
+- 각 Chapter × 두 모델 × 각각 두 번 = 네 개의 독립 호출이다. 12 Chapter는 48개 호출이다. 과거 보호 문서의 단일 모델·3회 계획과 구분되며 이번 사용자 지시가 실행 설정의 기준이다. 모델별 생성 응답이나 이전 반복을 다음 입력에 넣지 않는다. 호출마다 system 하나와 user Packet 하나만 구성한다.
+- `JUDGE_PROMPT_V1.md`의 승인된 바이트 SHA를 고정했다. 지시/루브릭 부분을 그대로 추출해 두 모델에 똑같이 제공하고 원본·추출 Prompt·루브릭 해시를 기록한다. 프롬프트가 바뀌면 실행을 거절한다.
+- Runner는 32-A `verifyBlindChapterPacket`으로 모든 선택 Packet과 원본을 먼저 검증한다. 검증 실패가 하나라도 있으면 모델 호출 전 중단한다. 검증한 입력을 복사해 고정하고 외부 콜백이 원본을 바꿔도 평가 payload는 바뀌지 않는다.
+- 원본 사건의 seq/해시나 influence를 수정하지 않는다. 32-A가 제거한 자기보고·그 파생 연결/설명·기존 Judge 결과·비공개 감사 자료를 모델 입력에 다시 넣지 않는다. 본문 자체의 자기주장을 의미적으로 식별·삭제하지는 않는다.
+
+## 응답과 감사 기록
+
+기존 응답 형식은 네 차원의 `ratings`, `rationale`만 허용한다. 점수 문자열 `1`~`5`, `uncertain`, `not_applicable`을 구분한다. 숫자 점수는 기존 Packet의 direct/candidate/global excerpt ID와 실제 포함된 비어 있지 않은 인용이 있어야 한다. uncertain/not_applicable은 인용 ID/문장을 null로 둔다. 네 차원·필드·값·인용을 엄격하게 검사하고 JSON 보정, 문자열/숫자 강제 변환, 코드 펜스 제거를 하지 않는다.
+
+`uncertainty`에는 모델이 낸 uncertain/not_applicable과 원문 설명을 보존한다. 숫자 평정에서는 별도 수치적 신뢰도를 추정하지 않는다. 인용의 존재는 기계적으로 검증하지만 의미적 관련성은 항상 `not_verified`다.
+
+검증에 성공한 응답만 기존 `chapter-judge-rating-v1` 형식으로 unit_id/Packet SHA/judge_id/repeat_index/루브릭을 결합하고 response_sha256을 계산한다. Mock judge_id에는 mock 접두사가 있으며 실제 모델 평가자로 오인하지 않게 한다. 이 정규 평가 기록과 파싱 결과, Provider 원문은 서로 구분한다.
+
+각 독립 호출에는 run/unit/Packet SHA, 모델/Provider/리전, Prompt/루브릭 버전·해시, 반복 1/2, 독립 호출 ID를 붙인다. 재시도는 같은 호출 ID의 다른 attempt ID/ retry_index로 남긴다. 기본 재시도는 0이며 설정한 경우 Provider가 retryable로 분류한 전송 오류만 재시도한다. 스키마/인용 실패를 다시 뽑아 조용히 정상 처리하지 않는다.
+
+호출 전에 `attempt_started`, 종료 시 `attempt_finished`를 JSONL에 추가한다. 원본 응답·해시·파싱 결과·검증 결과·오류·설정·시각·사용량·가격 해시·비용 상태를 보존한다. 실패도 제외하지 않는다. 감사 쓰기가 실패하면 후속 호출을 중단한다. 시간 초과는 AbortSignal로 알리고 unknown 사용량으로 기록한다. Provider가 취소를 무시하고 응답하면 `late_response`로 원본과 사용량을 추가하되 평가는 수락하지 않는다. 비용 집계는 같은 attempt의 늦은 영수증을 한 번만 반영한다. 중단되어 시작만 남은 시도도 unknown 비용으로 집계한다.
+
+CLI의 `judge/attempts.jsonl`은 추가 전용 원본 감사다. `judge/costs.json`은 재계산 가능한 집계이며 늦은 영수증이 들어오면 갱신한다. 프로세스가 강제로 종료된 경우 공급자가 실제 청구했는지는 B2에서 별도로 대사해야 한다. 정규화된 parsed_response 및 raw_response는 실패해도 보존한다. 판단 출력에 원본 Packet/전체 원본 문서/비공개 계보를 중복 저장하지 않는다.
+
+Mock 실행에서 `provider=scripted-mock`, `actual_model_id=null`, `execution_mode=mock`이며 `model_id`는 목표 모델 설정이다. 실제 Nova/DeepSeek 응답을 받았다고 주장하지 않는다. 기본 Mock은 네 차원 모두 uncertain이며 과학적 평정 성능을 모사하지 않는다.
+
+## Bedrock 어댑터 설계
+
+`bedrockConverseRequest`가 모델 ID/리전을 그대로 사용해 동일한 단일 대화와 inferenceConfig를 만든다. `decodeBedrockConverse`는 원본 영수증 전체, 토큰, reasoning/cache 사용량 및 추가 반환 필드, request ID·stopReason·성능/청구 관련 메타데이터를 보존한다. 잘린 응답·도구 호출·필터링을 성공으로 처리하지 않는다. `UnconnectedBedrockProvider`는 네트워크 코드가 없으며 항상 연결 미구현을 기록한다. CLI에는 Mock Provider만 연결했다. 새 AWS 의존성이나 인증 코드도 없다.
+
+공식 구조 참고: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html . 이 참고는 두 ID의 실제 계정/리전 지원을 확인했다는 뜻이 아니다.
+
+## USD 계산과 unknown
+
+잠정 요금은 사용자 예시이며 공식 확인값이 아니다. `user-provisional-2026-11-18-v1`, 적용 대상 리전·설정일·출처를 고정하고 official_effective_date/verified_on은 null로 둔다. 공식 재확인 위치는 https://aws.amazon.com/bedrock/pricing/ 이다. Decimal 문자열과 BigInt picoUSD로 계산하며 합산 전에 센트 단위로 반올림하지 않는다.
+
+`input_tokens × input_rate / 1,000,000 + output_tokens × output_rate / 1,000,000`으로 모델별 독립 계산한다. 사용량 누락·잘못된 토큰 수·리전 가격 누락·미해결 추가 청구는 `status=unknown`, `estimated_usd=null`이다. `known_subtotal_usd`는 확인된 부분의 소계일 뿐 전체 비용이 아니다. 추론/캐시/기타 청구의 출력 토큰 포함 여부가 확인되지 않으면 임의로 더하거나 무료라고 간주하지 않는다. 전체 Provider 반환과 미해결 항목을 함께 보존한다.
+
+요금 적용이 확인되지 않은 service tier/performance 구성이나 Provider 영수증에 숨은 SDK 재시도도 비용 unknown으로 표시한다. B2에서 서비스 자체 재시도를 비활성화하고 실제 청구 항목을 대사해야 한다.
+
+호출별, 모델별, Chapter×모델의 두 반복 합계, Chapter 네 호출 합계, 문서별, 파일럿 전체를 집계한다. 재시도·실패의 알려진 사용량도 비용에 포함한다. 부분 Chapter 선택은 전체 문서 비용으로 표시하지 않는다. 사전 계산은 검증 Manifest의 실제 Chapter 수를 사용한 전체 문서 예상도 따로 제공한다.
+
+**가정 예시: 호출마다 입력 10,000 / 출력 1,000 토큰, 추가 청구·재시도 없음.** Mock 기본 사용량도 실제 토큰 계측이 아닌 이 가정이다.
+
+| 단위 | Nova USD | DeepSeek USD | 합계 USD |
+|---|---:|---:|---:|
+| 모델별 한 번 | 0.00550 | 0.00805 | — |
+| 모델별 두 번 | 0.01100 | 0.01610 | 0.02710 / Chapter |
+| Manifest가 4 Chapter인 글 한 편 | 0.04400 | 0.06440 | 0.10840 |
+| 12 Chapter 파일럿 | 0.13200 | 0.19320 | 0.32520 |
+
+일반 문서는 실제 Manifest Chapter 수 N에 대해 위 가정에서 `0.02710 × N USD`다. 실제 Packet의 토큰 수나 실제 청구액을 이 값으로 단정하지 않는다.
+
+## Mock CLI (editor/에서)
+
+```bash
+node --import tsx packages/editor-sdk/tools/chapter-judge-runner.ts \
+  /tmp/verified-export <신뢰한_manifest_파일_SHA> /tmp/selected-unit-ids.json /tmp/new-run-output [/tmp/config.json]
+pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
+```
+
+선택 파일은 검증된 unit_id 문자열 배열이다. 연구 표본을 자동 선정하지 않으며 연구 파일럿에는 명시적으로 승인된 12개 ID를 제공한다. config는 run_id, 정확한 두 models, settings, prices, max_retries, mock_tokens(input/output)를 선택 설정한다. 출력은 새 폴더의 `packets/`, `private-source-audit/`, `judge/`로 분리한다. private-source-audit는 모델 입력 금지다. 실행 기록의 시각·실행 ID는 실제 실행을 구분한다. 동일 ID/입력/Mock 응답/주입 시계를 쓰는 테스트에서는 전체 결과가 재현된다. temperature=0 자체는 실제 모델 결정론의 증거가 아니다.
+
+## 32-B2에 남긴 작업
+
+명시적 호출 승인·예산 이후 계정별 모델/리전/추론 프로필 지원과 IAM 확인, 공식 가격 재확인 및 요금 버전 갱신, AWS SDK 전송/인증·서비스 자체 자동 재시도 비활성화·deadline/취소/늦은 청구 영수증 대사, 실제 usage/추론 토큰·캐시·추가 청구 의미 확인, 실제 모델 버전/설정/오류 기록, 모델별 반복·견고성·의미적 인용 관련성·인간 코더 검증이 필요하다. 참가자 공개 UI나 새로운 연구 조건은 이번 단계에서 구현하지 않았다.
