@@ -44,7 +44,7 @@ const ASTRYX = ["@astryxdesign/core", "@astryxdesign/theme-neutral"];
 const ASTRYX_PEERS = ["@stylexjs/stylex"];
 /**
  * Variants not yet moved to Astryx screens: their [디자인] problems are warnings, not errors.
- * Each variant leaves the list when its screens move (finally only junhyun-review).
+ * Only junhyun-review is left: a teammate variant, moved by its owner (Astryx plan T1).
  */
 const ASTRYX_PENDING = new Set([
   "junhyun-review",
