@@ -3,9 +3,15 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
 import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
+import { ToggleButton, ToggleButtonGroup } from "@astryxdesign/core/ToggleButton";
+import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
@@ -20,14 +26,16 @@ import {
   type SessionState,
 } from "@whomade/editor-sdk";
 import { useEffect, useMemo, useState } from "react";
-import { PromptCard, PromptCounts, SourceSummary, Timeline, buttonLabels } from "./Hallmark";
+import { CategoryBadge, PromptCard, PromptCounts, SourceDot, SourceSummary, Timeline, buttonLabels } from "./Hallmark";
 import { CATEGORY_LABEL, buildTimeline, categoryOf, insertedIds, mergeEvents, type Category } from "./provenance";
 import { variantHooks } from "./hooks";
-import { Header } from "./ui";
+import { CardPage, Header, LengthMeter, Loading } from "./ui";
 
 const MIN = 120;
 const MAX = 200;
-const SCALE = 220; // meter scale, so 200 is not the very end
+const SCALE = 220; // length bar scale, so 200 is not the very end
+/** Selector value for "no linked prompt" (an option value cannot be empty). */
+const NO_LINK = "none";
 
 type View = "editor" | "prompt" | "history";
 const VIEWS: { id: View; label: string }[] = [
@@ -138,20 +146,18 @@ export default function Writer({
   const active = hover ?? pinned ?? atCursor;
 
   if (cw.load.status === "loading" || cw.load.status === "closed") {
-    return <p className="mt-loading">글을 불러오는 중이에요.</p>;
+    return <Loading label="글을 불러오는 중이에요." />;
   }
   if (cw.load.status === "error") {
     return (
       <>
         <Header memberId={memberId} onLogout={onLogout} />
-        <main className="mt-page">
-          <Card padding={8} elevation="low">
-            <VStack gap={4}>
-              <Heading level={1}>글을 열지 못했어요</Heading>
-              <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
-            </VStack>
-          </Card>
-        </main>
+        <CardPage>
+          <VStack gap={4}>
+            <Heading level={1}>글을 열지 못했어요</Heading>
+            <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
+          </VStack>
+        </CardPage>
       </>
     );
   }
@@ -213,8 +219,8 @@ export default function Writer({
     ask(b);
   };
 
-  const toggleView = (v: View) => {
-    const next = { ...shown, [v]: !shown[v] };
+  const setViews = (on: string[]) => {
+    const next = { editor: on.includes("editor"), prompt: on.includes("prompt"), history: on.includes("history") };
     if (!next.editor && !next.prompt && !next.history) return; // keep at least one
     setShown(next);
     cw.logEvent("hm_view", { editor: next.editor, prompt: next.prompt, history: next.history });
@@ -240,9 +246,9 @@ export default function Writer({
 
   return (
     <>
-      <a className="mt-skip" href="#editor">
+      <Link href="#editor" className="mt-skip">
         본문으로 건너뛰기
-      </a>
+      </Link>
       <Header topic={session.topic} memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
       </Header>
@@ -252,193 +258,214 @@ export default function Writer({
         <style>{`.hm-editor [data-suggestion-id="${active}"], .hm-editor [data-influence-id="${active}"] { outline: 2px solid var(--hm-link); outline-offset: 1px; border-radius: 3px; }`}</style>
       )}
 
-      <div className="hm-views" role="group" aria-label="보기">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            className="hm-toggle"
-            aria-pressed={shown[v.id]}
-            onClick={() => toggleView(v.id)}
-          >
-            {v.label}
-          </button>
-        ))}
+      <div className="hm-views">
+        <ToggleButtonGroup type="multiple" label="보기" size="sm" value={VIEWS.filter((v) => shown[v.id]).map((v) => v.id)} onChange={setViews}>
+          {VIEWS.map((v) => (
+            <ToggleButton key={v.id} value={v.id} label={v.label} />
+          ))}
+        </ToggleButtonGroup>
       </div>
 
       <div className="hm-work" style={{ gridTemplateColumns: `repeat(${visible}, minmax(0, 1fr))` }}>
         <main className="mt-paper hm-col" aria-label="글쓰기" hidden={!shown.editor}>
-          <h1 className="mt-paper-title">{session.topic}</h1>
+          <Card elevation="low" padding={0}>
+            <VStack className="mt-paper-body" gap={4}>
+              <Heading level={1} type="display-3">
+                {session.topic}
+              </Heading>
 
-          {state === "offline" && (
-            <Banner status="warning" title="연결이 끊겼어요." description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요." />
-          )}
-          {state === "readonly" && (
-            <Banner status="info" title="다른 탭에서 이 글을 쓰고 있어요." description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요." />
-          )}
-          {state === "conflict" && (
-            <Banner
-              status="error"
-              title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
-              description="새 글로 다시 시작할 수 있어요."
-            />
-          )}
+              {state === "offline" && (
+                <Banner status="warning" title="연결이 끊겼어요." description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요." />
+              )}
+              {state === "readonly" && (
+                <Banner status="info" title="다른 탭에서 이 글을 쓰고 있어요." description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요." />
+              )}
+              {state === "conflict" && (
+                <Banner
+                  status="error"
+                  title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
+                  description="새 글로 다시 시작할 수 있어요."
+                />
+              )}
 
-          <ul className="hm-key" aria-label="글 색 안내">
-            <li>
-              <span className="hm-swatch" data-source="ai" />
-              AI가 쓴 글
-            </li>
-            <li>
-              <span className="hm-swatch" data-source="influenced" />
-              AI 영향 (내가 표시)
-            </li>
-            <li>
-              <span className="hm-swatch" data-source="human" />
-              내가 쓴 글
-            </li>
-          </ul>
+              <HStack as="ul" className="hm-dots hm-key" gap={4} wrap="wrap" aria-label="글 색 안내">
+                {(
+                  [
+                    ["ai", "AI가 쓴 글"],
+                    ["influenced", "AI 영향 (내가 표시)"],
+                    ["human", "내가 쓴 글"],
+                  ] as const
+                ).map(([source, text]) => (
+                  <HStack as="li" key={source} gap={1.5} align="center">
+                    <SourceDot source={source} />
+                    <Text type="supporting" color="secondary">
+                      {text}
+                    </Text>
+                  </HStack>
+                ))}
+              </HStack>
 
-          <div className="hm-labelbar" role="toolbar" aria-label="AI 영향 표시">
-            <select
-              className="hm-select"
-              aria-label="연결할 프롬프트"
-              value={linkTo}
-              onChange={(e) => setLinkTo(e.target.value)}
-            >
-              <option value="">프롬프트 연결 안 함</option>
-              {records.map((r, i) => (
-                <option key={r.suggestion_id} value={r.suggestion_id}>
-                  {i + 1}. {labels[r.button_id] ?? r.button_id}
-                </option>
-              ))}
-            </select>
-            <Button label="AI 영향으로 표시" size="sm" onClick={() => label(true)} isDisabled={!cw.selectionText || !canEdit} />
-            <Button label="표시 지우기" size="sm" variant="ghost" onClick={() => label(false)} isDisabled={!cw.selectionText || !canEdit} />
-          </div>
+              <Toolbar
+                label="AI 영향 표시"
+                size="sm"
+                className="hm-labelbar"
+                startContent={
+                  <HStack gap={2} align="center" wrap="wrap">
+                    <Selector
+                      label="연결할 프롬프트"
+                      isLabelHidden
+                      size="sm"
+                      value={linkTo || NO_LINK}
+                      onChange={(v) => setLinkTo(v === NO_LINK ? "" : v)}
+                      options={[
+                        { value: NO_LINK, label: "프롬프트 연결 안 함" },
+                        ...records.map((r, i) => ({ value: r.suggestion_id, label: `${i + 1}. ${labels[r.button_id] ?? r.button_id}` })),
+                      ]}
+                    />
+                    <Button label="AI 영향으로 표시" size="sm" onClick={() => label(true)} isDisabled={!cw.selectionText || !canEdit} />
+                    <Button label="표시 지우기" size="sm" variant="ghost" onClick={() => label(false)} isDisabled={!cw.selectionText || !canEdit} />
+                  </HStack>
+                }
+              />
 
-          {waiting && (
-            <p className="mt-waiting" role="status">
-              <Spinner size="sm" />
-              AI 답을 기다리는 동안 글이 잠시 잠겨요.
-            </p>
-          )}
+              {waiting && (
+                <Banner
+                  status="info"
+                  role="status"
+                  icon={<Spinner size="sm" aria-hidden />}
+                  title="AI 답을 기다리는 동안 글이 잠시 잠겨요."
+                />
+              )}
 
-          <div id="editor" className="mt-editor hm-editor" data-state={waiting ? "waiting" : "idle"}>
-            {count === 0 && !busy && (
-              <p className="mt-placeholder" aria-hidden="true">
-                여기에 글을 쓰세요. AI가 쓴 글은 주황색으로 표시돼요.
-              </p>
-            )}
-            <EditorContent editor={cw.editor} />
-          </div>
+              <div id="editor" className="mt-editor hm-editor" data-state={waiting ? "waiting" : "idle"}>
+                {count === 0 && !busy && (
+                  <Text as="p" color="placeholder" className="mt-placeholder" aria-hidden="true">
+                    여기에 글을 쓰세요. AI가 쓴 글은 주황색으로 표시돼요.
+                  </Text>
+                )}
+                <EditorContent editor={cw.editor} />
+              </div>
 
-          <p className="mt-hint mt-notice" role="status" aria-live="polite">
-            {cw.notice ?? ""}
-          </p>
-          {cardError && (
-            <p className="mt-error" role="alert">
-              {cardError}
-            </p>
-          )}
+              <Text as="p" type="supporting" color="secondary" className="mt-notice" role="status" aria-live="polite">
+                {cw.notice ?? ""}
+              </Text>
+              {/* FieldStatus announces the error itself (assertive live region). */}
+              {cardError && <FieldStatus type="error" message={cardError} variant="detached" />}
+            </VStack>
+          </Card>
         </main>
 
         <aside className="mt-tools hm-col" aria-label="AI 도구" hidden={!shown.prompt}>
-          <Heading level={2}>AI에게 묻기</Heading>
-          <ModelPicker cw={cw} />
-          <div className="hm-context-box" aria-live="polite">
-            <Text type="label" color="secondary">
-              맥락
-            </Text>
-            <p>{cw.selectionText ? cw.selectionText : "본문에서 글을 선택하면 맥락으로 함께 보내요."}</p>
-          </div>
-          {groups
-            .filter((g) => g.items.length > 0)
-            .map((g) => (
-              <section key={g.cat} className="hm-wizard" aria-label={`${CATEGORY_LABEL[g.cat]} 프롬프트`}>
-                <Text type="label" color="secondary">
-                  {g.cat === "generate" ? "새 글 받기 (생성)" : "고치기 (편집)"}
-                </Text>
-                <div className="hm-wizard-grid">
-                  {g.items.map((b) => {
-                    const reason = disabledFor(b);
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        className="hm-prompt"
-                        data-category={g.cat}
-                        onClick={() => ask(b)}
-                        disabled={busy || !!reason}
-                        aria-describedby={reason ? "hm-prompt-hint" : undefined}
-                      >
-                        {b.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          <p id="hm-prompt-hint" className="mt-hint">
-            {!writable || state === "offline"
-              ? "연결이 돌아오면 쓸 수 있어요."
-              : (cw.aiBlocked ?? (cw.selectionText ? "" : "글을 선택하면 꺼진 버튼이 켜져요."))}
-          </p>
-          {waiting && (
-            <p className="mt-hint" role="status">
-              <Spinner size="sm" /> AI 답을 받는 중이에요.
-            </p>
-          )}
-          {cw.ai.status === "idle" && cw.ai.error && (
-            <span className="mt-error" role="alert">
-              {cw.ai.error}
-            </span>
-          )}
+          <Card elevation="low" padding={5}>
+            <VStack gap={5}>
+              <Heading level={2}>AI에게 묻기</Heading>
+              <ModelPicker cw={cw} />
+              <Card variant="muted" padding={3} aria-live="polite">
+                <VStack gap={1}>
+                  <Text type="label" color="secondary">
+                    맥락
+                  </Text>
+                  <Text as="p" type="supporting" color="secondary" maxLines={3}>
+                    {cw.selectionText ? cw.selectionText : "본문에서 글을 선택하면 맥락으로 함께 보내요."}
+                  </Text>
+                </VStack>
+              </Card>
+              {groups
+                .filter((g) => g.items.length > 0)
+                .map((g) => (
+                  <VStack as="section" key={g.cat} gap={2} aria-label={`${CATEGORY_LABEL[g.cat]} 프롬프트`}>
+                    <HStack gap={2} align="center">
+                      <Text type="label" color="secondary">
+                        {g.cat === "generate" ? "새 글 받기" : "고치기"}
+                      </Text>
+                      <CategoryBadge category={g.cat} />
+                    </HStack>
+                    <HStack gap={2} wrap="wrap">
+                      {g.items.map((b) => {
+                        const reason = disabledFor(b);
+                        return (
+                          <Button
+                            key={b.id}
+                            label={b.label}
+                            size="sm"
+                            variant="secondary"
+                            data-category={g.cat}
+                            onClick={() => ask(b)}
+                            isDisabled={busy || !!reason}
+                            aria-describedby={reason ? "hm-prompt-hint" : undefined}
+                          />
+                        );
+                      })}
+                    </HStack>
+                  </VStack>
+                ))}
+              <Text as="p" id="hm-prompt-hint" type="supporting" color="secondary">
+                {!writable || state === "offline"
+                  ? "연결이 돌아오면 쓸 수 있어요."
+                  : (cw.aiBlocked ?? (cw.selectionText ? "" : "글을 선택하면 꺼진 버튼이 켜져요."))}
+              </Text>
+              {waiting && (
+                <HStack gap={2} align="center" role="status">
+                  <Spinner size="sm" aria-hidden />
+                  <Text type="supporting" color="secondary">
+                    AI 답을 받는 중이에요.
+                  </Text>
+                </HStack>
+              )}
+              {cw.ai.status === "idle" && cw.ai.error && <FieldStatus type="error" message={cw.ai.error} variant="detached" />}
 
-          <section className="hm-cards" aria-label="프롬프트 카드">
-            <Text type="label" color="secondary">
-              프롬프트 카드 {cards.length}개
-            </Text>
-            {cards.length === 0 && <p className="mt-hint">위 버튼을 누르면 AI 답이 여기에 카드로 쌓여요.</p>}
-            {[...cards].reverse().map((r) => (
-              <PromptCard
-                key={r.suggestion_id}
-                record={r}
-                number={numberOf(r.suggestion_id)}
-                label={labels[r.button_id] ?? r.button_id}
-                inserted={inserted.has(r.suggestion_id)}
-                active={active === r.suggestion_id}
-                canInsert={canEdit && cw.outlines.some((o) => o.suggestion_id === r.suggestion_id)}
-                insertLabel={cw.selectionText ? "선택한 글과 바꾸기" : "커서 위치에 넣기"}
-                redo={redoReason(r)}
-                onInsert={() => cw.insertOutline(r.suggestion_id)}
-                onRedo={() => redo(r)}
-              />
-            ))}
-          </section>
+              <VStack as="section" gap={3} aria-label="프롬프트 카드">
+                <Text type="label" color="secondary">
+                  프롬프트 카드 {cards.length}개
+                </Text>
+                {cards.length === 0 && (
+                  <Text as="p" type="supporting" color="secondary">
+                    위 버튼을 누르면 AI 답이 여기에 카드로 쌓여요.
+                  </Text>
+                )}
+                {[...cards].reverse().map((r) => (
+                  <PromptCard
+                    key={r.suggestion_id}
+                    record={r}
+                    number={numberOf(r.suggestion_id)}
+                    label={labels[r.button_id] ?? r.button_id}
+                    inserted={inserted.has(r.suggestion_id)}
+                    active={active === r.suggestion_id}
+                    canInsert={canEdit && cw.outlines.some((o) => o.suggestion_id === r.suggestion_id)}
+                    insertLabel={cw.selectionText ? "선택한 글과 바꾸기" : "커서 위치에 넣기"}
+                    redo={redoReason(r)}
+                    onInsert={() => cw.insertOutline(r.suggestion_id)}
+                    onRedo={() => redo(r)}
+                  />
+                ))}
+              </VStack>
+            </VStack>
+          </Card>
         </aside>
 
-        <section className="hm-col hm-history" aria-label="기록 보기" hidden={!shown.history}>
-          <Heading level={2}>기록 보기</Heading>
-          <SourceSummary counts={counts} />
-          <PromptCounts records={records} />
-          <Timeline items={timeline} labels={labels} active={active} pinned={pinned} onHover={setHover} onPin={pin} />
+        <section className="hm-col" aria-label="기록 보기" hidden={!shown.history}>
+          <Card elevation="low" padding={5}>
+            <VStack gap={5}>
+              <Heading level={2}>기록 보기</Heading>
+              <SourceSummary counts={counts} />
+              <PromptCounts records={records} />
+              <Timeline items={timeline} labels={labels} active={active} pinned={pinned} onHover={setHover} onPin={pin} />
+            </VStack>
+          </Card>
         </section>
       </div>
 
       <footer className="mt-bar">
-        <div className="mt-bar-inner">
-          <Meter count={count} />
-          <div className="mt-submit">
+        <HStack className="mt-bar-inner" justify="between" align="center" gap={4} wrap="wrap">
+          <LengthMeter count={count} min={MIN} max={MAX} scale={SCALE} />
+          <HStack gap={3} align="center" wrap="wrap">
             {submitError ? (
-              <span className="mt-error" role="alert">
-                {submitError}
-              </span>
+              <FieldStatus type="error" message={submitError} variant="detached" />
             ) : (
               submitReason && (
-                <span id="submit-reason" className="mt-hint">
+                <Text id="submit-reason" type="supporting" color="secondary">
                   {submitReason}
-                </span>
+                </Text>
               )
             )}
             <Button
@@ -449,36 +476,9 @@ export default function Writer({
               isDisabled={!!submitReason}
               aria-describedby={submitReason ? "submit-reason" : undefined}
             />
-          </div>
-        </div>
+          </HStack>
+        </HStack>
       </footer>
     </>
-  );
-}
-
-function Meter({ count }: { count: number }) {
-  const ok = count >= MIN && count <= MAX;
-  return (
-    <div className="mt-meter" data-ok={ok || undefined} data-over={count > MAX || undefined}>
-      <Text hasTabularNumbers color="secondary">
-        <Text weight="semibold" color="primary">
-          {count}
-        </Text>{" "}
-        / 120–200자
-      </Text>
-      <div
-        className="mt-meter-bar"
-        role="meter"
-        aria-label="글자 수"
-        aria-valuemin={0}
-        aria-valuemax={MAX}
-        aria-valuenow={Math.min(count, MAX)}
-        aria-valuetext={`${count}자`}
-      >
-        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(MIN / SCALE) * 100}%` }} aria-hidden="true" />
-        <span className="mt-meter-mark" style={{ left: `${(MAX / SCALE) * 100}%` }} aria-hidden="true" />
-      </div>
-    </div>
   );
 }

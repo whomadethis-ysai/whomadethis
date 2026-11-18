@@ -50,7 +50,6 @@ const ASTRYX_PENDING = new Set([
   "_template",
   "seung-meta-template",
   "seung-coauthor",
-  "seung-hallmark",
   "seung-wmt",
   "junhyun-review",
 ]);
