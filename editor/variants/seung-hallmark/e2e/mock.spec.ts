@@ -52,7 +52,9 @@ test("mock: label text as AI-influenced (linked to a prompt), AI text cannot be 
   await page.keyboard.press(DOC_START);
   for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
-  await page.getByLabel(SCREEN.linkSelect).selectOption({ index: 1 });
+  // Astryx Selector (combobox): open it and pick the first prompt (option 0 is "no prompt").
+  await page.getByRole("combobox", { name: SCREEN.linkSelect }).click();
+  await page.getByRole("option").nth(1).click();
   await page.getByRole("button", { name: SCREEN.labelButton }).click();
   await expect(page.getByRole("status").filter({ hasText: FIXED.labelledStatus })).toBeAttached();
   const label = page.locator(".tiptap [data-influence]");
@@ -120,7 +122,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(history).toBeVisible();
 
   await expect(page.locator(".cw-sync")).toHaveAttribute("role", "status");
-  await expect(page.getByRole("meter", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
+  await expect(page.getByRole("progressbar", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
   const paraphrase = page.getByRole("button", { name: SCREEN.paraphraseButton, exact: true });
   await expect(paraphrase).toBeDisabled();
   await expect(paraphrase).toHaveAccessibleDescription(SCREEN.selectFirstHint);
