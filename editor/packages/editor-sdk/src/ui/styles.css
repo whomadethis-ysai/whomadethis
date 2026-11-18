@@ -66,65 +66,6 @@
   --cw-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.cw-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---------- buttons ---------- */
-.cw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--cw-2);
-  min-height: 36px;
-  padding: 0 var(--cw-4);
-  border: 1px solid var(--cw-line);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-sm);
-  color: var(--cw-ink);
-  font: 500 var(--cw-text-sm) / 1 var(--cw-font);
-  letter-spacing: -0.005em;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--cw-ease),
-    border-color 120ms var(--cw-ease);
-}
-
-.cw-btn:hover:not(:disabled) {
-  background: var(--cw-subtle);
-  border-color: var(--cw-line-ui);
-}
-
-.cw-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--cw-focus);
-}
-
-.cw-btn:disabled {
-  cursor: not-allowed;
-  color: var(--cw-ink-3);
-  border-color: var(--cw-line);
-  background: var(--cw-subtle);
-  box-shadow: none;
-}
-
-.cw-btn-primary {
-  background: var(--cw-action);
-  border-color: var(--cw-action);
-  color: var(--cw-on-action);
-}
-
-.cw-btn-primary:hover:not(:disabled) {
-  background: var(--cw-action-strong);
-  border-color: var(--cw-action-strong);
-}
-
 /* ---------- save status (SDK SyncStatus: Astryx HStack + StatusDot + Text) ---------- */
 .cw-sync {
   color: var(--color-text-secondary, var(--cw-ink-2));
@@ -255,36 +196,6 @@
   color: var(--color-text-primary, var(--cw-ink));
 }
 
-/* ---------- self-rating ---------- */
-.cw-label {
-  display: block;
-  margin-bottom: var(--cw-2);
-  font-weight: 600;
-  color: var(--cw-ink);
-}
-
-.cw-input {
-  font: var(--cw-text-md) / var(--cw-leading-ui) var(--cw-font);
-  color: var(--cw-ink);
-  min-height: 40px;
-  padding: var(--cw-2) var(--cw-3);
-  border: 1px solid var(--cw-line-ui);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-sm);
-  transition: border-color 120ms var(--cw-ease), box-shadow 120ms var(--cw-ease);
-}
-
-.cw-input::placeholder {
-  color: var(--cw-ink-3);
-}
-
-.cw-input:focus-visible {
-  outline: none;
-  border-color: var(--cw-action);
-  box-shadow: var(--cw-focus);
-}
-
 /* ---------- self-rating (SDK PercentField) ----------
  * Label, number box and wording are Astryx. Only the range body is drawn here, with Astryx
  * tokens (fallbacks keep it usable outside <CowriteProviders>): Astryx Slider cannot start
@@ -385,8 +296,3 @@
   margin-bottom: var(--spacing-2, var(--cw-2));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cw-btn {
-    transition: none;
-  }
-}
