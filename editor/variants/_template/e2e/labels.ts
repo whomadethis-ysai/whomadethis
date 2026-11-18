@@ -48,6 +48,8 @@ export const SCREEN = {
 
 /** Research conditions and SDK wording. Do not change. */
 export const FIXED = {
+  // SDK notice when text from outside the editor is pasted or dropped (SPEC 5.10)
+  pasteBlocked: "에디터 밖에서 가져온 글은 붙여넣을 수 없어요. 이 에디터 안에서 복사한 글만 붙여넣을 수 있어요.",
   // results screen (SPEC 6)
   resultsTitle: "텍스트 출처 비율 (임시 지표)",
   sourceRow: "텍스트 출처 비율",
