@@ -47,7 +47,6 @@ const ASTRYX_PEERS = ["@stylexjs/stylex"];
  * Each variant leaves the list when its screens move (finally only junhyun-review).
  */
 const ASTRYX_PENDING = new Set([
-  "seung-wmt",
   "junhyun-review",
 ]);
 /**

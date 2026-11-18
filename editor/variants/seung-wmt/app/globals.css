@@ -1,56 +1,73 @@
 /*
- * CoWrite template layout. Tokens (colour, type, space) come from @whomade/editor-sdk/ui.css;
- * override them in :root here to restyle a variant.
+ * seung-wmt: modern minimal (Linear/Vercel-like). Screens are Astryx parts (app/ui.tsx has the
+ * shared ones); this file holds only theme values and page layout.
  *
- * Direction: cool, crisp greys and hairline (1px) structure; the text column is
- * tuned for reading; the AI tools stay fully visible; the three role colours stay vivid.
+ * Direction: cool, crisp greys and hairline (1px) structure; the text column is tuned for reading;
+ * the AI tools stay fully visible on a rail at the right; each tool has its own colour tile.
+ * The mood comes from the theme values below ([data-astryx-theme] --color-*, :root --cw-*).
+ * Astryx styles live in cascade layers (reset, astryx-base, astryx-theme); everything below is
+ * unlayered, so these values and the SDK's CoWrite components win over them.
  *
  * Research rule: while writing, human and AI text must look the same.
  * Never style [data-origin] inside the editor (origin is shown only on the results screen).
  */
-
-/*
- * Astryx components and the neutral theme tokens, for the SDK's shared UI (save status, badge,
- * legend, model picker). The Astryx reset is left out on purpose: this variant's own screens keep
- * their CSS. Astryx styles sit in cascade layers, so every rule below still wins.
- *
- * theme.css also carries a small `reset` layer that gives bare p, h1–h6, small, code, pre and hr
- * the theme's type and colour (e.g. editor paragraphs dropped from 19px to the body size).
- * `wmt-elements` sits right after it and sends those elements back to the browser defaults this
- * variant was designed on. Astryx components (astryx-base) and the rules below still win over it.
- */
-@layer reset, wmt-elements, astryx-base, astryx-theme;
+@import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "@astryxdesign/theme-neutral/theme.css";
 
-@layer wmt-elements {
-  :where(h1, h2, h3, h4, h5, h6, p, small, code, pre) {
-    font: revert;
-    color: revert;
-  }
-
-  :where(hr) {
-    border: revert;
-  }
-}
-
 /*
- * The Theme wrapper (CowriteProviders) is a [data-astryx-theme] element that sets the theme's body
- * font (Figtree: no Hangul and not loaded) on everything inside it. Point it at this variant's font.
+ * Astryx theme values: cool greys (slight blue cast), indigo action, azure AI, vermilion alert.
+ * Korean first: Figtree (the theme's font) has no Hangul and is not loaded (no external fonts).
+ * The theme sets its tokens on every [data-astryx-theme] element (html and the Theme wrapper).
  */
 [data-astryx-theme] {
-  --font-family-body: var(--cw-font);
-  --font-family-heading: var(--cw-font);
+  --font-family-body: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-family-heading: var(--font-family-body);
+
+  --color-background-body: #ffffff;
+  --color-background-surface: #ffffff;
+  --color-background-card: #ffffff;
+  --color-background-popover: #ffffff;
+  --color-background-muted: #eef0f4;
+  --color-border: #e3e6eb; /* dividers only */
+  --color-border-emphasized: #868f9e; /* input borders: 3.3:1 (UI component) */
+  --color-text-primary: #0b0f17; /* 19.2:1 on white */
+  --color-text-secondary: #5f6979; /* 5.6:1 on white, 4.9:1 on muted */
+  --color-icon-primary: #0b0f17;
+  --color-icon-secondary: #5f6979;
+
+  --color-accent: #2a3cf5; /* indigo, 6.9:1; white text on it 6.9:1 */
+  --color-accent-muted: #eceeff;
+  --color-text-accent: #2a3cf5;
+  --color-icon-accent: #2a3cf5;
+  --color-on-accent: #ffffff;
+
+  --color-info: #0a72c2; /* azure, 5.0:1; a different hue from the indigo action */
+  --color-text-info: #0a72c2;
+  --color-info-muted: #e5f3fd;
+  --color-on-info-muted: #075a8f; /* 6.5:1 on the tint */
+
+  --color-error: #d6360f; /* 4.8:1 */
+  --color-text-error: #b12a09; /* 6.1:1 on tints */
+  --color-error-muted: #fdece7;
+  --color-on-error-muted: #b12a09;
+
+  --color-success: #0e7c4a; /* 5.3:1 */
+  --color-text-success: #0e7c4a;
+
+  --radius-element: 6px;
+  --radius-container: 8px;
+  --radius-inner: 4px;
 }
 
 /*
- * This variant's colours, type and spacing (cool greys, indigo action, azure AI, vermilion alert),
- * pinned here so a change to the SDK defaults does not change this design.
+ * SDK tokens (save status, suggestion review, origin display, rating input), pinned to the same
+ * values so a change to the SDK defaults does not change this design. Only the tokens the SDK or
+ * this variant reads are listed.
  */
 :root {
   /* neutrals: cool, crisp greys (slight blue cast) */
   --cw-bg: #ffffff;
-  --cw-rail: #f6f7f9; /* side areas */
   --cw-subtle: #eef0f4;
   --cw-ink: #0b0f17; /* 19.2:1 on white */
   --cw-ink-2: #454e5e; /* 8.4:1 */
@@ -67,553 +84,120 @@
   --cw-ai-strong: #075a8f; /* text on --cw-ai-tint: 6.5:1 */
   --cw-ai-tint: #e5f3fd;
   --cw-on-ai: #fff; /* text on --cw-ai / --cw-ai-strong fills */
+  --cw-ai-mark: #5ab8f5; /* the AI stroke in the brand mark (decorative) */
   --cw-alert: #d6360f; /* 4.8:1 on white */
   --cw-alert-strong: #b12a09; /* text on tints: 6.1:1 */
   --cw-alert-tint: #fdece7;
-  --cw-ok: #0e7c4a; /* 5.3:1 */
 
   /* type (Pretendard, self-hosted) */
   --cw-font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --cw-text-xs: 0.8125rem; /* 13 */
   --cw-text-sm: 0.875rem; /* 14 */
   --cw-text-md: 0.9375rem; /* 15: UI */
   --cw-text-body: 1.125rem; /* 18: writing */
-  --cw-text-lg: 1.375rem; /* 22 */
-  --cw-text-xl: 1.75rem; /* 28 */
-  --cw-leading-body: 1.85;
   --cw-leading-ui: 1.5;
 
-  /* space (4-pt) */
-  --cw-1: 4px;
+  /* space */
   --cw-2: 8px;
   --cw-3: 12px;
   --cw-4: 16px;
-  --cw-5: 20px;
-  --cw-6: 24px;
-  --cw-8: 32px;
-  --cw-10: 40px;
-  --cw-12: 48px;
-  --cw-16: 64px;
 
   --cw-radius: 6px;
-  --cw-radius-sm: 4px;
   --cw-shadow-sm: 0 1px 2px rgb(11 15 23 / 6%);
   --cw-shadow-md: 0 0 0 1px rgb(11 15 23 / 6%), 0 2px 4px rgb(11 15 23 / 4%), 0 12px 28px -12px rgb(11 15 23 / 24%);
   --cw-focus: 0 0 0 2px var(--cw-bg), 0 0 0 4px var(--cw-action);
   --cw-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html,
 body {
-  margin: 0;
-  background: var(--cw-bg);
-  color: var(--cw-ink);
-  font: var(--cw-text-md) / var(--cw-leading-ui) var(--cw-font);
-  font-feature-settings: "ss06", "tnum" 0;
+  min-height: 100vh;
+  background: var(--color-background-body, #fff);
+  color: var(--color-text-primary, #0b0f17);
+  font-family: var(--font-family-body);
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-a {
-  color: var(--cw-action);
-}
-
-:focus-visible {
-  outline: 2px solid var(--cw-action);
-  outline-offset: 2px;
 }
 
 ::selection {
   background: var(--cw-action-tint);
 }
 
-.skip-link {
+/* ---------- skip link: off-screen until focused (Astryx Link draws the text) ---------- */
+.wmt-skip {
   position: absolute;
-  left: var(--cw-4);
+  left: 16px;
   top: -48px;
-  padding: var(--cw-2) var(--cw-3);
-  background: var(--cw-action);
-  color: var(--cw-on-action);
-  border-radius: var(--cw-radius);
-  z-index: 20;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: var(--radius-element);
+  background: var(--color-background-surface);
 }
 
-.skip-link:focus {
-  top: var(--cw-2);
+.wmt-skip:focus {
+  top: 8px;
 }
 
-.hint {
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-3);
+/* ---------- top bar: quiet, a hairline under it ---------- */
+/* Height of the top bar (Astryx TopNav 48px + 1px hairline); the workspace and the sticky rail start under it. */
+:root {
+  --wmt-top-h: 49px;
 }
 
-.error {
-  font-size: var(--cw-text-sm);
-  color: var(--cw-alert-strong);
-}
-
-.loading {
-  padding: var(--cw-16) var(--cw-6);
-  color: var(--cw-ink-3);
-}
-
-/* ---------- top bar: quiet, no hard divider ---------- */
-.topbar {
+.wmt-top {
   position: sticky;
   top: 0;
   z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: var(--cw-5);
-  height: 52px;
-  padding: 0 var(--cw-6);
-  background: color-mix(in srgb, var(--cw-bg) 85%, transparent);
+  background: color-mix(in srgb, var(--color-background-surface) 85%, transparent);
   backdrop-filter: saturate(180%) blur(12px);
-  border-bottom: 1px solid var(--cw-line);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-2);
-  font-weight: 650;
-  font-size: var(--cw-text-md);
-  letter-spacing: -0.025em;
-  color: var(--cw-ink);
+/* ---------- single-column pages (login, topic, surveys, results, done) ---------- */
+.wmt-page {
+  padding: 12vh 0 64px;
 }
 
-.brand-mark {
-  position: relative;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: var(--cw-ink);
-}
-
-/* two strokes: a person (indigo) and AI (azure) */
-.brand-mark::before,
-.brand-mark::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  height: 2px;
-  border-radius: 1px;
-}
-
-.brand-mark::before {
-  top: 6px;
-  width: 10px;
-  background: var(--cw-action-tint);
-}
-
-.brand-mark::after {
-  top: 10px;
-  width: 6px;
-  background: #5ab8f5;
-}
-
-.topbar-topic {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--cw-ink-3);
-  font-size: var(--cw-text-sm);
-}
-
-.topbar-spacer {
-  flex: 1;
-}
-
-.member {
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-3);
-}
-
-.linkish {
-  border: 0;
-  background: none;
-  padding: var(--cw-1) var(--cw-2);
-  border-radius: var(--cw-radius-sm);
-  font: inherit;
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-2);
-  cursor: pointer;
-}
-
-.linkish:hover {
-  background: var(--cw-subtle);
-}
-
-/* ---------- single-column pages (login, topic, surveys, done) ---------- */
-.page {
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 12vh var(--cw-6) var(--cw-16);
-  display: grid;
-  gap: var(--cw-6);
-}
-
-.page h1 {
-  font-size: 1.875rem;
-  line-height: 1.25;
-  letter-spacing: -0.035em;
-  font-weight: 650;
-}
-
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-2);
-  font-size: var(--cw-text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--cw-ink-3);
-}
-
-.eyebrow::before {
-  content: "";
+/* the small indigo square before an eyebrow */
+.wmt-eyebrow-mark {
   width: 6px;
   height: 6px;
   border-radius: 1px;
-  background: var(--cw-action);
+  background: var(--color-accent);
 }
 
-.stack {
-  display: grid;
-  gap: var(--cw-8);
-}
-
-.lead {
-  color: var(--cw-ink-2);
-  font-size: 1rem;
-  line-height: 1.65;
-}
-
-.field {
-  display: grid;
-  gap: var(--cw-2);
-}
-
-.field .cw-input,
-.field textarea {
-  width: 100%;
-}
-
-textarea.cw-input {
-  min-height: 104px;
-  resize: vertical;
-  line-height: 1.6;
-}
-
-.inline-form {
-  display: flex;
-  gap: var(--cw-2);
-}
-
-.inline-form .cw-input {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  font-size: 1rem;
-}
-
-.inline-form .cw-btn {
-  min-height: 44px;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: var(--cw-4);
-}
-
-.required {
-  font-weight: 400;
-  font-size: var(--cw-text-xs);
-  color: var(--cw-ink-3);
-  margin-left: var(--cw-2);
-}
-
-.choice {
-  display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  border-radius: calc(var(--cw-radius) + 2px);
-  background: var(--cw-subtle);
-  box-shadow: inset 0 0 0 1px var(--cw-line);
-}
-
-.choice label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-2);
-  min-height: 34px;
-  padding: 0 var(--cw-4);
-  border-radius: var(--cw-radius);
-  font-size: var(--cw-text-sm);
-  font-weight: 500;
-  color: var(--cw-ink-2);
-  cursor: pointer;
-}
-
-/* Visually hidden but still focusable and announced; the whole label is the click target. */
-.choice input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.choice label {
-  position: relative;
-}
-
-.choice label:has(input:checked) {
-  background: var(--cw-bg);
-  color: var(--cw-ink);
-  box-shadow: var(--cw-shadow-sm), 0 0 0 1px var(--cw-line);
-}
-
-.choice label:has(input:focus-visible) {
-  box-shadow: var(--cw-focus);
-}
-
-/* ---------- writing workspace ---------- */
-.workspace {
+/* ---------- writing workspace: sheet + tools rail ---------- */
+.wmt-work {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  min-height: calc(100vh - 52px);
+  min-height: calc(100vh - var(--wmt-top-h));
 }
 
-.sheet {
+.wmt-sheet {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.sheet-inner {
+.wmt-sheet-body {
   flex: 1;
   width: 100%;
   max-width: 680px;
   margin: 0 auto;
-  padding: var(--cw-12) var(--cw-8) var(--cw-8);
-  display: grid;
-  gap: var(--cw-5);
-  align-content: start;
+  padding: 48px 32px 32px;
 }
 
-.sheet-title {
-  font-size: 2rem;
-  line-height: 1.25;
-  letter-spacing: -0.035em;
-  font-weight: 650;
-  color: var(--cw-ink);
-  margin-bottom: var(--cw-4);
-}
-
-.notice-line {
-  display: flex;
-  gap: var(--cw-3);
-  align-items: baseline;
-  padding: var(--cw-3) var(--cw-4);
-  border-radius: var(--cw-radius);
-  background: var(--cw-subtle);
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-2);
-}
-
-.notice-line::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cw-ink-3);
-  transform: translateY(-2px);
-}
-
-.notice-line[data-tone="ai"] {
-  background: var(--cw-ai-tint);
-  color: var(--cw-ai-strong);
-}
-
-.notice-line[data-tone="ai"]::before {
-  background: var(--cw-ai);
-}
-
-.notice-line[data-tone="alert"] {
-  color: var(--cw-alert-strong);
-  background: var(--cw-alert-tint);
-}
-
-.notice-line[data-tone="alert"]::before {
-  background: var(--cw-alert);
-}
-
-.editor-box {
-  position: relative;
-}
-
-.editor-box .tiptap {
-  min-height: 360px;
-  outline: none;
-  font-size: 1.1875rem; /* 19px */
-  line-height: 1.9;
-  letter-spacing: -0.003em;
-  color: var(--cw-ink);
-  caret-color: var(--cw-action);
-}
-
-.editor-box .tiptap p {
-  margin: 0 0 0.85em;
-}
-
-.editor-box[data-state="waiting"] .tiptap {
-  color: var(--cw-ink-3);
-  transition: color 200ms var(--cw-ease);
-}
-
-.placeholder {
-  position: absolute;
-  inset: 0 auto auto 0;
-  margin: 0;
-  font-size: 1.1875rem;
-  line-height: 1.9;
-  color: var(--cw-ink-3);
-  pointer-events: none;
-}
-
-.notice {
-  min-height: 1.5em;
-}
-
-/* Bottom bar: count and submit stay in reach without sitting on the text. */
-.sheet-footer {
+.wmt-tools {
   position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--cw-4);
-  padding: var(--cw-3) var(--cw-8);
-  background: color-mix(in srgb, var(--cw-bg) 88%, transparent);
-  backdrop-filter: saturate(180%) blur(12px);
-  border-top: 1px solid var(--cw-line);
-}
-
-.sheet-footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--cw-4);
-  width: 100%;
-  max-width: calc(680px - var(--cw-8) * 2);
-  margin: 0 auto;
-}
-
-.meter {
-  display: flex;
-  align-items: center;
-  gap: var(--cw-4);
-}
-
-.meter-text {
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.meter-text strong {
-  color: var(--cw-ink);
-  font-weight: 600;
-}
-
-.meter-bar {
-  position: relative;
-  width: 160px;
-  height: 4px;
-  background: var(--cw-line);
-  border-radius: 2px;
-}
-
-.meter-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--cw-ink-3);
-  border-radius: 2px;
-  transition: width 160ms var(--cw-ease), background-color 160ms var(--cw-ease);
-}
-
-.meter[data-ok] .meter-fill {
-  background: var(--cw-action);
-}
-
-.meter[data-over] .meter-fill {
-  background: var(--cw-alert);
-}
-
-/* 120 and 200 marks on a 0–220 scale */
-.meter-mark {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 10px;
-  border-radius: 1px;
-  background: var(--cw-ink-3);
-}
-
-.submit {
-  display: flex;
-  align-items: center;
-  gap: var(--cw-3);
-}
-
-.submit .hint {
-  white-space: nowrap;
-}
-
-/* ---------- AI tools: always fully visible, separated by a hairline ---------- */
-.tools {
-  position: sticky;
-  top: 52px;
+  top: var(--wmt-top-h);
   align-self: start;
-  height: calc(100vh - 52px);
+  height: calc(100vh - var(--wmt-top-h));
   overflow-y: auto;
-  padding: var(--cw-10) var(--cw-5) var(--cw-8);
-  display: grid;
-  align-content: start;
-  gap: var(--cw-6);
-  background: var(--cw-bg);
-  border-left: 1px solid var(--cw-line);
+  padding: 40px 20px 32px;
+  border-left: 1px solid var(--color-border);
 }
 
-.tools-title {
-  display: flex;
-  align-items: center;
-  gap: var(--cw-2);
-  font-size: var(--cw-text-sm);
-  font-weight: 600;
-  color: var(--cw-ink);
-}
-
-.ai-mark {
+/* the AI dot before the tools title */
+.wmt-ai-mark {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -621,257 +205,161 @@ textarea.cw-input {
   box-shadow: 0 0 0 3px var(--cw-ai-tint);
 }
 
-.tool-group {
-  display: grid;
-  gap: var(--cw-2);
+/* Tool buttons are a list: icon and label start at the left edge; hints line up with the label. */
+/* Part-CSS exception (not a pattern to copy): the AI tools are two-line cards (tile, name, hint).
+   Astryx Button has no multi-line or content-alignment prop, so its fixed height and centring are
+   relaxed here; colours, focus ring, hover, disabled and loading stay Button's. */
+.wmt-tool {
+  height: auto;
+  min-height: 56px;
+  padding-block: var(--spacing-2, 8px);
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
 }
 
-.tool-heading {
-  margin: 0 0 var(--cw-1);
-  font-size: var(--cw-text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--cw-ink-3);
-}
-
-.tool {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  align-items: center;
-  column-gap: var(--cw-3);
-  width: 100%;
-  min-height: 52px;
-  padding: var(--cw-2) var(--cw-3) var(--cw-2) var(--cw-2);
-  border: 1px solid var(--cw-line);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-sm);
-  text-align: left;
-  font: inherit;
-  color: var(--cw-ink);
-  cursor: pointer;
-  transition: border-color 120ms var(--cw-ease), box-shadow 120ms var(--cw-ease);
+/* The error under a tool lines up with the text, not the tile. */
+.wmt-tool-hint {
+  padding-inline-start: 40px;
 }
 
 /*
  * Each default tool has its own hue from one cool family (same strength, so no tool shouts louder
  * than another). White icon on each: 5.0–5.7:1. Unknown tools use the AI colour.
  */
-.tool {
-  --tool: var(--cw-ai);
-}
-
-.tool[data-tool="outline"] {
-  --tool: #7c3aed; /* violet */
-}
-
-.tool[data-tool="storyline"] {
-  --tool: #0a72c2; /* azure */
-}
-
-.tool[data-tool="expand"] {
-  --tool: #0e7490; /* cyan */
-}
-
-.tool[data-tool="logic"] {
-  --tool: #0f766e; /* teal */
-}
-
-.tool[data-tool="vocab"] {
-  --tool: #047857; /* emerald */
-}
-
-.tool:hover:not(:disabled) {
-  border-color: var(--tool);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool) 14%, transparent);
-}
-
-.tool:focus-visible {
-  outline: none;
-  background: var(--cw-bg);
-  box-shadow: 0 0 0 2px var(--tool);
-}
-
-.tool:disabled {
-  cursor: not-allowed;
-  background: var(--cw-rail);
-  box-shadow: none;
-}
-
-.tool-icon {
-  grid-row: span 2;
-  display: grid;
+.wmt-tile {
+  display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--cw-radius-sm);
-  background: var(--tool);
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-inner);
+  background: var(--tool, var(--cw-ai));
   color: var(--cw-on-ai);
 }
 
-.tool-icon svg {
-  width: 16px;
-  height: 16px;
+.wmt-tile[data-hue="outline"] {
+  --tool: #7c3aed; /* violet */
 }
 
-.tool:disabled .tool-icon {
-  background: var(--cw-subtle);
-  color: var(--cw-ink-3);
+.wmt-tile[data-hue="storyline"] {
+  --tool: #0a72c2; /* azure */
 }
 
-.tool-label {
-  font-size: var(--cw-text-sm);
-  font-weight: 600;
-  line-height: 1.35;
+.wmt-tile[data-hue="expand"] {
+  --tool: #0e7490; /* cyan */
 }
 
-.tool:disabled .tool-label {
-  color: var(--cw-ink-2);
+.wmt-tile[data-hue="logic"] {
+  --tool: #0f766e; /* teal */
 }
 
-.tool-hint {
-  font-size: var(--cw-text-xs);
-  line-height: 1.4;
-  color: var(--cw-ink-3);
+.wmt-tile[data-hue="vocab"] {
+  --tool: #047857; /* emerald */
 }
 
-.tool[aria-busy="true"] .tool-icon {
-  animation: pulse 1.2s var(--cw-ease) infinite 300ms;
+/* Off: a grey tile, one step darker than the button's own muted fill so the tile stays visible. */
+.wmt-tool:disabled .wmt-tile,
+.wmt-tool[aria-disabled="true"] .wmt-tile {
+  background: var(--color-border);
+  color: var(--color-text-secondary);
 }
 
-@keyframes pulse {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tool) 18%, transparent);
-  }
-}
-
-.tool-error {
-  display: grid;
-  gap: var(--cw-2);
-  justify-items: start;
-  margin: var(--cw-1) 0 var(--cw-3) calc(28px + var(--cw-5));
-}
-
-.outline {
-  display: grid;
-  gap: var(--cw-3);
-  padding: var(--cw-4);
-  border: 1px solid var(--cw-line);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-}
-
-.outline-text {
+.wmt-outline-text {
   white-space: pre-wrap;
-  font-size: var(--cw-text-sm);
-  line-height: 1.6;
-  color: var(--cw-ink-2);
 }
 
-.outline .cw-btn {
-  justify-self: start;
+/* ---------- writing body (SDK EditorContent). Never style [data-origin] here. ---------- */
+.wmt-editor {
+  position: relative;
 }
 
-/* ---------- results: an editorial page, not a dashboard ---------- */
-.results {
-  max-width: 720px;
+.wmt-editor .tiptap {
+  min-height: 360px;
+  outline: none;
+  font-size: 1.1875rem; /* 19px */
+  line-height: 1.9;
+  letter-spacing: -0.003em;
+  color: var(--color-text-primary);
+  caret-color: var(--cw-action);
+}
+
+/* The theme's prose defaults size every <p>; the writing body keeps its own size. */
+.wmt-editor .tiptap p {
+  margin: 0 0 0.85em;
+  font: inherit;
+  color: inherit;
+}
+
+.wmt-editor[data-state="waiting"] .tiptap {
+  color: var(--color-text-secondary);
+}
+
+/* Sits exactly over the first line of the empty editor, in the same type. */
+.wmt-placeholder {
+  position: absolute;
+  inset: 0 auto auto 0;
+  font-size: 1.1875rem;
+  line-height: 1.9;
+  pointer-events: none;
+}
+
+.wmt-notice {
+  min-height: 1.5em;
+}
+
+/* ---------- bottom bar of the sheet: count and submit stay in reach ---------- */
+.wmt-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 12px 32px;
+  background: color-mix(in srgb, var(--color-background-surface) 88%, transparent);
+  backdrop-filter: saturate(180%) blur(12px);
+  border-top: 1px solid var(--color-border);
+}
+
+.wmt-bar-inner {
+  max-width: calc(680px - 64px);
   margin: 0 auto;
-  padding: var(--cw-12) var(--cw-6) var(--cw-16);
-  display: grid;
-  gap: var(--cw-10);
 }
 
-.results-head {
-  display: grid;
-  gap: var(--cw-3);
-}
-
-.results-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--cw-3);
-}
-
-.results-title h1 {
-  font-size: 1.875rem;
-  letter-spacing: -0.035em;
-  font-weight: 650;
-}
-
-.results-text {
-  display: grid;
-  gap: var(--cw-5);
-  padding: var(--cw-6) 0;
-  border-top: 1px solid var(--cw-line);
-  border-bottom: 1px solid var(--cw-line);
-}
-
-.metrics {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.metrics th,
-.metrics td {
-  padding: var(--cw-3) 0;
-  text-align: left;
-  vertical-align: baseline;
-  font-weight: 400;
-}
-
-.metrics tr + tr th,
-.metrics tr + tr td {
-  border-top: 1px solid var(--cw-subtle);
-}
-
-.metrics th {
-  width: 42%;
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-3);
-}
-
-.metrics td {
-  color: var(--cw-ink);
-}
-
-.metrics td small {
-  display: block;
-  margin-top: 2px;
-  color: var(--cw-ink-3);
-  font-size: var(--cw-text-xs);
+/*
+ * The track is the theme's emphasized border (#868f9e, kept dark for input borders); this bar uses
+ * the divider grey instead so its fill reads against the track (indigo 6.4:1, vermilion 3.8:1).
+ */
+.wmt-meter {
+  width: 160px;
+  --color-border-emphasized: var(--color-border);
 }
 
 /* ---------- narrow windows ---------- */
 @media (max-width: 960px) {
-  .workspace {
+  .wmt-work {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .tools {
+  .wmt-tools {
     position: static;
     height: auto;
-    padding: var(--cw-6) var(--cw-4);
+    padding: 24px 16px;
     border-left: 0;
-    border-top: 1px solid var(--cw-line);
+    border-top: 1px solid var(--color-border);
   }
 
-  .topbar {
-    padding: 0 var(--cw-4);
-    gap: var(--cw-3);
+  .wmt-sheet-body {
+    padding: 32px 16px;
   }
 
-  .sheet-inner {
-    padding: var(--cw-8) var(--cw-4);
+  .wmt-bar {
+    padding: 12px 16px;
   }
 
-  .sheet-footer {
-    padding: var(--cw-3) var(--cw-4);
-  }
-
-  .meter-bar {
+  .wmt-meter {
     width: 96px;
+  }
+
+  .wmt-page {
+    padding-top: 8vh;
   }
 }
 

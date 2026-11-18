@@ -1,5 +1,14 @@
 "use client";
 
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { CodeBlock } from "@astryxdesign/core/CodeBlock";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Table, TableBody, TableCell, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import {
   ProvenanceLegend,
   ProvenanceText,
@@ -14,7 +23,7 @@ import {
 } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
-import TopBar from "./TopBar";
+import { ColumnPage, Header, Loading } from "./ui";
 
 const STAGE_LABEL: Record<Stage, string> = {
   idea: "아이디어",
@@ -38,7 +47,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
 
   useEffect(load, [load]);
 
-  // The variant's own metrics, from the final document and every recorded event.
+  // The variant's own metrics (hooks.ts), from the final document and every recorded event.
   useEffect(() => {
     const compute = variantHooks.computeMetrics;
     if (!compute) return;
@@ -56,113 +65,111 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
   if (error) {
     return (
       <>
-        <TopBar />
-        <main className="results">
-          <p className="error" role="alert">
-            결과를 불러오지 못했어요.
-          </p>
-          <div className="actions">
-            <button className="cw-btn" onClick={load}>
-              다시 불러오기
-            </button>
-          </div>
-        </main>
+        <Header />
+        <ColumnPage width={720}>
+          <Banner
+            status="error"
+            title="결과를 불러오지 못했어요."
+            endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
+          />
+        </ColumnPage>
       </>
     );
   }
-  if (!m) return <p className="loading">결과를 계산하는 중이에요.</p>;
+  if (!m) return <Loading label="결과를 계산하는 중이에요." />;
 
   const s = m.ai_suggestions;
   const pct = m.text_source.human_pct;
+  const rows: [string, string, string?][] = [
+    ["텍스트 출처 비율", pct === null ? "계산할 어절이 없어요" : `${pct}%`, "사람 어절과, AI 글을 고친 어절의 절반을 센 비율"],
+    ["최종본에 남은 글자", `사람 ${m.residual.human_chars}, AI ${m.residual.ai_chars}`, "공백 제외"],
+    [
+      "AI 제안",
+      `요청 ${s.requested}, 수락 ${s.accepted}, 거절 ${s.rejected}${
+        s.accept_rate === null ? "" : `, 수락률 ${Math.round(s.accept_rate * 100)}%`
+      }`,
+    ],
+    ["직접 입력한 글자", `${m.direct_edit.inserted_chars}`, `지운 글자 ${m.direct_edit.deleted_chars}`],
+    ["되돌리기", `${m.history.undo_chars}글자`, `다시 하기 ${m.history.redo_chars}글자`],
+    ["AI 글을 고친 글자", `${m.post_ai_edit.ai_chars_edited}`, `AI 글 옆에 직접 쓴 글자 ${m.post_ai_edit.human_chars_after_ai}`],
+    [
+      "단계별 AI 글자",
+      (Object.keys(STAGE_LABEL) as Stage[]).map((k) => `${STAGE_LABEL[k]} ${m.by_stage.ai_chars[k] ?? 0}`).join(", "),
+    ],
+    ["개요", `받은 개요 ${m.by_stage.panel_responses}`, `본문에 넣은 횟수 ${m.by_stage.outline_copies}`],
+  ];
 
   return (
     <>
-      <TopBar />
-      <main className="results">
-        <header className="results-head">
+      <Header />
+      <ColumnPage width={720}>
+        <VStack gap={3}>
           {/* Title and notice are fixed by SPEC 6 — do not change the wording. */}
-          <div className="results-title">
-            <h1>텍스트 출처 비율 (임시 지표)</h1>
+          <HStack gap={3} align="center" wrap="wrap">
+            <Heading level={1}>텍스트 출처 비율 (임시 지표)</Heading>
             <VerificationBadge state={m.verification} />
-          </div>
-          <p className="lead">
+          </HStack>
+          <Text as="p" color="secondary">
             글자의 출처만 센 값입니다. 아이디어나 판단 같은 기여는 반영되지 않으며, 검증된 기여도 측정이 아닙니다.
-          </p>
+          </Text>
           {m.verification === "verified" && (
-            <p className="hint">검증은 기록의 정확성을 확인한 것이며 기여도의 타당성을 뜻하지 않습니다.</p>
+            <Text as="p" type="supporting" color="secondary">
+              검증은 기록의 정확성을 확인한 것이며 기여도의 타당성을 뜻하지 않습니다.
+            </Text>
           )}
-        </header>
+        </VStack>
 
-        <section aria-label="어절별 출처" className="results-text">
-          <ProvenanceLegend />
-          <ProvenanceText words={m.text_source.words} />
+        {/* An editorial page, not a dashboard: hairlines instead of cards. */}
+        <section aria-label="어절별 출처">
+          <VStack gap={5}>
+            <Divider />
+            <ProvenanceLegend />
+            <ProvenanceText words={m.text_source.words} />
+            <Divider />
+          </VStack>
         </section>
 
-        <table className="metrics">
-          <caption className="cw-sr-only">지표</caption>
-          <tbody>
-            <Row
-              label="텍스트 출처 비율"
-              value={pct === null ? "계산할 어절이 없어요" : `${pct}%`}
-              note="사람 어절과, AI 글을 고친 어절의 절반을 센 비율"
-            />
-            <Row label="최종본에 남은 글자" value={`사람 ${m.residual.human_chars}, AI ${m.residual.ai_chars}`} note="공백 제외" />
-            <Row
-              label="AI 제안"
-              value={`요청 ${s.requested}, 수락 ${s.accepted}, 거절 ${s.rejected}${
-                s.accept_rate === null ? "" : `, 수락률 ${Math.round(s.accept_rate * 100)}%`
-              }`}
-            />
-            <Row label="직접 입력한 글자" value={`${m.direct_edit.inserted_chars}`} note={`지운 글자 ${m.direct_edit.deleted_chars}`} />
-            <Row label="되돌리기" value={`${m.history.undo_chars}글자`} note={`다시 하기 ${m.history.redo_chars}글자`} />
-            <Row
-              label="AI 글을 고친 글자"
-              value={`${m.post_ai_edit.ai_chars_edited}`}
-              note={`AI 글 옆에 직접 쓴 글자 ${m.post_ai_edit.human_chars_after_ai}`}
-            />
-            <Row
-              label="단계별 AI 글자"
-              value={(Object.keys(STAGE_LABEL) as Stage[])
-                .map((k) => `${STAGE_LABEL[k]} ${m.by_stage.ai_chars[k] ?? 0}`)
-                .join(", ")}
-            />
-            <Row label="개요" value={`받은 개요 ${m.by_stage.panel_responses}`} note={`본문에 넣은 횟수 ${m.by_stage.outline_copies}`} />
-          </tbody>
-        </table>
+        <Table density="balanced" dividers="rows" aria-label="지표">
+          <TableBody>
+            {rows.map(([label, value, note]) => (
+              <TableRow key={label}>
+                <TableHeaderCell scope="row">{label}</TableHeaderCell>
+                <TableCell>
+                  <VStack gap={0.5}>
+                    <Text>{value}</Text>
+                    {note && (
+                      <Text type="supporting" color="secondary">
+                        {note}
+                      </Text>
+                    )}
+                  </VStack>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
 
         {own && (
           <section aria-label="변형 자체 지표">
-            <h2 className="tool-heading">변형 자체 지표</h2>
-            <pre className="hint" style={{ whiteSpace: "pre-wrap" }}>
-              {JSON.stringify(own, null, 2)}
-            </pre>
+            <VStack gap={3}>
+              <Heading level={2}>변형 자체 지표</Heading>
+              <CodeBlock code={JSON.stringify(own, null, 2)} language="json" isWrapped container="section" />
+            </VStack>
           </section>
         )}
 
-        <div className="actions">
-          <button
-            className="cw-btn cw-btn-primary"
+        <HStack>
+          <Button
+            label="재평가하기"
+            variant="primary"
+            size="lg"
             onClick={() => {
               markOnce(`cowrite:post_opened:${sessionId}`);
               onReassess();
             }}
-          >
-            재평가하기
-          </button>
-        </div>
-      </main>
+          />
+        </HStack>
+      </ColumnPage>
     </>
-  );
-}
-
-function Row({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <tr>
-      <th scope="row">{label}</th>
-      <td>
-        {value}
-        {note && <small>{note}</small>}
-      </td>
-    </tr>
   );
 }

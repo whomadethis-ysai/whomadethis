@@ -1,11 +1,13 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
 import { useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
 import Results from "./Results";
 import Start from "./Start";
 import { PostSurvey, PreSurvey } from "./Surveys";
-import TopBar from "./TopBar";
+import { ColumnPage, Header, Loading, PageTitle } from "./ui";
 import Writer from "./Writer";
 
 /**
@@ -18,7 +20,7 @@ export default function Page() {
 
   switch (s.name) {
     case "booting":
-      return <p className="loading">잠시만요.</p>;
+      return <Loading label="잠시만요." />;
     case "login":
       return <Login onLogin={f.signedIn} />;
     case "topic":
@@ -43,16 +45,13 @@ export default function Page() {
     case "done":
       return (
         <>
-          <TopBar />
-          <main className="page">
-            <h1>모두 저장했어요. 고마워요</h1>
-            <p className="lead">쓴 글과 답변은 연구 기록으로 남아요.</p>
-            <div className="actions">
-              <button className="cw-btn cw-btn-primary" onClick={f.newWriting}>
-                새 글 쓰기
-              </button>
-            </div>
-          </main>
+          <Header />
+          <ColumnPage>
+            <PageTitle title="모두 저장했어요. 고마워요" lead="쓴 글과 답변은 연구 기록으로 남아요." />
+            <HStack>
+              <Button label="새 글 쓰기" variant="primary" size="lg" onClick={f.newWriting} />
+            </HStack>
+          </ColumnPage>
         </>
       );
   }
