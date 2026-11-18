@@ -1,9 +1,11 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { VStack } from "@astryxdesign/core/VStack";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { VARIANT, createSession } from "@whomade/editor-sdk";
 import { useState } from "react";
-import TopBar from "./TopBar";
-
+import { ColumnPage, Header, PageTitle } from "./ui";
 
 export default function Start({
   memberId,
@@ -17,10 +19,11 @@ export default function Start({
   const [topic, setTopic] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const tooLong = topic.length > 100;
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
-    if (!topic.trim()) return;
+    if (!topic.trim() || tooLong || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -35,38 +38,39 @@ export default function Start({
 
   return (
     <>
-      <TopBar memberId={memberId} onLogout={onLogout} />
-      <main className="page">
-        <p className="eyebrow">새 글</p>
-        <h1>무엇에 대해 쓸까요?</h1>
-        <p className="lead">120자에서 200자 사이의 짧은 글을 써요. 주제는 한 줄이면 충분해요.</p>
-        <form className="field" onSubmit={start} noValidate>
-          <label className="cw-label" htmlFor="topic">
-            주제
-          </label>
-          <div className="inline-form">
-            <input
-              id="topic"
-              className="cw-input"
+      <Header memberId={memberId} onLogout={onLogout} />
+      <ColumnPage>
+        <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?" lead="120자에서 200자 사이의 짧은 글을 써요. 주제는 한 줄이면 충분해요." />
+        <form onSubmit={start} noValidate>
+          <VStack gap={4} align="start">
+            <TextInput
+              label="주제"
               value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              maxLength={100}
+              onChange={(v) => setTopic(v)}
               placeholder="예: 지난 주말에 있었던 일"
               autoComplete="off"
-              aria-describedby={error ? "topic-error" : undefined}
-              autoFocus
+              hasAutoFocus
+              width="100%"
+              size="lg"
+              status={
+                error
+                  ? { type: "error", message: error }
+                  : tooLong
+                    ? { type: "error", message: `주제는 100자까지 쓸 수 있어요. (지금 ${topic.length}자)` }
+                    : undefined
+              }
             />
-            <button className="cw-btn cw-btn-primary" disabled={busy || !topic.trim()}>
-              {busy ? "준비하는 중" : "쓰기 시작"}
-            </button>
-          </div>
-          {error && (
-            <p id="topic-error" className="error" role="alert">
-              {error}
-            </p>
-          )}
+            <Button
+              label={busy ? "준비하는 중" : "쓰기 시작"}
+              variant="primary"
+              type="submit"
+              size="lg"
+              isLoading={busy}
+              isDisabled={!topic.trim() || tooLong}
+            />
+          </VStack>
         </form>
-      </main>
+      </ColumnPage>
     </>
   );
 }

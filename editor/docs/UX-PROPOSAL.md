@@ -236,4 +236,4 @@ SDK 부품은 Astryx로 그립니다. 값 없이 시작하는 슬라이더 본�
 
 모든 변형은 Astryx로 만들고, 분위기는 `[data-astryx-theme]`의 `--color-*`, `--cw-*`, 배치로 냅니다. 이 문서의 연구 조건 규칙(0~6장)은 똑같이 지킵니다. 대응 부품이 없는 시각화(예: `seung-hallmark` 타임라인 타일·비율 막대)는 팀장 승인 후 `editor/scripts/check-rules.mjs`의 `ASTRYX_RAW_ALLOWED`에 등록합니다.
 
-`seung-wmt`(차가운 회색, 1px 선 구조, 도구마다 다른 색 아이콘)는 옮기는 중입니다. 지금은 Astryx Provider와 SDK 부품만 Astryx이고, 화면 부품은 아직 직접 CSS입니다. 2열 배치, 680px 본문, 도구별 색 타일, 차가운 회색 값은 유지한 채 부품만 Astryx로 바꿀 예정입니다.
+예: `seung-wmt`(차가운 회색, 1px 선 구조, 도구마다 다른 색 아이콘)는 부품을 모두 Astryx로 쓰고, 분위기는 `[data-astryx-theme]`의 `--color-*`(차가운 회색, 남색 주요 동작, 하늘색 AI, 주홍 경고)와 배치(2열, 680px 본문, 카드 없이 1px 선)로 냅니다. 도구별 색 타일은 아이콘 뒤 배경색만 `globals.css`에 둡니다.

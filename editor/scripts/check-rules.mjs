@@ -51,7 +51,6 @@ const ASTRYX_PENDING = new Set([
   "seung-meta-template",
   "seung-coauthor",
   "seung-hallmark",
-  "seung-wmt",
   "junhyun-review",
 ]);
 /** Raw elements approved per file because Astryx has no counterpart. Key: <variant>/app/<file>. */
