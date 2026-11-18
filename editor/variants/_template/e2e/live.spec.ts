@@ -16,7 +16,7 @@ import {
   waitSaved,
   write,
 } from "./helpers";
-import { FIXED, SCREEN } from "./labels";
+import { FIXED, SCREEN, literal } from "./labels";
 
 // Live tests against the local backend (SPEC 9 Playwright "live", V2).
 const repo = join(__dirname, "..", "..", "..", "..");
@@ -89,7 +89,8 @@ test("live: refresh in the middle keeps the text and continues the sequence", as
   // AI is off too (AI text accepted now would be missing from the record), and says why.
   const outline = page.locator('[data-tool="outline"]');
   await expect(outline).toBeDisabled();
-  await expect(outline).toContainText(FIXED.waitForLease);
+  // The reason is the button's description (the hint under it), not part of its name.
+  await expect(outline).toHaveAccessibleDescription(literal(FIXED.waitForLease));
   await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
   await expect(outline).toBeEnabled();
   expect(failed).toBeGreaterThanOrEqual(2);

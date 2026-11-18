@@ -44,11 +44,9 @@ const ASTRYX = ["@astryxdesign/core", "@astryxdesign/theme-neutral"];
 const ASTRYX_PEERS = ["@stylexjs/stylex"];
 /**
  * Variants not yet moved to Astryx screens: their [디자인] problems are warnings, not errors.
- * For now every variant; each leaves the list when its screens move (finally only junhyun-review).
+ * Each variant leaves the list when its screens move (finally only junhyun-review).
  */
 const ASTRYX_PENDING = new Set([
-  "_template",
-  "seung-meta-template",
   "seung-coauthor",
   "seung-hallmark",
   "seung-wmt",

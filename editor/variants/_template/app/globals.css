@@ -2,6 +2,8 @@
  * Default template: screens built with Astryx (Meta's design system, neutral theme,
  * https://github.com/meta/astryx). The SDK's --cw-* defaults already match the neutral palette;
  * override them in a :root block here to restyle.
+ * Every screen part is an Astryx component (app/ui.tsx has the shared ones). This file holds only
+ * theme values and page layout; restyle parts through [data-astryx-theme] --color-* / :root --cw-*.
  * Astryx styles live in cascade layers (reset, astryx-base, astryx-theme); everything below is
  * unlayered, so the SDK's CoWrite components and these rules always win over the Astryx reset.
  *
@@ -29,13 +31,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Astryx components draw their own focus ring; only this variant's own controls need one. */
-.mt-tool:focus-visible,
-.mt-skip:focus-visible {
-  outline: 2px solid var(--cw-action);
-  outline-offset: 2px;
-}
-
+/* ---------- skip link: off-screen until focused (Astryx Link draws the text) ---------- */
 .mt-skip {
   position: absolute;
   left: 16px;
@@ -43,21 +39,14 @@ body {
   z-index: 30;
   padding: 8px 12px;
   border-radius: var(--radius-element, 10px);
-  background: var(--color-accent, #1b1b1b);
-  color: var(--color-on-accent, #fff);
+  background: var(--color-background-surface, #fff);
 }
 
 .mt-skip:focus {
   top: 8px;
 }
 
-.mt-loading {
-  padding: 96px 24px;
-  text-align: center;
-  color: var(--color-text-secondary, #474747);
-}
-
-/* ---------- top navigation ---------- */
+/* ---------- top navigation stays on screen ---------- */
 .mt-top {
   position: sticky;
   top: 0;
@@ -66,63 +55,7 @@ body {
   border-bottom: 1px solid var(--color-border, rgb(0 0 0 / 8%));
 }
 
-.mt-logo {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: var(--color-accent, #1b1b1b);
-  color: #fff;
-}
-
-.mt-logo svg {
-  width: 14px;
-  height: 14px;
-}
-
-.mt-member {
-  color: var(--color-text-secondary, #474747);
-  font-size: var(--font-size-sm, 0.8125rem);
-}
-
-/* ---------- centred single-card pages (login, topic, surveys, done) ---------- */
-.mt-page {
-  display: flex;
-  justify-content: center;
-  padding: 10vh 16px 64px;
-}
-
-.mt-page > * {
-  width: 100%;
-  max-width: 560px;
-}
-
-.mt-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-secondary, #474747);
-}
-
-.mt-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.mt-hint {
-  color: var(--color-text-secondary, #474747);
-  font-size: var(--font-size-sm, 0.8125rem);
-}
-
-.mt-error {
-  color: var(--color-text-error, #c0262c);
-  font-size: var(--font-size-sm, 0.8125rem);
-}
-
-/* ---------- writing workspace ---------- */
+/* ---------- writing workspace: paper + tools side by side ---------- */
 .mt-work {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -132,36 +65,51 @@ body {
   padding: 24px 24px 120px;
 }
 
+/* The paper card fills the column (grid stretches it). */
 .mt-paper {
   display: grid;
-  gap: 16px;
-  align-content: start;
   min-height: calc(100vh - 220px);
+}
+
+.mt-paper-body {
   padding: 48px clamp(20px, 6vw, 72px);
-  border-radius: var(--radius-container, 12px);
-  background: var(--color-background-surface, #fff);
-  box-shadow: 0 0 0 1px var(--color-border, rgb(0 0 0 / 8%)), var(--shadow-low, 0 1px 2px rgb(0 0 0 / 6%));
 }
 
-.mt-paper-title {
-  margin-bottom: 8px;
-  font-size: 2rem;
-  line-height: 1.25;
-  letter-spacing: -0.03em;
-  font-weight: 700;
+.mt-tools {
+  position: sticky;
+  top: 80px;
+  align-self: start;
 }
 
-.mt-waiting {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--radius-element, 10px);
+/* Part-CSS exception (not a pattern to copy): the AI tools are two-line cards (tile, name, hint).
+   Astryx Button has no multi-line or content-alignment prop, so its fixed height and centring are
+   relaxed here; everything else (colours, focus ring, hover, disabled, loading) stays Button's. */
+.mt-tool {
+  height: auto;
+  min-height: 56px;
+  padding-block: var(--spacing-2, 8px);
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+}
+
+/* Tool tile: per-tool tint from the Astryx hue tokens; unknown tools use the AI colour. */
+.mt-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-element, 8px);
   background: var(--cw-ai-tint);
-  color: var(--cw-ai-strong);
-  font-size: var(--font-size-sm, 0.8125rem);
 }
+.mt-tile[data-hue="outline"] { background: var(--color-background-purple); }
+.mt-tile[data-hue="storyline"] { background: var(--color-background-blue); }
+.mt-tile[data-hue="expand"] { background: var(--color-background-cyan); }
+.mt-tile[data-hue="logic"] { background: var(--color-background-teal); }
+.mt-tile[data-hue="vocab"] { background: var(--color-background-green); }
 
+/* ---------- writing body (SDK EditorContent). Never style [data-origin] here. ---------- */
 .mt-editor {
   position: relative;
   max-width: 680px;
@@ -187,12 +135,12 @@ body {
   color: var(--color-text-secondary, #474747);
 }
 
+/* Sits exactly over the first line of the empty editor, in the same type. */
 .mt-placeholder {
   position: absolute;
   inset: 0 auto auto 0;
   font-size: 1.1875rem;
   line-height: 1.9;
-  color: var(--cw-ink-3);
   pointer-events: none;
 }
 
@@ -200,122 +148,11 @@ body {
   min-height: 1.5em;
 }
 
-/* ---------- AI tools panel ---------- */
-.mt-tools {
-  position: sticky;
-  top: 80px;
-  align-self: start;
-  display: grid;
-  gap: 20px;
-  padding: 20px;
-  border-radius: var(--radius-container, 12px);
-  background: var(--color-background-surface, #fff);
-  box-shadow: 0 0 0 1px var(--color-border, rgb(0 0 0 / 8%)), var(--shadow-low, 0 1px 2px rgb(0 0 0 / 6%));
-}
-
-.mt-tool-group {
-  display: grid;
-  gap: 8px;
-}
-
-.mt-tool {
-  /* per-tool hue from the Astryx hue sets; unknown tools use the AI colour */
-  --tool-bg: var(--cw-ai-tint);
-  --tool-fg: var(--cw-ai-strong);
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  align-items: center;
-  column-gap: 12px;
-  width: 100%;
-  padding: 10px 12px 10px 10px;
-  border: 1px solid var(--color-border, rgb(0 0 0 / 8%));
-  border-radius: var(--radius-element, 10px);
-  background: var(--color-background-surface, #fff);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.mt-tool[data-tool="outline"] {
-  --tool-bg: var(--color-background-purple);
-  --tool-fg: var(--color-icon-purple);
-}
-
-.mt-tool[data-tool="storyline"] {
-  --tool-bg: var(--color-background-blue);
-  --tool-fg: var(--color-icon-blue);
-}
-
-.mt-tool[data-tool="expand"] {
-  --tool-bg: var(--color-background-cyan);
-  --tool-fg: var(--color-icon-cyan);
-}
-
-.mt-tool[data-tool="logic"] {
-  --tool-bg: var(--color-background-teal);
-  --tool-fg: var(--color-icon-teal);
-}
-
-.mt-tool[data-tool="vocab"] {
-  --tool-bg: var(--color-background-green);
-  --tool-fg: var(--color-icon-green);
-}
-
-.mt-tool:hover:not(:disabled) {
-  background: var(--color-background-muted, #f1f1f1);
-  border-color: var(--color-border-emphasized, #d4d4d4);
-}
-
-.mt-tool:disabled {
-  cursor: not-allowed;
-  background: var(--color-background-muted, #f1f1f1);
-}
-
-.mt-tool-icon {
-  grid-row: span 2;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--tool-bg);
-  color: var(--tool-fg);
-}
-
-.mt-tool-icon svg {
-  width: 16px;
-  height: 16px;
-}
-
-.mt-tool-label {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-text-primary, #000);
-}
-
-.mt-tool-hint {
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary, #474747);
-}
-
-.mt-tool[aria-busy="true"] .mt-tool-icon {
-  animation: mt-pulse 1.2s ease infinite;
-}
-
-@keyframes mt-pulse {
-  50% {
-    opacity: 0.5;
-  }
-}
-
 .mt-outline-text {
   white-space: pre-wrap;
-  font-size: 0.875rem;
-  line-height: 1.6;
-  color: var(--color-text-secondary, #474747);
 }
 
-/* ---------- bottom bar: count and submit ---------- */
+/* ---------- bottom bar: count and submit, fixed to the window ---------- */
 .mt-bar {
   position: fixed;
   inset: auto 0 0 0;
@@ -325,84 +162,13 @@ body {
 }
 
 .mt-bar-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
   max-width: 1200px;
   margin: 0 auto;
   padding: 12px 24px;
 }
 
 .mt-meter {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.mt-meter-bar {
-  position: relative;
   width: 180px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-background-muted, #f1f1f1);
-  box-shadow: inset 0 0 0 1px var(--color-border, rgb(0 0 0 / 8%));
-}
-
-.mt-meter-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 3px;
-  background: var(--cw-ink-3);
-  transition: width 160ms ease;
-}
-
-.mt-meter[data-ok] .mt-meter-fill {
-  background: var(--color-success, #198100);
-}
-
-.mt-meter[data-over] .mt-meter-fill {
-  background: var(--cw-alert);
-}
-
-.mt-meter-mark {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 12px;
-  border-radius: 1px;
-  background: var(--cw-ink-3);
-}
-
-.mt-submit {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-/* ---------- results ---------- */
-.mt-results {
-  display: grid;
-  gap: 24px;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 48px 16px 80px;
-}
-
-.mt-results-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.mt-results small {
-  display: block;
-  margin-top: 2px;
-  color: var(--color-text-secondary, #474747);
-  font-size: 0.75rem;
 }
 
 /* ---------- narrow windows ---------- */
@@ -418,10 +184,17 @@ body {
 
   .mt-paper {
     min-height: 0;
+  }
+
+  .mt-paper-body {
     padding: 28px 20px;
   }
 
-  .mt-meter-bar {
+  .mt-bar-inner {
+    padding: 12px 16px;
+  }
+
+  .mt-meter {
     width: 96px;
   }
 }
@@ -431,11 +204,4 @@ body {
     transition: none !important;
     animation: none !important;
   }
-}
-
-/* SDK form label (rating input) matched to Astryx field labels. */
-.cw-label {
-  font-size: var(--text-label-size, 0.875rem);
-  font-weight: var(--text-label-weight, 500);
-  color: var(--color-text-primary, #000);
 }
