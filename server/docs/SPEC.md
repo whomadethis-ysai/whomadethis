@@ -134,7 +134,7 @@ server/
 - ECR 저장소는 **태그 변경 불가(immutable)**.
 - `backend-deploy.yml`: OIDC 로그인 → 이미지 빌드·push(`:<git_sha>`) → `taskdef.template.json`에 이미지·환경값 채움(`aws-actions/amazon-ecs-render-task-definition`) → 새 리비전 등록·서비스 갱신·안정화 대기(`aws-actions/amazon-ecs-deploy-task-definition`, `wait-for-service-stability: true`) → Job Summary에 SHA, digest, 리비전 번호 출력.
 - 컨테이너 환경 변수 `GIT_SHA`로 커밋을 주입하고, `/api/v1/health`의 `git_sha`와 세션 META·AI 기록의 `backend_version`에 남깁니다(로컬의 `backend_version`은 코드 상수 `BACKEND_VERSION`, 4.7).
-- **롤백:** 이전 태스크 정의 리비전으로 `update-service`하는 수동 워크플로(`workflow_dispatch`, 입력: 리비전 번호)를 같은 파일에 둡니다.
+- **롤백·재배포:** 같은 파일에 수동 워크플로(`workflow_dispatch`)를 둡니다. `rollback`은 이전 태스크 정의 리비전(입력: 리비전 번호)으로 `update-service`합니다. `redeploy`는 지금 도는 이미지를 그대로 두고, 그 이미지 커밋의 템플릿과 현재 저장소 변수로 새 리비전을 만들어 배포합니다(ECR 태그가 immutable이라 같은 커밋은 다시 빌드할 수 없음).
 
 | 대상 | 소유 |
 |---|---|
@@ -154,7 +154,7 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 | 새 시크릿 | ① `infra/`에 Secrets Manager 리소스와 실행 역할 권한 → `terraform apply` ② `taskdef.template.json`의 `secrets`에 ARN 추가 | ①을 먼저, ②는 그다음 배포 |
 | desired count, 서브넷, 보안 그룹, ALB 연결 | `infra/` (`aws_ecs_service`) | `terraform apply` |
 | 배포 회로 차단기 | `infra/` (`deployment_circuit_breaker`) | `terraform apply` |
-| 롤백 | Actions 롤백 dispatch(이전 리비전 번호) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
+| 롤백·재배포 | Actions dispatch: `rollback`(이전 리비전 번호) 또는 `redeploy`(같은 이미지, 현재 저장소 변수) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
 
 - `ignore_changes = [task_definition]`은 `aws_ecs_service`의 `task_definition` 속성 하나에만 적용합니다. 서비스의 나머지 속성(desired count, 네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
 - 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, Actions도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
