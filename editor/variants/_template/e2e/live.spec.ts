@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { DOC_END } from "@whomade/editor-sdk/testing";
+import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +56,64 @@ test("live: full flow, then the records replay to the same document (verify-sess
   const s = await serverSession(page, sid);
   expect(s.status).toBe("post_done");
   expect(s.integrity_flags).toEqual([]);
+});
+
+test.describe("live: copy, cut and drag inside the editor", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("are saved and replay to the same document (verify-sessions)", async ({ page }) => {
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    const ai = page.locator('.tiptap span[data-origin="ai"]');
+    await login(page, "dev-member2");
+    await startWriting(page, "붙여넣기 검증");
+    await write(page);
+    await acceptVocab(page);
+
+    // Copy the AI word, paste it at the end; cut it back out and paste it at the start.
+    await ai.first().dblclick();
+    await page.keyboard.press(`${mod}+c`);
+    await page.keyboard.press(DOC_END);
+    await page.keyboard.press(`${mod}+v`);
+    await expect(ai).toHaveCount(2);
+    await ai.last().dblclick();
+    await page.keyboard.press(`${mod}+x`);
+    await expect(ai).toHaveCount(1);
+    await page.keyboard.press(DOC_START);
+    await page.keyboard.press(`${mod}+v`);
+    await expect(ai).toHaveText("수정[수정]");
+
+    // Drag the AI text to the end (events sent by hand: headless Chrome starts no native drag).
+    await ai.first().dblclick();
+    const to = await editor(page).locator("p").last().boundingBox();
+    await editor(page).evaluate((el, at) => {
+      const span = el.querySelector('span[data-origin="ai"]')!;
+      const box = span.getBoundingClientRect();
+      const data = new DataTransfer();
+      const opts = (x: number, y: number) => ({ dataTransfer: data, bubbles: true, cancelable: true, clientX: x, clientY: y });
+      span.dispatchEvent(new DragEvent("dragstart", opts(box.x + box.width / 2, box.y + box.height / 2)));
+      el.dispatchEvent(new DragEvent("dragover", opts(at.x, at.y)));
+      el.dispatchEvent(new DragEvent("drop", opts(at.x, at.y)));
+      span.dispatchEvent(new DragEvent("dragend", opts(at.x, at.y)));
+    }, { x: to!.x + to!.width - 2, y: to!.y + to!.height - 4 });
+    await expect(editor(page)).toContainText("바라보았다.수정");
+    await waitSaved(page);
+    const sid = sessionId(page);
+    await finishResearchFlow(page);
+
+    const exportDir = mkdtempSync(join(tmpdir(), "cowrite-export-"));
+    const resultDir = mkdtempSync(join(tmpdir(), "cowrite-verify-"));
+    execFileSync("uv", ["run", "python", "-m", "scripts.export", "--out", exportDir], { cwd: backend });
+    execFileSync("pnpm", ["-s", "verify-sessions", "--input", exportDir, "--output", resultDir], {
+      cwd: join(repo, "editor"),
+    });
+    const result = JSON.parse(readFileSync(join(resultDir, `${sid}.json`), "utf8"));
+    expect(result.status).toBe("verified");
+    const events = readFileSync(join(exportDir, "member2", sid, "events.jsonl"), "utf8");
+    expect(events.match(/"type": ?"paste_internal"/g)?.length).toBe(3);
+    expect(events).not.toContain("paste_blocked");
+    const s = await serverSession(page, sid);
+    expect(s.integrity_flags).toEqual([]);
+  });
 });
 
 test("live: a second tab is read-only", async ({ page, context }) => {

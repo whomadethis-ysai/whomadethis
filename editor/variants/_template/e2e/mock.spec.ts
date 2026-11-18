@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN, literal } from "./labels";
 import { acceptVocab, editor, finishResearchFlow, login, selectStart, startWriting, write } from "./helpers";
@@ -157,4 +157,104 @@ test("mock: model picker — 다음 모델 cycles, and the chosen model goes wit
   await page.getByRole("button", { name: FIXED.keepButton }).click();
   await expect(next).toBeEnabled();
   await expect(select).toContainText("Mock B");
+});
+
+// SPEC 5.10: text copied, cut or dragged inside the editor comes back with its marks; text from
+// outside is blocked with a notice. Keys are pressed right after selecting, as fast typists do.
+test.describe("mock: copy, cut, drag inside the editor", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  const ai = (page: Page) => page.locator('.tiptap span[data-origin="ai"]');
+
+  test("copy and cut keep the AI mark; outside text is blocked", async ({ page }) => {
+    await login(page, "anything");
+    await startWriting(page);
+    await write(page);
+    await acceptVocab(page);
+    const start = (await editor(page).innerText()).trim();
+
+    // Copy the AI text and paste it at the end: two AI spans, same text.
+    await ai(page).first().dblclick();
+    await page.keyboard.press(`${mod}+c`);
+    await page.keyboard.press(`${mod}+ArrowDown`);
+    await page.keyboard.press("End");
+    await page.keyboard.press(`${mod}+v`);
+    await expect(ai(page)).toHaveCount(2);
+    await expect(ai(page).last()).toHaveText("수정");
+
+    // Cut it back out and paste it at the start: nothing lost, still AI (it joins the AI text
+    // already there, same suggestion).
+    await ai(page).last().dblclick();
+    await page.keyboard.press(`${mod}+x`);
+    await expect(ai(page)).toHaveCount(1);
+    await page.keyboard.press(`${mod}+ArrowUp`);
+    await page.keyboard.press(`${mod}+v`);
+    await expect(ai(page)).toHaveCount(1);
+    await expect(ai(page)).toHaveText("수정[수정]");
+    expect(Array.from((await editor(page).innerText()).trim()).length).toBe(Array.from(start).length + 2);
+
+    // Text from outside: nothing changes, the writer is told why.
+    const before = await editor(page).innerText();
+    await editor(page).evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "밖에서 가져온 글");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByRole("status").filter({ hasText: FIXED.pasteBlocked })).toBeVisible();
+    expect(await editor(page).innerText()).toBe(before);
+  });
+
+  test("dragging moves text with its mark, keeps what was copied, blocks outside drops", async ({ page }) => {
+    await login(page, "anything");
+    await startWriting(page);
+    await write(page);
+    await acceptVocab(page);
+    const start = (await editor(page).innerText()).trim();
+
+    // Copied before the drag: still pasteable after it.
+    await selectStart(page, 2);
+    await page.keyboard.press(`${mod}+c`);
+
+    // Headless Chrome does not start a native drag from selected text, so the drag events
+    // ProseMirror listens to are sent by hand (one DataTransfer, like the browser does).
+    await ai(page).first().dblclick();
+    const to = await editor(page).locator("p").last().boundingBox();
+    await editor(page).evaluate((el, at) => {
+      const span = el.querySelector('span[data-origin="ai"]')!;
+      const box = span.getBoundingClientRect();
+      const data = new DataTransfer();
+      const opts = (x: number, y: number) => ({ dataTransfer: data, bubbles: true, cancelable: true, clientX: x, clientY: y });
+      span.dispatchEvent(new DragEvent("dragstart", opts(box.x + box.width / 2, box.y + box.height / 2)));
+      el.dispatchEvent(new DragEvent("dragover", opts(at.x, at.y)));
+      el.dispatchEvent(new DragEvent("drop", opts(at.x, at.y)));
+      span.dispatchEvent(new DragEvent("dragend", opts(at.x, at.y)));
+    }, { x: to!.x + to!.width - 2, y: to!.y + to!.height - 4 });
+
+    // Double-click selected the word "수정": it moved to the end, the brackets stayed. Both AI.
+    await expect(ai(page)).toHaveCount(2);
+    await expect(ai(page).first()).toHaveText("[]");
+    await expect(ai(page).last()).toHaveText("수정");
+    const end = (await editor(page).innerText()).trim();
+    expect(Array.from(end).length).toBe(Array.from(start).length);
+    expect(end.endsWith("수정")).toBe(true);
+
+    await editor(page).click();
+    await page.keyboard.press(`${mod}+ArrowUp`);
+    await page.keyboard.press(`${mod}+v`);
+    await expect(editor(page)).toContainText("[수[]");
+    expect(Array.from((await editor(page).innerText()).trim()).length).toBe(Array.from(start).length + 2);
+
+    // A drop that did not start in this editor (another tab, another app) is blocked.
+    const before = await editor(page).innerText();
+    await editor(page).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const data = new DataTransfer();
+      data.setData("text/plain", "수정");
+      const opts = { dataTransfer: data, bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 };
+      el.dispatchEvent(new DragEvent("dragover", opts));
+      el.dispatchEvent(new DragEvent("drop", opts));
+    });
+    await expect(page.getByRole("status").filter({ hasText: FIXED.pasteBlocked })).toBeVisible();
+    expect(await editor(page).innerText()).toBe(before);
+  });
 });

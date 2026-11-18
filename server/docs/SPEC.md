@@ -858,9 +858,9 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 |---|---|---|
 | `human_input` | `{"steps": [ProseMirror step JSON]}` | 입력·삭제. 300ms 단위로 묶음 |
 | `undo` / `redo` | `{"steps": [...]}` | |
-| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용 |
+| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용(붙여넣기, 끌어서 옮기기·복사) |
 | `paste_blocked` | `{"length": n}` | 외부 붙여넣기 차단 |
-| `drop_blocked` | `{}` | 드래그 앤 드롭 차단 |
+| `drop_blocked` | `{}` | 에디터 밖 글의 드래그 앤 드롭 차단 |
 | `blur` / `focus` | `{}` | |
 | `ai_accept` | `{"suggestion_id", "base_seq", "proposed_sha256", "applied_sha256", "steps": [...]}`. continue는 `"candidate_index"`(0부터), `"candidate_sha256"`(고른 후보의 해시)도 | `applied_sha256`: 실제로 문서에 넣은 텍스트의 해시(후처리 훅이 없으면 `proposed_sha256`과 같고, continue는 `candidate_sha256`과 같음). continue 후보는 커서 위치에 들어감 |
 | `ai_reject` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason"(선택)}` | continue에서는 후보를 "닫기"(→ `dismissed`). `reason`: `esc` \| `typed` \| `cursor_moved` \| `click_outside` \| `new_request` \| `typed_while_waiting`(기다리는 동안 타이핑해 취소) |

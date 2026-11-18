@@ -433,8 +433,8 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 5.10 입력 가드
 
-- 외부 붙여넣기 차단: 에디터 안에서 복사·잘라내기할 때 SDK가 그 세션 ID와 텍스트를 메모리에 기억하고, 붙여넣는 `text/plain`이 그 텍스트와 같을 때(공백 차이 무시)만 허용합니다(`paste_internal`, 원래 mark 유지). 나머지는 막고 `paste_blocked {length}`를 기록합니다. 기억은 메모리에만 있으므로 새로고침하면 사라집니다.
-- 드래그 앤 드롭 텍스트 차단, `drop_blocked`.
+- 외부 붙여넣기 차단: 에디터 안에서 복사·잘라내기·끌기를 할 때 SDK가 그 세션 ID와 실제로 클립보드에 들어간 텍스트(ProseMirror `transformCopied`)를 메모리에 기억하고, 붙여넣는 `text/plain`이 그 텍스트와 같을 때(공백 차이 무시)만 허용합니다(`paste_internal`, 원래 mark 유지). 나머지는 막고 `paste_blocked {length}`를 기록하며 화면에 안내(`notice`)를 띄웁니다. 기억은 메모리에만 있으므로 새로고침하면 사라집니다. 복사·잘라내기·끌기·붙여넣기 직전에는 화면의 선택 범위를 에디터 상태에 먼저 맞춥니다(빠른 단축키가 이전 선택으로 처리되지 않게).
+- 끌어다 놓기: 같은 규칙으로 이 세션 에디터 안의 글만 허용합니다. 옮기기(기본)는 원래 자리를 지우고 놓은 자리에 넣는 한 트랜잭션, 복사(보조 키)는 넣기만이며 둘 다 `paste_internal`로 기록하고 원래 mark를 유지합니다. 나머지는 막고 `drop_blocked`를 기록하며 안내를 띄웁니다.
 - 본문 2000자(공백 포함 코드 포인트) 초과 트랜잭션은 적용하지 않습니다(7.1).
 - 창·탭 이탈은 막지 않고 기록만 합니다. `visibilitychange`(hidden)·`blur`는 `blur` 이벤트로, `visibilitychange`(visible)·`focus`는 `focus` 이벤트로 기록합니다(7.2에 별도 타입 없음). 같은 상태가 연달아 나오면 하나만 기록합니다.
 
@@ -561,9 +561,9 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 |---|---|---|
 | `human_input` | `{"steps": [ProseMirror step JSON]}` | 입력·삭제. 300ms 단위로 묶음 |
 | `undo` / `redo` | `{"steps": [...]}` | |
-| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용 |
+| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용(붙여넣기, 끌어서 옮기기·복사) |
 | `paste_blocked` | `{"length": n}` | 외부 붙여넣기 차단 |
-| `drop_blocked` | `{}` | 드래그 앤 드롭 차단 |
+| `drop_blocked` | `{}` | 에디터 밖 글의 드래그 앤 드롭 차단 |
 | `blur` / `focus` | `{}` | |
 | `ai_accept` | `{"suggestion_id", "base_seq", "proposed_sha256", "applied_sha256", "steps": [...]}`. continue는 `"candidate_index"`(0부터), `"candidate_sha256"`(고른 후보의 해시)도 | `applied_sha256`: 실제로 문서에 넣은 텍스트의 해시(후처리 훅이 없으면 `proposed_sha256`과 같고, continue는 `candidate_sha256`과 같음). continue 후보는 커서 위치에 들어감 |
 | `ai_reject` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason"(선택)}` | continue에서는 후보를 "닫기"(→ `dismissed`). `reason`: `esc` \| `typed` \| `cursor_moved` \| `click_outside` \| `new_request` \| `typed_while_waiting`(기다리는 동안 타이핑해 취소) |
