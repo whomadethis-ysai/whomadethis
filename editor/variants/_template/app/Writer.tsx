@@ -3,7 +3,10 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
 import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -18,11 +21,13 @@ import {
 } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
-import { Header, ToolIcon } from "./ui";
+import { CardPage, Header, LengthMeter, Loading, ToolTile } from "./ui";
 
 const MIN = 120;
 const MAX = 200;
-const SCALE = 220; // meter scale, so 200 is not the very end
+const SCALE = 220; // length bar scale, so 200 is not the very end
+/** Hangul characters a tool button shows on one line in the 320px tool column (measured: 19); longer labels get a tooltip. */
+const LABEL_FITS = 18;
 
 /** What each default button does, in the user's words. Unknown buttons show only their label. */
 const HINT: Record<string, string> = {
@@ -69,20 +74,18 @@ export default function Writer({
   }, [cw.load, onClosed]);
 
   if (cw.load.status === "loading" || cw.load.status === "closed") {
-    return <p className="mt-loading">글을 불러오는 중이에요.</p>;
+    return <Loading label="글을 불러오는 중이에요." />;
   }
   if (cw.load.status === "error") {
     return (
       <>
         <Header memberId={memberId} onLogout={onLogout} />
-        <main className="mt-page">
-          <Card padding={8} elevation="low">
-            <VStack gap={4}>
-              <Heading level={1}>글을 열지 못했어요</Heading>
-              <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
-            </VStack>
-          </Card>
-        </main>
+        <CardPage>
+          <VStack gap={4}>
+            <Heading level={1}>글을 열지 못했어요</Heading>
+            <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
+          </VStack>
+        </CardPage>
       </>
     );
   }
@@ -126,148 +129,169 @@ export default function Writer({
 
   return (
     <>
-      <a className="mt-skip" href="#editor">
+      <Link href="#editor" className="mt-skip">
         본문으로 건너뛰기
-      </a>
+      </Link>
       <Header topic={session.topic} memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
       </Header>
 
       <div className="mt-work">
         <main className="mt-paper" aria-label="글쓰기">
-          <h1 className="mt-paper-title">{session.topic}</h1>
+          <Card elevation="low" padding={0}>
+            <VStack className="mt-paper-body" gap={4}>
+              <Heading level={1} type="display-3">
+                {session.topic}
+              </Heading>
 
-          {state === "offline" && (
-            <Banner
-              status="warning"
-              title="연결이 끊겼어요."
-              description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요."
-            />
-          )}
-          {state === "readonly" && (
-            <Banner
-              status="info"
-              title="다른 탭에서 이 글을 쓰고 있어요."
-              description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요."
-            />
-          )}
-          {state === "conflict" && (
-            <Banner
-              status="error"
-              title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
-              description="새 글로 다시 시작할 수 있어요."
-            />
-          )}
-          {waiting && (
-            <p className="mt-waiting" role="status">
-              <Spinner size="sm" />
-              AI 제안을 기다리는 동안 글이 잠시 잠겨요.
-            </p>
-          )}
+              {state === "offline" && (
+                <Banner
+                  status="warning"
+                  title="연결이 끊겼어요."
+                  description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요."
+                />
+              )}
+              {state === "readonly" && (
+                <Banner
+                  status="info"
+                  title="다른 탭에서 이 글을 쓰고 있어요."
+                  description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요."
+                />
+              )}
+              {state === "conflict" && (
+                <Banner
+                  status="error"
+                  title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
+                  description="새 글로 다시 시작할 수 있어요."
+                />
+              )}
+              {waiting && (
+                <Banner
+                  status="info"
+                  role="status"
+                  icon={<Spinner size="sm" aria-hidden />}
+                  title="AI 제안을 기다리는 동안 글이 잠시 잠겨요."
+                />
+              )}
 
-          <div id="editor" className="mt-editor" data-state={waiting ? "waiting" : "idle"}>
-            {count === 0 && !busy && (
-              <p className="mt-placeholder" aria-hidden="true">
-                여기에 글을 쓰세요. 120~200자를 쓰면 제출할 수 있어요.
-              </p>
-            )}
-            <EditorContent editor={cw.editor} />
-          </div>
+              <div id="editor" className="mt-editor" data-state={waiting ? "waiting" : "idle"}>
+                {count === 0 && !busy && (
+                  <Text as="p" color="placeholder" className="mt-placeholder" aria-hidden="true">
+                    여기에 글을 쓰세요. 120~200자를 쓰면 제출할 수 있어요.
+                  </Text>
+                )}
+                <EditorContent editor={cw.editor} />
+              </div>
 
-          <p className="mt-hint mt-notice" role="status" aria-live="polite">
-            {cw.notice ?? ""}
-          </p>
+              <Text as="p" type="supporting" color="secondary" className="mt-notice" role="status" aria-live="polite">
+                {cw.notice ?? ""}
+              </Text>
+            </VStack>
+          </Card>
         </main>
 
         <aside className="mt-tools" aria-label="AI 도구">
-          <Heading level={2}>AI 도구</Heading>
-          <ModelPicker cw={cw} />
-          {groups
-            .filter((g) => g.items.length > 0)
-            .map((g) => (
-              <section key={g.title} className="mt-tool-group" aria-label={g.title}>
-                <Text type="label" color="secondary">
-                  {g.title}
-                </Text>
-                {g.items.map((b) => {
-                  const reason = disabledFor(b);
-                  const pending = waiting && pendingId === b.id;
-                  const error = cw.ai.status === "idle" && cw.ai.buttonId === b.id ? cw.ai.error : undefined;
-                  const hintId = `tool-${b.id}-hint`;
-                  return (
-                    <div key={b.id}>
-                      <button
-                        type="button"
-                        className="mt-tool"
-                        data-tool={b.id}
-                        onClick={() => {
-                          setPendingId(b.id);
-                          void cw.requestAI(b);
-                        }}
-                        disabled={busy || !!reason}
-                        aria-busy={pending || undefined}
-                        aria-describedby={hintId}
-                      >
-                        <ToolIcon id={b.id} stage={b.stage} />
-                        <span className="mt-tool-label">{b.label}</span>
-                        <span id={hintId} className="mt-tool-hint">
-                          {pending ? "제안을 받는 중" : (reason ?? HINT[b.id] ?? "")}
-                        </span>
-                      </button>
-                      {error && (
-                        <VStack gap={2} paddingBlock={2}>
-                          <span className="mt-error" role="alert">
-                            {error}
-                          </span>
+          <Card elevation="low" padding={5}>
+            <VStack gap={5}>
+              <Heading level={2}>AI 도구</Heading>
+              <ModelPicker cw={cw} />
+              {groups
+                .filter((g) => g.items.length > 0)
+                .map((g) => (
+                  <VStack as="section" key={g.title} gap={3} aria-label={g.title}>
+                    <Text type="label" color="secondary">
+                      {g.title}
+                    </Text>
+                    {g.items.map((b) => {
+                      const reason = disabledFor(b);
+                      const pending = waiting && pendingId === b.id;
+                      const error = cw.ai.status === "idle" && cw.ai.buttonId === b.id ? cw.ai.error : undefined;
+                      const hintId = `tool-${b.id}-hint`;
+                      return (
+                        <VStack key={b.id} gap={1}>
+                          {/* A two-line card: colour tile, name, and a hint that says what the tool does
+                              or why it is off. The name is the accessible name (Button label); the hint
+                              line is its description. */}
                           <Button
-                            label="다시 요청"
-                            size="sm"
-                            onClick={() => void cw.requestAI(b)}
+                            className="mt-tool"
+                            data-tool={b.id}
+                            label={b.label}
+                            tooltip={b.label.length > LABEL_FITS ? b.label : undefined}
+                            width="100%"
+                            onClick={() => {
+                              setPendingId(b.id);
+                              void cw.requestAI(b);
+                            }}
+                            isLoading={pending}
                             isDisabled={busy || !!reason}
-                          />
+                            aria-describedby={hintId}
+                          >
+                            <HStack gap={3} align="center" width="100%">
+                              <ToolTile id={b.id} stage={b.stage} />
+                              <VStack gap={0} align="start">
+                                <Text weight="semibold" maxLines={1}>
+                                  {b.label}
+                                </Text>
+                                <Text id={hintId} type="supporting" color="secondary">
+                                  {pending ? "제안을 받는 중" : (reason ?? HINT[b.id] ?? "")}
+                                </Text>
+                              </VStack>
+                            </HStack>
+                          </Button>
+                          {error && (
+                            <VStack gap={2} paddingBlock={1} align="start">
+                              <FieldStatus type="error" message={error} variant="detached" />
+                              <Button
+                                label="다시 요청"
+                                size="sm"
+                                onClick={() => void cw.requestAI(b)}
+                                isDisabled={busy || !!reason}
+                              />
+                            </VStack>
+                          )}
                         </VStack>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-            ))}
-          {cw.outlines.length > 0 && (
-            <section className="mt-tool-group" aria-label="받은 개요">
-              <Text type="label" color="secondary">
-                받은 개요
-              </Text>
-              {cw.outlines.map((o) => (
-                <Card key={o.suggestion_id} variant="muted" padding={4}>
-                  <VStack gap={3} align="start">
-                    <p className="mt-outline-text">{o.proposed}</p>
-                    <Button
-                      label="커서 위치에 넣기"
-                      size="sm"
-                      onClick={() => cw.insertOutline(o.suggestion_id)}
-                      isDisabled={busy || !writable}
-                    />
+                      );
+                    })}
                   </VStack>
-                </Card>
-              ))}
-            </section>
-          )}
+                ))}
+              {cw.outlines.length > 0 && (
+                <VStack as="section" gap={3} aria-label="받은 개요">
+                  <Text type="label" color="secondary">
+                    받은 개요
+                  </Text>
+                  {cw.outlines.map((o) => (
+                    <Card key={o.suggestion_id} variant="muted" padding={4}>
+                      <VStack gap={3} align="start">
+                        <Text as="p" type="supporting" color="secondary" className="mt-outline-text">
+                          {o.proposed}
+                        </Text>
+                        <Button
+                          label="커서 위치에 넣기"
+                          size="sm"
+                          onClick={() => cw.insertOutline(o.suggestion_id)}
+                          isDisabled={busy || !writable}
+                        />
+                      </VStack>
+                    </Card>
+                  ))}
+                </VStack>
+              )}
+            </VStack>
+          </Card>
         </aside>
       </div>
 
       <footer className="mt-bar">
-        <div className="mt-bar-inner">
-          <Meter count={count} />
-          <div className="mt-submit">
+        <HStack className="mt-bar-inner" justify="between" align="center" gap={4} wrap="wrap">
+          <LengthMeter count={count} min={MIN} max={MAX} scale={SCALE} />
+          <HStack gap={3} align="center" wrap="wrap">
             {submitError ? (
-              <span className="mt-error" role="alert">
-                {submitError}
-              </span>
+              <FieldStatus type="error" message={submitError} variant="detached" />
             ) : (
               submitReason && (
-                <span id="submit-reason" className="mt-hint">
+                <Text id="submit-reason" type="supporting" color="secondary">
                   {submitReason}
-                </span>
+                </Text>
               )
             )}
             <Button
@@ -278,36 +302,9 @@ export default function Writer({
               isDisabled={!!submitReason}
               aria-describedby={submitReason ? "submit-reason" : undefined}
             />
-          </div>
-        </div>
+          </HStack>
+        </HStack>
       </footer>
     </>
-  );
-}
-
-function Meter({ count }: { count: number }) {
-  const ok = count >= MIN && count <= MAX;
-  return (
-    <div className="mt-meter" data-ok={ok || undefined} data-over={count > MAX || undefined}>
-      <Text hasTabularNumbers color="secondary">
-        <Text weight="semibold" color="primary">
-          {count}
-        </Text>{" "}
-        / 120–200자
-      </Text>
-      <div
-        className="mt-meter-bar"
-        role="meter"
-        aria-label="글자 수"
-        aria-valuemin={0}
-        aria-valuemax={MAX}
-        aria-valuenow={Math.min(count, MAX)}
-        aria-valuetext={`${count}자`}
-      >
-        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(MIN / SCALE) * 100}%` }} aria-hidden="true" />
-        <span className="mt-meter-mark" style={{ left: `${(MAX / SCALE) * 100}%` }} aria-hidden="true" />
-      </div>
-    </div>
   );
 }

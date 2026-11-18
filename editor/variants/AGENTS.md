@@ -173,16 +173,17 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 |---|---|---|
 | 화면 전환(어떤 화면을 보여 줄지) | `app/page.tsx` | |
 | Astryx 테마·한국어 설정 | `app/providers.tsx` (SDK `CowriteProviders`로 감쌈. 지우지 않음) | |
-| 상단 막대, AI 도구 아이콘 | `app/ui.tsx` (`Header`, `ToolIcon`) | |
+| 여러 화면이 같이 쓰는 부품 | `app/ui.tsx` (상단 막대 `Header`, 로딩 `Loading`, 가운데 카드 화면 `CardPage`, 결과 화면 폭 `ColumnPage`, 화면 제목 `PageTitle`, 글자 수 막대 `LengthMeter`, AI 도구 아이콘 `ToolIcon`) | |
 | 로그인 | `app/Login.tsx` | `tokenLabel`, `loginButton` |
 | 주제 입력 | `app/Topic.tsx` | `topicHeading`, `topicLabel`, `startButton` |
 | 글쓰기(본문, AI 도구, 글자 수, 제출) | `app/Writer.tsx` | `writingMain`, `toolsAside`, `counterMeter`, `submitButton`, `submitLengthHint`, `selectFirstHint`, `readonlyNotice`, `vocabButton` |
 | 자기평가(PRE)·재평가(POST) | `app/Surveys.tsx` | `preHeading`, `preRating`, `preReason`, `preDone`, `postUnchanged`, `postRating`, `postReason`, `postSubmit` |
 | 결과 | `app/Results.tsx` | `reassessButton` |
-| 모든 모양(색·배치·글꼴) | `app/globals.css` (클래스 이름은 `mt-`로 시작) | |
+| 배치와 색·글꼴 값(토큰) | `app/globals.css` (배치 클래스 이름은 `mt-`로 시작. 부품 모양은 Astryx가 그리고, 여기서는 `[data-astryx-theme]`·`:root` 값만 바꿈) | |
 
 - 글쓰기 화면 배치: `Writer.tsx`의 `mt-work`(본문 `main` + AI 도구 `aside`)와 하단 `mt-bar`, `globals.css`의 `.mt-work`, `.mt-paper`, `.mt-tools`, `.mt-bar`. 순서를 바꾸면 키보드 이동 순서도 맞게 HTML 순서까지 바꿉니다.
 - 버튼 아래 안내 문구("고칠 부분을 먼저 선택하세요." 등)는 `Writer.tsx`에 있습니다. 버튼을 바꾸면 문구도 맞게 고칩니다.
+- AI 도구 버튼(Astryx `Button`)은 이름이 한 줄입니다. 기본 틀 배치(도구 칸 320px)에는 한글 19자까지 들어가고, 더 길면 끝이 "…"로 잘립니다. 18자를 넘는 이름에는 마우스를 올리면 전체 이름이 보이는 툴팁이 붙습니다(`Writer.tsx`의 `LABEL_FITS`). `buttons.yaml`의 `label`은 짧게 씁니다.
 - "제출하기"는 글쓰기 화면(`submitButton`)과 재평가 화면(`postSubmit`) 두 곳에 있습니다.
 
 **색 바꾸기: 색 변수가 두 묶음입니다.**
