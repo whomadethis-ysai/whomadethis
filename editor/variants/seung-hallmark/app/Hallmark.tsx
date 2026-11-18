@@ -1,16 +1,57 @@
 "use client";
 
+import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { HStack } from "@astryxdesign/core/HStack";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { StatusDot, type StatusDotVariant } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import type { AiRecord, Button as AIButton } from "@whomade/editor-sdk";
-import { CATEGORY_LABEL, categoryOf, pct, timeOf, type Run, type TimelineItem } from "./provenance";
+import { CATEGORY_LABEL, categoryOf, pct, timeOf, type Category, type Run, type TimelineItem } from "./provenance";
 
 /**
  * HaLLMark views (Hoque et al., CHI 2024, Figure 4): summary statistics (share of text by
  * source, number of prompts by category), the timeline, and prompt cards (Figure 3).
  * Colours: AI-written = orange, AI-influenced = green (as in the paper); generate = blue,
  * edit = magenta. Every colour also has a text label (never colour alone).
+ * The stacked ratio bar, the timeline tiles and the text highlights stay hand-made (no Astryx
+ * chart parts in 0.7.10); legend dots and count bars take the --hm-* colours through theme
+ * tokens set in globals.css (.hm-dots, .hm-count).
  */
+
+type Source = "human" | "ai" | "influenced";
+
+/** Legend dot per source. The dot's name is its colour; the text next to it says what it means. */
+const DOT: Record<Source, { variant: StatusDotVariant; colour: string }> = {
+  ai: { variant: "warning", colour: "주황" },
+  influenced: { variant: "success", colour: "초록" },
+  human: { variant: "neutral", colour: "회색" },
+};
+
+export function SourceDot({ source }: { source: Source }) {
+  return <StatusDot variant={DOT[source].variant} label={DOT[source].colour} />;
+}
+
+/** Category badge: generate = blue, edit = pink (the timeline tiles use the same hues). */
+const CATEGORY_BADGE: Record<Category, BadgeVariant> = { generate: "blue", edit: "pink" };
+
+export function CategoryBadge({ category }: { category: Category }) {
+  return <Badge variant={CATEGORY_BADGE[category]} label={CATEGORY_LABEL[category]} />;
+}
+
+function FigureTitle({ title, note }: { title: string; note: React.ReactNode }) {
+  return (
+    <HStack as="figcaption" gap={2} justify="between" align="center" wrap="wrap">
+      <Text type="label">{title}</Text>
+      <Text type="supporting" color="secondary">
+        {note}
+      </Text>
+    </HStack>
+  );
+}
 
 export function SourceSummary({ counts }: { counts: { human: number; ai: number; influenced: number; total: number } }) {
   const parts = [
@@ -20,13 +61,8 @@ export function SourceSummary({ counts }: { counts: { human: number; ai: number;
   ] as const;
   const summary = parts.map((p) => `${p.label} ${pct(p.n, counts.total)}%`).join(", ");
   return (
-    <figure className="hm-figure" aria-label="글의 구성">
-      <figcaption className="hm-figure-title">
-        <Text type="label">글의 구성</Text>
-        <Text type="supporting" color="secondary">
-          공백 빼고 {counts.total}자
-        </Text>
-      </figcaption>
+    <VStack as="figure" gap={2} aria-label="글의 구성">
+      <FigureTitle title="글의 구성" note={`공백 빼고 ${counts.total}자`} />
       <div className="hm-stack" role="img" aria-label={counts.total ? summary : "아직 글이 없어요"}>
         {counts.total === 0 ? (
           <span className="hm-stack-empty" />
@@ -44,16 +80,19 @@ export function SourceSummary({ counts }: { counts: { human: number; ai: number;
             ))
         )}
       </div>
-      <ul className="hm-legend" aria-hidden="true">
+      {/* The bar's name already reads the shares; the legend is for the eye only. */}
+      <HStack className="hm-dots" gap={3} wrap="wrap" aria-hidden="true">
         {parts.map((p) => (
-          <li key={p.key}>
-            <span className="hm-swatch" data-source={p.key} />
-            {p.label}
-            <b>{pct(p.n, counts.total)}%</b>
-          </li>
+          <HStack key={p.key} gap={1.5} align="center">
+            <SourceDot source={p.key} />
+            <Text type="supporting">{p.label}</Text>
+            <Text type="supporting" weight="semibold" hasTabularNumbers>
+              {pct(p.n, counts.total)}%
+            </Text>
+          </HStack>
         ))}
-      </ul>
-    </figure>
+      </HStack>
+    </VStack>
   );
 }
 
@@ -62,25 +101,20 @@ export function PromptCounts({ records }: { records: AiRecord[] }) {
   for (const r of records) n[categoryOf(r.button_id)] += 1;
   const max = Math.max(1, n.generate, n.edit);
   return (
-    <figure className="hm-figure" aria-label="프롬프트 수">
-      <figcaption className="hm-figure-title">
-        <Text type="label">프롬프트 수</Text>
-        <Text type="supporting" color="secondary">
-          모두 {records.length}개
-        </Text>
-      </figcaption>
-      <dl className="hm-bars">
-        {(["generate", "edit"] as const).map((c) => (
-          <div key={c} className="hm-bar-row">
-            <dt>{CATEGORY_LABEL[c]}</dt>
-            <dd>
-              <span className="hm-bar" data-category={c} style={{ width: `${(n[c] / max) * 100}%` }} />
-              <b>{n[c]}</b>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </figure>
+    <VStack as="figure" gap={2} aria-label="프롬프트 수">
+      <FigureTitle title="프롬프트 수" note={`모두 ${records.length}개`} />
+      {(["generate", "edit"] as const).map((c) => (
+        <div key={c} className="hm-count" data-category={c}>
+          <ProgressBar
+            label={CATEGORY_LABEL[c]}
+            value={n[c]}
+            max={max}
+            hasValueLabel
+            formatValueLabel={() => `${n[c]}개`}
+          />
+        </div>
+      ))}
+    </VStack>
   );
 }
 
@@ -101,15 +135,15 @@ export function Timeline({
 }) {
   const record = items.find((i) => i.kind === "prompt" && i.record.suggestion_id === active);
   return (
-    <figure className="hm-figure" aria-label="타임라인">
-      <figcaption className="hm-figure-title">
-        <Text type="label">타임라인</Text>
-        <Text type="supporting" color="secondary">
-          회색은 내가 쓴 문장, 색 칸은 프롬프트예요. 칸을 누르면 연결된 글이 표시돼요.
-        </Text>
-      </figcaption>
+    <VStack as="figure" gap={2} aria-label="타임라인">
+      <FigureTitle title="타임라인" note="회색은 내가 쓴 문장, 색 칸은 프롬프트예요. 칸을 누르면 연결된 글이 표시돼요." />
+      {/* Timeline tiles: hand-made (HaLLMark figure 4; scripts/check-rules.mjs ASTRYX_RAW_ALLOWED). */}
       <div className="hm-timeline" onMouseLeave={() => onHover(null)}>
-        {items.length === 0 && <span className="hm-hint">아직 기록이 없어요.</span>}
+        {items.length === 0 && (
+          <Text type="supporting" color="secondary">
+            아직 기록이 없어요.
+          </Text>
+        )}
         {items.map((it) =>
           it.kind === "write" ? (
             <span key={it.key} className="hm-tile" data-kind="write" title={`문장 (${timeOf(it.ts)})`} />
@@ -133,18 +167,26 @@ export function Timeline({
         )}
       </div>
       {record?.kind === "prompt" && (
-        <div className="hm-inspect" role="status">
-          <b>
-            {record.number}. {labels[record.record.button_id] ?? record.record.button_id}
-          </b>{" "}
-          <span className="hm-cat" data-category={categoryOf(record.record.button_id)}>
-            {CATEGORY_LABEL[categoryOf(record.record.button_id)]}
-          </span>{" "}
-          <span className="hm-hint">{timeOf(record.record.started_at)}</span>
-          {record.record.suggestion?.proposed && <p>{record.record.suggestion.proposed}</p>}
-        </div>
+        <Card variant="muted" padding={3} role="status">
+          <VStack gap={1}>
+            <HStack gap={2} align="center" wrap="wrap">
+              <Text weight="semibold">
+                {record.number}. {labels[record.record.button_id] ?? record.record.button_id}
+              </Text>
+              <CategoryBadge category={categoryOf(record.record.button_id)} />
+              <Text type="supporting" color="secondary">
+                {timeOf(record.record.started_at)}
+              </Text>
+            </HStack>
+            {record.record.suggestion?.proposed && (
+              <Text as="p" type="supporting" className="hm-pre">
+                {record.record.suggestion.proposed}
+              </Text>
+            )}
+          </VStack>
+        </Card>
       )}
-    </figure>
+    </VStack>
   );
 }
 
@@ -176,36 +218,48 @@ export function PromptCard({
   const category = categoryOf(record.button_id);
   const titleId = `hm-card-${record.suggestion_id}`;
   return (
-    <article
-      className="hm-card"
-      id={`card-${record.suggestion_id}`}
-      data-category={category}
-      data-active={active || undefined}
+    // Astryx Card renders a div (no `as` in 0.7.10): the article role names the card by its prompt.
+    <Card
+      role="article"
       aria-labelledby={titleId}
+      id={`card-${record.suggestion_id}`}
+      className="hm-card"
+      data-active={active ? "true" : undefined}
+      variant="default"
+      padding={4}
     >
-      <header className="hm-card-head">
-        <span className="hm-cat" data-category={category}>
-          {CATEGORY_LABEL[category]}
-        </span>
-        <h3 id={titleId}>
-          {number}. {label}
-        </h3>
-        <span className="hm-hint">{timeOf(record.started_at)}</span>
-      </header>
-      {record.context && (
-        <details className="hm-context">
-          <summary>맥락 보기</summary>
-          <p>{record.context}</p>
-        </details>
-      )}
-      <p className="hm-card-text">{record.suggestion?.proposed}</p>
-      <footer className="hm-card-foot">
-        <Button label={insertLabel} size="sm" onClick={onInsert} isDisabled={!canInsert} />
-        <Button label="다시 받기" size="sm" variant="ghost" onClick={onRedo} isDisabled={!!redo} />
-        {inserted && <span className="hm-tag">본문에 넣음</span>}
-      </footer>
-      {redo && <p className="hm-hint">{redo}</p>}
-    </article>
+      <VStack gap={3}>
+        <HStack gap={2} align="center">
+          <CategoryBadge category={category} />
+          <Text id={titleId} as="h3" weight="semibold" className="hm-card-title">
+            {number}. {label}
+          </Text>
+          <Text type="supporting" color="secondary" hasTabularNumbers>
+            {timeOf(record.started_at)}
+          </Text>
+        </HStack>
+        {record.context && (
+          <Collapsible trigger={<Text type="supporting">맥락 보기</Text>} defaultIsOpen={false}>
+            <Text as="p" type="supporting" color="secondary">
+              {record.context}
+            </Text>
+          </Collapsible>
+        )}
+        <Text as="p" className="hm-pre">
+          {record.suggestion?.proposed}
+        </Text>
+        <HStack gap={2} align="center" wrap="wrap">
+          <Button label={insertLabel} size="sm" onClick={onInsert} isDisabled={!canInsert} />
+          <Button label="다시 받기" size="sm" variant="ghost" onClick={onRedo} isDisabled={!!redo} />
+          {inserted && <Badge variant="orange" label="본문에 넣음" />}
+        </HStack>
+        {redo && (
+          <Text type="supporting" color="secondary">
+            {redo}
+          </Text>
+        )}
+      </VStack>
+    </Card>
   );
 }
 

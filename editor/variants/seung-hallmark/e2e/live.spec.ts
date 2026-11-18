@@ -48,7 +48,9 @@ test("live: full flow with a card insert and an AI-influenced label, then the re
   await page.keyboard.press(DOC_START);
   for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
-  await page.getByLabel(SCREEN.linkSelect).selectOption({ index: 1 });
+  // Astryx Selector (combobox): open it and pick the first prompt (option 0 is "no prompt").
+  await page.getByRole("combobox", { name: SCREEN.linkSelect }).click();
+  await page.getByRole("option").nth(1).click();
   await page.getByRole("button", { name: SCREEN.labelButton }).click();
   await expect(page.locator(".tiptap [data-influence]")).toHaveCount(1);
   await waitSaved(page);
