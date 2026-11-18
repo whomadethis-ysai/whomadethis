@@ -101,7 +101,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(page.getByRole("main", { name: SCREEN.writingMain })).toBeVisible();
   await expect(page.getByRole("complementary", { name: SCREEN.toolsAside })).toBeVisible();
   await expect(page.locator(".cw-sync")).toHaveAttribute("role", "status");
-  await expect(page.getByRole("meter", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
+  await expect(page.getByRole("progressbar", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
   await expect(page.getByRole("button", { name: literal(SCREEN.continueButton) })).toHaveAccessibleDescription(
     SCREEN.continueHint,
   );

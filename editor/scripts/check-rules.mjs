@@ -47,13 +47,16 @@ const ASTRYX_PEERS = ["@stylexjs/stylex"];
  * Each variant leaves the list when its screens move (finally only junhyun-review).
  */
 const ASTRYX_PENDING = new Set([
-  "seung-coauthor",
   "seung-wmt",
   "junhyun-review",
 ]);
-/** Raw elements approved per file because Astryx has no counterpart. Key: <variant>/app/<file>. */
+/**
+ * Raw elements approved per file because Astryx has no counterpart. Key: <variant>/app/<file>.
+ * Entries are tag names ("button") or hand-made roles ("role=listbox").
+ */
 const ASTRYX_RAW_ALLOWED = {
   "seung-hallmark/app/Hallmark.tsx": ["button"], // timeline tiles (HaLLMark figure 4)
+  "seung-coauthor/app/Writer.tsx": ["role=listbox"], // CoAuthor candidates; Popover breaks activedescendant/click_outside (plan 2.4)
 };
 const ASTRYX_FOR = {
   button: "Button, IconButton, ToggleButton, ClickableCard",
@@ -74,7 +77,7 @@ const DESIGN_BAD = [
   [/createElement\s*\(\s*['"](?:button|input|select|textarea|table|dialog|progress|meter|details)['"]/, "raw 요소를 createElement로 만들지 마세요. Astryx 컴포넌트를 쓰세요"],
   [/dangerouslySetInnerHTML/, "HTML 문자열로 부품을 만들지 마세요. Astryx 컴포넌트를 쓰세요"],
 ];
-const RAW_ROLE = /role=["'](meter|toolbar|tablist|radiogroup|switch|listbox|dialog)["']/;
+const RAW_ROLE = /role=["'](meter|toolbar|tablist|radiogroup|switch|listbox|dialog)["']/g;
 for (const n of ASTRYX) {
   if (!/^\d+\.\d+\.\d+$/.test(SDK_PKG.dependencies?.[n] ?? "")) {
     errors.push(`packages/editor-sdk/package.json: [디자인] ${n}은 정확한 버전으로 고정해야 해요(지금 "${SDK_PKG.dependencies?.[n]}")`);
@@ -161,7 +164,7 @@ for (const variant of readdirSync(variantsDir)) {
             out.push(`${rel(path)}: [디자인] <${tag}> 대신 Astryx ${ASTRYX_FOR[tag]}을(를) 쓰세요. 맞는 부품이 없으면 팀장에게 예외를 요청하세요`);
           }
         }
-        if (RAW_ROLE.test(code)) warnings.push(`${rel(path)}: [디자인] 직접 만든 부품 같아요(role=…). Astryx에 같은 것이 있는지 확인하세요`);
+        if ([...code.matchAll(RAW_ROLE)].some((m) => !allowed.has(`role=${m[1]}`))) warnings.push(`${rel(path)}: [디자인] 직접 만든 부품 같아요(role=…). Astryx에 같은 것이 있는지 확인하세요`);
       }
       if (OTHER_UI_LIB.test(code)) out.push(`${rel(path)}: [디자인] 다른 UI 라이브러리는 쓰지 않아요. Astryx만 써요`);
       for (const [re, msg] of DESIGN_BAD) if (re.test(code)) out.push(`${rel(path)}: [디자인] ${msg}`);
