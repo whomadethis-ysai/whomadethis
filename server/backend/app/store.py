@@ -264,17 +264,28 @@ def opt_s(item: dict, name: str) -> str | None:
     return item[name]["S"] if name in item else None
 
 
+def _attr_json(v: dict) -> Any:
+    if "S" in v:
+        return v["S"]
+    if "N" in v:
+        num = v["N"]
+        return int(num) if num.lstrip("-").isdigit() else float(num)
+    if "SS" in v:
+        return sorted(v["SS"])
+    if "BOOL" in v:
+        return v["BOOL"]
+    if "L" in v:
+        return [_attr_json(x) for x in v["L"]]
+    if "M" in v:
+        return item_json(v["M"])
+    return None
+
+
 def item_json(item: dict) -> dict:
-    """DynamoDB item as plain JSON (scripts, metrics)."""
+    """DynamoDB item as plain JSON (scripts, metrics). Lists and maps (e.g. `reopens`) too."""
     out: dict[str, Any] = {}
     for k, v in item.items():
-        if "S" in v:
-            out[k] = v["S"]
-        elif "N" in v:
-            num = v["N"]
-            out[k] = int(num) if num.lstrip("-").isdigit() else float(num)
-        elif "SS" in v:
-            out[k] = sorted(v["SS"])
-        elif "BOOL" in v:
-            out[k] = v["BOOL"]
+        val = _attr_json(v)
+        if val is not None:
+            out[k] = val
     return out

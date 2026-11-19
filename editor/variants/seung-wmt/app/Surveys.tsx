@@ -15,11 +15,37 @@ function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
 }
 
-function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title: string; lead?: string; children: React.ReactNode }) {
+type Back = { label: string; onBack: () => void | Promise<void> };
+
+/** "이전 단계로" where the research flow allows it (SDK useResearchFlow().back). */
+function BackButton({ label, onBack }: Back) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function click() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onBack();
+    } catch {
+      setError("돌아가지 못했어요. 다시 눌러 주세요.");
+      setBusy(false);
+    }
+  }
+  return (
+    <VStack gap={2} align="start">
+      <Button label={`← ${label}`} variant="ghost" size="sm" isLoading={busy} onClick={() => void click()} />
+      {error && <FieldStatus type="error" message={error} variant="detached" />}
+    </VStack>
+  );
+}
+
+function SurveyPage({ eyebrow, title, lead, back, children }: { eyebrow: string; title: string; lead?: string; back?: Back; children: React.ReactNode }) {
   return (
     <>
       <Header />
       <ColumnPage>
+        {back && <BackButton {...back} />}
         <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
         {children}
       </ColumnPage>
@@ -52,7 +78,7 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
   );
 }
 
-export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+export function PreSurvey({ sessionId, onDone, onBack }: { sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void }) {
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +105,7 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
       eyebrow="자기평가"
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요."
+      back={onBack && { label: "글 다시 고치기", onBack }}
     >
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
@@ -92,34 +119,32 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
   );
 }
 
-export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
-  const [changed, setChanged] = useState<boolean | null>(null);
-  const [pct, setPct] = useState<number | null>(null);
-  const [reason, setReason] = useState("");
-  const [liked, setLiked] = useState("");
-  const [disliked, setDisliked] = useState("");
+type PostDraft = { changed: boolean | null; pct: number | null; reason: string; liked: string; disliked: string };
+
+/** Unsent POST answers, kept through a refresh and a visit back to the results (SPEC 6). */
+function readPostDraft(key: string): Partial<PostDraft> {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? "null") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void }) {
+  const draftKey = `cowrite:post_draft:${sessionId}`;
+  // Read once, before the first render, so saving below never overwrites it with empty answers.
+  const [draft] = useState(() => readPostDraft(draftKey));
+  const [changed, setChanged] = useState<boolean | null>(draft.changed ?? null);
+  const [pct, setPct] = useState<number | null>(draft.pct ?? null);
+  const [reason, setReason] = useState(draft.reason ?? "");
+  const [liked, setLiked] = useState(draft.liked ?? "");
+  const [disliked, setDisliked] = useState(draft.disliked ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const draftKey = `cowrite:post_draft:${sessionId}`;
   const missing = [changed === null && "생각이 바뀌었는지", pct === null && "지금 생각하는 기여도", !reason.trim() && "이유"].filter(
     Boolean,
   ) as string[];
 
-  // Keep unsent answers through a refresh (SPEC 6).
-  useEffect(() => {
-    try {
-      const d = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
-      if (d) {
-        setChanged(d.changed);
-        setPct(d.pct);
-        setReason(d.reason);
-        setLiked(d.liked);
-        setDisliked(d.disliked);
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [draftKey]);
   useEffect(() => {
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked }));
@@ -155,7 +180,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
   }
 
   return (
-    <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요">
+    <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
           {/* Starts with nothing chosen (no anchor): value "" matches neither item. */}

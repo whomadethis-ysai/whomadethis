@@ -387,7 +387,7 @@ terraform {
 | GET | `/health` | - | `{"status":"ok","git_sha","contract_version"}` | 인증·비밀 헤더 없음 |
 | GET | `/me` | - | `{"member_id"}` | |
 | POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1~100자),"sdk_version","sdk_tree_sha256","schema_version"}` | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | |
-| GET | `/sessions/{sid}` | - | `{"session_id","variant","topic","status","last_seq","lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at"}` | 모든 상태 (새로고침 복구용) |
+| GET | `/sessions/{sid}` | - | `{"session_id","variant","topic","status","last_seq","lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen"}` | 모든 상태 (새로고침 복구용) |
 | GET | `/sessions/{sid}/doc` | 쿼리 `from_start`(선택, 기본 false) | `{"snapshot_seq","doc","doc_sha256","events":[커밋된 Event, seq > snapshot_seq]}`. 기본은 가장 최근 스냅샷부터, `?from_start=true`면 초기 문서(seq 0)와 모든 이벤트 | 모든 상태 (새로고침 복구용, `from_start`는 제출 후 변형 자체 지표 계산용) |
 | GET | `/sessions/{sid}/buttons` | - | `{"buttons":[{"id","label","stage","input","output","candidates"(continue만)}]}` | 모든 상태 (프롬프트 본문 제외) |
 | GET | `/sessions/{sid}/ai` | - | 5.7.2 (`{"requests":[...]}`) | 모든 상태 (세션 주인만, 프롬프트 원문 제외) |
@@ -396,6 +396,7 @@ terraform {
 | POST | `/sessions/{sid}/snapshots` | 5.6 | `{"ok":true}` | writing |
 | POST | `/sessions/{sid}/ai` | 5.7 | 5.7 | writing (같은 `request_id` 재요청은 상태와 무관하게 저장된 결과) |
 | POST | `/sessions/{sid}/submit` | 5.10 | `{"status":"submitted"}` | writing |
+| POST | `/sessions/{sid}/reopen` | `{"via":"button"\|"browser"}` | `{"status":"writing"}` | submitted (5.3. 같은 요청 재시도는 writing에서도 200) |
 | POST | `/sessions/{sid}/survey/pre` | 5.13 | `{"status":"pre_done"}` | submitted |
 | GET | `/sessions/{sid}/metrics` | - | 7.6 (`verification` 포함) | pre_done, revealed, post_done |
 | POST | `/sessions/{sid}/survey/post` | 5.13 | `{"status":"post_done"}` | revealed |
@@ -422,9 +423,12 @@ terraform {
 
 ```text
 writing ──submit──> submitted ──PRE──> pre_done ──GET metrics──> revealed ──POST──> post_done
+   ^                    │
+   └──────reopen────────┘   (PRE 저장 전, 다시 고치기. 본 연구 study에서는 기본으로 꺼짐)
 ```
 
 - 상태를 어기는 요청은 `409 conflict`(code는 7.4).
+- **다시 고치기(`reopen`):** PRE를 저장하기 전에만 `submitted → writing`으로 되돌립니다(조건부 쓰기: `status = submitted`이고 `final_doc_sha256`이 읽은 값과 같을 때). `final_seq`·`final_doc_s3_key`·`final_doc_sha256`·`final_text`·`submitted_at`을 지우고, 지운 값(`at`, `final_seq`, `final_doc_sha256`, `via`)을 META `reopens`(목록)에 더하고 `reopen_count`를 1 올립니다. 이벤트는 예전 `final_seq` 다음부터 이어지고, 예전 최종 문서는 그 seq의 스냅샷으로 남으며, 다시 제출하면 새 최종 문서가 저장됩니다. 결과(지표)를 보기 전이라 결과 정보는 새지 않지만, 자기평가 질문을 본 뒤 고친 글이므로 분석 때 `reopen_count`로 나눠 봅니다. 설정 `ALLOW_REOPEN`(비면 `APP_ENV`가 `study`가 아닐 때만 켜짐)이 꺼져 있으면 `403 reopen_disabled`. `GET /sessions/{sid}`의 `can_reopen`은 지금 `submitted`이고 켜져 있을 때 `true`.
 - `writing`이 아닌 세션에는 이벤트·lease·AI·스냅샷 요청을 받지 않습니다(`409 session_closed`). 늦게 도착한 이벤트도 거절되며, SDK는 제출 전에 큐를 모두 비웁니다(editor SPEC 5.7).
 - `writing` 상태로 24시간이 지난 세션은 `reconcile.py`가 보고합니다(6.3). 이런 세션에는 `incomplete` 플래그를 붙입니다(상태는 그대로) (아직 없음).
 
@@ -739,7 +743,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at` |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `buttons_sha256`, `client_id`, `candidates`) |
@@ -934,6 +938,7 @@ buttons:
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
+| 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (5.3) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
@@ -1092,11 +1097,14 @@ processing ──> pending ──ai_accept(후보 선택)──> accepted
 
 ```text
 writing ──submit──> submitted ──PRE──> pre_done ──GET metrics──> revealed ──POST──> post_done
+   ^                    │
+   └──────reopen────────┘   (PRE 저장 전, 다시 고치기. 본 연구 study에서는 기본으로 꺼짐)
 ```
 
 | 필드 | 기록 시점 |
 |---|---|
-| `submitted_at` | 제출 성공 |
+| `submitted_at` | 제출 성공 (다시 고치기 뒤에는 마지막 제출) |
+| `reopens[].at` | 다시 고치기(`reopen`) 성공 |
 | `pre_submitted_at` | PRE 저장 |
 | `metrics_first_served_at` | 지표 첫 조회(→ `revealed`) |
 | `results_shown_at`(클라이언트, 선택) | 지표 카드가 **처음** 화면에 그려진 시각, POST 본문으로 전달 |

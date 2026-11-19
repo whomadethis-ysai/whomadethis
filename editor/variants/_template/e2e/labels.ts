@@ -36,6 +36,7 @@ export const SCREEN = {
   preRating: "내 기여도", // PercentField label
   preReason: "왜 그렇게 생각했나요?",
   preDone: "결과 보기",
+  preBack: /글 다시 고치기/, // PRE back to writing (useResearchFlow().back)
 
   // results → re-assessment (POST) → done
   reassessButton: "재평가하기",
@@ -43,6 +44,7 @@ export const SCREEN = {
   postRating: "지금 생각하는 내 기여도", // PercentField label
   postReason: "그렇게 생각한 이유",
   postSubmit: "제출하기",
+  postBack: /결과 다시 보기/, // POST back to results (useResearchFlow().back)
   doneHeading: /고마워요/,
 };
 
