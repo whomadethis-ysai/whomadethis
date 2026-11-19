@@ -57,7 +57,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
 | ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
 | ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
-| ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6) |
+| ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
 | ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
 
@@ -215,7 +215,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 
 - `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다. 예전 커밋의 `account/budget.tf`에는 주소가 직접 들어 있어 git 기록에 남아 있습니다.
 - 비용 이상 감지: 새 계정에는 AWS가 `Default-Services-Monitor`와 기본 구독(영향 100달러 **그리고** 40% 이상일 때만 알림)을 만들어 두고, 서비스 단위 모니터는 계정당 하나만 됩니다. 그래서 모니터는 만들지 않고 처음 한 번 가져옵니다: `terraform import aws_ce_anomaly_monitor.services <ARN>`(`aws ce get-anomaly-monitors --region us-east-1`로 확인, ARN에 계정 ID가 있어 코드의 import 블록에 넣지 않음). 우리 구독 `cowrite-daily`가 5달러 이상이면 알립니다. 기본 구독은 그대로 둡니다.
-- IAM Access Analyzer(외부 액세스): GitHub OIDC 역할 3개(`deploy-backend`, `deploy-variant-lead`, `infra-plan`)가 "외부에서 맡을 수 있는 역할"로 나오는 것은 설계대로입니다(신뢰 정책의 `sub` 조건이 실제 경계, 4.6). 새 결과가 생기면 확인합니다.
+- IAM Access Analyzer(외부 액세스): GitHub OIDC 역할 4개(`deploy-backend`, `deploy-variant-lead`, `infra-plan`, `deploy-preview`)가 "외부에서 맡을 수 있는 역할"로 나오는 것은 설계대로입니다(신뢰 정책의 `sub` 조건이 실제 경계, 4.6). 새 결과가 생기면 확인합니다.
 
 ## 응답 헤더
 

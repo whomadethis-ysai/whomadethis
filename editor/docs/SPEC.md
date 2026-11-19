@@ -923,6 +923,15 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 `deploy-template.yml`은 `main` push 중 `variants/_template/` 변경 시 같은 5~9단계를 `DEPLOY_ROLE_ARN_LEAD`로 실행합니다. `sdk-allowlist.yml`은 `main` push 중 `packages/editor-sdk/` 변경 시 `DEPLOY_ROLE_ARN_LEAD`로 allowlist에 해시를 추가합니다.
 
+### 8.7 미리보기 배포 (`deploy-preview.yml`, `cleanup-preview.yml`)
+
+팀원이 PR을 합치기 전에 같은 변형의 여러 버전을 파일럿 사이트에 올려 써 보는 길입니다.
+
+- **브랜치 → 주소:** `preview/<변형>/<버전>`을 push하면 그 변형 하나만 빌드해 `https://<사이트>/p/<변형>/<버전>/`에 올립니다. 버전은 소문자·숫자·하이픈 1~32자(앞뒤 하이픈 없음). 같은 브랜치에 다시 push하면 덮어쓰고, 브랜치를 지우면 `cleanup-preview.yml`(항상 `main`의 파일로 실행)이 파일과 캐시를 지웁니다. 리뷰 없이 누구나 배포합니다. 배포 역할 `deploy-preview`는 S3 `p/*`·`config/preview/*`와 캐시 무효화만 할 수 있어 본 변형(`v/*`)은 바꿀 수 없습니다.
+- **빌드:** `COWRITE_PREVIEW_VERSION=<버전>`으로 변형의 `build`를 돌리면 `next.config.ts`의 `variantBasePath(VARIANT)`(SDK `@whomade/editor-sdk/build`)가 basePath를 `/p/<변형>/<버전>`으로, `NEXT_PUBLIC_PREVIEW`를 버전으로 정합니다. 비어 있으면 지금과 같은 `/v/<변형>`. `check-rules --built`도 같은 값으로 에셋 경로를 봅니다. 업로드는 `upload-variant.mjs --preview <버전>`(`p/<변형>/<버전>/`, `config/preview/<변형>/<버전>/buttons.yaml`), 확인은 `smoke-routes.mjs --preview <버전>`.
+- **기록:** 같은 API·테이블에 기록되고 세션 META의 `channel`이 `preview:<변형>/<버전>`입니다(server SPEC 5.2). 본 빌드와 미리보기, 다른 버전끼리는 서로의 세션을 열 수 없습니다(`409 channel_mismatch`). SDK의 현재 세션 키도 빌드마다 따로입니다(`cowrite:current_sid:<변형>@<버전>`). 로그인 토큰은 같은 사이트라 함께 씁니다. 사용량은 `usage_report`의 채널별 표와 `--channel`로 나눠 봅니다.
+- **한계:** 서버는 파일럿 서버 하나라 서버 변경은 미리볼 수 없습니다. 브랜치 SDK의 계약 버전이 파일럿 서버보다 높으면 배포가 이유를 적고 멈춥니다. 미리보기를 지원하는 `next.config.ts`(`basePath: variantBasePath(VARIANT)`)가 없는 브랜치도 멈추고 `main`을 받으라고 안내합니다. 로컬 개발 서버(`pnpm dev`)는 API가 다른 포트라 브라우저가 페이지 경로를 보내지 않아, 로컬에서 만든 세션은 모두 `main`으로 저장됩니다.
+
 ## 9. 테스트
 
 **명령** (`editor/`에서)

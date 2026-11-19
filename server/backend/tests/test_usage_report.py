@@ -199,3 +199,19 @@ def test_text_output_has_korean_headers(capsys):
     assert "팀원별" in out and "변형별" in out and "날짜별" not in out
     assert "smoke 세션" in out
     assert datetime.now(KST).date().isoformat() in out
+
+
+def test_channels_have_their_own_table_and_filter():
+    items = [
+        *ITEMS,
+        {**_meta("member3", "p1", "v1", "writing", "2026-11-16T03:00:00.000Z"),
+         "channel": {"S": "preview:v1/try"}},
+    ]  # fmt: skip
+    sessions, _ = select(records(items), None, NOW, include_smoke=False)
+    by_channel = _table(summarize(sessions, "channel"))
+    assert by_channel["main"][0] == 4  # no channel attribute = main
+    assert by_channel["preview:v1/try"][0] == 1
+    assert ur.in_channel("preview:v1/try", "preview")
+    assert ur.in_channel("preview:v1/try", "preview:v1/try")
+    assert not ur.in_channel("main", "preview")
+    assert not ur.in_channel("preview:v1/try", "main")

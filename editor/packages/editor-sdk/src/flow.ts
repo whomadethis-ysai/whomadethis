@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, onUnauthorized } from "./api";
+import { ApiError, api, onUnauthorized } from "./api";
 import {
   VARIANT,
   cleanupOldQueues,
@@ -97,7 +97,16 @@ export function useResearchFlow() {
         setView(viewFor(s.status));
         setSidInUrl(id);
         if (s.status === "post_done") setCurrentSessionId(null);
-      } catch {
+      } catch (e) {
+        // A session of another build (main vs preview, server SPEC 5.2) is not opened here; like
+        // another variant's session, drop it from the URL and keep this build's own session.
+        if (e instanceof ApiError && e.code === "channel_mismatch") {
+          setSidInUrl(null);
+          const own = getCurrentSessionId();
+          setSid(own && own !== id ? own : null);
+          setView(null);
+          return;
+        }
         reset();
       }
     },

@@ -119,6 +119,13 @@ locals {
     deploy-variant-lead = [
       "${local.github_sub_repo}:ref:refs/heads/*:event_name:push:actor:${local.lead}",
     ]
+    # Preview builds: anyone with write access pushes preview/<variant>/<version> (editor SPEC
+    # 8.7); deleting the branch runs the cleanup from main's workflow file (a delete event's
+    # ref is the default branch). The policy below only reaches p/* and config/preview/*.
+    deploy-preview = [
+      "${local.github_sub_repo}:ref:refs/heads/preview/*:event_name:push:actor:*",
+      "${local.github_sub_repo}:ref:refs/heads/main:event_name:delete:actor:*",
+    ]
   }
 }
 
@@ -340,4 +347,53 @@ resource "aws_iam_role_policy" "deploy_variant_lead" {
   name   = "deploy-variant-lead"
   role   = aws_iam_role.github["deploy-variant-lead"].id
   policy = data.aws_iam_policy_document.deploy_variant_lead.json
+}
+
+# deploy-preview: preview builds only (p/*, config/preview/*), never the main variants (v/*).
+data "aws_iam_policy_document" "deploy_preview" {
+  statement {
+    sid       = "PreviewSiteObjects"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["site"].arn}/p/*"]
+  }
+
+  statement {
+    sid       = "PreviewConfigObjects"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["config"].arn}/config/preview/*"]
+  }
+
+  statement {
+    sid       = "ListPreviewSite"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.this["site"].arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["p/*"]
+    }
+  }
+
+  statement {
+    sid       = "ListPreviewConfig"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.this["config"].arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["config/preview/*"]
+    }
+  }
+
+  statement {
+    sid       = "Invalidate"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [aws_cloudfront_distribution.main.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_preview" {
+  name   = "deploy-preview"
+  role   = aws_iam_role.github["deploy-preview"].id
+  policy = data.aws_iam_policy_document.deploy_preview.json
 }

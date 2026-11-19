@@ -14,6 +14,7 @@ export { replay } from "./replay";
 export { INITIAL_DOC, baseExtensions, editorSchema, schemaVersion } from "./schema";
 export {
   SDK_VERSION,
+  PREVIEW,
   VARIANT,
   cleanupOldQueues,
   createSession,

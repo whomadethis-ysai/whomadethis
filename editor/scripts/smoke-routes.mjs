@@ -6,7 +6,9 @@
  *   one _next/static file    200
  *   /v/<variant>/__nope__/   404
  *
- *   node scripts/smoke-routes.mjs <variant> --base https://<site> [--sha <git sha>]
+ *   node scripts/smoke-routes.mjs <variant> --base https://<site> [--sha <git sha>] [--preview <version>]
+ *
+ * --preview <version>: check the preview build at /p/<variant>/<version>/ instead (SPEC 8.7).
  */
 const args = process.argv.slice(2);
 const variant = args[0];
@@ -16,17 +18,19 @@ const opt = (name) => {
 };
 const base = opt("--base")?.replace(/\/$/, "");
 const sha = opt("--sha");
+const preview = opt("--preview");
 if (!variant || !base) {
   console.error("usage: node scripts/smoke-routes.mjs <variant> --base <site url> [--sha <git sha>]");
   process.exit(2);
 }
-const root = `${base}/v/${variant}`;
+const path = preview ? `/p/${variant}/${preview}` : `/v/${variant}`;
+const root = `${base}${path}`;
 
 async function once() {
   const problems = [];
   const page = await fetch(`${root}/`, { redirect: "manual", cache: "no-store" });
   const html = await page.text();
-  if (page.status !== 200 || !/<html/i.test(html)) problems.push(`/v/${variant}/ → ${page.status}`);
+  if (page.status !== 200 || !/<html/i.test(html)) problems.push(`${path}/ → ${page.status}`);
   if (sha) {
     const info = await fetch(`${root}/build-info.json`, { cache: "no-store" });
     const got = info.ok ? (await info.json()).git_sha : `HTTP ${info.status}`;
@@ -34,15 +38,15 @@ async function once() {
   }
   const bare = await fetch(root, { redirect: "manual" });
   const loc = bare.headers.get("location") ?? "";
-  if (bare.status !== 301 || !loc.endsWith(`/v/${variant}/`)) problems.push(`/v/${variant} → ${bare.status} ${loc}`);
-  const asset = html.match(/["'](\/v\/[^"']+\/_next\/static\/[^"']+?\.(?:js|css))["']/)?.[1];
+  if (bare.status !== 301 || !loc.endsWith(`${path}/`)) problems.push(`${path} → ${bare.status} ${loc}`);
+  const asset = html.match(/["'](\/[vp]\/[^"']+\/_next\/static\/[^"']+?\.(?:js|css))["']/)?.[1];
   if (!asset) problems.push("no _next/static file referenced by the page");
   else {
     const a = await fetch(base + asset);
     if (a.status !== 200) problems.push(`${asset} → ${a.status}`);
   }
   const nope = await fetch(`${root}/__nope__/`, { redirect: "manual" });
-  if (nope.status !== 404) problems.push(`/v/${variant}/__nope__/ → ${nope.status} (expected 404)`);
+  if (nope.status !== 404) problems.push(`${path}/__nope__/ → ${nope.status} (expected 404)`);
   return problems;
 }
 

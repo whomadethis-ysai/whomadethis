@@ -173,7 +173,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.7.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.9.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
@@ -211,7 +211,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 |---|---|
 | editor는 `packages/editor-sdk` + `variants/`(pnpm 워크스페이스). 기록·출처·서버 통신은 SDK에만, 변형은 화면만 | 팀원 폴더에 연구 데이터 코드가 없게 |
 | 변형 이름은 폴더 이름 하나로 정함(`<만든 사람>-<아이디어>`, 소문자·숫자·하이픈). basePath, `NEXT_PUBLIC_VARIANT`, Playwright 주소가 모두 여기서 나옴 | 변형마다 이름을 따로 적으면 다른 변형 이름으로 기록될 수 있음(2장 이름 규칙 승인) |
-| "지금 쓰는 글"은 변형별로 저장(`cowrite:current_sid:<변형>`). 다른 변형에서 시작한 세션은 열지 않음 | 모든 변형이 같은 주소(origin)를 씀 |
+| "지금 쓰는 글"은 변형별로 저장(`cowrite:current_sid:<변형>`, 미리보기 빌드는 `<변형>@<버전>`). 다른 변형에서 시작한 세션은 열지 않음 | 모든 변형이 같은 주소(origin)를 씀 |
 | 화면 순서는 SDK `useResearchFlow()`가 정함. 화면 전환은 순서를 지키는 함수만 제공 | 팀원이 순서를 바꿀 수 없게(자기평가 전 결과 공개 등) |
 | `pnpm check`의 `[연구]` 검사: 필수 SDK 부품·문구, 출처 속성·`dataset`·SDK 내부 import·`packages/` 상대 경로·범위 버전 새 패키지 금지, `buttons.yaml` 검사 | 화면을 처음부터 새로 짜도 연구 조건이 지켜지는지 자동으로 확인 |
 | E2E가 찾는 문구는 `e2e/labels.ts`: `SCREEN`(변형이 바꿔도 됨) / `FIXED`(연구 조건·SDK) | 문구 변경과 연구 조건 위반을 구분 |
@@ -238,6 +238,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | `scripts/smoke.py`는 팀장 토큰(`lead`)으로 돌리고 `[smoke]` 주제의 세션을 하나 남김 | 팀원 기록과 섞이지 않게 |
 | 사용량은 CloudWatch가 아니라 DynamoDB를 읽기만 해서 로컬 명령으로 집계(`scripts.usage_report`: 팀원별·변형별·날짜별, `[smoke]` 세션 제외. 글 내용·프롬프트·AI 응답은 읽지 않고, 주제는 smoke 판정에만 읽고 보여 주지 않음). 실행 전 DescribeTable로 예상 스캔 비용을 보여 주고 기준(기본 0.05달러, `--max-cost`)을 넘거나 프로비저닝 모드 테이블이면 `--yes` 없이는 멈춤 | 대시보드·경보 없이 팀원 사용을 바로 확인. 스캔은 테이블 전체를 읽어 크기에 비례해 비용이 들고(0.5 RRU/4 KB, 서울 온디맨드 백만 RRU당 0.1355달러), 프로비저닝 모드에서는 실제 API의 읽기 용량을 씀. 테이블 크기 값은 약 6시간마다 갱신되어 추정이 늦을 수 있음 |
 | 배포는 `main` push로만(GitHub Actions): 서버는 `backend-deploy.yml`(`server/backend/` 변경 시. 수동 실행은 롤백, 또는 저장소 변수만 바꿨을 때 같은 이미지로 다시 배포), 변형은 `deploy-variants.yml`(바뀐 변형만, SDK가 바뀌면 전체. 서버 계약 버전이 SDK보다 낮으면 올리지 않고 기다림). 팀원 변형은 팀장이 PR을 합칠 때 배포 | 인프라의 배포 역할이 팀장의 `main` push만 받음. 팀원별 배포 역할은 아직 없음 |
+| 미리보기 배포: 누구나 `preview/<변형>/<버전>` 브랜치를 push하면 그 변형만 `/p/<변형>/<버전>/`에 배포(`deploy-preview.yml`, 역할 `deploy-preview`는 `p/*`·`config/preview/*`만), 브랜치를 지우면 정리(`cleanup-preview.yml`). 같은 API·테이블을 쓰고 세션에 `channel`(`main` / `preview:<변형>/<버전>`)을 페이지 주소로 남기며, 채널이 다른 세션은 `409 channel_mismatch`. 서버 변경은 미리볼 수 없음(계약 버전이 서버보다 높으면 멈춤). 세부는 editor SPEC 8.7 | 팀원이 PR 전에 여러 버전을 실제 사이트에서 써 보게. 파일럿이라 기록이 섞여도 되지만 채널로 나눠 볼 수 있게 하고, SDK가 다른 두 빌드가 한 세션에 기록하면 재현 검증이 깨지므로 막음. 주소를 나누지 않아 로그인이 공유되는 대신 본 변형 파일은 배포 역할 권한으로 보호 |
 | 배포 빌드의 API 주소는 같은 사이트의 `/api/v1`(`NEXT_PUBLIC_API_BASE`) | CSP `connect-src 'self'`. 로컬 개발은 그대로 `localhost:8010` |
 | 배포 값은 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(`terraform output -json env`), `PILOT_BEDROCK_MODEL_ID`, `PILOT_BEDROCK_MODEL_CHOICES`(비면 모델 선택 끔. 고르는 모델은 모두 `envs/pilot/main.tf`의 `bedrock_model_arns`에 있어야 함). CI smoke는 토큰 없이(health `git_sha`, 경로) | 계정 ID·토큰을 저장소와 GitHub 비밀 값에 두지 않음 |
 
