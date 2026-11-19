@@ -60,6 +60,8 @@ output "github_actions_editor" {
     SITE_BUCKET          = aws_s3_bucket.this["site"].bucket
     CONFIG_BUCKET        = aws_s3_bucket.this["config"].bucket
     DEPLOY_ROLE_ARN_LEAD = aws_iam_role.github["deploy-variant-lead"].arn
+    # Preview builds (deploy-preview.yml): p/* and config/preview/* only.
+    DEPLOY_ROLE_ARN_PREVIEW = aws_iam_role.github["deploy-preview"].arn
   }
 }
 

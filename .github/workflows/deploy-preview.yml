@@ -1,0 +1,111 @@
+# Preview builds (editor SPEC 8.7): a push to preview/<variant>/<version> builds that one
+# variant with COWRITE_PREVIEW_VERSION=<version> and publishes it at
+# https://<site>/p/<variant>/<version>/, next to the main build at /v/<variant>/.
+# Anyone with write access can push such a branch (no review): the deploy-preview role only
+# reaches p/* and config/preview/*, never the main variants. The preview talks to the same API
+# and table; the server records the session's channel (preview:<variant>/<version>) from the
+# page address and keeps preview and main sessions apart (server SPEC 5.2).
+# Server changes cannot be previewed: if the branch's SDK needs a newer contract than the
+# running server, this stops instead of waiting. Deleting the branch removes the preview
+# (cleanup-preview.yml).
+name: deploy-preview
+
+on:
+  push:
+    branches: ["preview/**"]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-preview-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-northeast-2
+  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@v4
+      - name: which preview
+        id: scope
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          IFS=/ read -r kind variant version extra <<< "$BRANCH"
+          if [ "$kind" != preview ] || [ -n "$extra" ] ||
+             ! [[ "$variant" =~ ^(_template|[a-z][a-z0-9]*(-[a-z0-9]+)+)$ ]] ||
+             ! [[ "$version" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; then
+            echo "::error::브랜치 이름은 preview/<변형>/<버전>이어야 해요(버전: 소문자·숫자·하이픈, 1~32자): $BRANCH"
+            exit 1
+          fi
+          [ -d "variants/$variant" ] || { echo "::error::이 브랜치에 variants/$variant 폴더가 없어요"; exit 1; }
+          if ! grep -q 'basePath: variantBasePath(VARIANT)' "variants/$variant/next.config.ts" ||
+             ! grep -q 'NEXT_PUBLIC_PREVIEW: previewVersion()' "variants/$variant/next.config.ts"; then
+            echo "::error::variants/$variant/next.config.ts가 미리보기를 지원하지 않아요. 이 브랜치에 main을 받아(git pull origin main) 다시 push해 주세요"
+            exit 1
+          fi
+          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          role=$(jq -r '.github_actions_editor.DEPLOY_ROLE_ARN_PREVIEW // empty' "$RUNNER_TEMP/outputs.json")
+          [ -n "$role" ] || { echo "::error::PILOT_ENV_OUTPUTS has no DEPLOY_ROLE_ARN_PREVIEW (팀장: terraform apply 후 변수 갱신)"; exit 1; }
+          {
+            echo "variant=$variant"
+            echo "version=$version"
+            echo "role=$role"
+            echo "site_bucket=$(jq -r .github_actions_editor.SITE_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "config_bucket=$(jq -r .github_actions_editor.CONFIG_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: pnpm
+        run: corepack enable pnpm && pnpm install --frozen-lockfile
+      - name: the server speaks the SDK's contract
+        env:
+          SITE: ${{ steps.scope.outputs.site }}
+        run: |
+          need=$(sed -n 's/^export const CONTRACT_VERSION = "\([0-9.]*\)";$/\1/p' packages/editor-sdk/src/api.ts)
+          [ -n "$need" ] || { echo "::error::CONTRACT_VERSION not found in packages/editor-sdk/src/api.ts"; exit 1; }
+          have=$(curl -sf --retry 3 --connect-timeout 5 --max-time 10 "$SITE/api/v1/health" | jq -r '.contract_version // empty' || true)
+          [ -n "$have" ] || { echo "::error::could not read $SITE/api/v1/health"; exit 1; }
+          if [ "${have%%.*}" != "${need%%.*}" ] ||
+             [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -n1)" != "$need" ]; then
+            echo "::error::파일럿 서버 계약 $have, 이 브랜치의 SDK는 $need가 필요해요. 미리보기는 서버를 바꿀 수 없어요(서버 변경은 PR로 main에 합친 뒤에 미리볼 수 있어요)"
+            exit 1
+          fi
+          echo "server contract $have, SDK $need: ok"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.scope.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: check, build, upload, smoke
+        env:
+          VARIANT: ${{ steps.scope.outputs.variant }}
+          COWRITE_PREVIEW_VERSION: ${{ steps.scope.outputs.version }}
+          SITE_BUCKET: ${{ steps.scope.outputs.site_bucket }}
+          CONFIG_BUCKET: ${{ steps.scope.outputs.config_bucket }}
+          SITE: ${{ steps.scope.outputs.site }}
+          NEXT_PUBLIC_API_BASE: /api/v1
+        run: |
+          url="$SITE/p/$VARIANT/$COWRITE_PREVIEW_VERSION/"
+          printf '%s\n' "### 미리보기 배포 (pilot)" "| 변형 | 버전 | 결과 | 주소 |" "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          step=""
+          if ! { step="검사·빌드(pnpm check)"; pnpm check "$VARIANT"; } ||
+             ! { step="업로드"; node scripts/upload-variant.mjs "$VARIANT" --site-bucket "$SITE_BUCKET" --config-bucket "$CONFIG_BUCKET" --preview "$COWRITE_PREVIEW_VERSION"; } ||
+             ! { step="경로 확인(smoke-routes)"; node scripts/smoke-routes.mjs "$VARIANT" --base "$SITE" --sha "$GITHUB_SHA" --preview "$COWRITE_PREVIEW_VERSION"; }; then
+            echo "| \`$VARIANT\` | \`$COWRITE_PREVIEW_VERSION\` | ❌ $step 실패 | |" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$VARIANT/$COWRITE_PREVIEW_VERSION: $step failed"
+            exit 1
+          fi
+          echo "| \`$VARIANT\` | \`$COWRITE_PREVIEW_VERSION\` | ✅ | $url |" >> "$GITHUB_STEP_SUMMARY"
+          echo "미리보기: $url"

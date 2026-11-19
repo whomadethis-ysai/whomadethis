@@ -11,6 +11,13 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 
+
+/** Where the built variant is served: preview builds (COWRITE_PREVIEW_VERSION) under /p/. */
+function siteBase(variant) {
+  const v = process.env.COWRITE_PREVIEW_VERSION;
+  return v ? `/p/${variant}/${v}` : `/v/${variant}`;
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const variantsDir = join(root, "variants");
 const checkBuilt = process.argv.includes("--built");
@@ -241,11 +248,18 @@ for (const variant of readdirSync(variantsDir)) {
       "NEXT_PUBLIC_VARIANT: VARIANT",
       "output: \"export\"",
       "trailingSlash: true",
-      "basePath: `/v/${VARIANT}`",
       "unoptimized: true",
     ];
     for (const n of need) {
       if (!cfg.includes(n)) errors.push(`${rel(cfgPath)}: ${n} 설정이 필요해요`);
+    }
+    // Preview builds need the SDK helper; the old fixed form still passes (main build only).
+    if (!cfg.includes("basePath: variantBasePath(VARIANT)") && !cfg.includes("basePath: `/v/${VARIANT}`")) {
+      errors.push(`${rel(cfgPath)}: basePath: variantBasePath(VARIANT) 설정이 필요해요`);
+    }
+    // With the helper, the build must also tell the SDK it is a preview (its own session key).
+    if (cfg.includes("basePath: variantBasePath(VARIANT)") && !cfg.includes("NEXT_PUBLIC_PREVIEW: previewVersion()")) {
+      errors.push(`${rel(cfgPath)}: env에 NEXT_PUBLIC_PREVIEW: previewVersion() 설정이 필요해요`);
     }
     if (cfg.includes("assetPrefix")) errors.push(`${rel(cfgPath)}: assetPrefix는 쓰지 않아요`);
   }
@@ -266,8 +280,8 @@ for (const variant of readdirSync(variantsDir)) {
       if (!path.endsWith(".html")) continue;
       const html = readFileSync(path, "utf8");
       for (const m of html.matchAll(/(?:src|href)="(\/[^"]*_next\/[^"]*)"/g)) {
-        if (!m[1].startsWith(`/v/${variant}/_next/`)) {
-          errors.push(`${rel(path)}: 에셋 경로가 /v/${variant}/_next/로 시작하지 않아요 (${m[1]})`);
+        if (!m[1].startsWith(`${siteBase(variant)}/_next/`)) {
+          errors.push(`${rel(path)}: 에셋 경로가 ${siteBase(variant)}/_next/로 시작하지 않아요 (${m[1]})`);
           break;
         }
       }

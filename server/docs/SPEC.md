@@ -387,7 +387,7 @@ terraform {
 | GET | `/health` | - | `{"status":"ok","git_sha","contract_version"}` | 인증·비밀 헤더 없음 |
 | GET | `/me` | - | `{"member_id"}` | |
 | POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1~100자),"sdk_version","sdk_tree_sha256","schema_version"}` | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | |
-| GET | `/sessions/{sid}` | - | `{"session_id","variant","topic","status","last_seq","lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen"}` | 모든 상태 (새로고침 복구용) |
+| GET | `/sessions/{sid}` | - | `{"session_id","variant","channel","topic","status","last_seq","lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen"}` | 모든 상태 (새로고침 복구용) |
 | GET | `/sessions/{sid}/doc` | 쿼리 `from_start`(선택, 기본 false) | `{"snapshot_seq","doc","doc_sha256","events":[커밋된 Event, seq > snapshot_seq]}`. 기본은 가장 최근 스냅샷부터, `?from_start=true`면 초기 문서(seq 0)와 모든 이벤트 | 모든 상태 (새로고침 복구용, `from_start`는 제출 후 변형 자체 지표 계산용) |
 | GET | `/sessions/{sid}/buttons` | - | `{"buttons":[{"id","label","stage","input","output","candidates"(continue만)}]}` | 모든 상태 (프롬프트 본문 제외) |
 | GET | `/sessions/{sid}/ai` | - | 5.7.2 (`{"requests":[...]}`) | 모든 상태 (세션 주인만, 프롬프트 원문 제외) |
@@ -418,6 +418,7 @@ terraform {
 - **CORS:** `APP_ENV`와 무관하게 `CORS_ALLOW_ORIGINS`만 허용, 허용 메서드 `GET`, `POST`, `OPTIONS`, 허용 헤더 `Authorization`, `Content-Type`, `X-Contract-Version`, 노출 헤더 `X-Contract-Version`. 배포 단계에서는 preflight(`OPTIONS`)도 CloudFront를 거쳐 옵니다.
 - **계약 버전:** 요청 헤더 `X-Contract-Version`의 major가 서버 `CONTRACT_VERSION`의 major와 다르면 `400 contract_mismatch`(`details.server`, `details.client`). 헤더가 없으면 허용합니다. 모든 응답(오류 포함)에 `X-Contract-Version` 헤더로 서버 버전을 넣습니다.
 - **요청 크기:** 본문 1 MB 초과 시 `413 payload_too_large`.
+- **채널(`app/channel.py`):** 미리보기 빌드(editor SPEC 8.7, `/p/<variant>/<version>/`)와 본 빌드(`/v/<variant>/`)는 같은 API를 씁니다. 서버는 요청을 보낸 페이지 주소(`Referer`. 사이트가 `Referrer-Policy: same-origin`이라 같은 사이트 요청에는 전체 주소가 옴)로 채널을 정합니다: `/p/<variant>/<version>/` 아래면 `preview:<variant>/<version>`, 그 밖(헤더 없음 포함)은 `main`. 세션을 만들 때 META에 `channel`로 저장하고(이전 세션은 `main`으로 봄), 미리보기 페이지는 자기 변형의 세션만 만들 수 있습니다(`400 invalid_request`). 세션을 여는 모든 요청(`load_session_meta`)은 요청 채널과 세션 채널이 다르면 `409 channel_mismatch`(`details.session_channel`, `details.page_channel`)입니다. 두 SDK 빌드가 한 세션에 번갈아 기록하지 못하게 하는 실수 방지이며, 페이지 코드가 `Referer`를 바꿀 수 있으므로 보안 경계는 아닙니다. 요청 밖(스크립트)에서는 검사하지 않습니다.
 
 ### 5.3 세션 상태와 전이
 
@@ -639,7 +640,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 ### 5.8 `buttons.yaml` 로딩과 세션 고정
 
-- 원본: 로컬은 `$BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(기본 `editor/variants/<variant>/buttons.yaml`), 배포 단계에서는 `s3://$CONFIG_BUCKET/config/<variant>/buttons.yaml`.
+- 원본: 로컬은 `$BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(기본 `editor/variants/<variant>/buttons.yaml`), 배포 단계에서는 `s3://$CONFIG_BUCKET/config/<variant>/buttons.yaml`. 미리보기 채널(5.2)의 세션은 `config/preview/<variant>/<version>/buttons.yaml`(미리보기 배포가 올림, editor SPEC 8.7).
 - **세션 생성 시 파일 내용을 읽어 7.3 스키마로 검증하고, 원문(최대 32 KB)과 `buttons_sha256`(파일 바이트의 sha256)을 세션 META에 복사합니다.** 이후 그 세션의 AI 요청과 `GET /sessions/{sid}/buttons`는 META의 사본만 씁니다. 세션 도중 팀원이 설정을 바꿔도 진행 중인 세션의 프롬프트는 바뀌지 않으며, 별도 캐시를 두지 않습니다.
 - 검증 실패, 또는 그 변형 폴더에 `buttons.yaml`이 없음: `422 invalid_buttons_config`(message에 이유). 변형 이름이 형식(7.1)에 맞아도 폴더가 없으면 세션을 만들 수 없습니다.
 - `GET /sessions/{sid}/buttons`는 `id`, `label`, `stage`, `input`, `output`만(continue면 `candidates`도) 돌려주고 `prompt`·`temperature`·`max_tokens`는 돌려주지 않습니다.
@@ -743,7 +744,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3) |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `buttons_sha256`, `client_id`, `candidates`) |
@@ -941,6 +942,7 @@ buttons:
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (5.3) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
+| 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (5.2) |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
 | 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |
 | 409 | `seq_gap` | `details.expected_base_seq` |

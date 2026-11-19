@@ -9,8 +9,8 @@ from tests.helpers import Session, doc_of, prov, session_body
 def test_health_needs_no_auth(anon):
     resp = anon.get("/api/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.8.0"}
-    assert resp.headers["X-Contract-Version"] == "2.8.0"
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.10.0"}
+    assert resp.headers["X-Contract-Version"] == "2.10.0"
 
 
 def test_auth_required(anon):
@@ -26,7 +26,7 @@ def test_contract_major_mismatch(client):
     resp = client.get("/api/v1/me", headers={"X-Contract-Version": "1.0.0"})
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "contract_mismatch"
-    assert client.get("/api/v1/me", headers={"X-Contract-Version": "2.9.0"}).status_code == 200
+    assert client.get("/api/v1/me", headers={"X-Contract-Version": "2.10.0"}).status_code == 200
 
 
 def test_body_too_large(client):
@@ -46,8 +46,8 @@ def test_create_session_and_state(client):
     assert len(data["buttons_sha256"]) == 64
     state = client.get(f"/api/v1/sessions/{data['session_id']}").json()
     assert set(state) == {
-        "session_id", "variant", "topic", "status", "last_seq", "lease_client", "lease_until",
-        "buttons_sha256", "active_suggestion", "replay_status", "integrity_flags",
+        "session_id", "variant", "channel", "topic", "status", "last_seq", "lease_client",
+        "lease_until", "buttons_sha256", "active_suggestion", "replay_status", "integrity_flags",
         "pre_submitted_at", "metrics_first_served_at", "post_submitted_at", "reopen_count",
         "can_reopen",
     }  # fmt: skip

@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app import blobs
+from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
@@ -130,7 +130,13 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
             )
     elif body.submit_max_chars is not None:
         raise ApiError(400, "invalid_request", "submit_max_chars is only allowed for Chapter pilot")
-    raw = load_variant_yaml(body.variant)
+    site = channel.request_channel() or channel.MAIN
+    preview = channel.preview_of(site)
+    if preview and preview[0] != body.variant:
+        raise ApiError(
+            400, "invalid_request", "a preview page can only start sessions of its own variant"
+        )
+    raw = load_variant_yaml(body.variant, preview[1] if preview else None)
     parse_buttons(raw)
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
@@ -145,6 +151,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "TableName": table(),
                     "Item": {
                         **key(member_id, meta_sk(sid)),
+                        "channel": s(site),
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}
@@ -223,6 +230,7 @@ def get_session(sid: str, member_id: str = Depends(current_member)):
     return {
         "session_id": sid,
         "variant": meta["variant"]["S"],
+        "channel": channel.session_channel(meta),
         "topic": meta["topic"]["S"],
         "status": meta["status"]["S"],
         **(
