@@ -959,7 +959,7 @@ CI(`.github/workflows/check.yml`)는 `main` push마다 전체(`pnpm check`, 모�
 | `server/`(`server/infra/` 제외) | 서버 ruff·pytest |
 | `.github/`, 루트 파일, 처음 보는 경로 | 전부 |
 
-마지막 `result` 작업이 결과를 모읍니다(건너뛴 작업은 통과로 봄). 브랜치 보호를 켜면 이 검사 하나를 필수로 지정합니다. ESLint는 아직 없습니다.
+작업은 `changes`(범위 정하기), `editor`, `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 셋입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
 
 **Vitest 45개**
 

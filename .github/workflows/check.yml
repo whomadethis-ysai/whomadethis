@@ -4,19 +4,28 @@
 # server/infra → terraform fmt/validate (no AWS access) and the CloudFront function unit test.
 # Pushes to main always check everything, to catch anything a partial PR check missed.
 # Teammate PRs: editor/variants/AGENTS.md section 9. If branch protection is turned on later,
-# require the `result` check (it passes when the skipped jobs were not needed).
+# require `editor` and `server` (a skipped job counts as passed).
+# Actions minutes (free plan, every job is rounded up to whole minutes): a new push to a PR
+# cancels the PR's run still in progress, draft PRs are not checked until "Ready for review",
+# and server tests and infra checks share one job.
 name: check
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -92,66 +101,56 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Server tests and infra checks in one job (each job is billed at least a minute).
   server:
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       dynamodb:
         image: amazon/dynamodb-local:3.3.2
         ports:
           - 8001:8000
-    defaults:
-      run:
-        working-directory: server/backend
+    env:
+      SERVER: ${{ needs.changes.outputs.server }}
+      INFRA: ${{ needs.changes.outputs.infra }}
     steps:
       - uses: actions/checkout@v4
+      # server/backend: ruff, pytest (DynamoDB Local above)
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --frozen
-      - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run pytest -q
-
-  infra:
-    needs: changes
-    if: needs.changes.outputs.infra == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: server/infra
-    steps:
-      - uses: actions/checkout@v4
+        if: env.SERVER == 'true'
+      - name: server — uv sync, ruff, pytest
+        if: env.SERVER == 'true'
+        working-directory: server/backend
+        run: |
+          uv sync --frozen
+          uv run ruff check . && uv run ruff format --check .
+          uv run pytest -q
+      # server/infra: terraform fmt/validate (no AWS access), CloudFront function unit test
       - name: terraform version (from server/infra/.terraform-version)
+        if: env.INFRA == 'true'
         id: tfver
-        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(cat server/infra/.terraform-version)" >> "$GITHUB_OUTPUT"
       - uses: hashicorp/setup-terraform@v3
+        if: env.INFRA == 'true'
         with:
           terraform_version: ${{ steps.tfver.outputs.version }}
           terraform_wrapper: false
-      - run: terraform fmt -check -recursive
-      # -backend=false: no state, no AWS credentials. Providers come from the committed lock files.
-      - run: |
+      - name: infra — terraform fmt, validate
+        if: env.INFRA == 'true'
+        working-directory: server/infra
+        # -backend=false: no state, no AWS credentials. Providers come from the committed lock files.
+        run: |
+          terraform fmt -check -recursive
           for d in account envs/pilot envs/study; do
             (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate)
           done
       - uses: actions/setup-node@v4
+        if: env.INFRA == 'true'
         with:
           node-version: 24
-      - run: node --test modules/cowrite-env/tests/rewrite-index.test.mjs
-
-  # One check that sums up the others, so it can be the required check under branch protection.
-  result:
-    needs: [changes, editor, server, infra]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: every needed job passed (skipped = not needed)
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success | skipped) ;; *) exit 1 ;; esac
-          done
+      - name: infra — CloudFront function test
+        if: env.INFRA == 'true'
+        working-directory: server/infra
+        run: node --test modules/cowrite-env/tests/rewrite-index.test.mjs
