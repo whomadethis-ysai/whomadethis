@@ -65,11 +65,7 @@ jobs:
             echo "config_bucket=$(jq -r .github_actions_editor.CONFIG_BUCKET "$RUNNER_TEMP/outputs.json")"
             echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: pnpm
-        run: corepack enable pnpm && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/editor-setup
       - name: the server speaks the SDK's contract
         env:
           SITE: ${{ steps.scope.outputs.site }}

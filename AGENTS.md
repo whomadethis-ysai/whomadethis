@@ -77,7 +77,7 @@ whomadethis/
 ├── README.md              # 사람용 소개: 무엇인지, 팀원은 어디서 시작하는지, 문서 안내
 ├── AGENTS.md              # 이 문서 (작업 규칙 원본)
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
-├── .github/               # CI(workflows/check.yml: PR은 바뀐 곳만, main은 전체. scripts/ci-scope.sh가 범위를 정함), CODEOWNERS(팀장 리뷰)
+├── .github/               # CI(workflows/check.yml: PR도 main push도 바뀐 곳만. scripts/ci-scope.sh가 범위를 정함. 공통 설치·캐시는 actions/editor-setup), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
 ├── server/                # 백엔드 (Python, FastAPI. 팀원 PR 가능, infra/는 팀장만)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)

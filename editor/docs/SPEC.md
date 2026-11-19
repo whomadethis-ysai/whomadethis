@@ -97,7 +97,7 @@ editor/
 
 - `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
 - 팀원 시작 안내는 `editor/README.md` 대신 `variants/AGENTS.md`가 맡습니다. 사람용 소개는 저장소 루트 `README.md`입니다.
-- 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR은 바뀐 곳만, `main` push는 전체. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
+- 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR과 `main` push 모두 바뀐 곳만. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
 
 ## 3. 기술 스택과 버전
 
@@ -908,7 +908,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 ### 8.6 `deploy-variant.yml` (배포 단계)
 
-**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 `pnpm check <변형>`(빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
+**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 먼저 SDK 타입 검사·테스트를 한 번(실패하면 아무것도 올리지 않음), 변형마다 `pnpm check <변형> --build-only`(규칙·빌드·빌드 결과 검사. 변형 타입은 `next build`가 검사. 빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
 
 1. 트리거: `variant/**` push. 권한 `id-token: write`, `contents: read`. `concurrency: { group: deploy-<variant>, cancel-in-progress: true }`.
 2. 브랜치에서 `<variant>` 추출, `variants/<variant>/` 존재 확인.
@@ -949,7 +949,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
 | `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
 
-CI(`.github/workflows/check.yml`)는 `main` push마다 전체(`pnpm check`, 모든 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest)를 돌립니다. PR은 바뀐 파일로 범위를 정합니다(`.github/scripts/ci-scope.sh`).
+CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main` push는 그 push가 바꾼 파일(`before`..`sha`, 모르면 전체)로 범위를 정합니다(`.github/scripts/ci-scope.sh`). 범위 안에서 `pnpm check`, 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest를 돌립니다. 설치는 공통 action `.github/actions/editor-setup`(pnpm store와 변형별 Next 빌드 캐시, 서버는 uv 캐시)을 씁니다.
 
 | PR에서 바뀐 것 | 돌리는 것 |
 |---|---|

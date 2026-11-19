@@ -1,0 +1,36 @@
+# Node 24 + pnpm (version from editor/package.json) + `pnpm install --frozen-lockfile`, with the
+# pnpm store and each variant's Next.js build cache kept between runs (saves Actions minutes).
+# The caches only speed things up: a cache miss gives the same result, just slower.
+name: editor setup
+description: Node, pnpm, cached install and Next.js build cache for editor/
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - name: pnpm (version from editor/package.json)
+      shell: bash
+      working-directory: editor
+      run: |
+        corepack enable pnpm
+        pnpm --version
+        echo "PNPM_STORE=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+    - name: pnpm store cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.PNPM_STORE }}
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles('editor/pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-
+    - name: Next.js build cache
+      uses: actions/cache@v4
+      with:
+        path: editor/variants/*/.next/cache
+        key: next-${{ runner.os }}-${{ hashFiles('editor/pnpm-lock.yaml') }}-${{ hashFiles('editor/packages/editor-sdk/src/**', 'editor/variants/*/app/**', 'editor/variants/*/next.config.ts', 'editor/variants/*/buttons.yaml') }}
+        restore-keys: |
+          next-${{ runner.os }}-${{ hashFiles('editor/pnpm-lock.yaml') }}-
+          next-${{ runner.os }}-
+    - name: pnpm install
+      shell: bash
+      working-directory: editor
+      run: pnpm install --frozen-lockfile
