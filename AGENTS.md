@@ -84,7 +84,7 @@ whomadethis/
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
 │   ├── docker-compose.yml # DynamoDB Local :8001
 │   └── backend/
-│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, routes/(sessions·events·ai·surveys)
+│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, protocols, routes/(sessions·events·ai·surveys)
 │       ├── scripts/       # create_table, show_session, export, reconcile, usage_report
 │       └── tests/         # pytest
 └── editor/                # 에디터 (Next.js, TipTap, pnpm 워크스페이스)
@@ -204,6 +204,8 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | SDK `computeMetrics`는 서버 `metrics.py`와 같은 규칙, 서버가 만든 기대값으로 테스트. 공식 값은 서버 | 화면 비교·mock 모드용 |
 | 키워드 시작·채택도 평가(이슈 #10, PR #13)는 세션을 만들 때 `review_enabled`(+ 선택 `keyword_seed`)를 켠 경우에만 동작. API `GET·POST /sessions/{sid}/baseline`, `GET·POST /sessions/{sid}/review`, `POST /sessions/{sid}/adoption-review`. 평가 대상(AI 수락 사건 최대 5개)과 구간은 작성이 끝난 뒤 처음 계산할 때 META(`adoption_targets`)에 한 번만 저장. `final_seq`를 넘는 AI 요청은 경계로 쓰지 않고 `adoption_request_beyond_final_seq` 표시 | 다른 변형은 그대로. 평가 저장 뒤 구간이 바뀌어 결과 공개가 막히지 않게(2장 "조용히 정상 처리하지 않음") |
 | `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
+| 키워드 프로토콜(`keyword-adoption-v1`·`-v2`, `keyword-chapter-v1`)의 규칙은 표 하나: 서버 `app/protocols.py`의 `PROTOCOLS`와 SDK `src/protocols.ts`의 `PROTOCOLS`(평가 종류 `adoption`/`chapter`, 선정 방식, 만들 때 허용하는 제출 글자 수 정책과 변형, 제출 때 문서 검사). 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 서버·SDK 테스트가 모두 확인. 모든 판단은 저장된 META(`review_enabled`, `keyword_seed.protocol`, `submit_min_chars`/`submit_max_chars`, 없으면 120~200)로 하고, 모르는 프로토콜이 저장된 세션은 `500 unknown_protocol`. 평가 방식은 저장 필드에서 이끌어 냄(`review_mode`/`reviewMode`: `review_enabled` 없음 = `none`, 씨앗 없음 = `baseline-v1`(초안 확정 전 AI·제출 막음, 결과 공개 뒤 평가), 씨앗 있음 = `keyword`(결과 공개 전 평가)). 씨앗은 계속 `review_enabled`가 있어야 만들 수 있음 | 서버와 mock에 같은 규칙이 다른 모양으로 흩어져 있었음. 규칙을 바꾸지 않고 한곳에 모아, 새 프로토콜은 표에 한 줄로 더함. 씨앗만 따로 켜게 하면 export 폴더 구성(`seed.json`이 `review_enabled` 아래)이 달라짐 |
+| 이벤트 종류 목록(서버 `routes/events.py`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_TYPE`, `routes/review.py`의 `TEXT_REVISION` / SDK `types.ts`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_EVENT_TYPE`, `review.ts`의 `TEXT_REVISION`)은 `test/fixtures/event-types.json`으로 서버·SDK가 같은지 테스트. `label_mark`는 문서를 바꾸지만 글자 수정(`TEXT_REVISION`)은 아님. mock도 서버처럼 모르는 종류의 이벤트 배치를 `400 invalid_request`로 거절 | 한쪽만 바뀌면 실행해 봐야 알 수 있었음. mock에서 오타 난 이벤트 종류가 통과하지 않게 |
 | 이전 단계로는 두 곳만: POST → 결과(화면만), PRE → 글쓰기(PRE 저장 전, `POST /sessions/{sid}/reopen`: `submitted → writing`, 이벤트는 이어서 기록, 지운 최종 문서 정보는 META `reopens`에, `reopen_count`). `ALLOW_REOPEN`(비면 `study`가 아닐 때만 켜짐). 브라우저 뒤로가기도 같은 일을 하고, 세션 화면에서는 앱을 벗어나지 않음(SDK `useResearchFlow().back`) | 파일럿에서 제출 뒤 글을 더 고치고 싶다는 요청. 결과를 보기 전이라 결과 정보는 새지 않지만, 자기평가 질문을 본 뒤 고친 글이라 분석 때 `reopen_count`로 나눠 봄. 결과 → PRE는 결과를 본 뒤 자기평가를 바꾸게 되므로 막음. 본 연구에서 켤지는 따로 정함 |
 
 ### 7.6 변형과 팀원
@@ -249,5 +251,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 233개, SDK Vitest 108개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 252개, SDK Vitest 117개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

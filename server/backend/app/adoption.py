@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.protocols import ProtocolId, protocol_of, seed_of
 from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
 
 # Set once, after the session left "writing" (no REQ can be added then; see request_ai).
@@ -16,7 +17,7 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"]
+    protocol: ProtocolId
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
     intent: str = Field(min_length=1, max_length=1000)
@@ -66,10 +67,6 @@ class AdoptionResponse(BaseModel):
         return value.strip()
 
 
-def seed_of(meta: dict) -> dict | None:
-    return json.loads(meta["keyword_seed"]["S"]) if "keyword_seed" in meta else None
-
-
 def select_targets(
     events: list[dict], requests: list[dict] | None = None, final_seq: int | None = None
 ) -> list[dict]:
@@ -108,7 +105,7 @@ def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
     if FROZEN_TARGETS in meta:
         return json.loads(meta[FROZEN_TARGETS]["S"])
     final_seq = int(meta["final_seq"]["N"])
-    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
+    episode = protocol_of(meta).selection_policy == "accepted-episode-v2"
     requests = (
         [
             {"base_seq": int(i["base_seq"]["N"])}
@@ -144,7 +141,6 @@ def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
 
 
 def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
-    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
     targets = _frozen_targets(member_id, sid, meta)
     responses = [
         json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#ADOPTION#")
@@ -164,5 +160,5 @@ def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
         "responses": responses,
         "complete": complete,
         "revealed": meta["status"]["S"] in {"revealed", "post_done"},
-        "selection_policy": "accepted-episode-v2" if episode else "accepted-even-v1",
+        "selection_policy": protocol_of(meta).selection_policy,
     }

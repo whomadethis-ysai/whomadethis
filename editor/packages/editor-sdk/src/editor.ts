@@ -31,7 +31,7 @@ import type { Baseline } from "./review";
 import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
-import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import { baselineMissing, submitRange } from "./protocols";
 import type { Button, CowriteEvent, ModelList, ModelOption, SessionState, Suggestion, VariantHooks } from "./types";
 import { initialModel, loadModels, nextModelId, storeModel, storedModel, withModel } from "./models";
 
@@ -759,7 +759,7 @@ export function useCowriteEditor({
     async (button: Button) => {
       const continuing = button.output === "continue";
       // Without the lease nothing is recorded, so AI text must not reach the document either.
-      if (!editor || !recorder.recording || freezeInFlight.current || (reviewEnabled && !baseline && !seed)) return;
+      if (!editor || !recorder.recording || freezeInFlight.current || baselineMissing({ reviewEnabled, seed, baseline })) return;
       if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
       else if (aiRef.current.status !== "idle") return;
       const { from, to, head } = editor.state.selection;
@@ -1288,14 +1288,13 @@ export function useCowriteEditor({
 
   const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
-    if (freezeInFlight.current || (reviewEnabled && !baseline && !seed)) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
+    if (freezeInFlight.current || baselineMissing({ reviewEnabled, seed, baseline })) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
     // Only a tab that records (lease held and the server checked) may submit: until then its
     // document may be old, and recovery notes are not recorded yet (they are recorded when the
     // lease comes, then sent by the drain below before the submit).
     if (!recorder.recording) return { ok: false, message: WAIT_FOR_LEASE };
     const chars = Array.from(editor.state.doc.textContent).length;
-    const minChars = load.status === "ready" ? (load.session.submit_min_chars ?? SUBMIT_MIN_CHARS) : SUBMIT_MIN_CHARS;
-    const maxChars = load.status === "ready" ? (load.session.submit_max_chars ?? SUBMIT_MAX_CHARS) : SUBMIT_MAX_CHARS;
+    const { min: minChars, max: maxChars } = submitRange(load.status === "ready" ? load.session : {});
     if (chars < minChars || chars > maxChars) {
       return { ok: false, message: `${minChars}-${maxChars}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
     }
@@ -1349,7 +1348,7 @@ export function useCowriteEditor({
     [recorder],
   );
 
-  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : reviewEnabled && !baseline && !seed ? "먼저 인간 초안을 확정해 주세요." :
+  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : baselineMissing({ reviewEnabled, seed, baseline }) ? "먼저 인간 초안을 확정해 주세요." :
     sync.state === "conflict"
       ? "기록 문제로 AI를 쓸 수 없어요."
       : sync.state === "readonly"

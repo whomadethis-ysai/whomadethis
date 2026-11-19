@@ -8,9 +8,10 @@
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
-import { isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
+import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
-import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import { baselineMissing, creationAllowed, protocolOf, reviewMode, submitRange } from "./protocols";
+import { CUSTOM_EVENT_TYPE, EVENT_TYPES } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
 import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
@@ -143,6 +144,12 @@ class MockError extends Error {
   }
 }
 
+/** When GET review opens, per review mode (server review.REVIEW_STATUSES). */
+const REVIEW_STATUSES: Record<ReturnType<typeof reviewMode>, readonly string[]> = {
+  none: [], "baseline-v1": ["revealed", "post_done"], keyword: ["pre_done", "revealed", "post_done"],
+};
+const reviewKind = (s: MockSession) => protocolOf(s.seed)?.review_kind;
+
 function get(sid: string): MockSession {
   const s = sessions.get(sid);
   if (!s) throw new MockError(404, "not_found");
@@ -163,15 +170,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
-    if ((body.keyword_seed as KeywordSeed | undefined)?.protocol === "keyword-chapter-v1" &&
-      (body.variant !== "junhyun-review" || body.submit_min_chars !== 400 || body.submit_max_chars !== 700)) throw new MockError(400,"invalid_request");
-    if (body.submit_max_chars !== undefined && body.submit_min_chars !== 400) throw new MockError(400,"invalid_request");
-    if (body.submit_min_chars === 400 && !(body.submit_max_chars === 700 && body.variant === "junhyun-review"
-        && (body.keyword_seed as KeywordSeed|undefined)?.protocol === "keyword-chapter-v1"))throw new MockError(400,"invalid_request");
-    if (body.submit_min_chars !== undefined && body.submit_min_chars !== 400 &&
-      !(body.submit_min_chars === 180 && body.variant === "junhyun-review" && (body.keyword_seed as KeywordSeed | undefined)?.protocol === "keyword-adoption-v2")) {
-      throw new MockError(400, "invalid_request");
-    }
+    if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
@@ -214,11 +213,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   switch (`${method} ${action}`) {
     case "GET baseline":
-      return { enabled: s.reviewEnabled, baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
+      return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
     case "POST baseline": {
       writing(s);
-      if (!s.reviewEnabled) throw new MockError(409, "review_disabled");
-      if (s.seed) throw new MockError(409, "conflict");
+      if (reviewMode(s) === "none") throw new MockError(409, "review_disabled");
+      if (reviewMode(s) !== "baseline-v1") throw new MockError(409, "conflict");
       if (st.lease_client !== body.client_id) throw new MockError(409, "lease_held");
       const next = { seq: Number(body.seq), doc: body.doc, doc_sha256: String(body.doc_sha256), intent: String(body.intent).trim(), created_at: now() };
       if (s.baseline) {
@@ -232,14 +231,14 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return next;
     }
     case "GET chapters": {
-      if(s.seed?.protocol!=="keyword-chapter-v1"||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
+      if(reviewKind(s)!=="chapter"||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
       return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
         evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:!!s.chapterManifest&&s.chapterResponses.length===s.chapterManifest.chapters.length,
         revealed:st.status!=="pre_done"};
     }
     case "POST chapters": {
-      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
+      if(reviewKind(s)!=="chapter"||st.status!=="pre_done")throw new MockError(409,"conflict");
       const evidenceSchema=body.evidence_schema??"chapter-evidence-v1";
       if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(String(evidenceSchema)))throw new MockError(400,"invalid_request");
       const expected=chapterManifest(s.finalDoc,st.last_seq);
@@ -258,7 +257,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
     }
     case "POST chapter-reviews": {
-      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
+      if(reviewKind(s)!=="chapter"||st.status!=="pre_done")throw new MockError(409,"conflict");
       const rating=body as unknown as ChapterResponse;
       // Like the server: no manifest yet, or a different one, is 409 manifest_missing.
       if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
@@ -274,10 +273,10 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if(!previous)s.chapterResponses.push(rating);return {ok:true,response:rating};
     }
     case "GET review":
-      if (!s.reviewEnabled || !(s.seed ? ["pre_done", "revealed", "post_done"] : ["revealed", "post_done"]).includes(st.status)) throw new MockError(409, "conflict");
-      return { ...(s.seed && s.seed.protocol!=="keyword-chapter-v1" ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
+      if (!REVIEW_STATUSES[reviewMode(s)].includes(st.status)) throw new MockError(409, "conflict");
+      return { ...(reviewKind(s) === "adoption" ? {adoption: adoptionState(s)} : {}), baseline: s.baseline, responses: s.responses, analysis_status: "not_connected", final_seq: st.last_seq, final_doc_sha256: sha256Json(s.finalDoc) };
     case "POST adoption-review": {
-      if (!s.seed || s.seed.protocol === "keyword-chapter-v1" || st.status !== "pre_done") throw new MockError(409, "conflict");
+      if (reviewKind(s) !== "adoption" || st.status !== "pre_done") throw new MockError(409, "conflict");
       if (!validAdoption(body) || !adoptionState(s).targets.some((t) => t.seq === body.seq && t.event_id === body.event_id && t.end_seq === body.end_seq)) throw new MockError(400, "invalid_request");
       const old = s.adoptionResponses.find((r) => r.seq === body.seq);
       if (old && sha256Json(old) !== sha256Json(body)) throw new MockError(409, "review_conflict");
@@ -288,7 +287,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (body.change_assessment !== undefined && !isChangeAssessment(body.change_assessment)) throw new MockError(400, "invalid_request");
       if (!s.reviewEnabled || st.status !== "revealed") throw new MockError(409, "conflict");
       const ev = s.events.find((e) => e.seq === body.seq && e.event_id === body.event_id);
-      if (!ev || !s.baseline || ev.seq <= s.baseline.seq || !["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"].includes(ev.type)) throw new MockError(400, "invalid_request");
+      if (!ev || !s.baseline || ev.seq <= s.baseline.seq || !TEXT_REVISION.has(ev.type)) throw new MockError(400, "invalid_request");
       const old = s.responses.find((r) => r.seq === body.seq && r.comparison === body.comparison);
       if (old && JSON.stringify(old) !== JSON.stringify(body)) throw new MockError(409, "review_conflict");
       if (!old) s.responses.push(body as unknown as ReviewResponse);
@@ -330,6 +329,10 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.lease_until = new Date(Date.now() + 60_000).toISOString();
       return { lease_until: st.lease_until };
     case "POST events": {
+      // Like the server's request validation: an unknown type rejects the whole batch.
+      if ((body.events as CowriteEvent[]).some((ev) => !(EVENT_TYPES as readonly string[]).includes(ev.type) && !CUSTOM_EVENT_TYPE.test(ev.type))) {
+        throw new MockError(400, "invalid_request");
+      }
       writing(s);
       const base = Number(body.base_seq);
       const events = body.events as CowriteEvent[];
@@ -350,7 +353,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true };
     case "POST ai": {
       writing(s);
-      if (s.reviewEnabled && !s.baseline && !s.seed) throw new MockError(409, "baseline_required");
+      if (baselineMissing(s)) throw new MockError(409, "baseline_required");
       const id = String(body.request_id);
       const existing = s.reqs.get(id);
       if (existing) return existing.response;
@@ -420,16 +423,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST submit":
       writing(s);
-      if(s.seed?.protocol==="keyword-chapter-v1") {
+      if(protocolOf(s.seed)?.document_check) {
         try { chapterManifest(body.doc,st.last_seq); }
         catch { throw new MockError(400,"invalid_request"); }
       }
-      if (s.reviewEnabled && !s.baseline && !s.seed) throw new MockError(409, "baseline_required");
+      if (baselineMissing(s)) throw new MockError(409, "baseline_required");
       if (Number(body.final_seq) !== st.last_seq) throw new MockError(409, "unsynced_events", { last_seq: st.last_seq });
       {
         const chars = docChars(body.doc as DocNode);
-        const low = st.submit_min_chars ?? SUBMIT_MIN_CHARS;
-        const high = st.submit_max_chars ?? SUBMIT_MAX_CHARS;
+        const { min: low, max: high } = submitRange(st);
         if (chars < low || chars > high) {
           throw new MockError(400, "invalid_request", { chars, min: low, max: high });
         }
@@ -446,8 +448,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.pre_submitted_at = now();
       return { status: "pre_done" };
     case "GET metrics":
-      if (s.seed?.protocol==="keyword-chapter-v1" && (!s.chapterManifest||s.chapterResponses.length!==s.chapterManifest.chapters.length))throw new MockError(409,"review_required");
-      if (s.seed && s.seed.protocol!=="keyword-chapter-v1" && !adoptionState(s).complete) throw new MockError(409, "review_required");
+      if (reviewKind(s)==="chapter" && (!s.chapterManifest||s.chapterResponses.length!==s.chapterManifest.chapters.length))throw new MockError(409,"review_required");
+      if (reviewKind(s)==="adoption" && !adoptionState(s).complete) throw new MockError(409, "review_required");
       if (!["pre_done", "revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
       if (!s.metrics) {
         s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));
@@ -527,7 +529,7 @@ export async function mockRequest(method: string, path: string, body: unknown): 
 }
 
 function adoptionState(s: MockSession) {
-  const episode = s.seed?.protocol === "keyword-adoption-v2";
+  const episode = protocolOf(s.seed)?.selection_policy === "accepted-episode-v2";
   const targets = s.adoptionTargets ?? adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
   if (s.state.status !== "writing") s.adoptionTargets = targets;
   return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:episode ? "accepted-episode-v2" : "accepted-even-v1",

@@ -11,10 +11,11 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
-from app.adoption import AdoptionResponse, adoption_state, seed_of
+from app.adoption import AdoptionResponse, adoption_state
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import json_sha256
+from app.protocols import protocol_of, review_mode, seed_of
 from app.routes.sessions import _check_doc_hash, _snap_put, _uuid, doc_char_count
 from app.store import (
     committed_events,
@@ -31,12 +32,24 @@ from app.store import (
 )
 
 router = APIRouter()
-CHANGING = {"human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"}
+# Events a change review may point at. label_mark is mark-only, not a text revision
+# (same set as the SDK's TEXT_REVISION; both are checked against test/fixtures/event-types.json).
+TEXT_REVISION = {"human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"}
+# When GET /review opens, per review mode: a keyword review comes before results.
+REVIEW_STATUSES = {
+    "baseline-v1": {"revealed", "post_done"},
+    "keyword": {"pre_done", "revealed", "post_done"},
+}
+
+
+def _adoption_protocol(meta: dict) -> bool:
+    protocol = protocol_of(meta)
+    return protocol is not None and protocol.review_kind == "adoption"
 
 
 def enabled_meta(member_id: str, sid: str) -> dict:
     meta = load_session_meta(member_id, sid)
-    if not meta.get("review_enabled", {}).get("BOOL"):
+    if review_mode(meta) == "none":
         raise ApiError(409, "review_disabled", "session did not opt into draft review")
     return meta
 
@@ -105,7 +118,7 @@ def get_baseline(sid: str, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     return {
         **({"seed": seed_of(meta)} if seed_of(meta) else {}),
-        "enabled": bool(meta.get("review_enabled", {}).get("BOOL")),
+        "enabled": review_mode(meta) != "none",
         "baseline": baseline_of(meta),
     }
 
@@ -114,7 +127,7 @@ def get_baseline(sid: str, member_id: str = Depends(current_member)):
 def freeze_baseline(sid: str, body: BaselineRequest, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
     require_writing(meta)
-    if seed_of(meta):
+    if review_mode(meta) != "baseline-v1":
         raise ApiError(409, "conflict", "keyword sessions do not freeze a human draft")
     now = now_iso()
     require_lease(meta, body.client_id, now)
@@ -218,8 +231,7 @@ class ReviewResponse(BaseModel):
 @router.get("/sessions/{sid}/review")
 def get_review(sid: str, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
-    allowed = {"pre_done", "revealed", "post_done"} if seed_of(meta) else {"revealed", "post_done"}
-    if meta["status"]["S"] not in allowed:
+    if meta["status"]["S"] not in REVIEW_STATUSES[review_mode(meta)]:
         raise ApiError(409, "conflict", "complete PRE and open results before reviewing")
     responses = [
         json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#REVIEW#")
@@ -227,11 +239,7 @@ def get_review(sid: str, member_id: str = Depends(current_member)):
     return {
         "baseline": baseline_of(meta),
         "responses": responses,
-        **(
-            {"adoption": adoption_state(member_id, sid, meta)}
-            if seed_of(meta) and seed_of(meta)["protocol"] != "keyword-chapter-v1"
-            else {}
-        ),
+        **({"adoption": adoption_state(member_id, sid, meta)} if _adoption_protocol(meta) else {}),
         "analysis_status": "not_connected",
         "final_seq": int(meta["final_seq"]["N"]),
         "final_doc_sha256": meta["final_doc_sha256"]["S"],
@@ -246,7 +254,11 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
     if not int(meta.get("baseline_seq", {"N": "0"})["N"]) < body.seq <= int(meta["final_seq"]["N"]):
         raise ApiError(400, "invalid_request", "review seq is outside the revision history")
     events = committed_events(member_id, sid, body.seq - 1, body.seq)
-    if not events or events[0]["event_id"] != body.event_id or events[0]["type"] not in CHANGING:
+    if (
+        not events
+        or events[0]["event_id"] != body.event_id
+        or events[0]["type"] not in TEXT_REVISION
+    ):
         raise ApiError(
             400, "invalid_request", "review must refer to a document edit in this session"
         )
@@ -294,11 +306,7 @@ def save_review(sid: str, body: ReviewResponse, member_id: str = Depends(current
 @router.post("/sessions/{sid}/adoption-review")
 def save_adoption(sid: str, body: AdoptionResponse, member_id: str = Depends(current_member)):
     meta = enabled_meta(member_id, sid)
-    if (
-        not seed_of(meta)
-        or seed_of(meta)["protocol"] == "keyword-chapter-v1"
-        or meta["status"]["S"] != "pre_done"
-    ):
+    if not _adoption_protocol(meta) or meta["status"]["S"] != "pre_done":
         raise ApiError(409, "conflict", "adoption ratings are saved before results only")
     state = adoption_state(member_id, sid, meta)
     if not any(

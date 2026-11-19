@@ -1,22 +1,27 @@
 export type Stage = "idea" | "structure" | "sentence" | "revision";
 
-export type EventType =
-  | "human_input"
-  | "undo"
-  | "redo"
-  | "paste_internal"
-  | "paste_blocked"
-  | "drop_blocked"
-  | "blur"
-  | "focus"
-  | "ai_accept"
-  | "ai_reject"
-  | "ai_stale"
-  | "ai_error"
-  | "ai_reopen"
-  | "outline_copy"
-  | "label_mark"
-  | "client_recovery";
+/** Every SDK event type (same set as the server's EVENT_TYPES; test/fixtures/event-types.json). */
+export const EVENT_TYPES = [
+  "human_input",
+  "undo",
+  "redo",
+  "paste_internal",
+  "paste_blocked",
+  "drop_blocked",
+  "blur",
+  "focus",
+  "ai_accept",
+  "ai_reject",
+  "ai_stale",
+  "ai_error",
+  "ai_reopen",
+  "outline_copy",
+  "label_mark",
+  "client_recovery",
+] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
+/** Variant-defined events `x_<name>` (logEvent); the server accepts the same pattern. */
+export const CUSTOM_EVENT_TYPE = /^x_[a-z0-9_]{1,40}$/;
 
 /** Events that change the document (SPEC 7.2). */
 export const DOC_CHANGING: ReadonlySet<string> = new Set([

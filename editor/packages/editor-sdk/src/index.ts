@@ -1,6 +1,6 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { MAX_CHARS, docText, useCowriteEditor } from "./editor";
-export { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";
 export type { AiState, CowriteEditor, LoadState } from "./editor";
@@ -53,8 +53,11 @@ export {
   VerificationBadge,
 } from "./ui/components";
 export { CowriteProviders } from "./ui/providers";
-export { revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
+export { TEXT_REVISION, revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";
+
+export { PROTOCOLS, protocolOf, reviewMode, submitRange } from "./protocols";
+export type { Protocol, ProtocolId, ReviewMode, SubmitPolicy } from "./protocols";
 
 export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, validAdoption } from "./adoption";
 export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, AdoptionDimension } from "./adoption";

@@ -13,10 +13,10 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
-from app.adoption import seed_of
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
+from app.protocols import protocol_of, validate_chapter_document
 from app.routes.ai import close_expired
 from app.store import (
     cancel_codes,
@@ -34,14 +34,13 @@ from app.store import (
 )
 
 router = APIRouter()
-PROTOCOL = "keyword-chapter-v1"
 RUBRIC = "chapter-contribution-v1"
 _SHA = re.compile(r"^[a-f0-9]{64}$")
 
 
 def is_chapter(meta: dict) -> bool:
-    seed = seed_of(meta)
-    return bool(seed and seed.get("protocol") == PROTOCOL)
+    protocol = protocol_of(meta)
+    return protocol is not None and protocol.review_kind == "chapter"
 
 
 def manifest_sk(sid: str) -> str:
@@ -137,33 +136,6 @@ def _require_chapter(meta: dict) -> None:
         raise ApiError(409, "wrong_protocol", "not a Chapter review session")
     if meta["status"]["S"] not in {"pre_done", "revealed", "post_done"}:
         raise ApiError(409, "conflict", "complete blind PRE before Chapter review")
-
-
-def validate_chapter_document(doc: dict) -> None:
-    """Reject unsupported structure before submission becomes immutable."""
-    if (
-        not isinstance(doc, dict)
-        or doc.get("type") != "doc"
-        or not isinstance(doc.get("content"), list)
-    ):
-        raise ApiError(400, "invalid_request", "Chapter requires a paragraph document")
-    for paragraph in doc["content"]:
-        if not isinstance(paragraph, dict) or paragraph.get("type") != "paragraph":
-            raise ApiError(400, "invalid_request", "Chapter requires paragraph objects")
-        content = paragraph.get("content", [])
-        if not isinstance(content, list):
-            raise ApiError(400, "invalid_request", "paragraph content must be a list")
-        for node in content:
-            if (
-                not isinstance(node, dict)
-                or node.get("type") != "text"
-                or not isinstance(node.get("text"), str)
-            ):
-                raise ApiError(
-                    400,
-                    "invalid_request",
-                    "Chapter requires text nodes without inline atoms/hard breaks",
-                )
 
 
 def _verify_manifest(manifest: ChapterManifest, doc: dict, meta: dict) -> None:

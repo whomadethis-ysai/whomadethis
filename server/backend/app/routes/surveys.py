@@ -6,11 +6,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import blobs
-from app.adoption import adoption_state, seed_of
+from app.adoption import adoption_state
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.metrics import compute_metrics
-from app.routes.chapters import chapter_state, is_chapter
+from app.protocols import protocol_of
+from app.routes.chapters import chapter_state
 from app.store import (
     committed_events,
     get_client,
@@ -109,13 +110,10 @@ def build_metrics(member_id: str, sid: str, meta: dict) -> dict:
 def get_metrics(sid: str, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     status = _require_status(meta, "pre_done", "revealed", "post_done")
-    if is_chapter(meta) and not chapter_state(member_id, sid, meta)["complete"]:
+    kind = protocol.review_kind if (protocol := protocol_of(meta)) else None
+    if kind == "chapter" and not chapter_state(member_id, sid, meta)["complete"]:
         raise ApiError(409, "review_required", "complete Chapter ratings before results")
-    if (
-        seed_of(meta)
-        and not is_chapter(meta)
-        and not adoption_state(member_id, sid, meta)["complete"]
-    ):
+    if kind == "adoption" and not adoption_state(member_id, sid, meta)["complete"]:
         raise ApiError(409, "review_required", "complete all selected event ratings before results")
     stored = get_item(member_id, metrics_sk(sid))
     if stored is None:

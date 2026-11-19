@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs, llm
-from app.adoption import seed_of
 from app.buttons import find_button, parse_buttons, render_prompt
 from app.config import BACKEND_VERSION, get_settings
 from app.continuation import build_candidates, candidates_sha256
@@ -22,6 +21,7 @@ from app.errors import ApiError
 from app.hashing import str_sha256
 from app.mock_ai import mock_continuations, mock_panel, mock_suggestion
 from app.model_catalog import BY_ID, ModelSpec
+from app.protocols import baseline_missing, seed_of
 from app.store import (
     ai_req_sk,
     ai_res_sk,
@@ -263,11 +263,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
 
     # New request: validate before recording anything.
     require_writing(meta)
-    if (
-        meta.get("review_enabled", {}).get("BOOL")
-        and "baseline_seq" not in meta
-        and "keyword_seed" not in meta
-    ):
+    if baseline_missing(meta):
         raise ApiError(409, "baseline_required", "freeze the human draft before using AI")
     require_lease(meta, body.client_id, now_iso())
     buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
