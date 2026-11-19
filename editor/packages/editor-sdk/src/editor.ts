@@ -4,6 +4,8 @@ import { Extension } from "@tiptap/core";
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { dropPoint } from "@tiptap/pm/transform";
+import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
@@ -89,8 +91,35 @@ function commonEnds(a: string, b: string): { pre: number; suf: number } {
   return { pre, suf };
 }
 
-let lastCopied: { sid: string; text: string } | null = null;
+/** What this session last put on the clipboard (copy/cut), kept as ProseMirror saw it. */
+let lastCopied: { sid: string; text: string; slice: Slice } | null = null;
+/** Set during dragstart, so serializing a drag does not overwrite what was copied. */
+let draggingOut = false;
+const sliceText = (slice: Slice) => slice.content.textBetween(0, slice.content.size, "\n");
 const squash = (s: string) => s.replace(/\s+/g, "");
+export const PASTE_BLOCKED_NOTICE = "에디터 밖에서 가져온 글은 붙여넣을 수 없어요. 이 에디터 안에서 복사한 글만 붙여넣을 수 있어요.";
+
+/**
+ * ProseMirror reads the DOM selection on `selectionchange`, which can land after a fast
+ * copy/cut/drag/paste. Its handlers then act on the old selection: an empty one leaves a
+ * copy or cut to the browser (a native cut deletes text and nothing is remembered as
+ * copied), and a paste lands where the cursor was before. Bring the state in line with
+ * what the writer sees first. Selection-only: nothing is recorded.
+ */
+function syncSelectionFromDom(view: EditorView): void {
+  const sel = view.dom.ownerDocument.getSelection();
+  if (!sel || !sel.anchorNode || !sel.focusNode) return;
+  if (!view.dom.contains(sel.anchorNode) || !view.dom.contains(sel.focusNode)) return;
+  try {
+    const anchor = view.posAtDOM(sel.anchorNode, sel.anchorOffset);
+    const head = view.posAtDOM(sel.focusNode, sel.focusOffset);
+    const cur = view.state.selection;
+    if (cur.anchor === anchor && cur.head === head) return;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)));
+  } catch {
+    // A position ProseMirror cannot map (e.g. inside a widget): keep its own selection.
+  }
+}
 
 export type AiState =
   | { status: "idle"; error?: string; /** Button whose request failed (show the error next to it). */ buttonId?: string }
@@ -563,37 +592,71 @@ export function useCowriteEditor({
         attributes: { spellcheck: "false" },
         handleKeyDown: (_view, event) => keyRef.current(event),
         handleDOMEvents: {
-          copy: (view) => {
-            const { from, to } = view.state.selection;
-            lastCopied = { sid: sessionId, text: docText(view.state.doc, from, to) };
-            return false;
-          },
-          cut: (view) => {
-            const { from, to } = view.state.selection;
-            lastCopied = { sid: sessionId, text: docText(view.state.doc, from, to) };
+          copy: (view) => (syncSelectionFromDom(view), false),
+          cut: (view) => (syncSelectionFromDom(view), false),
+          dragstart: (view) => {
+            syncSelectionFromDom(view);
+            draggingOut = true;
+            queueMicrotask(() => (draggingOut = false));
             return false;
           },
         },
+        // What ProseMirror actually puts on the clipboard (copy, cut), remembered so only this
+        // session's own text can come back in (SPEC 5.10). A drag is checked on drop instead.
+        transformCopied: (slice) => {
+          if (!draggingOut) lastCopied = { sid: sessionId, text: sliceText(slice), slice };
+          return slice;
+        },
         // Only text copied inside this session's editor may be pasted (SPEC 5.10).
         handlePaste: (view, event, slice) => {
+          syncSelectionFromDom(view);
           const text = event.clipboardData?.getData("text/plain") ?? "";
-          const internal =
-            lastCopied?.sid === sessionId && text && squash(text) === squash(lastCopied.text);
-          if (!internal) {
+          const copied = lastCopied;
+          const internal = copied?.sid === sessionId && text && squash(text) === squash(copied.text);
+          if (!internal || !copied) {
             recorder.add("paste_blocked", { length: Array.from(text).length });
+            announce(PASTE_BLOCKED_NOTICE);
             return true;
           }
+          // Insert what was copied here, not what the clipboard's HTML parses to (its marks
+          // could come from anywhere).
           view.dispatch(
             view.state.tr
-              .replaceSelection(slice)
+              .replaceSelection(copied.slice)
               .setMeta(COWRITE_META, { type: "paste_internal", payload: {} })
               .scrollIntoView(),
           );
           recorder.close();
           return true;
         },
-        handleDrop: () => {
-          recorder.add("drop_blocked", {});
+        // Only a drag that started in this editor may drop (SPEC 5.10); anything else dropped
+        // in is blocked. A move is a human deletion (like a cut: the AI text left behind is
+        // marked edited, and the deleted characters count) followed by the insert as
+        // paste_internal with the original marks. Copy (modifier key) is the insert only.
+        handleDrop: (view, event, _slice, moved) => {
+          const own = view.dragging?.slice;
+          const at = own && view.editable ? view.posAtCoords({ left: event.clientX, top: event.clientY }) : null;
+          if (!own || !at) {
+            recorder.add("drop_blocked", {});
+            if (!own) announce(PASTE_BLOCKED_NOTICE);
+            return true;
+          }
+          let target = dropPoint(view.state.doc, at.pos, own) ?? at.pos;
+          const { from, to } = view.state.selection;
+          if (moved && from < to) {
+            if (target > from && target < to) return true; // dropped onto itself: nothing moves
+            const del = view.state.tr.delete(from, to);
+            view.dispatch(del);
+            recorder.close();
+            target = del.mapping.map(target);
+          }
+          view.dispatch(
+            view.state.tr
+              .replaceRange(target, target, own)
+              .setMeta(COWRITE_META, { type: "paste_internal", payload: {} })
+              .scrollIntoView(),
+          );
+          recorder.close();
           return true;
         },
       },
@@ -1083,13 +1146,9 @@ export function useCowriteEditor({
     // While reviewing, the old selection highlight would cover the diff and the buttons:
     // collapse it to the end of the change (the range is kept in `ai` for accept/reject).
     if (view) tr.setSelection(TextSelection.create(editor.state.doc, view.delTo));
+    // Focus moves to "바꾸기" when the bar mounts (ui/review-bar.tsx): the bar is a React portal,
+    // so it is not in the DOM yet when this dispatch returns.
     editor.view.dispatch(tr);
-    if (view) {
-      requestAnimationFrame(() => {
-        window.getSelection()?.removeAllRanges();
-        (editor.view.dom.querySelector(".cw-review-accept") as HTMLElement | null)?.focus();
-      });
-    }
   }, [editor, ai, acceptSuggestion, rejectSuggestion]);
 
   // ⌘/Ctrl+Enter accepts, Esc keeps the text as it is (only while reviewing).

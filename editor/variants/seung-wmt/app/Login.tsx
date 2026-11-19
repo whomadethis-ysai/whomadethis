@@ -1,8 +1,11 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { VStack } from "@astryxdesign/core/VStack";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { ApiError, MOCK_MODE, login } from "@whomade/editor-sdk";
 import { useState } from "react";
-import TopBar from "./TopBar";
+import { ColumnPage, Header, PageTitle } from "./ui";
 
 const LOCAL = (process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost").includes("localhost");
 
@@ -13,7 +16,7 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!token.trim()) return;
+    if (!token.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -30,48 +33,44 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
     }
   }
 
+  const hint = MOCK_MODE
+    ? "mock 모드: 영문·숫자로 된 아무 토큰이나 들어갈 수 있어요(예: test)."
+    : LOCAL
+      ? "로컬 테스트용 토큰: dev-member1 ~ dev-member4, dev-lead"
+      : undefined;
+
   return (
     <>
-      <TopBar />
-      <main className="page">
-        <p className="eyebrow">CoWrite</p>
-        <h1>토큰으로 들어가기</h1>
-        <p className="lead">팀장에게 받은 토큰을 넣어 주세요. 이 브라우저가 기억해요.</p>
-        <form className="field" onSubmit={submit} noValidate>
-          <label className="cw-label" htmlFor="token">
-            토큰
-          </label>
-          <div className="inline-form">
-            <input
-              id="token"
-              className="cw-input"
+      <Header />
+      <ColumnPage>
+        <PageTitle eyebrow="CoWrite" title="토큰으로 들어가기" lead="팀장에게 받은 토큰을 넣어 주세요. 이 브라우저가 기억해요." />
+        <form onSubmit={submit} noValidate>
+          <VStack gap={4} align="start">
+            <TextInput
+              label="토큰"
               value={token}
-              onChange={(e) => {
-                setToken(e.target.value);
+              onChange={(v) => {
+                setToken(v);
                 setError(null);
               }}
+              description={hint}
               autoComplete="off"
-              aria-describedby={error ? "token-error" : "token-hint"}
-              aria-invalid={!!error || undefined}
-              autoFocus
+              hasAutoFocus
+              width="100%"
+              size="lg"
+              status={error ? { type: "error", message: error } : undefined}
             />
-            <button className="cw-btn cw-btn-primary" disabled={busy || !token.trim()}>
-              {busy ? "확인하는 중" : "들어가기"}
-            </button>
-          </div>
-          {error ? (
-            <p id="token-error" className="error" role="alert">
-              {error}
-            </p>
-          ) : (
-            (LOCAL || MOCK_MODE) && (
-              <p id="token-hint" className="hint">
-                {MOCK_MODE ? "mock 모드: 영문·숫자로 된 아무 토큰이나 들어갈 수 있어요(예: test)." : "로컬 테스트용 토큰: dev-member1 ~ dev-member4, dev-lead"}
-              </p>
-            )
-          )}
+            <Button
+              label={busy ? "확인하는 중" : "들어가기"}
+              variant="primary"
+              type="submit"
+              size="lg"
+              isLoading={busy}
+              isDisabled={!token.trim()}
+            />
+          </VStack>
         </form>
-      </main>
+      </ColumnPage>
     </>
   );
 }

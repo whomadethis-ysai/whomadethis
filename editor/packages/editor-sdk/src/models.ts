@@ -1,5 +1,5 @@
 /**
- * Pilot-only model picker (contract 2.6.0). The server lists the models a request may name
+ * Pilot-only model picker (contract 2.6.0; cost mark 2.7.0). The server lists the models a request may name
  * (GET /models); with an empty list the picker is off and AI requests are exactly as before.
  * The choice is a per-browser convenience (localStorage "cowrite.model"); what was actually
  * used is recorded by the server per request.
@@ -19,7 +19,9 @@ const isOption = (m: unknown): m is ModelOption =>
 export async function loadModels(): Promise<ModelList> {
   try {
     const list = await api.listModels();
-    const models = Array.isArray(list?.models) ? list.models.filter(isOption) : [];
+    const models = Array.isArray(list?.models)
+      ? list.models.filter(isOption).map((m) => ({ ...m, expensive: m.expensive === true }))
+      : [];
     if (!models.length) return MODELS_OFF;
     const def = typeof list.default === "string" && models.some((m) => m.id === list.default) ? list.default : null;
     return { models, default: def };

@@ -42,6 +42,7 @@ export type {
 } from "./types";
 export { EditorContent } from "@tiptap/react";
 export { ACCEPT_SHORTCUT } from "./suggestion";
+export { regionLabel } from "./models";
 export {
   ModelPicker,
   PercentField,
@@ -50,6 +51,7 @@ export {
   SyncStatus,
   VerificationBadge,
 } from "./ui/components";
+export { CowriteProviders } from "./ui/providers";
 export { revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";
 

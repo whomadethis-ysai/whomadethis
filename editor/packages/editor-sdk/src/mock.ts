@@ -47,7 +47,7 @@ const BUTTONS = variantButtons();
 export const MOCK_MODELS: ModelList = {
   models: [
     { id: "mock-a", label: "Mock A", provider: "Mock", region: "local" },
-    { id: "mock-b", label: "Mock B", provider: "Mock", region: "local" },
+    { id: "mock-b", label: "Mock B", provider: "Mock", region: "local", expensive: true },
   ],
   default: "mock-a",
 };

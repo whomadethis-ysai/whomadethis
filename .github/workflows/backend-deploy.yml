@@ -1,8 +1,11 @@
 # Deploys server/backend to the pilot environment (server SPEC 3.2, 10 P3).
 # push to main (server/backend changed) → image :<sha> → new task definition revision →
 # service update → wait until stable → /api/v1/health reports this commit.
-# Rollback: run this workflow by hand (Actions → backend-deploy → Run workflow) on main with
-# the task definition revision to go back to.
+# Run by hand (Actions → backend-deploy → Run workflow) on main:
+# - rollback: the task definition revision to go back to, run as it was registered.
+# - redeploy: the image that runs now, with a new revision rendered from the current
+#   repository variables (e.g. after changing PILOT_BEDROCK_MODEL_CHOICES). Nothing is built:
+#   ECR tags are immutable, so the same commit cannot be pushed again.
 # AWS lets only the lead's pushes and dispatches on main assume the deploy role (OIDC sub,
 # server/infra iam.tf); a teammate's run fails at the AWS login step.
 # Values come from the repository variable PILOT_ENV_OUTPUTS (`terraform output -json env` of
@@ -11,6 +14,7 @@
 # server/backend/app/model_catalog.py; empty = off). Every choice needs bedrock_model_arns in
 # server/infra/envs/pilot/main.tf. The rollback job reruns an earlier task definition revision
 # as it was registered, so it keeps that revision's model and choices (nothing is rendered).
+# The redeploy job renders them again from the variables.
 name: backend-deploy
 
 on:
@@ -21,9 +25,14 @@ on:
       - .github/workflows/backend-deploy.yml
   workflow_dispatch:
     inputs:
+      action:
+        description: "rollback: run an earlier revision / redeploy: same image, current repository variables"
+        type: choice
+        options: [rollback, redeploy]
+        default: rollback
       revision:
-        description: "Rollback: task definition revision number to run (e.g. 3)"
-        required: true
+        description: "rollback only: task definition revision number to run (e.g. 3)"
+        required: false
 
 permissions:
   id-token: write
@@ -120,7 +129,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   rollback:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,4 +170,95 @@ jobs:
             echo "| 태스크 정의 | \`$family\` |"
             echo "| 이미지 | \`${image##*/}\` |"
             echo "| health git_sha | \`$sha\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  redeploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'redeploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: settings
+        id: cfg
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run the redeploy on main"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          {
+            echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
+            echo "repo=$(jq -r .task_settings.ecr_repository_url "$RUNNER_TEMP/outputs.json")"
+            echo "cluster=$(jq -r .github_actions_backend.ECS_CLUSTER "$RUNNER_TEMP/outputs.json")"
+            echo "service=$(jq -r .github_actions_backend.ECS_SERVICE "$RUNNER_TEMP/outputs.json")"
+            echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: the image that runs now
+        env:
+          REPO: ${{ steps.cfg.outputs.repo }}
+          CLUSTER: ${{ steps.cfg.outputs.cluster }}
+          SERVICE: ${{ steps.cfg.outputs.service }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].taskDefinition' --output text)
+          image=$(aws ecs describe-task-definition --task-definition "$current" \
+            --query 'taskDefinition.containerDefinitions[0].image' --output text)
+          sha=${image##*:}
+          # Only images this workflow pushed (<repo>:<40-hex commit>); the Terraform bootstrap
+          # revision has no commit to report in health.
+          [ "${image%:*}" = "$REPO" ] && echo "$sha" | grep -Eq '^[0-9a-f]{40}$' ||
+            { echo "::error::running image '$image' was not pushed by backend-deploy; deploy a commit first"; exit 1; }
+          { echo "PREVIOUS=$current"; echo "IMAGE=$image"; echo "SHA=$sha"; } >> "$GITHUB_ENV"
+          # Render with the running image's own template, script and model catalog, not main's.
+          git checkout "$sha" -- server/backend
+      - name: register a new task definition revision
+        env:
+          MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+          MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+        run: |
+          python3 server/backend/scripts/render_taskdef.py --env pilot --outputs "$RUNNER_TEMP/outputs.json" \
+            --image "$IMAGE" --git-sha "$SHA" --bedrock-model-id "$MODEL" \
+            --bedrock-model-choices "$MODEL_CHOICES" > "$RUNNER_TEMP/taskdef.json"
+          echo "TASKDEF=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/taskdef.json" \
+            --query taskDefinition.taskDefinitionArn --output text)" >> "$GITHUB_ENV"
+      - name: update the service and wait until it is stable
+        env:
+          CLUSTER: ${{ steps.cfg.outputs.cluster }}
+          SERVICE: ${{ steps.cfg.outputs.service }}
+          SITE: ${{ steps.cfg.outputs.site }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$TASKDEF" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          rollout=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].deployments[0].[taskDefinition,rolloutState]' --output text)
+          echo "$rollout"
+          case "$rollout" in "$TASKDEF"*COMPLETED) ;; *) echo "::error::rollout did not complete on the new revision (circuit breaker may have rolled back)"; exit 1 ;; esac
+          # rolloutState above is the real check (same image, same git_sha); this only shows
+          # the API answers through the site again.
+          for _ in $(seq 20); do
+            sha=$(curl -sf --max-time 10 "$SITE/api/v1/health" | jq -r .git_sha || true)
+            [ "$sha" = "$SHA" ] && break
+            sleep 6
+          done
+          [ "$sha" = "$SHA" ] || { echo "::error::health git_sha is '$sha', expected $SHA"; exit 1; }
+      - name: summary
+        if: always()
+        env:
+          MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
+          MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+        run: |
+          {
+            echo "### 서버 다시 배포 (pilot, 같은 이미지) — ${{ job.status }}"
+            echo "| 항목 | 값 |"; echo "|---|---|"
+            echo "| 커밋 | \`${SHA:-–}\` |"
+            echo "| 이전 태스크 정의 | \`${PREVIOUS##*/}\` |"
+            echo "| 새 태스크 정의 | \`${TASKDEF##*/}\` |"
+            echo "| Bedrock 모델 | \`${MODEL:-mock}\` |"
+            echo "| 모델 선택(파일럿) | \`$([ -n "$MODEL" ] && echo "${MODEL_CHOICES:-끔}" || echo 끔)\` |"
+            echo
+            echo "되돌리기: Actions → backend-deploy → Run workflow(rollback, 이전 리비전 번호)."
           } >> "$GITHUB_STEP_SUMMARY"

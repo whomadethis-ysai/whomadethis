@@ -17,7 +17,13 @@ def list_models(member_id: str = Depends(current_member)):
     default = llm.default_choice()
     return {
         "models": [
-            {"id": m.id, "label": m.label, "provider": m.provider, "region": m.region}
+            {
+                "id": m.id,
+                "label": m.label,
+                "provider": m.provider,
+                "region": m.region,
+                "expensive": m.expensive,
+            }
             for m in llm.choices()
         ],
         "default": default.id if default else None,

@@ -33,6 +33,11 @@ test("mock: shortcuts — Esc keeps the text, ⌘/Ctrl+Enter replaces it, focus 
   await selectStart(page, 3);
   await page.getByRole("button", { name: SCREEN.vocabButton }).click();
   await expect(page.getByRole("button", { name: FIXED.acceptButton })).toBeFocused();
+  // Both choices are Tab stops (keyboard users must reach 그대로 두기 without knowing Esc).
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: FIXED.keepButton })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: FIXED.acceptButton })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator(".cw-review")).toHaveCount(0);
   await expect(page.locator('.tiptap span[data-origin="ai"]')).toHaveCount(0);
@@ -86,7 +91,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(page.getByRole("main", { name: SCREEN.writingMain })).toBeVisible();
   await expect(page.getByRole("complementary", { name: SCREEN.toolsAside })).toBeVisible();
   await expect(page.locator(".cw-sync")).toHaveAttribute("role", "status");
-  await expect(page.getByRole("meter", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
+  await expect(page.getByRole("progressbar", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
   const vocab = page.getByRole("button", { name: SCREEN.vocabButton });
   await expect(vocab).toBeDisabled();
   await expect(vocab).toHaveAccessibleDescription(SCREEN.selectFirstHint);

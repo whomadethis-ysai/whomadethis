@@ -96,6 +96,8 @@ export interface ModelOption {
   provider: string;
   /** AWS region the model runs in, e.g. "ap-northeast-2". */
   region: string;
+  /** Clearly pricier than the default model (contract 2.7.0; absent from older servers). */
+  expensive?: boolean;
 }
 
 /** GET /models: empty `models` and null `default` when the picker is off. */

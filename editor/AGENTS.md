@@ -33,8 +33,10 @@ pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가�
 - 기록·출처·서버 통신 코드는 SDK에만 둡니다. 변형에는 화면만 둡니다.
 - 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다. 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않고, 변형의 mock 테스트에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`, 실제로 그려진 모양을 비교)를 둡니다. 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
 - 외부 폰트·이미지·스크립트(CDN)를 쓰지 않습니다. 필요하면 npm 패키지나 변형 폴더 안의 파일로 넣습니다.
+- 화면 부품은 Astryx 0.7.10으로만 만듭니다. SDK도 Astryx 위에 있어서 `@whomade/editor-sdk`와 변형의 Astryx 버전이 같아야 합니다. 변형은 `app/providers.tsx`에서 SDK `CowriteProviders`로 감쌉니다. `<button>`·`<input>`·`<select>`·`<textarea>`·`<table>`·`<dialog>`·`<progress>`·`<meter>`·`<details>` 대신 Button·IconButton·ToggleButton·ClickableCard / TextInput·NumberInput·RadioList·CheckboxInput·Switch / Selector / TextArea / Table / Dialog·AlertDialog / ProgressBar / Collapsible을 씁니다. 다른 UI 라이브러리와 직접 만든 부품 CSS는 쓰지 않습니다. `globals.css`에는 배치와 토큰 값만 둡니다. `pnpm check`의 `[디자인]` 검사가 확인합니다(아직 옮기지 않은 변형은 `ASTRYX_PENDING`에 있어 경고만 나옴).
+- SDK에 새 화면 부품을 더할 때는 Astryx 컴포넌트로 만들고, 연구 조건 때문에 Astryx로 표현할 수 없는 부분만 Astryx 토큰으로 직접 그립니다. 그 부분은 루트 `AGENTS.md` 7.6 예외 목록에 적습니다.
 - 디자인 토큰(색, 글꼴, 간격)은 SDK `packages/editor-sdk/src/ui/styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 Astryx neutral 팔레트입니다. 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고, 색 값은 변형이 정할 수 있습니다(기본: 거의 검정=주요 동작, 파랑=AI, 빨강=주의).
-- 저장 상태, 제안 검토(인라인 diff), 출처 표시·범례·검증 배지, 기여도 입력은 SDK 컴포넌트(`SyncStatus`, 제안 검토는 에디터에 내장, `ProvenanceText`, `ProvenanceLegend`, `VerificationBadge`, `PercentField`)를 그대로 씁니다. 배치만 바꿉니다.
+- 저장 상태, 제안 검토(인라인 diff), 출처 표시·범례·검증 배지, 기여도 입력은 SDK 컴포넌트(`SyncStatus`, 제안 검토는 에디터에 내장, `ProvenanceText`, `ProvenanceLegend`, `VerificationBadge`, `PercentField`, `ModelPicker`)를 그대로 씁니다. 배치만 바꿉니다(SDK가 Astryx로 그림. 변형에서 다시 만들지 않음).
 - UX 원칙과 화면 구조: `editor/docs/UX-PROPOSAL.md`.
 - 변형만의 동작은 `app/hooks.ts`의 `variantHooks`(AI 응답 후처리, 자체 지표)와 `logEvent`(변형 정의 이벤트)로 넣습니다. 여러 변형이 쓸 만한 공통 기능은 SDK에 더합니다(팀원 PR은 루트 `AGENTS.md` 3장 "팀원의 SDK·서버 변경 PR").
 - Next.js 16은 학습 데이터와 API가 다를 수 있습니다. Next.js 코드를 쓰기 전에 `variants/_template/node_modules/next/dist/docs/`의 해당 문서를 확인합니다.

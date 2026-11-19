@@ -3,9 +3,14 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
 import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Kbd } from "@astryxdesign/core/Kbd";
+import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
@@ -19,11 +24,11 @@ import {
 } from "@whomade/editor-sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
-import { Header } from "./ui";
+import { CardPage, Header, LengthMeter, Loading } from "./ui";
 
 const MIN = 120;
 const MAX = 200;
-const SCALE = 220; // meter scale, so 200 is not the very end
+const SCALE = 220; // length bar scale, so 200 is not the very end
 
 function lengthReason(count: number): string | null {
   if (count < MIN) return `${MIN - count}자 더 쓰면 제출할 수 있어요.`;
@@ -32,12 +37,12 @@ function lengthReason(count: number): string | null {
 }
 
 /** CoAuthor keys (Lee et al., CHI 2022, Table 1), shown next to the editor as in the paper. */
-const SHORTCUTS: [string[], string][] = [
-  [["tab"], "AI 제안 받기"],
-  [["up", "down"], "제안 고르기"],
-  [["enter"], "고른 제안 넣기"],
-  [["escape"], "제안 닫기"],
-  [["shift+tab"], "닫은 제안 다시 열기"],
+const SHORTCUTS: [string, string[]][] = [
+  ["AI 제안 받기", ["tab"]],
+  ["제안 고르기", ["up", "down"]],
+  ["고른 제안 넣기", ["enter"]],
+  ["제안 닫기", ["escape"]],
+  ["닫은 제안 다시 열기", ["shift+tab"]],
 ];
 
 export default function Writer({
@@ -70,20 +75,18 @@ export default function Writer({
   }, [cw.load, onClosed]);
 
   if (cw.load.status === "loading" || cw.load.status === "closed") {
-    return <p className="mt-loading">글을 불러오는 중이에요.</p>;
+    return <Loading label="글을 불러오는 중이에요." />;
   }
   if (cw.load.status === "error") {
     return (
       <>
         <Header memberId={memberId} onLogout={onLogout} />
-        <main className="mt-page">
-          <Card padding={8} elevation="low">
-            <VStack gap={4}>
-              <Heading level={1}>글을 열지 못했어요</Heading>
-              <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
-            </VStack>
-          </Card>
-        </main>
+        <CardPage>
+          <VStack gap={4}>
+            <Heading level={1}>글을 열지 못했어요</Heading>
+            <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
+          </VStack>
+        </CardPage>
       </>
     );
   }
@@ -121,106 +124,116 @@ export default function Writer({
 
   return (
     <>
-      <a className="mt-skip" href="#editor">
+      <Link href="#editor" className="mt-skip">
         본문으로 건너뛰기
-      </a>
+      </Link>
       <Header topic={session.topic} memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
       </Header>
 
       <div className="mt-work">
         <main className="mt-paper" aria-label="글쓰기">
-          <div className="co-title-row">
-            <h1 className="mt-paper-title">{session.topic}</h1>
-            {/* As in the paper: the title spins while suggestions are fetched. */}
-            <span className="co-ai-state" aria-hidden="true">
-              {waiting ? <Spinner size="sm" /> : <span className="co-ai-dot" />}
-              AI와 함께 쓰기
-            </span>
-          </div>
+          <Card elevation="low" padding={0}>
+            <VStack className="mt-paper-body" gap={4}>
+              <HStack justify="between" align="center" gap={4} wrap="wrap">
+                <Heading level={1} type="display-3">
+                  {session.topic}
+                </Heading>
+                {/* As in the paper: the title spins while suggestions are fetched. The notice below says it in words. */}
+                <HStack gap={2} align="center" aria-hidden="true">
+                  {waiting ? <Spinner size="sm" aria-hidden /> : <StatusDot variant="accent" label="AI 대기 중" />}
+                  <Text type="supporting" color="secondary" weight="medium">
+                    AI와 함께 쓰기
+                  </Text>
+                </HStack>
+              </HStack>
 
-          {state === "offline" && (
-            <Banner
-              status="warning"
-              title="연결이 끊겼어요."
-              description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요."
-            />
-          )}
-          {state === "readonly" && (
-            <Banner
-              status="info"
-              title="다른 탭에서 이 글을 쓰고 있어요."
-              description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요."
-            />
-          )}
-          {state === "conflict" && (
-            <Banner
-              status="error"
-              title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
-              description="새 글로 다시 시작할 수 있어요."
-            />
-          )}
+              {state === "offline" && (
+                <Banner
+                  status="warning"
+                  title="연결이 끊겼어요."
+                  description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요."
+                />
+              )}
+              {state === "readonly" && (
+                <Banner
+                  status="info"
+                  title="다른 탭에서 이 글을 쓰고 있어요."
+                  description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요."
+                />
+              )}
+              {state === "conflict" && (
+                <Banner
+                  status="error"
+                  title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
+                  description="새 글로 다시 시작할 수 있어요."
+                />
+              )}
 
-          <div id="editor" className="mt-editor">
-            {count === 0 && cw.ai.status === "idle" && (
-              <p className="mt-placeholder" aria-hidden="true">
-                여기에 글을 쓰세요. Tab을 누르면 AI가 이어 쓸 문장을 제안해요.
-              </p>
-            )}
-            <EditorContent editor={cw.editor} />
-          </div>
+              <div id="editor" className="mt-editor">
+                {count === 0 && cw.ai.status === "idle" && (
+                  <Text as="p" color="placeholder" className="mt-placeholder" aria-hidden="true">
+                    여기에 글을 쓰세요. Tab을 누르면 AI가 이어 쓸 문장을 제안해요.
+                  </Text>
+                )}
+                <EditorContent editor={cw.editor} />
+              </div>
 
-          <p className="mt-hint mt-notice" role="status" aria-live="polite">
-            {waiting ? "AI 제안을 받는 중이에요. 계속 쓰면 취소돼요." : (cw.notice ?? "")}
-          </p>
+              <Text as="p" type="supporting" color="secondary" className="mt-notice" role="status" aria-live="polite">
+                {waiting ? "AI 제안을 받는 중이에요. 계속 쓰면 취소돼요." : (cw.notice ?? "")}
+              </Text>
+            </VStack>
+          </Card>
         </main>
 
         <aside className="mt-tools" aria-label="AI 도구">
-          <Heading level={2}>AI 도구</Heading>
-          <ModelPicker cw={cw} />
-          <VStack gap={2}>
-            <Button
-              label="AI 이어쓰기"
-              endContent={<Kbd keys="tab" />}
-              onClick={askButton}
-              isLoading={waiting}
-              isDisabled={!continueButton || !!aiReason || waiting}
-              aria-describedby="continue-hint"
-              width="100%"
-            />
-            <span id="continue-hint" className="mt-hint">
-              {aiReason ?? "커서 앞까지의 글을 이어 쓸 문장을 최대 5개 제안해요."}
-            </span>
-            {cw.canReopen && cw.ai.status === "idle" && (
-              <Button label="닫은 제안 다시 열기" variant="ghost" size="sm" onClick={cw.reopenCandidates} />
-            )}
-            {cw.ai.status === "idle" && cw.ai.error && (
-              <span className="mt-error" role="alert">
-                {cw.ai.error}
-              </span>
-            )}
-          </VStack>
+          <Card elevation="low" padding={5}>
+            <VStack gap={5}>
+              <Heading level={2}>AI 도구</Heading>
+              <ModelPicker cw={cw} />
+              <VStack gap={2}>
+                <Button
+                  label="AI 이어쓰기"
+                  endContent={<Kbd keys="tab" />}
+                  onClick={askButton}
+                  isLoading={waiting}
+                  isDisabled={!continueButton || !!aiReason || waiting}
+                  aria-describedby="continue-hint"
+                  width="100%"
+                />
+                <Text id="continue-hint" type="supporting" color="secondary">
+                  {aiReason ?? "커서 앞까지의 글을 이어 쓸 문장을 최대 5개 제안해요."}
+                </Text>
+                {cw.canReopen && cw.ai.status === "idle" && (
+                  <Button label="닫은 제안 다시 열기" variant="ghost" size="sm" onClick={cw.reopenCandidates} />
+                )}
+                {/* FieldStatus announces the error itself (assertive live region). */}
+                {cw.ai.status === "idle" && cw.ai.error && (
+                  <FieldStatus type="error" message={cw.ai.error} variant="detached" />
+                )}
+              </VStack>
 
-          <section className="co-keys" aria-label="단축키">
-            <Text type="label" color="secondary">
-              단축키
-            </Text>
-            <dl>
-              {SHORTCUTS.map(([keys, what]) => (
-                <div key={what}>
-                  <dt>
-                    {keys.map((k) => (
-                      <Kbd key={k} keys={k} />
-                    ))}
-                  </dt>
-                  <dd>{what}</dd>
-                </div>
-              ))}
-            </dl>
-            <Text type="supporting" color="secondary">
-              본문에서 Esc를 누른 뒤 Tab을 누르면 다음 칸으로 이동해요.
-            </Text>
-          </section>
+              <VStack as="section" gap={3} aria-label="단축키">
+                <Text type="label" color="secondary">
+                  단축키
+                </Text>
+                <MetadataList label={{ position: "start", width: 128 }}>
+                  {SHORTCUTS.map(([what, keys]) => (
+                    <MetadataListItem key={what} label={what}>
+                      <HStack gap={1} align="center">
+                        {keys.map((k) => (
+                          <Kbd key={k} keys={k} />
+                        ))}
+                      </HStack>
+                    </MetadataListItem>
+                  ))}
+                </MetadataList>
+                <Text type="supporting" color="secondary">
+                  본문에서 Esc를 누른 뒤 Tab을 누르면 다음 칸으로 이동해요.
+                </Text>
+              </VStack>
+            </VStack>
+          </Card>
         </aside>
       </div>
 
@@ -235,18 +248,16 @@ export default function Writer({
       )}
 
       <footer className="mt-bar">
-        <div className="mt-bar-inner">
-          <Meter count={count} />
-          <div className="mt-submit">
+        <HStack className="mt-bar-inner" justify="between" align="center" gap={4} wrap="wrap">
+          <LengthMeter count={count} min={MIN} max={MAX} scale={SCALE} />
+          <HStack gap={3} align="center" wrap="wrap">
             {submitError ? (
-              <span className="mt-error" role="alert">
-                {submitError}
-              </span>
+              <FieldStatus type="error" message={submitError} variant="detached" />
             ) : (
               submitReason && (
-                <span id="submit-reason" className="mt-hint">
+                <Text id="submit-reason" type="supporting" color="secondary">
                   {submitReason}
-                </span>
+                </Text>
               )
             )}
             <Button
@@ -257,8 +268,8 @@ export default function Writer({
               isDisabled={!!submitReason}
               aria-describedby={submitReason ? "submit-reason" : undefined}
             />
-          </div>
-        </div>
+          </HStack>
+        </HStack>
       </footer>
     </>
   );
@@ -267,6 +278,9 @@ export default function Writer({
 /**
  * The candidate list just below the cursor (paper Figure 3). Focus stays in the editor; the
  * editor points at the highlighted option (aria-activedescendant) so screen readers follow it.
+ * The list itself stays a plain listbox (no Astryx Popover: that is a dialog that takes focus and
+ * closes itself on outside clicks, which would break typing-closes-it and the click_outside record).
+ * Only its surface is Astryx: the Card, the option text and the key help.
  */
 function CandidatePopup({
   editor,
@@ -281,7 +295,7 @@ function CandidatePopup({
   onChoose: (i: number) => void;
   onOutside: () => void;
 }) {
-  const ref = useRef<HTMLUListElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -321,58 +335,44 @@ function CandidatePopup({
 
   if (!pos) return null;
   return (
-    <ul
+    <Card
       ref={ref}
-      id="co-candidates"
       className="co-popup"
-      role="listbox"
-      aria-label="AI 제안"
+      elevation="high"
+      padding={1.5}
       style={{ top: pos.top, left: pos.left }}
+      // Keep the cursor in the editor while clicking anywhere in the list.
+      onMouseDown={(e) => e.preventDefault()}
     >
-      {texts.map((t, i) => (
-        <li
-          key={i}
-          id={`co-candidate-${i}`}
-          role="option"
-          aria-selected={i === index}
-          className="co-option"
-          // Keep the cursor in the editor while clicking a suggestion.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onChoose(i)}
-        >
-          {t.trim()}
-        </li>
-      ))}
-      <li className="co-popup-help" aria-hidden="true">
-        ↑↓ 고르기 · Enter 넣기 · Esc 닫기
-      </li>
-    </ul>
-  );
-}
-
-function Meter({ count }: { count: number }) {
-  const ok = count >= MIN && count <= MAX;
-  return (
-    <div className="mt-meter" data-ok={ok || undefined} data-over={count > MAX || undefined}>
-      <Text hasTabularNumbers color="secondary">
-        <Text weight="semibold" color="primary">
-          {count}
-        </Text>{" "}
-        / 120–200자
-      </Text>
-      <div
-        className="mt-meter-bar"
-        role="meter"
-        aria-label="글자 수"
-        aria-valuemin={0}
-        aria-valuemax={MAX}
-        aria-valuenow={Math.min(count, MAX)}
-        aria-valuetext={`${count}자`}
-      >
-        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(MIN / SCALE) * 100}%` }} aria-hidden="true" />
-        <span className="mt-meter-mark" style={{ left: `${(MAX / SCALE) * 100}%` }} aria-hidden="true" />
-      </div>
-    </div>
+      <ul id="co-candidates" className="co-list" role="listbox" aria-label="AI 제안">
+        {texts.map((t, i) => (
+          <li
+            key={i}
+            id={`co-candidate-${i}`}
+            role="option"
+            aria-selected={i === index}
+            className="co-option"
+            onClick={() => onChoose(i)}
+          >
+            <Text color="inherit">{t.trim()}</Text>
+          </li>
+        ))}
+      </ul>
+      <HStack className="co-popup-help" gap={1.5} align="center" wrap="wrap" aria-hidden="true">
+        <Kbd keys="up" />
+        <Kbd keys="down" />
+        <Text type="supporting" color="secondary">
+          고르기
+        </Text>
+        <Kbd keys="enter" />
+        <Text type="supporting" color="secondary">
+          넣기
+        </Text>
+        <Kbd keys="escape" />
+        <Text type="supporting" color="secondary">
+          닫기
+        </Text>
+      </HStack>
+    </Card>
   );
 }
