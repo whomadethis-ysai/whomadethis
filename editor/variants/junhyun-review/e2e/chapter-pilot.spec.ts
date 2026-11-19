@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
+import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
@@ -26,6 +26,8 @@ test("chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await write(page,TEXT.repeat(3));
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
+  // [연구] Research rule 3 also holds in Chapter sessions (SDK helper; keep this line).
+  await expectProvenanceHidden(page);
   await toEnd(page);
   await page.keyboard.insertText(" 내가 다시 정리했다.");
   await page.keyboard.press("Tab");

@@ -238,16 +238,17 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST chapters": {
       if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
-      if(hasProcessingChapterRequests(s.reqs.values()))throw new MockError(409,"ai_in_progress");
       const evidenceSchema=body.evidence_schema??"chapter-evidence-v1";
       if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(String(evidenceSchema)))throw new MockError(400,"invalid_request");
       const expected=chapterManifest(s.finalDoc,st.last_seq);
       const coverage=body.coverage as {events_expected?:number;events_accounted?:number;ai_requests_expected?:number;ai_requests_accounted?:number;missing_ids?:unknown[]}|undefined;
-      if(!coverage || coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
-        || coverage.ai_requests_expected!==s.reqs.size || coverage.ai_requests_accounted!==s.reqs.size
-        || !Array.isArray(coverage.missing_ids) || coverage.missing_ids.length
+      // Same order as the server: manifest, then requests still processing, then coverage.
+      if(!coverage || !Array.isArray(coverage.missing_ids) || coverage.missing_ids.length
         || typeof body.evidence_sha256!=="string" || !/^[a-f0-9]{64}$/.test(body.evidence_sha256)
         || sha256Json(expected)!==sha256Json(body.manifest))throw new MockError(400,"invalid_manifest");
+      if(hasProcessingChapterRequests(s.reqs.values()))throw new MockError(409,"ai_in_progress");
+      if(coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
+        || coverage.ai_requests_expected!==s.reqs.size || coverage.ai_requests_accounted!==s.reqs.size)throw new MockError(400,"incomplete_coverage");
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
@@ -255,13 +256,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
     }
     case "POST chapter-reviews": {
-      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done"||!s.chapterManifest)throw new MockError(409,"conflict");
+      if(s.seed?.protocol!=="keyword-chapter-v1"||st.status!=="pre_done")throw new MockError(409,"conflict");
       const rating=body as unknown as ChapterResponse;
+      // Like the server: no manifest yet, or a different one, is 409 manifest_missing.
+      if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
       if(Object.keys(body).length!==6 || !rating.ratings || Object.keys(rating.ratings).length!==4
         || !CHAPTER_RUBRIC.every(x=>CHAPTER_OPTIONS.some(o=>o.value===rating.ratings[x.id]))
         || !Number.isInteger(rating.ownership) || rating.ownership<1 || rating.ownership>5
         || typeof rating.reason!=="string" || !rating.reason.trim() || rating.reason.length>2000
-        || rating.rubric_version!=="chapter-contribution-v1"||rating.manifest_sha256!==sha256Json(s.chapterManifest)
+        || rating.rubric_version!=="chapter-contribution-v1"
         ||!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_request");
       rating.reason=rating.reason.trim();
       const previous=s.chapterResponses.find(r=>r.chapter_id===rating.chapter_id);
