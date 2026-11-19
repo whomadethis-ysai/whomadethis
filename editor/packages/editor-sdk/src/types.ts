@@ -143,7 +143,16 @@ export interface SessionState {
   reopen_count: number;
   /** `submitted` and this environment allows going back to writing (off in the study). */
   can_reopen: boolean;
+  /**
+   * Reviews that still keep the results closed (contract 2.11.0; GET metrics answers 409
+   * review_required with the same list in details.locked_by). Computed at `pre_done`; [] once
+   * revealed; null while writing or submitted. Advisory: GET metrics is the enforcing check.
+   */
+  results_locked_by?: ResultsLock[] | null;
 }
+
+/** A review that keeps the results closed, one per protocol review kind (protocols.ts RESULTS_LOCK). */
+export type ResultsLock = "adoption_review" | "chapter_review";
 
 export type WordOrigin = "human" | "ai" | "ai_edited";
 

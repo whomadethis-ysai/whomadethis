@@ -32,6 +32,7 @@ export type {
   CowriteEvent,
   Metrics,
   ModelList,
+  ResultsLock,
   ModelOption,
   SessionState,
   SessionStatus,
@@ -56,7 +57,9 @@ export { CowriteProviders } from "./ui/providers";
 export { TEXT_REVISION, revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";
 
-export { PROTOCOLS, protocolOf, reviewMode, submitRange } from "./protocols";
+export { PROTOCOLS, RESULTS_LOCK, protocolOf, reviewMode, submitRange } from "./protocols";
+export { revealGateOf, useRevealGate } from "./reveal";
+export type { RevealGate } from "./reveal";
 export type { Protocol, ProtocolId, ReviewMode, SubmitPolicy } from "./protocols";
 
 export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, validAdoption } from "./adoption";
@@ -65,5 +68,5 @@ export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, Adop
 // Opt-in offline analysis for document-grounded, whole-record Chapter reviews.
 export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash } from "./chapter-analysis";
 export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
-export { CHAPTER_RUBRIC, CHAPTER_OPTIONS } from "./chapter-review";
+export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete } from "./chapter-review";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";

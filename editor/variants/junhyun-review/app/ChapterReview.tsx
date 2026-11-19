@@ -29,7 +29,7 @@ const requestStatusLabel=(status:string)=>({processing:"응답 처리 중",pendi
 const ownershipLabel=(value:number)=>value===1?"1 · 전혀 내 글 같지 않다":value===5?"5 · 완전히 내 글 같다":String(value);
 
 /** PRE must be committed before this component is mounted. Only replay-verified evidence is shown. */
-export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onReveal?:()=>void}) {
+export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onReveal?:()=>Promise<boolean>}) {
   const [state,setState]=useState<ChapterState|null>(null);
   const [report,setReport]=useState<ChapterEvidence|null>(null);
   const [requests,setRequests]=useState<AiRecord[]>([]);
@@ -110,7 +110,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   async function reveal(){
     if(!state?.complete||busy)return;
     setBusy(true);setError(null);
-    try{await api.metrics(sessionId);onReveal?.();}
+    try{if(onReveal&&!(await onReveal())){setError("아직 저장하지 않은 글뭉치 평가가 있어요.");setRetryAction("reveal");}}
     catch(e){setError(errorMessage(e));setRetryAction("reveal");}
     finally{setBusy(false);}
   }

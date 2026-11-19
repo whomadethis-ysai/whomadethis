@@ -10,12 +10,12 @@ import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
-import { baselineMissing, creationAllowed, protocolOf, reviewMode, submitRange } from "./protocols";
+import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode, submitRange } from "./protocols";
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
-import type { Button, CowriteEvent, ModelList, SessionState, Stage } from "./types";
+import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
 /** Characters in text nodes (same count as the server's submit check). */
@@ -234,7 +234,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if(reviewKind(s)!=="chapter"||!["pre_done","revealed","post_done"].includes(st.status))throw new MockError(409,"conflict");
       return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
         evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
-        complete:!!s.chapterManifest&&s.chapterResponses.length===s.chapterManifest.chapters.length,
+        complete:chaptersRated(s),
         revealed:st.status!=="pre_done"};
     }
     case "POST chapters": {
@@ -254,7 +254,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
       return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
-        evidence_verified:false,responses:s.chapterResponses,complete:s.chapterResponses.length===expected.chapters.length,revealed:false};
+        evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false};
     }
     case "POST chapter-reviews": {
       if(reviewKind(s)!=="chapter"||st.status!=="pre_done")throw new MockError(409,"conflict");
@@ -294,7 +294,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true, response: body };
     }
     case "GET ":
-      return { ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted" };
+      return { ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted", results_locked_by: sessionLockedBy(s) };
     case "POST reopen":
       if (st.status === "writing" && st.reopen_count > 0) return { status: "writing" };
       if (st.status !== "submitted") throw new MockError(409, "conflict");
@@ -448,9 +448,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.pre_submitted_at = now();
       return { status: "pre_done" };
     case "GET metrics":
-      if (reviewKind(s)==="chapter" && (!s.chapterManifest||s.chapterResponses.length!==s.chapterManifest.chapters.length))throw new MockError(409,"review_required");
-      if (reviewKind(s)==="adoption" && !adoptionState(s).complete) throw new MockError(409, "review_required");
+      // Same order as the server: status first, then the reveal gate.
       if (!["pre_done", "revealed", "post_done"].includes(st.status)) throw new MockError(409, "conflict");
+      {
+        const locked_by = resultsLockedBy(s, true);
+        if (locked_by.length) throw new MockError(409, "review_required", { locked_by });
+      }
       if (!s.metrics) {
         s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));
         st.metrics_first_served_at = now();
@@ -528,10 +531,29 @@ export async function mockRequest(method: string, path: string, body: unknown): 
   }
 }
 
-function adoptionState(s: MockSession) {
+/** Like the server's chapter_state: every chapter rated against the frozen manifest's hash. */
+function chaptersRated(s: MockSession): boolean {
+  return chapterComplete(s.chapterManifest, s.chapterManifest ? sha256Json(s.chapterManifest) : null, s.chapterResponses);
+}
+
+/** Same rule as server app/reveal.py results_locked_by. persist=false never freezes the targets. */
+function resultsLockedBy(s: MockSession, persist: boolean): ResultsLock[] {
+  const kind = reviewKind(s);
+  if (!kind) return [];
+  const done = kind === "chapter" ? chaptersRated(s) : adoptionState(s, persist).complete;
+  return done ? [] : [RESULTS_LOCK[kind]];
+}
+
+/** GET /sessions/{sid}: only at pre_done; [] once revealed; null before PRE. */
+function sessionLockedBy(s: MockSession): ResultsLock[] | null {
+  if (s.state.status === "pre_done") return resultsLockedBy(s, false);
+  return ["revealed", "post_done"].includes(s.state.status) ? [] : null;
+}
+
+function adoptionState(s: MockSession, persist = true) {
   const episode = protocolOf(s.seed)?.selection_policy === "accepted-episode-v2";
   const targets = s.adoptionTargets ?? adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
-  if (s.state.status !== "writing") s.adoptionTargets = targets;
+  if (persist && s.state.status !== "writing") s.adoptionTargets = targets;
   return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:episode ? "accepted-episode-v2" : "accepted-even-v1",
     complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id && r.end_seq === t.end_seq)),
     revealed:["revealed","post_done"].includes(s.state.status)};

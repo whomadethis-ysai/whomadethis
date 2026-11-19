@@ -17,6 +17,7 @@ from app.deps import current_member, load_session_meta, require_lease, require_w
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256
 from app.protocols import baseline_missing, check_create, protocol_of, submit_range
+from app.reveal import session_results_locked_by
 from app.store import (
     add_flag,
     ai_req_sk,
@@ -235,6 +236,7 @@ def get_session(sid: str, member_id: str = Depends(current_member)):
         "post_submitted_at": opt_s(meta, "post_submitted_at"),
         "reopen_count": int(meta.get("reopen_count", {"N": "0"})["N"]),
         "can_reopen": meta["status"]["S"] == "submitted" and get_settings().reopen_allowed,
+        "results_locked_by": session_results_locked_by(member_id, sid, meta),
     }
 
 

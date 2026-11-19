@@ -33,6 +33,18 @@ export interface ChapterState {
   revealed:boolean;
 }
 
+/**
+ * Every chapter of the frozen manifest has a response bound to that manifest's hash
+ * (server routes/chapters.py chapter_state). A response for another manifest does not count.
+ */
+export function chapterComplete(manifest: {chapters: ReadonlyArray<{chapter_id:string}>} | null | undefined,
+  manifestSha256: string | null | undefined, responses: ReadonlyArray<{chapter_id:string; manifest_sha256:string}>): boolean {
+  if (!manifest || !manifestSha256) return false;
+  const ids = new Set(manifest.chapters.map((c) => c.chapter_id));
+  const rated = new Set(responses.filter((r) => r.manifest_sha256 === manifestSha256).map((r) => r.chapter_id));
+  return rated.size === ids.size && [...ids].every((id) => rated.has(id));
+}
+
 /** Shared by the mock freeze path; the server checks actual stored REQ rows. */
 export function hasProcessingChapterRequests(requests: Iterable<{status:string}>): boolean {
   return [...requests].some(request=>request.status==="processing");

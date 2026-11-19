@@ -3,7 +3,7 @@
  * against test/fixtures/protocols.json). Everything is decided from what the session stored:
  * `review_enabled`, the keyword seed's protocol and `submit_min_chars`/`submit_max_chars`.
  */
-import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, type ResultsLock } from "./types";
 
 /** One allowed `submit_min_chars`/`submit_max_chars` pair at creation. null = not sent (120/200 applies). */
 export interface SubmitPolicy {
@@ -43,6 +43,9 @@ export const PROTOCOLS = {
 } as const satisfies Record<string, Protocol>;
 
 export type ProtocolId = keyof typeof PROTOCOLS;
+
+/** The results lock each review kind sets until it is complete (server app/reveal.py LOCK_OF). */
+export const RESULTS_LOCK: Record<Protocol["review_kind"], ResultsLock> = { adoption: "adoption_review", chapter: "chapter_review" };
 
 export function isProtocolId(value: unknown): value is ProtocolId {
   return typeof value === "string" && Object.hasOwn(PROTOCOLS, value);
