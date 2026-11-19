@@ -16,7 +16,7 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2"]
+    protocol: Literal["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"]
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
     intent: str = Field(min_length=1, max_length=1000)

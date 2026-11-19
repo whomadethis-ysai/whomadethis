@@ -720,6 +720,7 @@ def list_ai(sid: str, member_id: str = Depends(current_member)):
         out.append(
             {
                 "suggestion_id": i["SK"]["S"].split("#")[3],
+                "model_id": opt_s(i, "model_id"),
                 "button_id": i["button_id"]["S"],
                 "stage": i["stage"]["S"],
                 "output": opt_s(i, "output") or "replace",

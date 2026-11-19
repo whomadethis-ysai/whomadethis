@@ -9,6 +9,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
+import { chapterManifest } from "./chapter-analysis";
 import { sha256Json, sha256Text } from "./hash";
 import { COWRITE_META, type ProvAttrs } from "./prov";
 import { LeaseKeeper } from "./lease";
@@ -1293,8 +1294,14 @@ export function useCowriteEditor({
     // lease comes, then sent by the drain below before the submit).
     if (!recorder.recording) return { ok: false, message: WAIT_FOR_LEASE };
     const chars = Array.from(editor.state.doc.textContent).length;
-    if (chars < SUBMIT_MIN_CHARS || chars > SUBMIT_MAX_CHARS) {
-      return { ok: false, message: `${SUBMIT_MIN_CHARS}~${SUBMIT_MAX_CHARS}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
+    const minChars = load.status === "ready" ? (load.session.submit_min_chars ?? SUBMIT_MIN_CHARS) : SUBMIT_MIN_CHARS;
+    const maxChars = load.status === "ready" ? (load.session.submit_max_chars ?? SUBMIT_MAX_CHARS) : SUBMIT_MAX_CHARS;
+    if (chars < minChars || chars > maxChars) {
+      return { ok: false, message: `${minChars}-${maxChars}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
+    }
+    if (minChars === 400 && maxChars === 700) {
+      try { chapterManifest(editor.state.doc.toJSON(), 0); }
+      catch { return {ok:false,message:"글뭉치 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
     }
     setSubmitting(true);
     try {
@@ -1329,7 +1336,7 @@ export function useCowriteEditor({
     } finally {
       setSubmitting(false);
     }
-  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed]);
+  }, [editor, recorder, queue, sessionId, reviewEnabled, baseline, seed, load]);
 
   const logEvent = useCallback(
     (name: string, payload: Record<string, unknown>) => {

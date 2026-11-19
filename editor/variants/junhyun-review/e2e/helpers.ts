@@ -2,10 +2,11 @@ import { expect, type Page } from "@playwright/test";
 import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
-/** 131 characters: enough to submit (120–200). */
+/** 184 Korean characters (spaces included): within the new 180-200 experimental range. */
 export const TEXT =
   "오늘은 친구와 함께 바닷가 마을로 짧은 여행을 떠났다. 아침 기차는 조용했고 창밖으로 논과 산이 천천히 지나갔다. " +
-  "도착해서는 시장을 구경하고 따뜻한 국수를 먹었다. 저녁에는 방파제에 앉아 해가 지는 것을 오래 바라보았다.";
+  "도착해서는 시장을 구경하고 따뜻한 국수를 먹었다. 저녁에는 방파제에 앉아 해가 지는 것을 오래 바라보았다." +
+  " 돌아오는 길에는 친구와 오늘의 일들을 정리했다. 작게 보였던 만남과 풍경이 오랫동안 기억에 남을 것 같았다.";
 
 export async function login(page: Page, token = "dev-member3") {
   await page.goto("./");
@@ -70,8 +71,22 @@ export async function acceptContinue(page: Page) {
   await expect(candidates(page)).toHaveCount(0);
 }
 
+/** Adjust only test fixture length via real editor commands; preserves recorded changes. */
+export async function fitForSubmission(page: Page) {
+  // Read the actual editable text (Unicode code points), avoiding React meter render lag.
+  const count = Array.from((await editor(page).textContent()) ?? "").length;
+  if (count < 180) {
+    await toEnd(page);
+    await page.keyboard.insertText("가".repeat(180 - count));
+  } else if (count > 200) {
+    await toEnd(page);
+    for (let n = count; n > 200; n--) await page.keyboard.press("Backspace");
+  }
+}
+
 /** Submit → PRE → results → POST → done. Returns the results page's metric text. */
 export async function finishResearchFlow(page: Page) {
+  await fitForSubmission(page);
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
