@@ -2,7 +2,8 @@
 # PRs check only what they changed (.github/scripts/ci-scope.sh): documents only → nothing,
 # one variant → that variant, SDK/scripts/lockfile → every variant, server → server,
 # server/infra → terraform fmt/validate (no AWS access) and the CloudFront function unit test.
-# Pushes to main always check everything, to catch anything a partial PR check missed.
+# Pushes to main check what the push changed (same rules), so a docs-only merge runs nothing.
+# An earlier red main push stays red on its own commit; a later push re-checks only its diff.
 # Teammate PRs: editor/variants/AGENTS.md section 9. If branch protection is turned on later,
 # require `editor` and `server` (a skipped job counts as passed).
 # Actions minutes (free plan, every job is rounded up to whole minutes): a new push to a PR
@@ -42,12 +43,19 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then
-            printf 'editor=all\nvariants=\nserver=true\ninfra=true\n' | tee -a "$GITHUB_OUTPUT"
-            exit 0
+            # main push: what this push changed (a squash merge = the PR's changes plus whatever
+            # main got meanwhile is already in BEFORE). Unknown BEFORE (new branch, force push) → all.
+            if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              printf 'editor=all\nvariants=\nserver=true\ninfra=true\n' | tee -a "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" > changed.txt
+          else
+            git diff --name-only "$BASE...$HEAD" > changed.txt
           fi
-          git diff --name-only "$BASE...$HEAD" > changed.txt
           echo "::group::changed files"; cat changed.txt; echo "::endgroup::"
           .github/scripts/ci-scope.sh < changed.txt | tee -a "$GITHUB_OUTPUT"
 
@@ -64,12 +72,7 @@ jobs:
       VARIANTS: ${{ needs.changes.outputs.variants }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: pnpm (version from editor/package.json)
-        run: corepack enable pnpm && pnpm --version
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/editor-setup
       - name: types, SDK tests, rules ([연구]), build
         run: |
           if [ "$SCOPE" = all ]; then
@@ -120,6 +123,9 @@ jobs:
       # server/backend: ruff, pytest (DynamoDB Local above)
       - uses: astral-sh/setup-uv@v6
         if: env.SERVER == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/backend/uv.lock
       - name: server — uv sync, ruff, pytest
         if: env.SERVER == 'true'
         working-directory: server/backend

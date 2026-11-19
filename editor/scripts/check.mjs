@@ -1,6 +1,8 @@
 /**
  * pnpm check             # everything: all types, SDK tests, rules, every variant built
  * pnpm check <variant>   # only what one variant needs (faster, and other variants cannot block it)
+ * pnpm check <variant> --build-only   # rules, build, built-output check (deploy-variants: types and
+ *                                     # SDK tests already ran in check.yml)
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -9,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const editor = join(dirname(fileURLToPath(import.meta.url)), "..");
 const variant = process.argv.slice(2).find((a) => !a.startsWith("--"));
+const buildOnly = process.argv.includes("--build-only");
 
 function step(label, cmd, args) {
   console.log(`\n\x1b[1m[check] ${label}\x1b[0m`);
@@ -31,9 +34,11 @@ if (!variant) {
     process.exit(2);
   }
   const filter = `./variants/${variant}`;
-  step("타입 검사 (SDK)", "pnpm", ["--filter", "@whomade/editor-sdk", "typecheck"]);
-  step(`타입 검사 (${variant})`, "pnpm", ["--filter", filter, "typecheck"]);
-  step("SDK 테스트", "pnpm", ["--filter", "@whomade/editor-sdk", "test"]);
+  if (!buildOnly) {
+    step("타입 검사 (SDK)", "pnpm", ["--filter", "@whomade/editor-sdk", "typecheck"]);
+    step(`타입 검사 (${variant})`, "pnpm", ["--filter", filter, "typecheck"]);
+    step("SDK 테스트", "pnpm", ["--filter", "@whomade/editor-sdk", "test"]);
+  }
   step(`규칙 검사 (${variant})`, "node", ["scripts/check-rules.mjs", "--only", variant]);
   step(`빌드 (${variant})`, "pnpm", ["--filter", filter, "build"]);
   step(`빌드 결과 검사 (${variant})`, "node", ["scripts/check-rules.mjs", "--built", "--only", variant]);

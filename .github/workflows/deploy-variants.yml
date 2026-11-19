@@ -1,7 +1,8 @@
 # Deploys editor variants to the pilot site (editor SPEC 8.6) when main changes:
 # only the variants that changed, or every variant when the SDK, scripts or this workflow
 # changed (.github/scripts/ci-scope.sh decides, as for PR checks).
-# Each variant: pnpm check (build with the API at the same address, /api/v1) → upload
+# Each variant: pnpm check --build-only (rules, build with the API at the same address, /api/v1,
+# built-output check; types and SDK tests are check.yml's) → upload
 # (static files first, then pages) + buttons.yaml → route smoke test.
 # Before any upload, the server must speak the SDK's contract: /api/v1/health contract_version
 # has the same major and is not older than the SDK's CONTRACT_VERSION. A push that changes
@@ -18,6 +19,7 @@ on:
     paths:
       - editor/**
       - .github/workflows/deploy-variants.yml
+      - .github/actions/editor-setup/**
       - .github/scripts/ci-scope.sh
 
 permissions:
@@ -67,13 +69,8 @@ jobs:
             echo "config_bucket=$(jq -r .github_actions_editor.CONFIG_BUCKET "$RUNNER_TEMP/outputs.json")"
             echo "site=$(jq -r .site_url "$RUNNER_TEMP/outputs.json")"
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/editor-setup
         if: steps.scope.outputs.variants != ''
-        with:
-          node-version: 24
-      - name: pnpm
-        if: steps.scope.outputs.variants != ''
-        run: corepack enable pnpm && pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         if: steps.scope.outputs.variants != ''
         with:
@@ -118,11 +115,20 @@ jobs:
           NEXT_PUBLIC_API_BASE: /api/v1
         run: |
           printf '%s\n' "### 변형 배포 (pilot)" "| 변형 | 결과 | 주소 |" "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          # check.yml runs at the same time and does not gate this, so the SDK's types and tests
+          # (the recorder and research rules every variant uses) run here once before any upload.
+          if ! { pnpm --filter @whomade/editor-sdk typecheck && pnpm --filter @whomade/editor-sdk test; }; then
+            echo "| (전체) | ❌ SDK 타입 검사·테스트 실패, 아무것도 올리지 않음 | |" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::SDK typecheck or tests failed; nothing was uploaded"
+            exit 1
+          fi
           failed=0
           for v in $VARIANTS; do
             echo "::group::$v"
             step=""
-            if ! { step="검사·빌드(pnpm check)"; pnpm check "$v"; } ||
+            # SDK types and tests ran once above; next build type-checks the variant's app.
+            # Rules, build and the built-output check run per variant (they make what is uploaded).
+            if ! { step="규칙·빌드(pnpm check --build-only)"; pnpm check "$v" --build-only; } ||
                ! { step="업로드"; node scripts/upload-variant.mjs "$v" --site-bucket "$SITE_BUCKET" --config-bucket "$CONFIG_BUCKET"; } ||
                ! { step="경로 확인(smoke-routes)"; node scripts/smoke-routes.mjs "$v" --base "$SITE" --sha "$GITHUB_SHA"; }; then
               echo "| \`$v\` | ❌ $step 실패 | |" >> "$GITHUB_STEP_SUMMARY"
