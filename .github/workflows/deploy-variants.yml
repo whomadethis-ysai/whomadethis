@@ -3,6 +3,11 @@
 # changed (.github/scripts/ci-scope.sh decides, as for PR checks).
 # Each variant: pnpm check (build with the API at the same address, /api/v1) → upload
 # (static files first, then pages) + buttons.yaml → route smoke test.
+# Before any upload, the server must speak the SDK's contract: /api/v1/health contract_version
+# has the same major and is not older than the SDK's CONTRACT_VERSION. A push that changes
+# both server and editor starts backend-deploy at the same time, so this waits for it (up to
+# 35 minutes, longer than backend-deploy's own timeout, which may also queue behind another
+# run) and needs 3 answers in a row, so one new task in a rolling update is not enough.
 # Teammates' variants deploy when the lead merges their PR; before that they preview locally
 # with `pnpm dev:all <variant>`. AWS lets only the lead's pushes assume the deploy role.
 name: deploy-variants
@@ -30,7 +35,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: editor
@@ -74,6 +79,35 @@ jobs:
         with:
           role-to-assume: ${{ steps.scope.outputs.role }}
           aws-region: ${{ env.AWS_REGION }}
+      - name: wait until the server speaks the SDK's contract
+        if: steps.scope.outputs.variants != ''
+        env:
+          SITE: ${{ steps.scope.outputs.site }}
+        run: |
+          need=$(sed -n 's/^export const CONTRACT_VERSION = "\([0-9.]*\)";$/\1/p' packages/editor-sdk/src/api.ts)
+          [ -n "$need" ] || { echo "::error::CONTRACT_VERSION not found in packages/editor-sdk/src/api.ts"; exit 1; }
+          have=""; ok=0; end=$((SECONDS + 2100))
+          while [ "$SECONDS" -lt "$end" ]; do
+            have=$(curl -sf --connect-timeout 5 --max-time 10 "$SITE/api/v1/health" | jq -r '.contract_version // empty' || true)
+            if [ -n "$have" ] && [ "${have%%.*}" -gt "${need%%.*}" ]; then
+              echo "::error::server contract $have is a newer major than the SDK's $need; update the SDK first"; exit 1
+            fi
+            if [ -n "$have" ] && [ "${have%%.*}" = "${need%%.*}" ] &&
+               [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -n1)" = "$need" ]; then
+              ok=$((ok + 1))
+              if [ "$ok" -ge 3 ]; then
+                echo "server contract $have, SDK $need: ok"
+                echo "서버 계약 \`$have\` ≥ SDK \`$need\`" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              sleep 10; continue
+            fi
+            ok=0
+            echo "server contract '${have:-?}', SDK needs $need: waiting for backend-deploy"
+            sleep 30
+          done
+          echo "::error::server contract is '${have:-?}' after 35 minutes, SDK needs $need (did backend-deploy fail?)"
+          exit 1
       - name: check, build, upload, smoke
         if: steps.scope.outputs.variants != ''
         env:

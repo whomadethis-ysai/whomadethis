@@ -17,6 +17,7 @@ from app.adoption import seed_of
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
+from app.routes.ai import close_expired
 from app.store import (
     cancel_codes,
     get_client,
@@ -275,7 +276,30 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
         raise ApiError(409, "conflict", "chapter manifest must be frozen before results")
     _verify_manifest(body.manifest, blobs.get_json(meta["final_doc_s3_key"]["S"]), meta)
     events = int(meta["final_seq"]["N"])
-    requests = [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+
+    def ai_requests():
+        return [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+
+    requests = ai_requests()
+    now = now_iso()
+    expired = [
+        item
+        for item in requests
+        if opt_s(item, "status") == "processing"
+        and (until := opt_s(item, "processing_until")) is not None
+        and until <= now
+    ]
+    for item in expired:
+        close_expired(
+            member_id,
+            sid,
+            item["SK"]["S"].split("#")[3],
+            int(item["attempt"]["N"]),
+            item["processing_until"]["S"],
+            "abandoned",
+        )
+    if expired:
+        requests = ai_requests()
     if any(opt_s(item, "status") == "processing" for item in requests):
         raise ApiError(409, "ai_in_progress", "AI responses are still processing")
     reqs = len(requests)

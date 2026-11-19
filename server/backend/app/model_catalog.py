@@ -22,6 +22,8 @@ class ModelSpec:
     temperature: bool = True
     # True: the model thinks before answering (more output tokens; text blocks only).
     reasoning: bool = False
+    # True: clearly pricier than the default (about 5x or more per request); the picker marks it.
+    expensive: bool = False
 
 
 SEOUL = "ap-northeast-2"
@@ -40,9 +42,16 @@ CATALOG: tuple[ModelSpec, ...] = (
         SEOUL,
         temperature=False,
         reasoning=True,
+        expensive=True,
     ),
     ModelSpec(
-        "global.moonshotai.kimi-k3", "Kimi K3", "Moonshot", SEOUL, temperature=False, reasoning=True
+        "global.moonshotai.kimi-k3",
+        "Kimi K3",
+        "Moonshot",
+        SEOUL,
+        temperature=False,
+        reasoning=True,
+        expensive=True,
     ),
     ModelSpec("moonshotai.kimi-k2.5", "Kimi K2.5", "Moonshot", US_EAST),
     ModelSpec("deepseek.v3.2", "DeepSeek V3.2", "DeepSeek", US_EAST),
@@ -55,7 +64,13 @@ CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec("zai.glm-4.7", "GLM 4.7", "Z.AI", US_EAST),
     ModelSpec("zai.glm-4.7-flash", "GLM 4.7 Flash", "Z.AI", US_EAST),
     ModelSpec("mistral.mistral-large-3-675b-instruct", "Mistral Large 3", "Mistral", US_EAST),
-    ModelSpec("mistral.mistral-large-2402-v1:0", "Mistral Large (2402)", "Mistral", US_EAST),
+    ModelSpec(
+        "mistral.mistral-large-2402-v1:0",
+        "Mistral Large (2402)",
+        "Mistral",
+        US_EAST,
+        expensive=True,
+    ),
     ModelSpec("mistral.magistral-small-2509", "Magistral Small", "Mistral", US_EAST),
     ModelSpec("mistral.ministral-3-14b-instruct", "Ministral 3 14B", "Mistral", US_EAST),
     ModelSpec("mistral.ministral-3-8b-instruct", "Ministral 3 8B", "Mistral", US_EAST),

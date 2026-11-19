@@ -1,5 +1,5 @@
 /**
- * Rules for variants: research conditions ([연구]), static export (SPEC 8.1), config, buttons.yaml.
+ * Rules for variants: research conditions ([연구]), UI = Astryx ([디자인]), static export (SPEC 8.1), config, buttons.yaml.
  *
  *   pnpm check-rules            # every variant: source rules
  *   pnpm check-rules --built    # also check each variant's out/ folder (run after next build)
@@ -34,6 +34,56 @@ const FORBIDDEN = [
   [/export\s+const\s+revalidate/, "revalidate는 정적 사이트에서 쓸 수 없어요"],
   [/from\s+['"]next\/image['"]/, "next/image 최적화는 쓸 수 없어요. 일반 <img>를 쓰세요"],
 ];
+/*
+ * UI = Astryx (root AGENTS.md 7.6): [디자인] checks. Only the lead edits these lists.
+ * The SDK draws its shared UI with Astryx too, so variants must use the same Astryx version.
+ */
+const SDK_PKG = JSON.parse(readFileSync(join(root, "packages/editor-sdk/package.json"), "utf8"));
+const ASTRYX = ["@astryxdesign/core", "@astryxdesign/theme-neutral"];
+/** Peers of @astryxdesign/core pinned in the SDK's peerDependencies; variants must match exactly. */
+const ASTRYX_PEERS = ["@stylexjs/stylex"];
+/**
+ * Variants not yet moved to Astryx screens: their [디자인] problems are warnings, not errors.
+ * Only junhyun-review is left: a teammate variant, moved by its owner (Astryx plan T1).
+ */
+const ASTRYX_PENDING = new Set([
+  "junhyun-review",
+]);
+/**
+ * Raw elements approved per file because Astryx has no counterpart. Key: <variant>/app/<file>.
+ * Entries are tag names ("button") or hand-made roles ("role=listbox").
+ */
+const ASTRYX_RAW_ALLOWED = {
+  "seung-hallmark/app/Hallmark.tsx": ["button"], // timeline tiles (HaLLMark figure 4)
+  "seung-coauthor/app/Writer.tsx": ["role=listbox"], // CoAuthor candidates; Popover breaks activedescendant/click_outside (plan 2.4)
+  "junhyun-review/app/Writer.tsx": ["role=listbox"], // Tab candidates; same research structure as seung-coauthor (plan 2.4)
+};
+const ASTRYX_FOR = {
+  button: "Button, IconButton, ToggleButton, ClickableCard",
+  input: "TextInput, NumberInput, RadioList, CheckboxInput, Switch",
+  select: "Selector",
+  textarea: "TextArea",
+  table: "Table",
+  dialog: "Dialog, AlertDialog",
+  progress: "ProgressBar",
+  meter: "ProgressBar",
+  details: "Collapsible",
+};
+const RAW_UI = /<(button|input|select|textarea|table|dialog|progress|meter|details)\b/g;
+const OTHER_UI_LIB =
+  /from\s+['"](?:@mui\/|@chakra-ui\/|antd\b|@mantine\/|@radix-ui\/|@headlessui\/|react-bootstrap|@nextui-org\/|@heroui\/|@ark-ui\/|primereact|semantic-ui-react|@shadcn\/)/;
+const DESIGN_BAD = [
+  [/\bcw-(?:btn|input|label)\b/, "SDK 옛 클래스(cw-btn, cw-input, cw-label) 대신 Astryx Button, TextInput, Field를 쓰세요"],
+  [/createElement\s*\(\s*['"](?:button|input|select|textarea|table|dialog|progress|meter|details)['"]/, "raw 요소를 createElement로 만들지 마세요. Astryx 컴포넌트를 쓰세요"],
+  [/dangerouslySetInnerHTML/, "HTML 문자열로 부품을 만들지 마세요. Astryx 컴포넌트를 쓰세요"],
+];
+const RAW_ROLE = /role=["'](meter|toolbar|tablist|radiogroup|switch|listbox|dialog)["']/g;
+for (const n of ASTRYX) {
+  if (!/^\d+\.\d+\.\d+$/.test(SDK_PKG.dependencies?.[n] ?? "")) {
+    errors.push(`packages/editor-sdk/package.json: [디자인] ${n}은 정확한 버전으로 고정해야 해요(지금 "${SDK_PKG.dependencies?.[n]}")`);
+  }
+}
+
 const WARN = [
   [/\bfetch\s*\(/, "fetch를 직접 부르지 말고 SDK를 쓰세요"],
   [/XMLHttpRequest/, "XMLHttpRequest를 직접 쓰지 말고 SDK를 쓰세요"],
@@ -103,6 +153,23 @@ for (const variant of readdirSync(variantsDir)) {
     // Comments explain the rules (e.g. the data-origin rule); check code only.
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     if (path.includes("/app/") && /\.(tsx?|jsx?)$/.test(name)) appCode += `\n${code}`;
+    if (path.includes("/app/") && /\.(tsx?|jsx?)$/.test(name)) {
+      const out = ASTRYX_PENDING.has(variant) ? warnings : errors;
+      // JSX tags only exist in .tsx/.jsx; the bypasses (createElement, HTML strings, other UI
+      // libraries) work from plain .ts/.js too, so those are checked in every app script.
+      if (/\.(tsx|jsx)$/.test(name)) {
+        const allowed = new Set(ASTRYX_RAW_ALLOWED[relative(variantsDir, path)] ?? []);
+        for (const tag of new Set([...code.matchAll(RAW_UI)].map((m) => m[1]))) {
+          if (!allowed.has(tag)) {
+            out.push(`${rel(path)}: [디자인] <${tag}> 대신 Astryx ${ASTRYX_FOR[tag]}을(를) 쓰세요. 맞는 부품이 없으면 팀장에게 예외를 요청하세요`);
+          }
+        }
+        if ([...code.matchAll(RAW_ROLE)].some((m) => !allowed.has(`role=${m[1]}`))) warnings.push(`${rel(path)}: [디자인] 직접 만든 부품 같아요(role=…). Astryx에 같은 것이 있는지 확인하세요`);
+      }
+      if (OTHER_UI_LIB.test(code)) out.push(`${rel(path)}: [디자인] 다른 UI 라이브러리는 쓰지 않아요. Astryx만 써요`);
+      for (const [re, msg] of DESIGN_BAD) if (re.test(code)) out.push(`${rel(path)}: [디자인] ${msg}`);
+      if (/^ModelPicker\.(tsx?|jsx?)$/.test(name)) out.push(`${rel(path)}: [디자인] 모델 선택은 SDK의 <ModelPicker>를 쓰세요(복사본 금지)`);
+    }
     for (const [re, msg] of FORBIDDEN) if (re.test(src)) errors.push(`${rel(path)}: ${msg}`);
     for (const [re, msg, kind] of RESEARCH_FORBID) {
       if (kind === "provenance" && PROVENANCE_VISIBLE.has(variant)) continue;
@@ -138,6 +205,24 @@ for (const variant of readdirSync(variantsDir)) {
         }
         warnings.push(`${rel(pkgPath)}: 기본 틀에 없는 패키지 ${name}@${version}. 팀장 승인을 받았는지 확인하세요(PR에 적기)`);
       }
+    }
+  }
+  // Astryx: same version as the SDK (one install, one theme context) and the SDK providers.
+  {
+    const out = ASTRYX_PENDING.has(variant) ? warnings : errors;
+    const deps = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, "utf8")).dependencies ?? {} : {};
+    for (const n of ASTRYX) {
+      const want = SDK_PKG.dependencies?.[n];
+      if (deps[n] !== want) out.push(`${rel(dir)}/package.json: [디자인] ${n}@${want}(SDK와 같은 버전)이 dependencies에 있어야 해요`);
+    }
+    // Astryx's own peers: a different version makes pnpm install a second @astryxdesign/core
+    // (another peer suffix), and the SDK parts would then read a different Theme context.
+    for (const n of ASTRYX_PEERS) {
+      const want = SDK_PKG.peerDependencies?.[n];
+      if (deps[n] !== want) out.push(`${rel(dir)}/package.json: [디자인] ${n}@${want}(SDK peerDependencies와 같은 버전)이 dependencies에 있어야 해요`);
+    }
+    if (!/<CowriteProviders\b/.test(appCode)) {
+      out.push(`${rel(dir)}/app: [디자인] app/providers.tsx에서 SDK <CowriteProviders>로 감싸야 해요(Astryx 테마)`);
     }
   }
   for (const text of RESEARCH_TEXT) {

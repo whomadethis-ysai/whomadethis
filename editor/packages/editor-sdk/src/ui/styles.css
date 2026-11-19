@@ -66,101 +66,10 @@
   --cw-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.cw-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---------- buttons ---------- */
-.cw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--cw-2);
-  min-height: 36px;
-  padding: 0 var(--cw-4);
-  border: 1px solid var(--cw-line);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-sm);
-  color: var(--cw-ink);
-  font: 500 var(--cw-text-sm) / 1 var(--cw-font);
-  letter-spacing: -0.005em;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--cw-ease),
-    border-color 120ms var(--cw-ease);
-}
-
-.cw-btn:hover:not(:disabled) {
-  background: var(--cw-subtle);
-  border-color: var(--cw-line-ui);
-}
-
-.cw-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--cw-focus);
-}
-
-.cw-btn:disabled {
-  cursor: not-allowed;
-  color: var(--cw-ink-3);
-  border-color: var(--cw-line);
-  background: var(--cw-subtle);
-  box-shadow: none;
-}
-
-.cw-btn-primary {
-  background: var(--cw-action);
-  border-color: var(--cw-action);
-  color: var(--cw-on-action);
-}
-
-.cw-btn-primary:hover:not(:disabled) {
-  background: var(--cw-action-strong);
-  border-color: var(--cw-action-strong);
-}
-
-.cw-btn-ai {
-  background: var(--cw-ai);
-  border-color: var(--cw-ai);
-  color: var(--cw-on-ai);
-}
-
-.cw-btn-ai:hover:not(:disabled) {
-  background: var(--cw-ai-strong);
-  border-color: var(--cw-ai-strong);
-}
-
-.cw-btn kbd {
-  font: inherit;
-  font-size: var(--cw-text-xs);
-  opacity: 0.8;
-}
-
-/* ---------- save status ---------- */
+/* ---------- save status (SDK SyncStatus: Astryx HStack + StatusDot + Text) ---------- */
 .cw-sync {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-2);
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-2);
+  color: var(--color-text-secondary, var(--cw-ink-2));
   white-space: nowrap;
-}
-
-.cw-sync-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--cw-ok);
-}
-
-.cw-sync[data-state="pending"] .cw-sync-dot {
-  background: var(--cw-ink-3);
 }
 
 .cw-sync[data-state="offline"],
@@ -168,16 +77,10 @@
   color: var(--cw-alert-strong);
 }
 
-.cw-sync[data-state="offline"] .cw-sync-dot,
-.cw-sync[data-state="conflict"] .cw-sync-dot {
-  background: var(--cw-alert);
-}
-
-.cw-sync[data-state="readonly"] .cw-sync-dot {
-  background: var(--cw-action);
-}
-
-/* ---------- inline suggestion review (in the writing body, only while reviewing) ---------- */
+/* ---------- inline suggestion review (in the writing body, only while reviewing) ----------
+ * The diff marks are editor decorations (Astryx has no part for them), coloured with the role
+ * tokens (--cw-ai / --cw-alert: values from the Astryx neutral palette, variants may change them).
+ * The decision bar's buttons are Astryx (ui/review-bar.tsx); this only draws its surface with Astryx tokens. */
 .cw-diff-del {
   color: var(--cw-alert-strong);
   text-decoration: line-through 2px var(--cw-alert);
@@ -196,15 +99,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--cw-2);
-  margin: var(--cw-4) 0 var(--cw-3);
-  padding: var(--cw-2) var(--cw-2) var(--cw-2) var(--cw-4);
-  border: 1px solid var(--cw-line);
-  border-radius: calc(var(--cw-radius) + 4px);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-md);
-  font: var(--cw-text-sm) / var(--cw-leading-ui) var(--cw-font);
-  color: var(--cw-ink);
+  gap: var(--spacing-2, var(--cw-2));
+  margin: var(--spacing-4, var(--cw-4)) 0 var(--spacing-3, var(--cw-3));
+  padding: var(--spacing-2, var(--cw-2)) var(--spacing-2, var(--cw-2)) var(--spacing-2, var(--cw-2)) var(--spacing-4, var(--cw-4));
+  border: 1px solid var(--color-border, var(--cw-line));
+  border-radius: var(--radius-container, calc(var(--cw-radius) + 4px));
+  background: var(--color-background-popover, var(--cw-bg));
+  box-shadow: var(--shadow-med, var(--cw-shadow-md));
+  color: var(--color-text-primary, var(--cw-ink));
   white-space: normal;
 }
 
@@ -213,12 +115,24 @@
   user-select: none;
 }
 
+/* "바꾸기" is an AI action, so it takes the AI role colour (root AGENTS.md 7.6 roles), not the
+   theme's primary accent: the primary Button reads these Astryx tokens, redefined here only. */
+.cw-review-accept {
+  --color-accent: var(--cw-ai);
+  --color-on-accent: var(--cw-on-ai);
+}
+
+/* Astryx Kbd keeps --color-text-primary (near black) even inside the filled primary
+   "바꾸기" button, which left ⌘ ↵ dark on dark. Take the button's own text colour instead. */
+.cw-review-accept kbd {
+  color: inherit;
+}
+
 .cw-review-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--cw-2);
+  gap: var(--spacing-2, var(--cw-2));
   margin-right: auto;
-  font-weight: 600;
   color: var(--cw-ai-strong);
 }
 
@@ -231,15 +145,17 @@
   box-shadow: 0 0 0 3px var(--cw-ai-tint);
 }
 
-.cw-review .cw-btn {
-  min-height: 32px;
-}
-
 /* ---------- origin display (results screen only) ---------- */
 .cw-prov-text {
   font-size: var(--cw-text-body);
   line-height: 2.1;
   margin: 0;
+  /* Words are adjacent spans with no spaces between them, so with keep-all the only break
+     points come from overflow-wrap. Astryx Text defaults to break-word, which does not
+     shrink min-content, and the text then widens auto-sized grid tracks (seung-wmt results
+     at 390px overflowed). `anywhere` restores the pre-Astryx behaviour; Text reads it from
+     this variable. It is a private Astryx variable: re-check 12-results-390 when Astryx is upgraded. */
+  --_astryx-text-overflow-wrap: anywhere;
 }
 
 .cw-word {
@@ -269,116 +185,52 @@
   text-decoration-color: var(--cw-ai-strong);
 }
 
+/* Legend (SDK ProvenanceLegend: Astryx HStack as <ul>); the list markers stay off without the Astryx reset. */
 .cw-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cw-2) var(--cw-6);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-2);
-}
-
-.cw-legend li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--cw-2);
 }
 
 .cw-legend .cw-word {
-  color: var(--cw-ink);
+  color: var(--color-text-primary, var(--cw-ink));
 }
 
-.cw-legend-pattern {
-  font-size: var(--cw-text-xs);
-  color: var(--cw-ink-3);
-}
-
-.cw-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-1);
-  padding: 3px var(--cw-3);
-  border: 1px solid var(--cw-line);
-  border-radius: 999px;
-  background: var(--cw-bg);
-  font-size: var(--cw-text-sm);
-  font-weight: 600;
-  color: var(--cw-ink-2);
-  white-space: nowrap;
-}
-
-.cw-badge[data-state="verified"] {
-  color: var(--cw-ok);
-}
-
-.cw-badge[data-state="failed"] {
-  color: var(--cw-alert-strong);
-}
-
-/* ---------- self-rating ---------- */
-.cw-label {
-  display: block;
-  margin-bottom: var(--cw-2);
-  font-weight: 600;
-  color: var(--cw-ink);
-}
-
-.cw-input {
-  font: var(--cw-text-md) / var(--cw-leading-ui) var(--cw-font);
-  color: var(--cw-ink);
-  min-height: 40px;
-  padding: var(--cw-2) var(--cw-3);
-  border: 1px solid var(--cw-line-ui);
-  border-radius: var(--cw-radius);
-  background: var(--cw-bg);
-  box-shadow: var(--cw-shadow-sm);
-  transition: border-color 120ms var(--cw-ease), box-shadow 120ms var(--cw-ease);
-}
-
-.cw-input::placeholder {
-  color: var(--cw-ink-3);
-}
-
-.cw-input:focus-visible {
-  outline: none;
-  border-color: var(--cw-action);
-  box-shadow: var(--cw-focus);
-}
-
-.cw-pct-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--cw-5);
-}
-
+/* ---------- self-rating (SDK PercentField) ----------
+ * Label, number box and wording are Astryx. Only the range body is drawn here, with Astryx
+ * tokens (fallbacks keep it usable outside <CowriteProviders>): Astryx Slider cannot start
+ * empty, and an empty start is a research condition (root AGENTS.md 7.5). */
 .cw-pct-track {
   flex: 1;
+  min-width: 0;
 }
 
 /* Custom track so an unset value shows NO fill (no hint of a starting point). */
 .cw-pct input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
   width: 100%;
   height: 28px;
   margin: 0;
   background: transparent;
   cursor: pointer;
-  --cw-fill: var(--cw-action);
+  border-radius: var(--radius-inner, 4px);
+  --cw-fill: var(--color-accent, var(--cw-action));
+  --cw-track: var(--color-track, var(--cw-line));
+  --cw-thumb-bg: var(--color-background-surface, var(--cw-bg));
 }
 
 .cw-pct input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-line) var(--cw-pct, 0%));
+  border-radius: var(--radius-full, 3px);
+  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-track) var(--cw-pct, 0%));
 }
 
 .cw-pct input[type="range"]::-moz-range-track {
   height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-line) var(--cw-pct, 0%));
+  border-radius: var(--radius-full, 3px);
+  background: linear-gradient(to right, var(--cw-fill) var(--cw-pct, 0%), var(--cw-track) var(--cw-pct, 0%));
 }
 
 .cw-pct input[type="range"]::-webkit-slider-thumb {
@@ -387,23 +239,23 @@
   width: 20px;
   height: 20px;
   margin-top: -7px;
-  border: 2px solid var(--cw-action);
-  border-radius: 50%;
-  background: var(--cw-bg);
+  border: 2px solid var(--cw-fill);
+  border-radius: var(--radius-full, 50%);
+  background: var(--cw-thumb-bg);
 }
 
 .cw-pct input[type="range"]::-moz-range-thumb {
   width: 16px;
   height: 16px;
-  border: 2px solid var(--cw-action);
-  border-radius: 50%;
-  background: var(--cw-bg);
+  border: 2px solid var(--cw-fill);
+  border-radius: var(--radius-full, 50%);
+  background: var(--cw-thumb-bg);
 }
 
+/* Same focus ring as Astryx controls. */
 .cw-pct input[type="range"]:focus-visible {
-  outline: none;
-  box-shadow: var(--cw-focus);
-  border-radius: var(--cw-radius);
+  outline: var(--focus-outline-width, 2px) var(--focus-outline-style, solid) var(--focus-outline-color, var(--cw-action));
+  outline-offset: var(--focus-outline-offset, 3px);
 }
 
 /* No value yet: plain track, no handle. */
@@ -419,96 +271,28 @@
   opacity: 0;
 }
 
-.cw-pct-scale {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--cw-text-xs);
-  color: var(--cw-ink-3);
-}
-
 .cw-pct-number {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cw-1);
-  color: var(--cw-ink-2);
+  flex: none;
 }
 
-.cw-pct-number .cw-input {
-  width: 5.5em;
+.cw-pct-number input {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .cw-pct-status {
-  margin: var(--cw-2) 0 0;
-  font-size: var(--cw-text-sm);
-  color: var(--cw-ink-2);
+  margin: 0;
 }
 
-/* ---------- AI model picker (pilot only; hidden when the server offers no models) ---------- */
-.cw-model-picker {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--cw-2);
-  max-width: 100%;
-  padding: var(--cw-1) var(--cw-2);
-  border: 1px solid var(--cw-line);
-  border-radius: var(--cw-radius);
-  background: var(--cw-subtle);
-  color: var(--cw-ink-2);
-  font: var(--cw-text-xs) / var(--cw-leading-ui) var(--cw-font);
-}
-
-.cw-model-picker-label {
-  font-weight: 600;
-  color: var(--cw-ink-2);
-  white-space: nowrap;
-}
-
-.cw-model-picker-select,
-.cw-model-picker-next {
-  min-height: 28px;
-  border: 1px solid var(--cw-line-ui);
-  border-radius: var(--cw-radius-sm);
-  background: var(--cw-bg);
-  color: var(--cw-ink);
-  font: inherit;
-}
-
+/* ---------- AI model picker (SDK ModelPicker: Astryx Selector + IconButton) ---------- */
 .cw-model-picker-select {
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: 16rem;
-  padding: 0 var(--cw-1);
 }
 
+/* The row is bottom-aligned (the Selector's visible label sits above its box); lift the button
+   to the middle of the two-line box (box 48px, button 32px). */
 .cw-model-picker-next {
-  padding: 0 var(--cw-2);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms var(--cw-ease);
+  margin-bottom: var(--spacing-2, var(--cw-2));
 }
 
-.cw-model-picker-next:hover:not(:disabled) {
-  background: var(--cw-subtle);
-}
-
-.cw-model-picker-select:focus-visible,
-.cw-model-picker-next:focus-visible {
-  outline: none;
-  box-shadow: var(--cw-focus);
-}
-
-.cw-model-picker-select:disabled,
-.cw-model-picker-next:disabled {
-  cursor: not-allowed;
-  color: var(--cw-ink-3);
-  background: var(--cw-subtle);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cw-btn,
-  .cw-model-picker-next {
-    transition: none;
-  }
-}

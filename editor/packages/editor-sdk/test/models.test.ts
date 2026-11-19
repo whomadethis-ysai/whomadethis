@@ -65,7 +65,17 @@ describe("model list (GET /models)", () => {
 
   it("loadModels drops a default that is not in the list", async () => {
     stubFetch(() => new Response(JSON.stringify({ ...LIST, default: "gone" }), { status: 200 }));
-    await expect(loadModels()).resolves.toEqual({ ...LIST, default: null });
+    await expect(loadModels()).resolves.toEqual({
+      models: LIST.models.map((m) => ({ ...m, expensive: false })),
+      default: null,
+    });
+  });
+
+  it("loadModels keeps the expensive mark and treats a missing one as false", async () => {
+    const models = [{ ...LIST.models[0]!, expensive: true }, LIST.models[1]!];
+    stubFetch(() => new Response(JSON.stringify({ models, default: null }), { status: 200 }));
+    const got = await loadModels();
+    expect(got.models.map((m) => m.expensive)).toEqual([true, false]);
   });
 });
 
@@ -148,11 +158,11 @@ describe("mock server models", () => {
     ...extra,
   });
 
-  it("lists two fake models with mock-a as default", async () => {
+  it("lists two fake models with mock-a as default (Mock B marked expensive)", async () => {
     await expect(mockRequest("GET", "/models", undefined)).resolves.toEqual({
       models: [
         { id: "mock-a", label: "Mock A", provider: "Mock", region: "local" },
-        { id: "mock-b", label: "Mock B", provider: "Mock", region: "local" },
+        { id: "mock-b", label: "Mock B", provider: "Mock", region: "local", expensive: true },
       ],
       default: "mock-a",
     });

@@ -91,8 +91,20 @@ def test_models_listed_locally_when_configured(client, monkeypatch):
     r = client.get("/api/v1/models")
     assert r.json() == {
         "models": [
-            {"id": KIMI, "label": "Kimi K3.1", "provider": "Moonshot", "region": "ap-northeast-2"},
-            {"id": QWEN, "label": "Qwen3 32B", "provider": "Qwen", "region": "us-east-1"},
+            {
+                "id": KIMI,
+                "label": "Kimi K3.1",
+                "provider": "Moonshot",
+                "region": "ap-northeast-2",
+                "expensive": True,
+            },
+            {
+                "id": QWEN,
+                "label": "Qwen3 32B",
+                "provider": "Qwen",
+                "region": "us-east-1",
+                "expensive": False,
+            },
         ],
         "default": KIMI,
     }
@@ -397,3 +409,13 @@ def test_model_choices_refused_in_study():
         Settings(app_env="study", bedrock_model_choices="*")
     assert Settings(app_env="study", bedrock_model_choices="").bedrock_model_choices == ""
     assert Settings(app_env="pilot", bedrock_model_choices="*").bedrock_model_choices == "*"
+
+
+def test_expensive_models_are_marked():
+    from app.model_catalog import CATALOG
+
+    assert {m.id for m in CATALOG if m.expensive} == {
+        "global.moonshotai.kimi-k3.1",
+        "global.moonshotai.kimi-k3",
+        "mistral.mistral-large-2402-v1:0",
+    }

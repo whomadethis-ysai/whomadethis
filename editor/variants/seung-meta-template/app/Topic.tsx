@@ -1,14 +1,11 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { VARIANT, createSession } from "@whomade/editor-sdk";
 import { useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle } from "./ui";
 
 export default function Topic({
   memberId,
@@ -42,46 +39,36 @@ export default function Topic({
   return (
     <>
       <Header memberId={memberId} onLogout={onLogout} />
-      <main className="mt-page">
-        <Card padding={8} elevation="low">
-          <form onSubmit={start} noValidate>
-            <VStack gap={6}>
-              <VStack gap={2}>
-                <Text type="label" color="secondary">
-                  새 글
-                </Text>
-                <Heading level={1}>무엇에 대해 쓸까요?</Heading>
-                <Text as="p" color="secondary">
-                  120자에서 200자 사이의 짧은 글을 써요. 주제는 한 줄이면 충분해요.
-                </Text>
-              </VStack>
-              <TextInput
-                label="주제"
-                value={topic}
-                onChange={(v) => setTopic(v)}
-                placeholder="예: 지난 주말에 있었던 일"
-                autoComplete="off"
-                hasAutoFocus
-                status={
-                  error
-                    ? { type: "error", message: error }
-                    : tooLong
-                      ? { type: "error", message: `주제는 100자까지 쓸 수 있어요. (지금 ${topic.length}자)` }
-                      : undefined
-                }
-              />
-              <Button
-                label={busy ? "준비하는 중" : "쓰기 시작"}
-                variant="primary"
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                isDisabled={!topic.trim() || tooLong}
-              />
-            </VStack>
-          </form>
-        </Card>
-      </main>
+      <CardPage>
+        <form onSubmit={start} noValidate>
+          <VStack gap={6}>
+            <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?" lead="120자에서 200자 사이의 짧은 글을 써요. 주제는 한 줄이면 충분해요." />
+            <TextInput
+              label="주제"
+              value={topic}
+              onChange={(v) => setTopic(v)}
+              placeholder="예: 지난 주말에 있었던 일"
+              autoComplete="off"
+              hasAutoFocus
+              status={
+                error
+                  ? { type: "error", message: error }
+                  : tooLong
+                    ? { type: "error", message: `주제는 100자까지 쓸 수 있어요. (지금 ${topic.length}자)` }
+                    : undefined
+              }
+            />
+            <Button
+              label={busy ? "준비하는 중" : "쓰기 시작"}
+              variant="primary"
+              type="submit"
+              size="lg"
+              isLoading={busy}
+              isDisabled={!topic.trim() || tooLong}
+            />
+          </VStack>
+        </form>
+      </CardPage>
     </>
   );
 }

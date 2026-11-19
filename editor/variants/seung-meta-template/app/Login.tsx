@@ -1,14 +1,11 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { ApiError, MOCK_MODE, login } from "@whomade/editor-sdk";
 import { useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle } from "./ui";
 
 const LOCAL = (process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost").includes("localhost");
 
@@ -45,44 +42,34 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
   return (
     <>
       <Header />
-      <main className="mt-page">
-        <Card padding={8} elevation="low">
-          <form onSubmit={submit} noValidate>
-            <VStack gap={6}>
-              <VStack gap={2}>
-                <Text type="label" color="secondary">
-                  연구용 글쓰기 에디터
-                </Text>
-                <Heading level={1}>토큰으로 들어가기</Heading>
-                <Text as="p" color="secondary">
-                  받은 토큰을 넣으면 이 브라우저가 기억해요.
-                </Text>
-              </VStack>
-              <TextInput
-                label="토큰"
-                value={token}
-                onChange={(v) => {
-                  setToken(v);
-                  setError(null);
-                }}
-                description={hint}
-                autoComplete="off"
-                hasAutoFocus
-                hasClear
-                status={error ? { type: "error", message: error } : undefined}
-              />
-              <Button
-                label={busy ? "확인하는 중" : "들어가기"}
-                variant="primary"
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                isDisabled={!token.trim()}
-              />
-            </VStack>
-          </form>
-        </Card>
-      </main>
+      <CardPage>
+        <form onSubmit={submit} noValidate>
+          <VStack gap={6}>
+            <PageTitle eyebrow="연구용 글쓰기 에디터" title="토큰으로 들어가기" lead="받은 토큰을 넣으면 이 브라우저가 기억해요." />
+            <TextInput
+              label="토큰"
+              value={token}
+              onChange={(v) => {
+                setToken(v);
+                setError(null);
+              }}
+              description={hint}
+              autoComplete="off"
+              hasAutoFocus
+              hasClear
+              status={error ? { type: "error", message: error } : undefined}
+            />
+            <Button
+              label={busy ? "확인하는 중" : "들어가기"}
+              variant="primary"
+              type="submit"
+              size="lg"
+              isLoading={busy}
+              isDisabled={!token.trim()}
+            />
+          </VStack>
+        </form>
+      </CardPage>
     </>
   );
 }

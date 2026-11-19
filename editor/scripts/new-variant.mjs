@@ -81,6 +81,10 @@ writeFileSync(
 
 ## 가설: 이 변형을 쓰면 사용자는 자기 기여를 어떻게 느낄 것인가
 
+## 디자인
+
+Astryx 0.7.10(neutral) 컴포넌트로 만듭니다(\`editor/variants/AGENTS.md\` 4장). 색·분위기는 \`app/globals.css\`의 \`[data-astryx-theme]\`에서 바꿉니다. 예외 요청: (없음)
+
 ## 바꾼 것 (화면 / 버튼 / 프롬프트 / 지표)
 
 ## 써본 소감
@@ -100,4 +104,5 @@ console.log(`variants/${name}을(를) 만들었어요.
   pnpm e2e ${name} --mock        # 브라우저 테스트 (서버 없이)
 
 안내서: editor/variants/AGENTS.md (바꿔도 되는 것, 꼭 지킬 것, 막혔을 때)
+화면 부품은 Astryx로만 만들어요. pnpm check가 [디자인]으로 확인해요.
 `);

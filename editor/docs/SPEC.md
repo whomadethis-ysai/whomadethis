@@ -33,7 +33,7 @@
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
 - 변형은 Next.js 정적 파일로 빌드합니다. 모든 API 호출은 공용 백엔드(`/api/v1`)로 가고, Next.js용 서버는 두지 않습니다. 빌드 결과를 S3에 올려 CloudFront로 제공하는 것은 배포 단계입니다.
 - 팀원끼리 변형을 써 보고 같은 형식의 기록을 비교해 최종 실험 에디터를 고릅니다.
-- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(직접 CSS로 만든 모던 미니멀 디자인), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1).
+- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1).
 
 **범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
 
@@ -109,7 +109,7 @@ editor/
 | 에디터 | TipTap 3.33.0 (`@tiptap/core`·`pm`·`react`·`starter-kit`, ProseMirror 기반). 버전은 고정하고 스키마 정의 해시를 `schema_version`에 기록 |
 | 언어 | TypeScript ~6.0 strict |
 | 해시 | `@noble/hashes`(SHA-256), `canonicalize`(RFC 8785) |
-| 기본 틀 UI | Astryx 0.7.10(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, 버전 고정) + `@stylexjs/stylex` 0.19.1, 글꼴 Pretendard 1.3.9(npm으로 포함). `seung-wmt`는 Astryx 없이 직접 CSS |
+| 기본 틀 UI | Astryx 0.7.10(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, 버전 고정) + `@stylexjs/stylex` 0.19.1, 글꼴 Pretendard 1.3.9(npm으로 포함). `seung-wmt`도 같은 Astryx 부품을 쓰고 테마 값(`[data-astryx-theme]`의 `--color-*`)과 배치 CSS로 분위기를 냄 |
 | 단위 테스트 | Vitest 5.1 + jsdom (SDK) |
 | E2E | Playwright 1.65, 이 컴퓨터에 설치된 Chrome(`channel: chrome`, 브라우저 내려받지 않음) |
 | 스크립트 실행 | Node ESM(`.mjs`), TypeScript 스크립트는 `tsx` |
@@ -433,8 +433,8 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 5.10 입력 가드
 
-- 외부 붙여넣기 차단: 에디터 안에서 복사·잘라내기할 때 SDK가 그 세션 ID와 텍스트를 메모리에 기억하고, 붙여넣는 `text/plain`이 그 텍스트와 같을 때(공백 차이 무시)만 허용합니다(`paste_internal`, 원래 mark 유지). 나머지는 막고 `paste_blocked {length}`를 기록합니다. 기억은 메모리에만 있으므로 새로고침하면 사라집니다.
-- 드래그 앤 드롭 텍스트 차단, `drop_blocked`.
+- 외부 붙여넣기 차단: 에디터 안에서 복사·잘라내기·끌기를 할 때 SDK가 그 세션 ID와 실제로 클립보드에 들어간 텍스트(ProseMirror `transformCopied`)를 메모리에 기억하고, 붙여넣는 `text/plain`이 그 텍스트와 같을 때(공백 차이 무시)만 허용합니다(`paste_internal`, 원래 mark 유지). 나머지는 막고 `paste_blocked {length}`를 기록하며 화면에 안내(`notice`)를 띄웁니다. 기억은 메모리에만 있으므로 새로고침하면 사라집니다. 복사·잘라내기·끌기·붙여넣기 직전에는 화면의 선택 범위를 에디터 상태에 먼저 맞춥니다(빠른 단축키가 이전 선택으로 처리되지 않게).
+- 끌어다 놓기: 같은 규칙으로 이 세션 에디터 안의 글만 허용합니다. 옮기기(기본)는 원래 자리를 지우고 놓은 자리에 넣는 한 트랜잭션, 복사(보조 키)는 넣기만이며 둘 다 `paste_internal`로 기록하고 원래 mark를 유지합니다. 나머지는 막고 `drop_blocked`를 기록하며 안내를 띄웁니다.
 - 본문 2000자(공백 포함 코드 포인트) 초과 트랜잭션은 적용하지 않습니다(7.1).
 - 창·탭 이탈은 막지 않고 기록만 합니다. `visibilitychange`(hidden)·`blur`는 `blur` 이벤트로, `visibilitychange`(visible)·`focus`는 `focus` 이벤트로 기록합니다(7.2에 별도 타입 없음). 같은 상태가 연달아 나오면 하나만 기록합니다.
 
@@ -475,7 +475,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | `<EditorContent>` | TipTap 그대로 다시 내보냄 |
 
 - 디자인 토큰은 `styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 **Astryx neutral 팔레트**: 주요 동작 `--cw-action` 거의 검정(#1B1B1B), AI `--cw-ai` 파랑(#0067CE), 주의 `--cw-alert` 빨강(#C0262C). 글꼴 Pretendard(npm). 색을 바꾸면 글자 대비(4.5:1 이상)를 다시 확인합니다.
-- 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고 색 값은 변형이 정합니다(예: `seung-wmt`는 Astryx를 쓰지 않는 자기 색(차가운 회색·남색·하늘색·주홍)을 `:root`에 고정). 일부 토큰은 바탕과 글자색 두 가지로 쓰이므로 바꿀 때 두 조합을 모두 확인합니다(`styles.css` 맨 위 설명).
+- 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고 색 값은 변형이 정합니다(예: `seung-wmt`는 자기 색(차가운 회색·남색·하늘색·주홍)을 `[data-astryx-theme]`의 `--color-*`와 `:root`의 `--cw-*`에 고정). 일부 토큰은 바탕과 글자색 두 가지로 쓰이므로 바꿀 때 두 조합을 모두 확인합니다(`styles.css` 맨 위 설명).
 - 쓰는 동안 AI 색(`--cw-ai`)을 본문 글자에 쓰지 않습니다. 화면 원칙은 `docs/UX-PROPOSAL.md`.
 
 ## 6. 기본 에디터 (`variants/_template`)
@@ -561,9 +561,9 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 |---|---|---|
 | `human_input` | `{"steps": [ProseMirror step JSON]}` | 입력·삭제. 300ms 단위로 묶음 |
 | `undo` / `redo` | `{"steps": [...]}` | |
-| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용 |
+| `paste_internal` | `{"steps": [...]}` | 에디터 안에서 복사한 내용(붙여넣기, 끌어서 옮기기·복사) |
 | `paste_blocked` | `{"length": n}` | 외부 붙여넣기 차단 |
-| `drop_blocked` | `{}` | 드래그 앤 드롭 차단 |
+| `drop_blocked` | `{}` | 에디터 밖 글의 드래그 앤 드롭 차단 |
 | `blur` / `focus` | `{}` | |
 | `ai_accept` | `{"suggestion_id", "base_seq", "proposed_sha256", "applied_sha256", "steps": [...]}`. continue는 `"candidate_index"`(0부터), `"candidate_sha256"`(고른 후보의 해시)도 | `applied_sha256`: 실제로 문서에 넣은 텍스트의 해시(후처리 훅이 없으면 `proposed_sha256`과 같고, continue는 `candidate_sha256`과 같음). continue 후보는 커서 위치에 들어감 |
 | `ai_reject` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason"(선택)}` | continue에서는 후보를 "닫기"(→ `dismissed`). `reason`: `esc` \| `typed` \| `cursor_moved` \| `click_outside` \| `new_request` \| `typed_while_waiting`(기다리는 동안 타이핑해 취소) |

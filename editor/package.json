@@ -18,6 +18,7 @@
     "build": "pnpm -r build",
     "check-rules": "node scripts/check-rules.mjs",
     "sdk-hash": "node scripts/sdk-hash.mjs",
+    "screens": "node --no-warnings scripts/screens.mjs",
     "verify-sessions": "tsx scripts/verify-sessions.mts"
   },
   "devDependencies": {

@@ -1,19 +1,54 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
+import { HStack } from "@astryxdesign/core/HStack";
+import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { VStack } from "@astryxdesign/core/VStack";
 import { ApiError, PercentField, survey } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
-import TopBar from "./TopBar";
+import { ColumnPage, Header, PageTitle } from "./ui";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
 }
 
-function Missing({ id, items }: { id: string; items: string[] }) {
-  if (!items.length) return null;
+function SurveyPage({ eyebrow, title, lead, children }: { eyebrow: string; title: string; lead?: string; children: React.ReactNode }) {
   return (
-    <span id={id} className="hint">
-      아직 남은 항목: {items.join(", ")}
-    </span>
+    <>
+      <Header />
+      <ColumnPage>
+        <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
+        {children}
+      </ColumnPage>
+    </>
+  );
+}
+
+function Footer({ busy, label, missing, missingId, error }: { busy: boolean; label: string; missing: string[]; missingId: string; error: string | null }) {
+  return (
+    <VStack gap={3}>
+      <HStack gap={3} align="center" wrap="wrap">
+        <Button
+          label={label}
+          variant="primary"
+          type="submit"
+          size="lg"
+          isLoading={busy}
+          isDisabled={missing.length > 0}
+          aria-describedby={missing.length ? missingId : undefined}
+        />
+        {missing.length > 0 && (
+          <Text id={missingId} type="supporting" color="secondary">
+            아직 남은 항목: {missing.join(", ")}
+          </Text>
+        )}
+      </HStack>
+      {/* FieldStatus announces the error itself (assertive live region). */}
+      {error && <FieldStatus type="error" message={error} variant="detached" />}
+    </VStack>
   );
 }
 
@@ -26,7 +61,7 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (missing.length || pct === null) return;
+    if (missing.length || pct === null || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -40,45 +75,20 @@ export function PreSurvey({ sessionId, onDone }: { sessionId: string; onDone: ()
   }
 
   return (
-    <>
-      <TopBar />
-      <main className="page">
-        <p className="eyebrow">자기평가</p>
-        <h1>이 글에서 내 기여도는 몇 %라고 생각하나요?</h1>
-        <p className="lead">결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요.</p>
-        <form className="stack" onSubmit={submit} noValidate>
+    <SurveyPage
+      eyebrow="자기평가"
+      title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
+      lead="결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요."
+    >
+      <form onSubmit={submit} noValidate>
+        <VStack gap={8}>
+          {/* SDK slider: starts with no value (no anchor), keep it as is. */}
           <PercentField label="내 기여도" value={pct} onChange={setPct} />
-          <div className="field">
-            <label className="cw-label" htmlFor="pre-reason">
-              왜 그렇게 생각했나요?<span className="required">필수</span>
-            </label>
-            <textarea
-              id="pre-reason"
-              className="cw-input"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              maxLength={1000}
-              aria-required="true"
-            />
-          </div>
-          <div className="actions">
-            <button
-              className="cw-btn cw-btn-primary"
-              disabled={busy || missing.length > 0}
-              aria-describedby={missing.length ? "pre-missing" : undefined}
-            >
-              {busy ? "저장하는 중" : "결과 보기"}
-            </button>
-            <Missing id="pre-missing" items={missing} />
-          </div>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
-      </main>
-    </>
+          <TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired />
+          <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
+        </VStack>
+      </form>
+    </SurveyPage>
   );
 }
 
@@ -120,7 +130,7 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (missing.length || changed === null || pct === null) return;
+    if (missing.length || changed === null || pct === null || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -145,77 +155,26 @@ export function PostSurvey({ sessionId, onDone }: { sessionId: string; onDone: (
   }
 
   return (
-    <>
-      <TopBar />
-      <main className="page">
-        <p className="eyebrow">다시 평가</p>
-        <h1>결과를 본 뒤의 생각을 알려 주세요</h1>
-        <form className="stack" onSubmit={submit} noValidate>
-          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend className="cw-label">처음 고른 기여도에서 생각이 바뀌었나요?</legend>
-            <div className="choice">
-              <label>
-                <input type="radio" name="changed" checked={changed === true} onChange={() => setChanged(true)} />
-                바뀌었어요
-              </label>
-              <label>
-                <input type="radio" name="changed" checked={changed === false} onChange={() => setChanged(false)} />
-                그대로예요
-              </label>
-            </div>
-          </fieldset>
+    <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요">
+      <form onSubmit={submit} noValidate>
+        <VStack gap={8}>
+          {/* Starts with nothing chosen (no anchor): value "" matches neither item. */}
+          <RadioList
+            label="처음 고른 기여도에서 생각이 바뀌었나요?"
+            value={changed === null ? "" : changed ? "yes" : "no"}
+            onChange={(v) => setChanged(v === "yes")}
+            orientation="horizontal"
+          >
+            <RadioListItem value="yes" label="바뀌었어요" />
+            <RadioListItem value="no" label="그대로예요" />
+          </RadioList>
           <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
-          <Text id="post-reason" label="그렇게 생각한 이유" value={reason} onChange={setReason} required />
-          <Text id="post-liked" label="이 에디터에서 좋았던 점" value={liked} onChange={setLiked} />
-          <Text id="post-disliked" label="불편했던 점" value={disliked} onChange={setDisliked} />
-          <div className="actions">
-            <button
-              className="cw-btn cw-btn-primary"
-              disabled={busy || missing.length > 0}
-              aria-describedby={missing.length ? "post-missing" : undefined}
-            >
-              {busy ? "저장하는 중" : "제출하기"}
-            </button>
-            <Missing id="post-missing" items={missing} />
-          </div>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
-      </main>
-    </>
-  );
-}
-
-function Text({
-  id,
-  label,
-  value,
-  onChange,
-  required,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  required?: boolean;
-}) {
-  return (
-    <div className="field">
-      <label className="cw-label" htmlFor={id}>
-        {label}
-        {required ? <span className="required">필수</span> : <span className="required">선택</span>}
-      </label>
-      <textarea
-        id={id}
-        className="cw-input"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        maxLength={1000}
-        aria-required={required || undefined}
-      />
-    </div>
+          <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
+          <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
+          <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
+          <Footer busy={busy} label="제출하기" missing={missing} missingId="post-missing" error={error} />
+        </VStack>
+      </form>
+    </SurveyPage>
   );
 }

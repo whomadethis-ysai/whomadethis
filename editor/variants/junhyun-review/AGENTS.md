@@ -55,7 +55,7 @@
 
 - 신규 체크박스 흐름은 기존 PR #32의 `keyword-chapter-v2`와 세 역할 조건·PRE/POST 저자성 응답을 유지합니다. 기존 `keyword-chapter-v1` 세션에는 역할이나 저자성 필드를 소급 추가하지 않습니다. 두 프로토콜 모두 400–700자 제출 정책을 사용합니다.
 - `keyword-chapter-v1/v2`는 연구 프로토콜이고 `chapter-evidence-v1/v2`는 증거 지문의 기술 버전입니다. 연구 프로토콜과 지문 버전을 서로 추정하지 않고, 저장된 evidence_schema(없으면 v1)로 검증합니다. 기존 v1 receipt는 자동 변환하지 않습니다.
-- PR #16의 processing 거절·증거 안정화와 PR #33의 pilot 전용 모델 선택을 함께 유지합니다. 로컬 모델 응답은 mock이며, 모델 선택과 study_role은 별개의 기록입니다.
+- PR #16의 만료 요청 정리·미만료 요청 거절·증거 안정화와 PR #33의 pilot 전용 모델 선택을 함께 유지합니다. 로컬 모델 응답은 mock이며, 모델 선택과 study_role은 별개의 기록입니다.
 - 이번 동기화는 연구 조건을 새로 설계하거나 Judge/실제 모델 호출을 구현하지 않습니다. 기존 연구 스크립트와 workflow는 PR #32의 병합 전 원본을 보존하고 팀장 검토 대상으로 별도 보고합니다.
 
 ## 입력 상태와 모바일 호출 UI
@@ -64,3 +64,7 @@
 - 모바일 커서 AI 버튼은 문서 밖의 Astryx Button입니다. 공개 SDK editor의 좌표만 읽고, 기존 requestAI와 CandidatePopup을 사용합니다. 선택/문서 트랜잭션이나 별도 기록을 만들지 않습니다. IME 조합·요청/후보 선택·편집 불가·오프라인 상태에서는 호출하지 않습니다.
 - 자동 검증은 Chrome 터치 에뮬레이션, 390/320px 및 합성 VisualViewport 이벤트까지입니다. 실제 Android/iOS 소프트 키보드·Safari 동작을 검증했다는 뜻이 아니며 실기기 확인은 별도로 남깁니다.
 - PR #34는 여기서 병합하지 않습니다. 공통 SDK·Provider와 관리 파일 변경을 피하고 기존 Astryx 0.7.10 토큰·컴포넌트를 사용합니다.
+
+## Live 모델 선택 테스트
+
+로컬 API는 `APP_ENV=local`, `BEDROCK_MODEL_CHOICES='*'`로 실행합니다. `BEDROCK_MODEL_ID`에는 카탈로그의 기본 모델 ID(예: `global.amazon.nova-2-lite-v1:0`)를 지정합니다. 이 설정은 모델 선택 목록을 켜며 로컬 API 응답과 저장된 실제 실행 모델은 `mock`입니다. 목록에 두 모델 이상이 없으면 모델 선택 테스트는 건너뜁니다.

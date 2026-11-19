@@ -1,63 +1,36 @@
 "use client";
 
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
   ModelPicker,
   SyncStatus,
   api,
   useCowriteEditor,
-  type Button,
+  type Button as AIButton,
   type SessionState,
 } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
-import TopBar from "./TopBar";
+import { ColumnPage, Header, LengthMeter, Loading, PageTitle, ToolIcon } from "./ui";
 
-export const SUBMIT_MIN = 120;
-export const SUBMIT_MAX = 200;
-const SCALE = 220; // meter scale, so 200 is not the very end
+const MIN = 120;
+const MAX = 200;
+const SCALE = 220; // length bar scale, so 200 is not the very end
+/** Hangul characters a tool button shows on one line in the 300px tool column (measured: 17); longer labels get a tooltip. */
+const LABEL_FITS = 17;
 
 /** What each default button does, in the user's words. Unknown buttons show only their label. */
-/**
- * Small line icons (inline SVG, no icon font or emoji). One per default button; buttons a variant adds
- * fall back to their stage's icon.
- */
-const ICON: Record<string, React.ReactNode> = {
-  // outline: light bulb
-  outline: <path d="M8 2.5a4 4 0 0 0-2.4 7.2c.5.4.9 1 .9 1.6v.2h3v-.2c0-.6.3-1.2.9-1.6A4 4 0 0 0 8 2.5ZM6.5 13.5h3" />,
-  // storyline: reorder (up and down arrows)
-  storyline: <path d="M5 13V3M2.75 5.25 5 3l2.25 2.25M11 3v10M8.75 10.75 11 13l2.25-2.25" />,
-  // expand: pen
-  expand: <path d="M3 12.5 10.5 5l1.5 1.5-7.5 7.5H3v-1.5ZM9.5 6l1.5 1.5" />,
-  // logic: connected nodes
-  logic: (
-    <>
-      <circle cx="4" cy="4" r="1.75" />
-      <circle cx="4" cy="12" r="1.75" />
-      <circle cx="12" cy="8" r="1.75" />
-      <path d="M4 5.75v4.5M5.6 4.8l4.8 2.4" />
-    </>
-  ),
-  // vocab: letter with a swap arrow
-  vocab: <path d="M2 12.5 5 3.5l3 9M3 9.5h4M10 8.5h4M12.5 7 14 8.5 12.5 10" />,
-  // stage fallbacks
-  idea: <path d="M8 2.5a4 4 0 0 0-2.4 7.2c.5.4.9 1 .9 1.6v.2h3v-.2c0-.6.3-1.2.9-1.6A4 4 0 0 0 8 2.5ZM6.5 13.5h3" />,
-  structure: <path d="M3 4h10M3 8h6M3 12h8" />,
-  sentence: <path d="M3 12.5 10.5 5l1.5 1.5-7.5 7.5H3v-1.5ZM9.5 6l1.5 1.5" />,
-  revision: <path d="m3.5 8.5 3 3 6-7" />,
-};
-
-function ToolIcon({ id, stage }: { id: string; stage: string }) {
-  return (
-    <span className="tool-icon" aria-hidden="true">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        {ICON[id] ?? ICON[stage] ?? ICON.revision}
-      </svg>
-    </span>
-  );
-}
-
-const BUTTON_HINT: Record<string, string> = {
+const HINT: Record<string, string> = {
   outline: "주제로 글의 뼈대를 받아요",
   storyline: "문장 순서와 흐름을 바꿔요",
   expand: "짧은 메모를 문장으로 풀어요",
@@ -65,9 +38,9 @@ const BUTTON_HINT: Record<string, string> = {
   vocab: "뜻은 두고 단어만 바꿔요",
 };
 
-function submitBlockedReason(count: number): string | null {
-  if (count < SUBMIT_MIN) return `${SUBMIT_MIN - count}자 더 쓰면 제출할 수 있어요.`;
-  if (count > SUBMIT_MAX) return `${count - SUBMIT_MAX}자를 줄이면 제출할 수 있어요.`;
+function lengthReason(count: number): string | null {
+  if (count < MIN) return `${MIN - count}자 더 쓰면 제출할 수 있어요.`;
+  if (count > MAX) return `${count - MAX}자를 줄이면 제출할 수 있어요.`;
   return null;
 }
 
@@ -85,7 +58,7 @@ export default function Writer({
   onLogout: () => void;
 }) {
   const cw = useCowriteEditor({ sessionId, hooks: variantHooks });
-  const [buttons, setButtons] = useState<Button[]>([]);
+  const [buttons, setButtons] = useState<AIButton[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
 
@@ -101,15 +74,17 @@ export default function Writer({
   }, [cw.load, onClosed]);
 
   if (cw.load.status === "loading" || cw.load.status === "closed") {
-    return <p className="loading">글을 불러오는 중이에요.</p>;
+    return <Loading label="글을 불러오는 중이에요." />;
   }
   if (cw.load.status === "error") {
     return (
-      <main className="page">
-        <h1>글을 열지 못했어요</h1>
-        <p className="error">{cw.load.message}</p>
-        <p className="lead">새로고침하거나, 다른 글로 다시 시작해 주세요.</p>
-      </main>
+      <>
+        <Header memberId={memberId} onLogout={onLogout} />
+        <ColumnPage>
+          <PageTitle title="글을 열지 못했어요" />
+          <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
+        </ColumnPage>
+      </>
     );
   }
 
@@ -119,12 +94,10 @@ export default function Writer({
   const waiting = cw.ai.status === "requesting";
   const reviewing = cw.ai.status === "reviewing";
   const busy = cw.ai.status !== "idle" || cw.submitting;
-  const topicButtons = buttons.filter((b) => b.input !== "selection");
-  const selectionButtons = buttons.filter((b) => b.input === "selection");
-
   const count = cw.charCount;
+
   const submitReason =
-    submitBlockedReason(count) ??
+    lengthReason(count) ??
     (state === "offline"
       ? "연결이 돌아오면 제출할 수 있어요."
       : !writable
@@ -140,12 +113,7 @@ export default function Writer({
     else setSubmitError(result.message);
   }
 
-  const ask = (b: Button) => {
-    setPendingId(b.id);
-    void cw.requestAI(b);
-  };
-
-  const disabledFor = (b: Button): string | null => {
+  const disabledFor = (b: AIButton): string | null => {
     if (!writable || state === "offline") return "연결이 돌아오면 쓸 수 있어요.";
     if (cw.aiBlocked) return cw.aiBlocked;
     if (busy) return null; // another request or review is in progress; keep the normal hint
@@ -153,198 +121,197 @@ export default function Writer({
     return null;
   };
 
-  const toolProps = { cw, busy, pendingId: waiting ? pendingId : null, disabledFor, ask };
+  const groups: { title: string; items: AIButton[] }[] = [
+    { title: "주제로 시작", items: buttons.filter((b) => b.input !== "selection") },
+    { title: "선택한 글 고치기", items: buttons.filter((b) => b.input === "selection") },
+  ];
 
   return (
     <>
-      <a className="skip-link" href="#editor">
+      <Link href="#editor" className="wmt-skip">
         본문으로 건너뛰기
-      </a>
-      <TopBar memberId={memberId} onLogout={onLogout}>
+      </Link>
+      <Header memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
-      </TopBar>
+      </Header>
 
-      <div className="workspace">
-        <main className="sheet" aria-label="글쓰기">
-          <div className="sheet-inner">
-            <h1 className="sheet-title">{session.topic}</h1>
+      {/* Two columns: the 680px sheet, and the AI tools on a hairline-separated rail at the right. */}
+      <div className="wmt-work">
+        <main className="wmt-sheet" aria-label="글쓰기">
+          <VStack className="wmt-sheet-body" gap={5}>
+            <Heading level={1} type="display-3">
+              {session.topic}
+            </Heading>
+
             {state === "offline" && (
-              <p className="notice-line" data-tone="alert">
-                연결이 끊겼어요. 쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요.
-              </p>
+              <Banner
+                status="error"
+                title="연결이 끊겼어요."
+                description="쓴 내용은 이 브라우저에 보관하고 다시 보내는 중이에요."
+              />
             )}
             {state === "readonly" && (
-              <p className="notice-line">
-                다른 탭에서 이 글을 쓰고 있어요. 그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요.
-              </p>
+              <Banner
+                status="info"
+                title="다른 탭에서 이 글을 쓰고 있어요."
+                description="그 탭을 닫으면 잠시 뒤 여기서 이어 쓸 수 있어요."
+              />
             )}
             {state === "conflict" && (
-              <p className="notice-line" data-tone="alert">
-                {cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."} 새 글로 다시 시작할 수 있어요.
-              </p>
+              <Banner
+                status="error"
+                title={cw.sync.error ?? "기록에 문제가 생겨 편집을 멈췄어요."}
+                description="새 글로 다시 시작할 수 있어요."
+              />
             )}
             {waiting && (
-              <p className="notice-line" data-tone="ai" role="status">
-                AI 제안을 기다리는 동안 글이 잠시 잠겨요.
-              </p>
+              <Banner
+                status="info"
+                role="status"
+                icon={<Spinner size="sm" aria-hidden />}
+                title="AI 제안을 기다리는 동안 글이 잠시 잠겨요."
+              />
             )}
 
-            <div
-              id="editor"
-              className="editor-box"
-              data-state={waiting ? "waiting" : reviewing ? "reviewing" : "idle"}
-            >
+            <div id="editor" className="wmt-editor" data-state={waiting ? "waiting" : reviewing ? "reviewing" : "idle"}>
               {count === 0 && !busy && (
-                <p className="placeholder" aria-hidden="true">
+                <Text as="p" color="placeholder" className="wmt-placeholder" aria-hidden="true">
                   여기에 글을 쓰세요. 120~200자를 쓰면 제출할 수 있어요.
-                </p>
+                </Text>
               )}
               <EditorContent editor={cw.editor} />
             </div>
 
-            <p className="hint notice" role="status" aria-live="polite">
+            <Text as="p" type="supporting" color="secondary" className="wmt-notice" role="status" aria-live="polite">
               {cw.notice ?? ""}
-            </p>
+            </Text>
+          </VStack>
 
-          </div>
-          <div className="sheet-footer">
-            <div className="sheet-footer-inner">
-              <Meter count={count} />
-              <div className="submit">
+          {/* Count and submit stay in reach at the bottom of the sheet without sitting on the text. */}
+          <div className="wmt-bar">
+            <HStack className="wmt-bar-inner" justify="between" align="center" gap={4} wrap="wrap">
+              <LengthMeter count={count} min={MIN} max={MAX} scale={SCALE} />
+              <HStack gap={3} align="center" wrap="wrap">
                 {submitError ? (
-                  <span className="error" role="alert">
-                    {submitError}
-                  </span>
+                  <FieldStatus type="error" message={submitError} variant="detached" />
                 ) : (
                   submitReason && (
-                    <span id="submit-reason" className="hint">
+                    <Text id="submit-reason" type="supporting" color="secondary">
                       {submitReason}
-                    </span>
+                    </Text>
                   )
                 )}
-                <button
-                  className="cw-btn cw-btn-primary"
+                <Button
+                  label="제출하기"
+                  variant="primary"
                   onClick={submit}
-                  disabled={!!submitReason}
+                  isLoading={cw.submitting}
+                  isDisabled={!!submitReason}
                   aria-describedby={submitReason ? "submit-reason" : undefined}
-                >
-                  {cw.submitting ? "제출하는 중" : "제출하기"}
-                </button>
-              </div>
-            </div>
+                />
+              </HStack>
+            </HStack>
           </div>
         </main>
 
-        <aside className="tools" aria-label="AI 도구">
-          <p className="tools-title">
-            <span className="ai-mark" aria-hidden="true" />
-            AI 도구
-          </p>
-          <ModelPicker cw={cw} />
-          {topicButtons.length > 0 && <ToolGroup title="주제로 시작" buttons={topicButtons} {...toolProps} />}
-          {selectionButtons.length > 0 && (
-            <ToolGroup title="선택한 글 고치기" buttons={selectionButtons} {...toolProps} />
-          )}
-          {cw.outlines.length > 0 && (
-            <section className="tool-group" aria-label="받은 개요">
-              <h2 className="tool-heading">받은 개요</h2>
-              {cw.outlines.map((o) => (
-                <div key={o.suggestion_id} className="outline">
-                  <p className="outline-text">{o.proposed}</p>
-                  <button
-                    className="cw-btn"
-                    onClick={() => cw.insertOutline(o.suggestion_id)}
-                    disabled={busy || !writable}
-                  >
-                    커서 위치에 넣기
-                  </button>
-                </div>
+        <aside className="wmt-tools" aria-label="AI 도구">
+          <VStack gap={6}>
+            <HStack gap={2} align="center">
+              <span className="wmt-ai-mark" aria-hidden="true" />
+              <Text as="h2" type="label">
+                AI 도구
+              </Text>
+            </HStack>
+            <ModelPicker cw={cw} />
+            {groups
+              .filter((g) => g.items.length > 0)
+              .map((g) => (
+                <VStack as="section" key={g.title} gap={2} aria-label={g.title}>
+                  <Text type="supporting" weight="semibold" color="secondary">
+                    {g.title}
+                  </Text>
+                  {g.items.map((b) => {
+                    const reason = disabledFor(b);
+                    const pending = waiting && pendingId === b.id;
+                    const error = cw.ai.status === "idle" && cw.ai.buttonId === b.id ? cw.ai.error : undefined;
+                    const hintId = `tool-${b.id}-hint`;
+                    return (
+                      <VStack key={b.id} gap={1}>
+                        {/* A two-line card: colour tile, name, and a hint that says what the tool does
+                            or why it is off. The name is the accessible name (Button label); the hint
+                            line is its description. */}
+                        <Button
+                          className="wmt-tool"
+                          data-tool={b.id}
+                          label={b.label}
+                          tooltip={b.label.length > LABEL_FITS ? b.label : undefined}
+                          variant="secondary"
+                          size="lg"
+                          width="100%"
+                          onClick={() => {
+                            setPendingId(b.id);
+                            void cw.requestAI(b);
+                          }}
+                          isLoading={pending}
+                          isDisabled={busy || !!reason}
+                          aria-describedby={hintId}
+                        >
+                          <HStack gap={3} align="center" width="100%">
+                            <ToolIcon id={b.id} stage={b.stage} />
+                            <VStack gap={0} align="start">
+                              <Text weight="semibold" maxLines={1}>
+                                {b.label}
+                              </Text>
+                              <Text id={hintId} type="supporting" color="secondary">
+                                {pending ? "제안을 받는 중" : (reason ?? HINT[b.id] ?? "")}
+                              </Text>
+                            </VStack>
+                          </HStack>
+                        </Button>
+                        {error && (
+                          <VStack gap={2} paddingBlock={1} align="start" className="wmt-tool-hint">
+                            <FieldStatus type="error" message={error} variant="detached" />
+                            <Button
+                              label="다시 요청"
+                              size="sm"
+                              onClick={() => {
+                                setPendingId(b.id);
+                                void cw.requestAI(b);
+                              }}
+                              isDisabled={busy || !!reason}
+                            />
+                          </VStack>
+                        )}
+                      </VStack>
+                    );
+                  })}
+                </VStack>
               ))}
-            </section>
-          )}
+            {cw.outlines.length > 0 && (
+              <VStack as="section" gap={2} aria-label="받은 개요">
+                <Text type="supporting" weight="semibold" color="secondary">
+                  받은 개요
+                </Text>
+                {cw.outlines.map((o) => (
+                  <Card key={o.suggestion_id} padding={4}>
+                    <VStack gap={3} align="start">
+                      <Text as="p" type="supporting" color="secondary" className="wmt-outline-text">
+                        {o.proposed}
+                      </Text>
+                      <Button
+                        label="커서 위치에 넣기"
+                        size="sm"
+                        onClick={() => cw.insertOutline(o.suggestion_id)}
+                        isDisabled={busy || !writable}
+                      />
+                    </VStack>
+                  </Card>
+                ))}
+              </VStack>
+            )}
+          </VStack>
         </aside>
       </div>
     </>
-  );
-}
-
-function Meter({ count }: { count: number }) {
-  const ok = count >= SUBMIT_MIN && count <= SUBMIT_MAX;
-  const over = count > SUBMIT_MAX;
-  return (
-    <div className="meter" data-ok={ok || undefined} data-over={over || undefined}>
-      <p className="meter-text">
-        <strong>{count}</strong> / 120–200자
-      </p>
-      <div
-        className="meter-bar"
-        role="meter"
-        aria-label="글자 수"
-        aria-valuemin={0}
-        aria-valuemax={SUBMIT_MAX}
-        aria-valuenow={Math.min(count, SUBMIT_MAX)}
-        aria-valuetext={`${count}자`}
-      >
-        <span className="meter-fill" style={{ width: `${(Math.min(count, SCALE) / SCALE) * 100}%` }} />
-        <span className="meter-mark" style={{ left: `${(SUBMIT_MIN / SCALE) * 100}%` }} aria-hidden="true" />
-        <span className="meter-mark" style={{ left: `${(SUBMIT_MAX / SCALE) * 100}%` }} aria-hidden="true" />
-      </div>
-    </div>
-  );
-}
-
-function ToolGroup({
-  title,
-  buttons,
-  cw,
-  busy,
-  pendingId,
-  disabledFor,
-  ask,
-}: {
-  title: string;
-  buttons: Button[];
-  cw: ReturnType<typeof useCowriteEditor>;
-  busy: boolean;
-  pendingId: string | null;
-  disabledFor: (b: Button) => string | null;
-  ask: (b: Button) => void;
-}) {
-  return (
-    <section className="tool-group" aria-label={title}>
-      <h2 className="tool-heading">{title}</h2>
-      {buttons.map((b) => {
-        const reason = disabledFor(b);
-        const pending = pendingId === b.id;
-        const error = cw.ai.status === "idle" && cw.ai.buttonId === b.id ? cw.ai.error : undefined;
-        const hintId = `tool-${b.id}-hint`;
-        return (
-          <div key={b.id}>
-            <button
-              className="tool"
-              data-tool={b.id}
-              onClick={() => ask(b)}
-              disabled={busy || !!reason}
-              aria-busy={pending || undefined}
-              aria-describedby={hintId}
-            >
-              <ToolIcon id={b.id} stage={b.stage} />
-              <span className="tool-label">{b.label}</span>
-              <span id={hintId} className="tool-hint">
-                {pending ? "제안을 받는 중" : (reason ?? BUTTON_HINT[b.id] ?? "")}
-              </span>
-            </button>
-            {error && (
-              <div className="tool-error" role="alert">
-                <span className="error">{error}</span>
-                <button className="cw-btn" onClick={() => ask(b)} disabled={busy || !!reason}>
-                  다시 요청
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </section>
   );
 }
