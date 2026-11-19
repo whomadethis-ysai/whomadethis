@@ -82,10 +82,13 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const unlinkedRequestIds=new Set(unlinkedEntries.filter(entry=>entry.kind==="ai_request").map(entry=>entry.suggestion_id));
   const unlinkedRequests=requests.filter(request=>unlinkedRequestIds.has(request.suggestion_id));
   const levelLabel={direct:"직접 연결",candidate:"연관 후보",global:"전역 문맥",unattributed:"미귀속",operational:"운영 사건"};
+  // Internal event codes stay in the export; the screen shows what happened in plain words.
+  const eventLabel=(type:string)=>({human_input:"직접 입력",ai_accept:"AI 제안 수락",ai_reject:"AI 제안 거절",ai_stale:"AI 제안 만료",
+    ai_reopen:"AI 제안 다시 열기",ai_error:"AI 오류",outline_copy:"AI 답 넣기",label_mark:"AI 영향 표시",paste_internal:"붙여넣기·옮기기",
+    paste_blocked:"붙여넣기 차단",drop_blocked:"끌어다 놓기 차단",client_recovery:"기록 복구",ai_request:"AI 요청"} as Record<string,string>)[type.split(":")[0]]??"기타 기록";
   function evidenceText(x: ChapterEvidence["ledger"][number]) {
     const request=requests.find(r=>r.suggestion_id===x.suggestion_id);
-    return <><p>기록 {x.seq} · {x.event_type} · {levelLabel[x.level]}</p>
-      {x.kind==="ai_request"&&<p>요청에 기록된 모델: {x.model_id??"기록 없음"} (후보별 모델은 별도 기록되지 않음)</p>}
+    return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}</p>
       {x.text_before!==undefined&&<details><summary>수정 전후 글 보기</summary>
         <p>수정 전</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_before||"(빈 글)"}</pre>
         <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></details>}
