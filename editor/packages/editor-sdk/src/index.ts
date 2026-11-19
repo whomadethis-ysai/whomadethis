@@ -57,3 +57,9 @@ export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, Re
 
 export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, validAdoption } from "./adoption";
 export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, AdoptionDimension } from "./adoption";
+
+// Opt-in offline analysis for document-grounded, whole-record Chapter reviews.
+export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash } from "./chapter-analysis";
+export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
+export { CHAPTER_RUBRIC, CHAPTER_OPTIONS } from "./chapter-review";
+export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";

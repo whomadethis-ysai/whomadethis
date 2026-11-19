@@ -73,6 +73,8 @@ export interface Suggestion {
 /** One AI request of a session (GET /sessions/{sid}/ai), oldest first. */
 export interface AiRecord {
   suggestion_id: string;
+  /** Persisted request model identifier; absent/null means unknown, never inferred. */
+  model_id?: string | null;
   button_id: string;
   stage: Stage;
   output: "replace" | "panel" | "continue";
@@ -110,6 +112,11 @@ export interface SessionState {
   session_id: string;
   variant: string;
   topic: string;
+  /** Optional persisted writing policy; absent means the original 120-200 range. */
+  submit_min_chars?: 180 | 400;
+  submit_max_chars?: 700;
+  final_seq?: number;
+  final_doc_sha256?: string;
   status: SessionStatus;
   last_seq: number;
   lease_client: string | null;

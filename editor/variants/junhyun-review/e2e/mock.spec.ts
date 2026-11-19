@@ -1,17 +1,45 @@
 import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
-import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeAdoption, saveStage } from "./helpers";
+import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeAdoption, saveStage, TEXT, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN, literal } from "./labels";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
 // CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
+
+test("mock: current length gates have no color-based overflow cue", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  const area = editor(page);
+  const submit = page.getByRole("button", { name: SCREEN.submitButton, exact: true });
+  const meter = page.getByRole("meter", { name: SCREEN.counterMeter });
+  await area.click();
+  await page.keyboard.insertText("가".repeat(179));
+  await expect(meter).toHaveAttribute("aria-valuetext", "179자");
+  await expect(submit).toBeDisabled();
+  await page.keyboard.insertText("나");
+  await expect(meter).toHaveAttribute("aria-valuetext", "180자");
+  await expect(submit).toBeEnabled();
+  await page.keyboard.insertText("다".repeat(20));
+  await expect(meter).toHaveAttribute("aria-valuetext", "200자");
+  await expect(submit).toBeEnabled();
+  await page.keyboard.insertText("라마");
+  await expect(meter).toHaveAttribute("aria-valuetext", "202자");
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAccessibleDescription(/2자를 줄이면 제출할 수 있어요/);
+  await expect(area.locator(".cw-overflow-text")).toHaveCount(0);
+  await expect(area).toHaveAttribute("contenteditable", "true");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(meter).toHaveAttribute("aria-valuetext", "200자");
+  await expect(submit).toBeEnabled();
+});
 
 test("mock: Tab gives candidates, ↓ + Enter inserts one as AI text, then the research flow", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   // [연구] Research rule 3, checked on what the browser draws (SDK helper; keep this line).
   await expectProvenanceHidden(page);
-  await write(page);
+  await write(page, TEXT.slice(0, 160));
 
   await toEnd(page);
   await page.keyboard.press("Tab");
@@ -110,7 +138,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   );
 
   // Candidates: a named listbox; the editor points at the highlighted option; the count is announced.
-  await write(page);
+  await write(page, TEXT.slice(0, 160));
   await page.keyboard.press("Tab");
   await expect(candidates(page).getByRole("option")).toHaveCount(5);
   await expect(page.getByRole("status").filter({ hasText: FIXED.candidatesShown })).toBeAttached();
@@ -155,6 +183,7 @@ test("mock: every selected stage is saved before any feedback", async ({page}) =
     await page.keyboard.press("Enter");
   }
   await toEnd(page); await page.keyboard.insertText(" 작은 기억을 다시 돌아보며 생각이 바뀐 이유를 차근차근 적었다. 친구와 나눈 대화는 익숙한 풍경을 다른 눈으로 바라보게 했다. 나는 그때의 기분과 생각을 오래 기억하고 싶다.");
+  await fitForSubmission(page);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
   await page.getByLabel(SCREEN.preReason).fill("생각을 정리했다");
