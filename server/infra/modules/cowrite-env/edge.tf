@@ -1,4 +1,4 @@
-# CloudFront: /v/* and default → site bucket (OAC), /api/* → VPC origin → internal ALB
+# CloudFront: /v/*, /p/* (preview builds) and default → site bucket (OAC), /api/* → VPC origin → internal ALB
 # (server SPEC 4.1, 4.3, 4.4, 4.5). Default *.cloudfront.net domain, plus site_domain when set
 # (domain.tf).
 
@@ -153,6 +153,24 @@ resource "aws_cloudfront_distribution" "main" {
 
   ordered_cache_behavior {
     path_pattern               = "/v/*"
+    target_origin_id           = local.site_origin_id
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.variant.id
+    compress                   = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.rewrite_index.arn
+    }
+  }
+
+  # Preview builds (git branch preview/<variant>/<version>, editor SPEC 8.7): same bucket and
+  # headers as /v/*, under p/<variant>/<version>/.
+  ordered_cache_behavior {
+    path_pattern               = "/p/*"
     target_origin_id           = local.site_origin_id
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]

@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import channel
 from app.config import CONTRACT_VERSION, get_settings
 from app.errors import ApiError, api_error_handler, error_body, validation_error_handler
 from app.routes import ai, chapters, events, models, review, sessions, surveys
@@ -14,6 +15,17 @@ from app.store import is_conflict
 MAX_BODY = 1024 * 1024
 
 app = FastAPI(title="whomadethis server")
+
+
+@app.middleware("http")
+async def page_channel(request: Request, call_next):
+    """Which site the calling page belongs to (main or a preview build), for the routes that
+    create or open a session (app/channel.py)."""
+    token = channel.set_request_channel(channel.from_referer(request.headers.get("referer")))
+    try:
+        return await call_next(request)
+    finally:
+        channel.reset_request_channel(token)
 
 
 @app.middleware("http")

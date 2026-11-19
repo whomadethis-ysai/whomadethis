@@ -1,0 +1,71 @@
+# Removes a preview build when its branch preview/<variant>/<version> is deleted (editor SPEC
+# 8.7): p/<variant>/<version>/ in the site bucket, config/preview/<variant>/<version>/ in the
+# config bucket, and the cached copies. A delete event always runs this file from main, so a
+# preview branch cannot change what cleanup does. Sessions recorded from the preview stay in
+# the table (channel preview:<variant>/<version>).
+name: cleanup-preview
+
+on:
+  delete:
+
+permissions:
+  id-token: write
+  contents: read
+
+# Same group as the branch's deploy-preview run: deleting the branch cancels a deploy still in
+# progress, so nothing is uploaded after this cleanup.
+concurrency:
+  group: deploy-preview-${{ github.event.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-northeast-2
+  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+
+jobs:
+  cleanup:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'preview/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: which preview
+        id: scope
+        env:
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          IFS=/ read -r kind variant version extra <<< "$BRANCH"
+          if [ "$kind" != preview ] || [ -n "$extra" ] ||
+             ! [[ "$variant" =~ ^(_template|[a-z][a-z0-9]*(-[a-z0-9]+)+)$ ]] ||
+             ! [[ "$version" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; then
+            echo "not a preview branch name, nothing was deployed: $BRANCH"
+            exit 0
+          fi
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          {
+            echo "variant=$variant"
+            echo "version=$version"
+            echo "role=$(jq -r '.github_actions_editor.DEPLOY_ROLE_ARN_PREVIEW // empty' "$RUNNER_TEMP/outputs.json")"
+            echo "site_bucket=$(jq -r .github_actions_editor.SITE_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "config_bucket=$(jq -r .github_actions_editor.CONFIG_BUCKET "$RUNNER_TEMP/outputs.json")"
+            echo "distribution=$(jq -r '.cloudfront_distribution_id // empty' "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.scope.outputs.variant != ''
+        with:
+          role-to-assume: ${{ steps.scope.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: remove the preview
+        if: steps.scope.outputs.variant != ''
+        env:
+          VARIANT: ${{ steps.scope.outputs.variant }}
+          VERSION: ${{ steps.scope.outputs.version }}
+          SITE_BUCKET: ${{ steps.scope.outputs.site_bucket }}
+          CONFIG_BUCKET: ${{ steps.scope.outputs.config_bucket }}
+          DISTRIBUTION: ${{ steps.scope.outputs.distribution }}
+        run: |
+          aws s3 rm "s3://$SITE_BUCKET/p/$VARIANT/$VERSION/" --recursive --only-show-errors
+          aws s3 rm "s3://$CONFIG_BUCKET/config/preview/$VARIANT/$VERSION/" --recursive --only-show-errors
+          if [ -n "$DISTRIBUTION" ]; then
+            aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/p/$VARIANT/$VERSION/*" >/dev/null
+          fi
+          echo "미리보기 삭제: /p/$VARIANT/$VERSION/" >> "$GITHUB_STEP_SUMMARY"

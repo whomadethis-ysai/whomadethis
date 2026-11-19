@@ -22,3 +22,24 @@ export function publicButtonsJson(dir = process.cwd()) {
   }));
   return JSON.stringify(buttons);
 }
+
+/** Version name of a preview build: lowercase letters, digits, hyphens (1-32, no edge hyphen). */
+export const PREVIEW_VERSION_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+/**
+ * Preview build (git branch preview/<variant>/<version>, editor SPEC 8.7): the version from
+ * COWRITE_PREVIEW_VERSION, or "" for the main build. A bad name stops the build.
+ */
+export function previewVersion(env = process.env) {
+  const v = env.COWRITE_PREVIEW_VERSION ?? "";
+  if (v && !PREVIEW_VERSION_RE.test(v)) {
+    throw new Error(`COWRITE_PREVIEW_VERSION "${v}": use lowercase letters, digits and hyphens (1-32)`);
+  }
+  return v;
+}
+
+/** Where the variant is served: /v/<variant> (main build) or /p/<variant>/<version> (preview). */
+export function variantBasePath(variant, env = process.env) {
+  const v = previewVersion(env);
+  return v ? `/p/${variant}/${v}` : `/v/${variant}`;
+}
