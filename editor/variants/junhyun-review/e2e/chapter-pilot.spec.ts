@@ -260,6 +260,44 @@ for(const chapter of [false,true]){
   });
 }
 
+test("topic: consistent control borders and inset checks on desktop and at narrow widths",async({page})=>{
+  await login(page);
+  const start=page.getByRole("button",{name:SCREEN.startButton});
+  await expect(start).toHaveAccessibleDescription(/주제, 키워드, 글에서 전하고 싶은 내용/);
+  const title=page.getByLabel(SCREEN.topicLabel);
+  const keywords=page.getByLabel(SCREEN.keywordsLabel);
+  const intent=page.getByLabel(SCREEN.intentLabel);
+  await expect(keywords).toHaveAttribute("maxlength","808");
+  await expect(intent).toHaveAttribute("maxlength","1000");
+  await expect(keywords).toHaveAttribute("placeholder",/예:/);
+  await expect(intent).toHaveAttribute("placeholder",/예:/);
+  await title.fill("여행");
+  await keywords.fill("여행, 바다");
+  await intent.fill("여행에서 배운 점\n그리고 오래 남은 기억");
+  await expect(intent).toHaveValue("여행에서 배운 점\n그리고 오래 남은 기억");
+  for(const width of [1280,320,390]){
+    await page.setViewportSize({width,height:844});
+    const boxes: [number, number][]=[];
+    const insets=[];
+    for(const field of await page.locator(".jr-topic-control").all()){
+      await expect(field).toHaveCSS("border-top-width","2px");
+      const icon=field.locator(".astryx-input-status-icon");
+      await expect(icon).toBeVisible();
+      const control=await field.boundingBox();
+      const check=await icon.boundingBox();
+      expect(check!.x).toBeGreaterThan(control!.x+control!.width/2);
+      expect(check!.x+check!.width).toBeLessThan(control!.x+control!.width);
+      expect(Math.abs(check!.y+check!.height/2-control!.y-control!.height/2)).toBeLessThan(2);
+      boxes.push([control!.width,control!.height]);
+      insets.push(control!.x+control!.width-check!.x-check!.width);
+    }
+    expect(boxes).toHaveLength(3);
+    expect(boxes.every(box=>box[0]===boxes[0][0]&&box[1]===boxes[0][1])).toBe(true);
+    expect(Math.max(...insets)-Math.min(...insets)).toBeLessThan(2);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  }
+});
+
 // Touch emulation validates events/layout, not a real Android/iOS software keyboard.
 test.describe("mobile input and cursor controls",()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
@@ -267,28 +305,39 @@ test.describe("mobile input and cursor controls",()=>{
     await login(page);
     const topic=page.locator('[data-field-label="주제"]');
     await expect(topic).toHaveAttribute("data-field-state","empty");
-    const neutral=await topic.evaluate(e=>getComputedStyle(e).borderColor);
+    const control=topic.locator(".jr-topic-control");
+    const neutral=await control.evaluate(e=>getComputedStyle(e).borderColor);
     for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
     await page.getByLabel(SCREEN.topicLabel).fill(" ");
     await expect(topic).toHaveAttribute("data-field-state","error");
     await expect(topic.getByRole("alert")).toContainText("공백");
-    const invalid=await topic.evaluate(e=>getComputedStyle(e).borderColor);
+    await expect(control).toHaveCSS("border-top-color",neutral);
+    await expect(control.locator(".astryx-input-status-icon")).toHaveCount(0);
     await page.getByLabel(SCREEN.topicLabel).fill("가".repeat(101));
     await expect(topic).toHaveAttribute("data-field-state","error");
     await page.getByLabel(SCREEN.topicLabel).fill("여행");
     await expect(topic).toHaveAttribute("data-field-state","ready");
     await expect(topic.getByRole("status")).toContainText("준비됨");
-    const readyColor=await topic.evaluate(e=>getComputedStyle(e).borderColor);
-    expect(new Set([neutral,invalid,readyColor]).size).toBe(3);
-    await expect(topic.locator("svg")).toHaveCount(1);
+    await expect(control).not.toHaveCSS("border-top-color",neutral);
+    await expect(control.locator(".astryx-input-status-icon")).toBeVisible();
     const keywords=page.locator('[data-field-label="키워드"]');
-    await page.getByLabel("키워드 (쉼표로 구분, 5개 내외)").fill("바다,바다");
+    await page.getByLabel(SCREEN.keywordsLabel).fill("바다,바다");
     await expect(keywords).toHaveAttribute("data-field-state","error");
     await expect(page.getByRole("button",{name:SCREEN.startButton})).toBeDisabled();
-    await page.getByLabel("키워드 (쉼표로 구분, 5개 내외)").fill("여행, 바다");
-    await page.getByLabel("핵심 의도·입장").fill("여행의 기억을 정리합니다");
+    await page.getByLabel(SCREEN.keywordsLabel).fill("여행, 바다");
+    await page.getByLabel(SCREEN.intentLabel).fill("여행의 기억을 정리합니다");
     await expect(keywords).toHaveAttribute("data-field-state","ready");
-    await expect(page.locator('[data-field-label="핵심 의도·입장"]')).toHaveAttribute("data-field-state","ready");
+    await expect(page.locator(`[data-field-label="${SCREEN.intentLabel}"]`)).toHaveAttribute("data-field-state","ready");
+    const start=page.getByRole("button",{name:SCREEN.startButton});
+    await expect(start).toBeEnabled();
+    await page.getByLabel(SCREEN.intentLabel).fill(" ");
+    await expect(start).toBeDisabled();
+    await expect(start).toHaveAccessibleDescription(/글에서 전하고 싶은 내용/);
+    const intentControl=page.locator(`[data-field-label="${SCREEN.intentLabel}"] .jr-topic-control`);
+    await expect(intentControl.locator(".astryx-input-status-icon")).toHaveCount(0);
+    await expect(intentControl).toHaveCSS("border-top-color",neutral);
+    await expect(intentControl).toHaveCSS("outline-style","solid");
+    await page.getByLabel(SCREEN.intentLabel).fill("여행의 기억을 정리합니다");
     await page.screenshot({path:`/tmp/pr32-ux-fields-topic-${test.info().project.name}.png`});
     await startWriting(page);
     await write(page,TEXT);await waitSaved(page);

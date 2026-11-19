@@ -4,8 +4,8 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { useId, type ReactNode } from "react";
 
 /** Presentation only: callers retain their existing validation and submit gates. */
-export function FieldState({ label, ready, error, saved = false, children }: {
-  label: string; ready: boolean; error?: string; saved?: boolean; children: ReactNode;
+export function FieldState({ label, ready, error, saved = false, inlineIndicator = false, children }: {
+  label: string; ready: boolean; error?: string; saved?: boolean; inlineIndicator?: boolean; children: ReactNode;
 }) {
   const id = useId();
   const state = saved ? "saved" : error ? "error" : ready ? "ready" : "empty";
@@ -13,7 +13,7 @@ export function FieldState({ label, ready, error, saved = false, children }: {
     data-field-label={label} aria-describedby={id} aria-invalid={state === "error" || undefined}>
     {children}
     <p id={id} className="jr-field-status" role={error ? "alert" : "status"} aria-live="polite">
-      {(ready || saved) && <span aria-hidden="true"><Icon icon="check" /></span>}
+      {!inlineIndicator && (ready || saved) && <span aria-hidden="true"><Icon icon="check" /></span>}
       {saved ? "저장됨" : error ? `입력 오류: ${error}` : ready ? "준비됨 · 아직 저장 전" : "미입력 · 입력해 주세요"}
     </p>
   </div>;

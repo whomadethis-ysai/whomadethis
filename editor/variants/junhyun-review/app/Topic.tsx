@@ -4,12 +4,16 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { VARIANT, createSession, SEED_QUESTION, type KeywordSeed } from "@whomade/editor-sdk";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
+
+const READY_STATUS = { type: "success" } as const;
+const INTENT_LABEL = "글에서 전하고 싶은 내용";
 
 const STUDY_ROLES: NonNullable<KeywordSeed["study_role"]>[] = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 
@@ -32,6 +36,14 @@ export default function Topic({
   const [busy, setBusy] = useState(false);
   const [chapterPilot,setChapterPilot]=useState(false);
   const tooLong = topic.length > 100;
+  const topicValid = !!topic.trim() && !tooLong;
+  const intentValid = !!intent.trim();
+  const startHintId = useId();
+  const missingFields = [
+    !topicValid && "주제",
+    !keywordsValid && "키워드",
+    !intentValid && INTENT_LABEL,
+  ].filter(Boolean);
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
@@ -55,7 +67,7 @@ export default function Topic({
   return (
     <>
       <Header memberId={memberId} onLogout={onLogout} />
-      <main className="mt-page">
+      <main className="mt-page jr-topic">
         <Card padding={8} elevation="low">
           <form onSubmit={start} noValidate>
             <VStack gap={6}>
@@ -71,23 +83,66 @@ export default function Topic({
               <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
               <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> 글뭉치 평가 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
               {chapterPilot && <p>실험 역할은 시작할 때 세 조건 중 하나로 무작위 배정됩니다. AI 후보는 자유롭게 선택·거절·수정할 수 있습니다.</p>}
-              <FieldState label="키워드" ready={keywordsValid} error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}><label>키워드 (쉼표로 구분, 5개 내외)<input value={keywords} maxLength={808} onChange={(e) => setKeywords(e.target.value)} /></label></FieldState>
-              <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
-              <FieldState label="핵심 의도·입장" ready={!!intent.trim()} error={intent.length > 0 && !intent.trim() ? "공백 이외의 내용을 입력해 주세요." : undefined}><label>핵심 의도·입장<textarea value={intent} maxLength={1000} onChange={(e) => setIntent(e.target.value)} /></label></FieldState>
-              <FieldState label="주제" ready={!!topic.trim() && !tooLong} error={tooLong ? "주제는 100자 이내로 입력해 주세요." : topic.length > 0 && !topic.trim() ? "공백 이외의 주제를 입력해 주세요." : undefined}><TextInput
-                label="주제"
-                value={topic}
-                onChange={(v) => setTopic(v)}
-                placeholder="예: 지난 주말에 있었던 일"
-                autoComplete="off"
-                hasAutoFocus
-                status={
-                  tooLong
-                      ? { type: "error", message: `주제는 100자까지 쓸 수 있어요. (지금 ${topic.length}자)` }
-                      : undefined
-                }
-              />
+              <FieldState
+                label="키워드"
+                ready={keywordsValid}
+                error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}
+                inlineIndicator
+              >
+                <TextInput
+                  label="키워드 (쉼표로 구분, 5개 내외)"
+                  value={keywords}
+                  onChange={setKeywords}
+                  placeholder="예: 여행, 바다, 친구, 기차, 변화"
+                  autoComplete="off"
+                  isRequired
+                  controlClassName="jr-topic-control"
+                  status={keywordsValid ? READY_STATUS : undefined}
+                  ref={(input) => { if (input) input.maxLength = 808; }}
+                />
+                <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
               </FieldState>
+              <FieldState
+                label={INTENT_LABEL}
+                ready={intentValid}
+                error={intent.length > 0 && !intentValid ? "공백 이외의 내용을 입력해 주세요." : undefined}
+                inlineIndicator
+              >
+                <TextArea
+                  label={INTENT_LABEL}
+                  value={intent}
+                  onChange={setIntent}
+                  placeholder="예: 친구와 떠난 여행에서 작은 경험이 오래 기억에 남는 이유를 쓰고 싶어요."
+                  rows={2}
+                  isRequired
+                  controlClassName="jr-topic-control"
+                  status={intentValid ? READY_STATUS : undefined}
+                  ref={(input) => { if (input) input.maxLength = 1000; }}
+                />
+              </FieldState>
+              <FieldState
+                label="주제"
+                ready={topicValid}
+                error={tooLong ? "주제는 100자 이내로 입력해 주세요." : topic.length > 0 && !topic.trim() ? "공백 이외의 주제를 입력해 주세요." : undefined}
+                inlineIndicator
+              >
+                <TextInput
+                  label="주제"
+                  value={topic}
+                  onChange={setTopic}
+                  placeholder="예: 지난 주말에 있었던 일"
+                  autoComplete="off"
+                  hasAutoFocus
+                  isRequired
+                  controlClassName="jr-topic-control"
+                  status={topicValid ? READY_STATUS : undefined}
+                />
+              </FieldState>
+              {missingFields.length > 0 && (
+                <p id={startHintId} className="jr-topic-start-hint" role="status">
+                  쓰기를 시작하려면 입력을 확인해 주세요. {missingFields.join(", ")}
+                </p>
+              )}
               {error && <p role="alert">{error}</p>}
               <Button
                 label={busy ? "준비하는 중" : "쓰기 시작"}
@@ -95,7 +150,8 @@ export default function Topic({
                 type="submit"
                 size="lg"
                 isLoading={busy}
-                isDisabled={!topic.trim() || tooLong || !seedValid}
+                isDisabled={!topicValid || !seedValid}
+                aria-describedby={missingFields.length > 0 ? startHintId : undefined}
               />
             </VStack>
           </form>

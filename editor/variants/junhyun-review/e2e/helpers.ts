@@ -17,8 +17,8 @@ export async function login(page: Page, token = "dev-member3") {
 
 export async function startWriting(page: Page, topic = "바닷가 여행") {
   await page.getByLabel(SCREEN.topicLabel).fill(topic);
-  await page.getByLabel("키워드 (쉼표로 구분, 5개 내외)").fill("여행, 바다, 친구, 기차, 변화");
-  await page.getByLabel("핵심 의도·입장").fill("여행의 작은 경험이 주는 의미를 전한다");
+  await page.getByLabel(SCREEN.keywordsLabel).fill("여행, 바다, 친구, 기차, 변화");
+  await page.getByLabel(SCREEN.intentLabel).fill("여행의 작은 경험이 주는 의미를 전한다");
   await page.getByRole("button", { name: SCREEN.startButton }).click();
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
 }
