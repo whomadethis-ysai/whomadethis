@@ -172,18 +172,28 @@ for(const chapter of [false,true]){
     page.on("request",request=>{
       if(request.method()==="POST" && /\/sessions\/[^/]+\/ai$/.test(new URL(request.url()).pathname))sent.push(request.postDataJSON());
     });
+    const modelResponse=live ? page.waitForResponse(response=>response.request().method()==="GET"
+      && new URL(response.url()).pathname==="/api/v1/models") : null;
     await login(page);
     if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
     await startWriting(page);
-    const picker=page.getByLabel("AI 모델",{exact:true});
-    await expect(picker).toBeVisible();
-    const ids=await picker.locator("option").evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value));
-    expect(ids.length).toBeGreaterThanOrEqual(2);
-    const selected=ids.at(-1)!;
-    await picker.selectOption(selected);
+    const response=await modelResponse;
+    if(response)expect(response.ok()).toBe(true);
+    const models: {id:string;label:string}[]=response ? (await response.json()).models : [
+      {id:"mock-a",label:"Mock A"}, {id:"mock-b",label:"Mock B"},
+    ];
+    test.skip(models.length<2,"로컬 API가 선택 가능한 모델을 두 개 이상 제공해야 합니다.");
+    const selected=models.at(-1)!;
+    const picker=page.getByRole("combobox",{name:"AI 모델"});
+    const choose=async()=>{
+      await picker.click();
+      await page.getByRole("option").filter({hasText:selected.label}).click();
+      await expect(picker).toContainText(selected.label);
+    };
+    await choose();
     await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();
-    await expect(picker).toHaveValue(ids[0]);
-    await picker.selectOption(selected);
+    await expect(picker).toContainText(models[0].label);
+    await choose();
     await write(page,chapter?TEXT.repeat(3):TEXT);
     await acceptContinue(page);
     await waitSaved(page);
@@ -191,14 +201,14 @@ for(const chapter of [false,true]){
     await waitSaved(page);
     if(live){
       expect(sent).toHaveLength(1);
-      expect(sent[0].model).toBe(selected);
+      expect(sent[0].model).toBe(selected.id);
       await page.reload();
       await expect(editor(page)).toHaveAttribute("contenteditable","true");
-      await expect(picker).toHaveValue(selected);
+      await expect(picker).toContainText(selected.label);
       await waitSaved(page);
     }else{
       const models=await page.evaluate(()=>(globalThis as {__cowriteMockAiModels?:Array<string|null>}).__cowriteMockAiModels);
-      expect(models).toEqual([selected]);
+      expect(models).toEqual([selected.id]);
     }
     await waitSaved(page);
     await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
@@ -211,7 +221,7 @@ for(const chapter of [false,true]){
       const dir=join(exported,"member3",sessionId(page));
       const rows=readFileSync(join(dir,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line));
       const request=rows.find(row=>row.SK.endsWith("#REQ"));
-      expect(request.model_choice).toBe(selected);
+      expect(request.model_choice).toBe(selected.id);
       expect(request.model_id).toBe("mock"); // local mock answers; never claim the selected real model was invoked
       const meta=JSON.parse(readFileSync(join(dir,"meta.json"),"utf8"));
       expect(meta.submit_min_chars).toBe(chapter?400:180);

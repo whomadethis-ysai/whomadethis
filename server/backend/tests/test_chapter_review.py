@@ -294,29 +294,36 @@ def freeze_body(manifest, requests=0, schema="chapter-evidence-v2"):
     }
 
 
-def test_processing_request_blocks_freeze_until_finished(client):
+@pytest.mark.parametrize("expired", [True, False], ids=["expired", "still-processing"])
+def test_processing_request_recovers_only_after_expiry(client, expired):
     from app.routes.chapters import manifest_sk
     from app.store import ai_req_sk, get_client, get_item, key, n, s, table
 
     sess, manifest = chapter_setup(client)
-    request_key = key("member1", ai_req_sk(sess.sid, str(uuid.uuid4())))
+    request_sk = ai_req_sk(sess.sid, str(uuid.uuid4()))
+    until = "2000-01-01T00:00:00.000Z" if expired else "2999-01-01T00:00:00.000Z"
     get_client().put_item(
-        TableName=table(), Item={**request_key, "status": s("processing"), "base_seq": n(1)}
+        TableName=table(),
+        Item={
+            **key("member1", request_sk),
+            "status": s("processing"),
+            "base_seq": n(1),
+            "attempt": n(1),
+            "processing_until": s(until),
+        },
     )
     body = freeze_body(manifest, requests=1)
     response = client.post(f"{sess.url}/chapters", json=body)
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "ai_in_progress"
-    assert get_item("member1", manifest_sk(sess.sid)) is None
-    get_client().update_item(
-        TableName=table(),
-        Key=request_key,
-        UpdateExpression="SET #st = :st",
-        ExpressionAttributeNames={"#st": "status"},
-        ExpressionAttributeValues={":st": s("abandoned")},
-    )
-    assert client.post(f"{sess.url}/chapters", json=body).status_code == 200
-    assert client.get(f"{sess.url}/chapters").json()["evidence_schema"] == "chapter-evidence-v2"
+    request = get_item("member1", request_sk)
+    if expired:
+        assert response.status_code == 200
+        assert request["status"]["S"] == "abandoned"
+        assert client.get(f"{sess.url}/chapters").json()["evidence_schema"] == "chapter-evidence-v2"
+    else:
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "ai_in_progress"
+        assert request["status"]["S"] == "processing"
+        assert get_item("member1", manifest_sk(sess.sid)) is None
 
 
 @pytest.mark.parametrize("operation", ["freeze", "rating"])
