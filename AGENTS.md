@@ -249,5 +249,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 185개, SDK Vitest 88개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 233개, SDK Vitest 108개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴
