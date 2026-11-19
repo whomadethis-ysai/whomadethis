@@ -176,6 +176,7 @@ useResearchFlow(): {
   postDone(): Promise<void>;   // POST → 서버 상태로 (done)
   closedTo(s: SessionState): void;  // 이미 닫힌 세션: 서버 상태의 화면으로
   newWriting(): void;          // [새 글 쓰기] → 주제
+  back: (() => Promise<void>) | null;  // 이전 단계로 (5.13). 갈 수 없는 화면에서는 null
 }
 
 // 세션 (session.ts)
@@ -459,6 +460,8 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - **변형별 세션:** 다른 변형에서 시작한 세션은 열지 않습니다. 흐름은 URL의 `sid`를 지우고 이 변형의 현재 세션(없으면 주제 화면)으로 갑니다. 에디터(`useCowriteEditor`)도 `session.variant !== VARIANT`면 기록하지 않고 오류를 보여 줍니다. 모든 변형이 같은 origin을 써서, 다른 변형의 글이 다른 화면으로 기록되는 것을 막기 위해서입니다.
 - 화면 전환은 순서를 지키는 함수(`started`, `submitted`, `preDone`, `reassess`, `postDone`, `closedTo`, `newWriting`)로만 합니다. POST는 결과 화면의 `reassess()`로만 열리고, 새로고침하면 결과 화면으로 돌아갑니다. `post_done`이 되면 현재 세션 저장값을 지웁니다.
 - 어느 요청이든 401이면 로그인 화면으로 갑니다(`onUnauthorized`).
+- **이전 단계로(`back`)는 두 곳만:** POST → 결과(둘 다 결과를 본 뒤라 연구에 영향 없음, 입력 중인 값은 `cowrite:post_draft:<sid>`에 남음), PRE → 글쓰기(PRE 저장 전, `api.reopen(sid, via)` → server SPEC 5.3. 서버의 `can_reopen`이 `true`일 때만, 본 연구에서는 기본으로 꺼짐). 결과 → PRE, 완료 → 앞 화면, 글쓰기 → 주제는 없습니다. 다른 화면에서 `back`은 `null`이라 변형이 버튼을 그리지 않습니다. 다시 고치기가 실패하면 `back()`이 거절(reject)되고 서버 상태의 화면을 보여 줍니다.
+- **브라우저 뒤로가기:** 세션 화면(글쓰기~완료)에서는 지금 기록 위에 표시용 기록(`history.pushState`)을 하나 더 두어, 뒤로가기를 눌러도 앱을 벗어나지 않습니다. 누르면 위 `back`과 같은 일을 하고(다시 고치기는 `via: "browser"`로 기록), 갈 수 없는 화면에서는 그대로 머뭅니다. 주소의 `?sid=`는 `replaceState`로 바꾸므로 화면마다 기록이 쌓이지 않습니다.
 
 ### 5.14 공통 UI와 디자인 토큰 (`ui/components.tsx`, `ui/styles.css`)
 
@@ -489,9 +492,9 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | 1. 토큰 입력 | 로그인 안 됨 | `login` |
 | 2. 주제 입력 | URL `?sid=`도, localStorage `cowrite:current_sid:<변형>`도 없음(또는 다른 변형의 세션) | 주제 한 줄(1~100자) → `createSession({ variant: VARIANT, topic })` → URL `?sid=` |
 | 3. 글쓰기 | `writing` | 에디터(최대 2000자 입력), 글자 수(제출 120~200, 막대 눈금 220), 버튼(`api.getButtons`), 답 카드(panel), 저장 상태(`SyncStatus`), [제출하기]. 출처 색 **표시 안 함**(예외: `PROVENANCE_VISIBLE` 변형, 8.1) |
-| 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수) |
+| 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수). `back`이 있으면 [← 글 다시 고치기] → 3(같은 글을 이어서 고치고 다시 제출, 5.13) |
 | 5. 결과 공개 | `pre_done` 또는 `revealed` | `survey.getMetrics` → 어절별 출처 표시, 지표 카드(아래), 변형 자체 지표(훅이 있을 때, 5.2), [재평가하기] 버튼. 지표 카드가 처음 그려진 시각을 `markOnce("cowrite:shown:<sid>")`로 sessionStorage에 보관. 이미 값이 있으면 덮어쓰지 않음 |
-| 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관) |
+| 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관). [← 결과 다시 보기] → 5(입력 중인 값은 그대로) |
 | 7. 완료 | `post_done` | [새 글 쓰기] → 2 |
 
 - 새로고침하면 `?sid=`(없으면 `cowrite:current_sid:<변형>`)로 서버 세션을 읽고 서버 상태에 맞는 화면으로 갑니다. 5·6 구분 외에는 화면을 클라이언트가 따로 결정하지 않습니다. 세션이 `post_done`이 되면 현재 세션 저장값을 지웁니다.

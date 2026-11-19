@@ -37,11 +37,11 @@ export default function Page() {
         />
       );
     case "pre":
-      return <PreSurvey sessionId={s.sid} onDone={f.preDone} />;
+      return <PreSurvey sessionId={s.sid} onDone={f.preDone} onBack={f.back ?? undefined} />;
     case "results":
       return <Results sessionId={s.sid} onReassess={f.reassess} />;
     case "post":
-      return <PostSurvey sessionId={s.sid} onDone={() => void f.postDone()} />;
+      return <PostSurvey sessionId={s.sid} onDone={() => void f.postDone()} onBack={f.back ?? undefined} />;
     case "done":
       return (
         <>

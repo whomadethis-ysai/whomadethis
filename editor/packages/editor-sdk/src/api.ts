@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.9.0";
+export const CONTRACT_VERSION = "2.10.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -161,6 +161,9 @@ export const api = {
     sid: string,
     body: { client_id: string; final_seq: number; doc: unknown; doc_sha256: string; text: string },
   ) => request<{ status: string }>("POST", `/sessions/${sid}/submit`, body),
+  /** Self-assessment back to writing (`submitted` → `writing`), before PRE is saved. */
+  reopen: (sid: string, via: "button" | "browser") =>
+    request<{ status: string }>("POST", `/sessions/${sid}/reopen`, { via }),
   surveyPre: (sid: string, body: { self_pct: number; reason: string }) =>
     request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
   metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),

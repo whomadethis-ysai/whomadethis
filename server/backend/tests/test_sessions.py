@@ -9,8 +9,8 @@ from tests.helpers import Session, doc_of, prov, session_body
 def test_health_needs_no_auth(anon):
     resp = anon.get("/api/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.9.0"}
-    assert resp.headers["X-Contract-Version"] == "2.9.0"
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.10.0"}
+    assert resp.headers["X-Contract-Version"] == "2.10.0"
 
 
 def test_auth_required(anon):
@@ -26,7 +26,7 @@ def test_contract_major_mismatch(client):
     resp = client.get("/api/v1/me", headers={"X-Contract-Version": "1.0.0"})
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "contract_mismatch"
-    assert client.get("/api/v1/me", headers={"X-Contract-Version": "2.9.0"}).status_code == 200
+    assert client.get("/api/v1/me", headers={"X-Contract-Version": "2.10.0"}).status_code == 200
 
 
 def test_body_too_large(client):
@@ -48,7 +48,8 @@ def test_create_session_and_state(client):
     assert set(state) == {
         "session_id", "variant", "channel", "topic", "status", "last_seq", "lease_client",
         "lease_until", "buttons_sha256", "active_suggestion", "replay_status", "integrity_flags",
-        "pre_submitted_at", "metrics_first_served_at", "post_submitted_at",
+        "pre_submitted_at", "metrics_first_served_at", "post_submitted_at", "reopen_count",
+        "can_reopen",
     }  # fmt: skip
     assert state["active_suggestion"] is None
     assert state["replay_status"] == "unverified"
@@ -340,3 +341,68 @@ def test_other_aws_errors_stay_500(sess, monkeypatch):
 
     error = ClientError({"Error": {"Code": "InternalServerError", "Message": "x"}}, "GetItem")
     assert _raw_get(sess, monkeypatch, error).status_code == 500
+
+
+def test_reopen_goes_back_to_writing_and_submits_again(sess):
+    """PRE back to writing (SPEC 5.3): events continue from the old final_seq, the next
+    submit writes a new final document, and every reopen stays in `reopens`."""
+    sess.send()
+    first = doc_of([("가나", prov())])
+    assert sess.submit(first).status_code == 200
+    state = sess.client.get(sess.url).json()
+    assert state["can_reopen"] is True and state["reopen_count"] == 0
+
+    resp = sess.client.post(f"{sess.url}/reopen", json={"via": "button"})
+    assert resp.json() == {"status": "writing"}
+    retry = sess.client.post(f"{sess.url}/reopen", json={"via": "button"})
+    assert retry.status_code == 200
+    state = sess.client.get(sess.url).json()
+    assert state["status"] == "writing" and state["can_reopen"] is False
+    assert state["reopen_count"] == 1
+
+    assert sess.lease().status_code == 200
+    sess.send()  # seq 2 continues after the old final_seq 1
+    second = doc_of([("가나다", prov())])
+    assert sess.submit(second).json() == {"status": "submitted"}
+
+    from app.hashing import json_sha256
+    from app.store import get_item, item_json, meta_sk
+
+    meta = item_json(get_item("member1", meta_sk(sess.sid)))
+    assert meta["final_seq"] == 2
+    assert meta["final_doc_sha256"] == json_sha256(second)
+    assert [(r["final_seq"], r["final_doc_sha256"], r["via"]) for r in meta["reopens"]] == [
+        (1, json_sha256(first), "button")
+    ]
+
+
+def test_reopen_only_from_submitted(client, sess):
+    assert (
+        sess.client.post(f"{sess.url}/reopen", json={"via": "button"}).json()["error"]["code"]
+        == "conflict"
+    )  # still writing, never reopened
+    sess.send()
+    assert sess.submit(doc_of([("가", prov())])).status_code == 200
+    pre = {"self_pct": 50, "reason": "이유"}
+    assert client.post(f"{sess.url}/survey/pre", json=pre).status_code == 200
+    resp = client.post(f"{sess.url}/reopen", json={"via": "browser"})
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "conflict"
+    assert client.get(sess.url).json()["can_reopen"] is False
+    assert client.post(f"{sess.url}/reopen", json={"via": "elsewhere"}).status_code == 400
+
+
+def test_reopen_off_in_the_study(sess, monkeypatch):
+    from app.config import Settings, get_settings
+
+    assert Settings(app_env="study").reopen_allowed is False
+    assert Settings(app_env="pilot").reopen_allowed is True
+    assert Settings(app_env="study", allow_reopen=True).reopen_allowed is True
+
+    sess.send()
+    assert sess.submit(doc_of([("가", prov())])).status_code == 200
+    monkeypatch.setattr(get_settings(), "allow_reopen", False)  # as in the study
+    assert sess.client.get(sess.url).json()["can_reopen"] is False
+    resp = sess.client.post(f"{sess.url}/reopen", json={"via": "button"})
+    assert resp.status_code == 403 and resp.json()["error"]["code"] == "reopen_disabled"
+    monkeypatch.setattr(get_settings(), "allow_reopen", True)
+    assert sess.client.post(f"{sess.url}/reopen", json={"via": "button"}).status_code == 200

@@ -173,7 +173,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.9.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.10.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
@@ -204,6 +204,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | SDK `computeMetrics`는 서버 `metrics.py`와 같은 규칙, 서버가 만든 기대값으로 테스트. 공식 값은 서버 | 화면 비교·mock 모드용 |
 | 키워드 시작·채택도 평가(이슈 #10, PR #13)는 세션을 만들 때 `review_enabled`(+ 선택 `keyword_seed`)를 켠 경우에만 동작. API `GET·POST /sessions/{sid}/baseline`, `GET·POST /sessions/{sid}/review`, `POST /sessions/{sid}/adoption-review`. 평가 대상(AI 수락 사건 최대 5개)과 구간은 작성이 끝난 뒤 처음 계산할 때 META(`adoption_targets`)에 한 번만 저장. `final_seq`를 넘는 AI 요청은 경계로 쓰지 않고 `adoption_request_beyond_final_seq` 표시 | 다른 변형은 그대로. 평가 저장 뒤 구간이 바뀌어 결과 공개가 막히지 않게(2장 "조용히 정상 처리하지 않음") |
 | `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
+| 이전 단계로는 두 곳만: POST → 결과(화면만), PRE → 글쓰기(PRE 저장 전, `POST /sessions/{sid}/reopen`: `submitted → writing`, 이벤트는 이어서 기록, 지운 최종 문서 정보는 META `reopens`에, `reopen_count`). `ALLOW_REOPEN`(비면 `study`가 아닐 때만 켜짐). 브라우저 뒤로가기도 같은 일을 하고, 세션 화면에서는 앱을 벗어나지 않음(SDK `useResearchFlow().back`) | 파일럿에서 제출 뒤 글을 더 고치고 싶다는 요청. 결과를 보기 전이라 결과 정보는 새지 않지만, 자기평가 질문을 본 뒤 고친 글이라 분석 때 `reopen_count`로 나눠 봄. 결과 → PRE는 결과를 본 뒤 자기평가를 바꾸게 되므로 막음. 본 연구에서 켤지는 따로 정함 |
 
 ### 7.6 변형과 팀원
 
@@ -248,5 +249,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 182개, SDK Vitest 88개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 185개, SDK Vitest 88개, 브라우저 E2E 변형마다 mock + live(기본 10개, `junhyun-review` 7개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

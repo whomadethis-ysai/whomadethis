@@ -177,7 +177,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | 로그인 | `app/Login.tsx` | `tokenLabel`, `loginButton` |
 | 주제 입력 | `app/Topic.tsx` | `topicHeading`, `topicLabel`, `startButton` |
 | 글쓰기(본문, AI 도구, 글자 수, 제출) | `app/Writer.tsx` | `writingMain`, `toolsAside`, `counterMeter`, `submitButton`, `submitLengthHint`, `selectFirstHint`, `readonlyNotice`, `vocabButton` |
-| 자기평가(PRE)·재평가(POST) | `app/Surveys.tsx` | `preHeading`, `preRating`, `preReason`, `preDone`, `postUnchanged`, `postRating`, `postReason`, `postSubmit` |
+| 자기평가(PRE)·재평가(POST) | `app/Surveys.tsx` (이전 단계로 버튼은 `useResearchFlow().back`이 있을 때만: PRE → 글쓰기, POST → 결과) | `preHeading`, `preRating`, `preReason`, `preDone`, `preBack`, `postUnchanged`, `postRating`, `postReason`, `postSubmit`, `postBack` |
 | 결과 | `app/Results.tsx` | `reassessButton` |
 | 배치와 색·글꼴 값(토큰) | `app/globals.css` (배치 클래스 이름은 `mt-`로 시작. 부품 모양은 Astryx가 그리고, 여기서는 `[data-astryx-theme]`·`:root` 값만 바꿈) | |
 

@@ -197,6 +197,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         pre_submitted_at: null,
         metrics_first_served_at: null,
         post_submitted_at: null,
+        reopen_count: 0,
+        can_reopen: false,
       },
       events: [],
       reqs: new Map(),
@@ -293,7 +295,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true, response: body };
     }
     case "GET ":
-      return { ...st, active_suggestion: activeSuggestion(s) };
+      return { ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted" };
+    case "POST reopen":
+      if (st.status === "writing" && st.reopen_count > 0) return { status: "writing" };
+      if (st.status !== "submitted") throw new MockError(409, "conflict");
+      st.status = "writing";
+      st.reopen_count += 1;
+      s.finalDoc = null;
+      console.log("[cowrite mock] reopen", { via: body.via });
+      return { status: "writing" };
     case "GET doc":
       return { snapshot_seq: 0, doc: INITIAL_DOC, doc_sha256: sha256Json(INITIAL_DOC), events: s.events };
     case "GET buttons":

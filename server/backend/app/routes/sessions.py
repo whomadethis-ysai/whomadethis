@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
-from app.config import BACKEND_VERSION, CONTRACT_VERSION
+from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256
@@ -259,6 +259,8 @@ def get_session(sid: str, member_id: str = Depends(current_member)):
         "pre_submitted_at": opt_s(meta, "pre_submitted_at"),
         "metrics_first_served_at": opt_s(meta, "metrics_first_served_at"),
         "post_submitted_at": opt_s(meta, "post_submitted_at"),
+        "reopen_count": int(meta.get("reopen_count", {"N": "0"})["N"]),
+        "can_reopen": meta["status"]["S"] == "submitted" and get_settings().reopen_allowed,
     }
 
 
@@ -531,3 +533,59 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
             continue  # meta or suggestion changed meanwhile: decide again
         return {"status": "submitted"}
     raise ApiError(503, "retry_later", "concurrent update, retry the same request")
+
+
+class ReopenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Which control the writer used: the screen's button or the browser's back.
+    via: Literal["button", "browser"]
+
+
+# Cleared on reopen and written again by the next submit. The old values stay in `reopens`.
+_SUBMIT_FIELDS = ("final_seq", "final_doc_s3_key", "final_doc_sha256", "final_text", "submitted_at")
+
+
+@router.post("/sessions/{sid}/reopen")
+def reopen(sid: str, body: ReopenRequest, member_id: str = Depends(current_member)):
+    """Self-assessment back to writing, before it is saved (SPEC 5.3): `submitted -> writing`.
+    Events continue from the old final_seq; every reopen is kept in `reopens`."""
+    if not get_settings().reopen_allowed:
+        raise ApiError(403, "reopen_disabled", "going back to writing is off in this environment")
+    meta = load_session_meta(member_id, sid)
+    status = meta["status"]["S"]
+    if status == "writing" and "reopen_count" in meta:
+        return {"status": "writing"}  # retry of the same reopen
+    if status != "submitted":
+        raise ApiError(409, "conflict", "only a submitted session before PRE can go back")
+    now = now_iso()
+    record = {
+        "M": {
+            "at": s(now),
+            "final_seq": meta["final_seq"],
+            "final_doc_sha256": meta["final_doc_sha256"],
+            "via": s(body.via),
+        }
+    }
+    try:
+        get_client().update_item(
+            TableName=table(),
+            Key=key(member_id, meta_sk(sid)),
+            UpdateExpression="SET #st = :w, reopen_count = if_not_exists(reopen_count, :z) + :one, "
+            "reopens = list_append(if_not_exists(reopens, :empty), :r) REMOVE "
+            + ", ".join(_SUBMIT_FIELDS),
+            ConditionExpression="#st = :sub AND final_doc_sha256 = :h",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":w": s("writing"),
+                ":sub": s("submitted"),
+                ":h": meta["final_doc_sha256"],
+                ":z": n(0),
+                ":one": n(1),
+                ":empty": {"L": []},
+                ":r": {"L": [record]},
+            },
+        )
+    except get_client().exceptions.ConditionalCheckFailedException as e:
+        raise ApiError(409, "conflict", "the session changed meanwhile") from e
+    return {"status": "writing"}

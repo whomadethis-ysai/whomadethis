@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.model_catalog import parse_choices
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.9.0"
+CONTRACT_VERSION = "2.10.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     ai_rate_per_min: int = 10
     ai_rate_per_day: int = 200
     llm_timeout_sec: int = 25
+    # "다시 고치기" from the self-assessment back to writing (SPEC 5.3). Unset -> on everywhere
+    # except the study, which decides it separately.
+    allow_reopen: bool | None = None
     git_sha: str = "local"
 
     @field_validator("bedrock_model_choices")
@@ -55,6 +58,10 @@ class Settings(BaseSettings):
     @property
     def is_local(self) -> bool:
         return self.app_env == "local"
+
+    @property
+    def reopen_allowed(self) -> bool:
+        return self.app_env != "study" if self.allow_reopen is None else self.allow_reopen
 
 
 @lru_cache
