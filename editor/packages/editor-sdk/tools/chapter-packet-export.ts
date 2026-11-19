@@ -3,16 +3,15 @@ import {readFileSync, realpathSync, mkdirSync, writeFileSync, existsSync} from "
 import {resolve, relative, sep, join, dirname, basename} from "node:path";
 import {pathToFileURL} from "node:url";
 import {createHash} from "node:crypto";
-import {sha256Text} from "../src/hash";
 import {buildBlindChapterPackets, packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import type {AiRecord} from "../src/types";
 
 /** expectedManifestHash must come from the trusted export producer, not a packet recipient. */
-export function packetsFromExport(root: string, expectedManifestHash: string) {
+export function readVerifiedExport(root: string, expectedManifestHash: string) {
   const base = realpathSync(root);
-  const manifestText = readFileSync(join(base, "manifest.json"), "utf8");
-  if (sha256Text(manifestText) !== expectedManifestHash) throw Error("export manifest anchor mismatch");
-  const manifest = JSON.parse(manifestText) as {files: Record<string, string>};
+  const manifestBytes = readFileSync(join(base, "manifest.json"));
+  if (createHash("sha256").update(manifestBytes).digest("hex") !== expectedManifestHash) throw Error("export manifest anchor mismatch");
+  const manifest = JSON.parse(manifestBytes.toString("utf8")) as {files: Record<string, string>};
   const files = new Map<string, string>();
   for (const [name, hash] of Object.entries(manifest.files)) {
     const path = realpathSync(resolve(base, name));
@@ -23,6 +22,10 @@ export function packetsFromExport(root: string, expectedManifestHash: string) {
     if (createHash("sha256").update(bytes).digest("hex") !== hash) throw Error(`export checksum mismatch: ${name}`);
     files.set(name, bytes.toString("utf8"));
   }
+  return files;
+}
+
+export function packetsFromVerifiedFiles(files: ReadonlyMap<string, string>, expectedManifestHash: string) {
   const read = (name: string) => {
     const text = files.get(name);
     if (text === undefined) throw Error(`missing verified export input: ${name}`);
@@ -51,8 +54,14 @@ export function packetsFromExport(root: string, expectedManifestHash: string) {
     const source: PacketSource = {events: rows("events.jsonl"), requests,
       final_document: read(`${dir}snapshots/${meta.final_seq}.json`), manifest: frozen.manifest, frozen};
     const built = buildBlindChapterPackets(source, packetSourceDigest(source));
-    results.push({...built, audit: {...built.audit, export_manifest_sha256: expectedManifestHash, source_directory: dir}});
+    results.push({...built, source, audit: {...built.audit, export_manifest_sha256: expectedManifestHash, source_directory: dir}});
   }
+
+  return results;
+}
+
+export function packetsFromExport(root: string, expectedManifestHash: string) {
+  const results = packetsFromVerifiedFiles(readVerifiedExport(root, expectedManifestHash), expectedManifestHash);
   if (!results.length) throw Error("no frozen Chapter sessions");
   return results;
 }
