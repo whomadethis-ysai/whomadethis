@@ -16,7 +16,8 @@ from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256
-from app.routes.chapters import is_chapter, validate_chapter_document
+from app.protocols import baseline_missing, check_create, protocol_of, submit_range
+from app.reveal import session_results_locked_by
 from app.store import (
     add_flag,
     ai_req_sk,
@@ -46,8 +47,8 @@ LEASE_CONFLICT_TRIES = 3
 LEASE_CONFLICT_WAIT_SEC = 0.05
 MAX_FINAL_TEXT = 8 * 1024
 # Submittable length (SPEC 7.1): characters of the document text, spaces included,
-# paragraph breaks not counted. Same count as the SDK's `charCount`.
-SUBMIT_CHARS = (120, 200)  # Legacy sessions and other variants retain the original policy.
+# paragraph breaks not counted. Same count as the SDK's `charCount`. The range is
+# app.protocols.submit_range (stored per-session policy, else 120-200).
 # <owner>-<idea>: lowercase letters/digits, at least one hyphen. The folder must also exist
 # (editor/variants/<variant>/buttons.yaml), otherwise session creation fails with 422.
 VARIANT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
@@ -97,39 +98,13 @@ def me(member_id: str = Depends(current_member)):
 
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
-    if body.keyword_seed and not body.review_enabled:
-        raise ApiError(400, "invalid_request", "keyword seed requires review_enabled")
-    if (
-        body.keyword_seed
-        and body.keyword_seed.protocol == "keyword-chapter-v1"
-        and (
-            body.variant != "junhyun-review"
-            or body.submit_min_chars != 400
-            or body.submit_max_chars != 700
-        )
-    ):
-        raise ApiError(400, "invalid_request", "Chapter sessions require the 400-700 policy")
-    if body.submit_min_chars is not None and (
-        body.variant != "junhyun-review"
-        or body.keyword_seed is None
-        or (body.submit_min_chars == 180 and body.keyword_seed.protocol != "keyword-adoption-v2")
-        or (body.submit_min_chars == 400 and body.keyword_seed.protocol != "keyword-chapter-v1")
-    ):
-        raise ApiError(
-            400, "invalid_request", "180-char minimum requires junhyun-review keyword-adoption-v2"
-        )
-    if body.submit_min_chars == 400:
-        if (
-            body.variant != "junhyun-review"
-            or body.submit_max_chars != 700
-            or not body.keyword_seed
-            or body.keyword_seed.protocol != "keyword-chapter-v1"
-        ):
-            raise ApiError(
-                400, "invalid_request", "400-700 Chapter policy requires keyword-chapter-v1"
-            )
-    elif body.submit_max_chars is not None:
-        raise ApiError(400, "invalid_request", "submit_max_chars is only allowed for Chapter pilot")
+    check_create(
+        body.variant,
+        body.review_enabled,
+        body.keyword_seed.protocol if body.keyword_seed else None,
+        body.submit_min_chars,
+        body.submit_max_chars,
+    )
     site = channel.request_channel() or channel.MAIN
     preview = channel.preview_of(site)
     if preview and preview[0] != body.variant:
@@ -261,6 +236,7 @@ def get_session(sid: str, member_id: str = Depends(current_member)):
         "post_submitted_at": opt_s(meta, "post_submitted_at"),
         "reopen_count": int(meta.get("reopen_count", {"N": "0"})["N"]),
         "can_reopen": meta["status"]["S"] == "submitted" and get_settings().reopen_allowed,
+        "results_locked_by": session_results_locked_by(member_id, sid, meta),
     }
 
 
@@ -435,14 +411,11 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
             if opt_s(meta, "final_doc_sha256") == doc_sha:
                 return {"status": "submitted"}  # retry of the same submit
             raise ApiError(409, "conflict", "session was already submitted")
-        low, high = SUBMIT_CHARS
-        if is_chapter(meta):
-            validate_chapter_document(body.doc)
+        protocol = protocol_of(meta)
+        if protocol and protocol.document_check:
+            protocol.document_check(body.doc)
         chars = doc_char_count(body.doc)
-        if "submit_min_chars" in meta:
-            low = int(meta["submit_min_chars"]["N"])
-        if "submit_max_chars" in meta:
-            high = int(meta["submit_max_chars"]["N"])
+        low, high = submit_range(meta)
         if not low <= chars <= high:
             raise ApiError(
                 400,
@@ -450,11 +423,7 @@ def submit(sid: str, body: SubmitRequest, member_id: str = Depends(current_membe
                 f"document must be {low}-{high} characters to submit",
                 {"chars": chars, "min": low, "max": high},
             )
-        if (
-            meta.get("review_enabled", {}).get("BOOL")
-            and "baseline_seq" not in meta
-            and "keyword_seed" not in meta
-        ):
+        if baseline_missing(meta):
             raise ApiError(409, "baseline_required", "freeze the human draft before submitting")
         now = now_iso()
         require_lease(meta, body.client_id, now)

@@ -40,7 +40,8 @@ export interface Revision {
   after: string;
   suggestionId: string | null;
 }
-const EDITS = new Set(["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"]);
+/** Events a change review may point at. label_mark is mark-only, not a text revision (server review.TEXT_REVISION). */
+export const TEXT_REVISION: ReadonlySet<string> = new Set(["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"]);
 
 /** Replays all events, including mark-only steps, and refuses incomplete or corrupt history. */
 export function revisionHistory(baseline: Baseline, events: CowriteEvent[], expected?: {seq: number; docSha256: string}): Revision[] {
@@ -63,7 +64,7 @@ export function revisionHistory(baseline: Baseline, events: CowriteEvent[], expe
     if (result.error) throw new Error(`수정 기록 ${ev.seq}: ${result.error}`);
     doc = result.doc;
     const after = doc.textBetween(0, doc.content.size, "\n", "\n");
-    if (EDITS.has(ev.type) && before !== after) revisions.push({
+    if (TEXT_REVISION.has(ev.type) && before !== after) revisions.push({
       seq: ev.seq, eventId: ev.event_id, type: ev.type, ts: ev.ts, before, after,
       suggestionId: typeof ev.payload.suggestion_id === "string" ? ev.payload.suggestion_id : null,
     });

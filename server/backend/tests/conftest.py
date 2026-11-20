@@ -79,4 +79,4 @@ def session_id(sess: Session) -> str:
 def short_docs_can_submit(request, monkeypatch):
     """Most tests submit tiny documents. The 120-200 rule is tested with `real_submit_length`."""
     if "real_submit_length" not in request.keywords:
-        monkeypatch.setattr("app.routes.sessions.SUBMIT_CHARS", (1, 2000))
+        monkeypatch.setattr("app.protocols.SUBMIT_CHARS", (1, 2000))

@@ -1,0 +1,59 @@
+{
+  "default_submit": {
+    "min": 120,
+    "max": 200
+  },
+  "protocols": [
+    {
+      "id": "keyword-adoption-v1",
+      "review_kind": "adoption",
+      "selection_policy": "accepted-even-v1",
+      "submit_policies": [
+        {
+          "min_chars": null,
+          "max_chars": null,
+          "variants": null
+        }
+      ],
+      "creatable": true,
+      "document_check": false
+    },
+    {
+      "id": "keyword-adoption-v2",
+      "review_kind": "adoption",
+      "selection_policy": "accepted-episode-v2",
+      "submit_policies": [
+        {
+          "min_chars": null,
+          "max_chars": null,
+          "variants": null
+        },
+        {
+          "min_chars": 180,
+          "max_chars": null,
+          "variants": [
+            "junhyun-review"
+          ]
+        }
+      ],
+      "creatable": true,
+      "document_check": false
+    },
+    {
+      "id": "keyword-chapter-v1",
+      "review_kind": "chapter",
+      "selection_policy": null,
+      "submit_policies": [
+        {
+          "min_chars": 400,
+          "max_chars": 700,
+          "variants": [
+            "junhyun-review"
+          ]
+        }
+      ],
+      "creatable": true,
+      "document_check": true
+    }
+  ]
+}

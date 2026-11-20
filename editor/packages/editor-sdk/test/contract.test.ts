@@ -1,0 +1,189 @@
+/**
+ * The shared mock <-> server contract table (contract/cases.json at the repo root) against
+ * src/mock.ts. server/backend/tests/test_contract.py runs the same table against the API.
+ * Only the status, error.code and a details subset are compared. Scenarios are named code on
+ * each side (below; keep in step with test_contract.py), so the table stays plain data.
+ */
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { chapterManifest } from "../src/chapter-analysis";
+import { sha256Json, sha256Text } from "../src/hash";
+import { mockRequest } from "../src/mock";
+
+type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+interface Case {
+  id: string;
+  scenario: string;
+  targets: ("mock" | "server")[];
+  reason?: string;
+  request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
+  expect: { status: number; code: string | null; details_subset?: Record<string, Json> };
+}
+interface Table { version: number; scenarios: Record<string, string>; placeholders: Record<string, string>; cases: Case[] }
+
+const TABLE: Table = JSON.parse(readFileSync(new URL("../../../../contract/cases.json", import.meta.url), "utf8"));
+const MOCK_CASES = TABLE.cases.filter((c) => c.targets.includes("mock"));
+const JR = "junhyun-review";
+const SEED = { question: "최근 내 생각을 바꾼 작은 순간은 무엇인가요?", keywords: ["변화"], intent: "경험을 정리합니다" };
+const PROV = { type: "prov", attrs: { origin: "human", suggestion_id: null, stage: null, edited: false, after_ai: false } };
+const textDoc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text, marks: [PROV] }] }] });
+/** The server's chapter_setup text: three sentences, three chapters. */
+const CHAPTER_TEXT = "가".repeat(137) + ". " + "나".repeat(137) + ". " + "다".repeat(138) + ".";
+
+// mockRequest waits 120 ms to feel like a network call; skip the wait so the table runs fast.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });
+afterAll(() => { vi.useRealTimers(); });
+
+type Outcome = { status: number; code: string | null; details: Record<string, unknown>; body?: unknown };
+async function call(method: string, path: string, body?: unknown): Promise<Outcome> {
+  const settled = mockRequest(method, path, body ?? {}).then(
+    (r) => ({ status: 200, code: null, details: {}, body: r }),
+    (e: { status: number; code: string; details?: Record<string, unknown> }) => ({ status: e.status, code: e.code, details: e.details ?? {} }),
+  );
+  await vi.advanceTimersByTimeAsync(200);
+  return settled;
+}
+async function ok(method: string, path: string, body?: unknown) {
+  const r = await call(method, path, body);
+  expect(r, `${method} ${path}`).toMatchObject({ status: 200 });
+  return r.body as Record<string, unknown>;
+}
+
+let n = 0;
+const uuid = () => crypto.randomUUID();
+
+async function start(body: Record<string, unknown>) {
+  const { session_id } = await ok("POST", "/sessions", { topic: "주제", variant: "_template", ...body });
+  const url = `/sessions/${session_id}`;
+  const clientId = uuid();
+  await ok("POST", `${url}/lease`, { client_id: clientId });
+  const s = { sid: String(session_id), url, clientId, lastSeq: 0 };
+  await send(s, "human_input", { steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
+  return s;
+}
+type S = Awaited<ReturnType<typeof start>>;
+async function send(s: S, type: string, payload: Record<string, unknown>) {
+  const ev = { event_id: uuid(), session_id: s.sid, seq: s.lastSeq + 1, ts: "2026-11-08T10:00:00.000+09:00", type, payload, content_sha256: `c${++n}` };
+  const r = await ok("POST", `${s.url}/events`, { client_id: s.clientId, base_seq: s.lastSeq, events: [ev] });
+  s.lastSeq = Number(r.last_seq);
+}
+async function submit(s: S, doc: unknown) {
+  await ok("POST", `${s.url}/submit`, { client_id: s.clientId, final_seq: s.lastSeq, doc, doc_sha256: sha256Json(doc), text: "글" });
+}
+const pre = (s: S) => ok("POST", `${s.url}/survey/pre`, { self_pct: 50, reason: "판단" });
+
+/** Same as server tests/test_chapter_segment.py shifted_manifest: valid partition, not the policy's split. */
+function shiftedManifest(manifest: ReturnType<typeof chapterManifest>) {
+  const shifted = structuredClone(manifest);
+  const [first, second] = shifted.chapters;
+  const a = first.spans[0], b = second.spans[0];
+  a.end_cp -= 1; a.to_pm -= 1; b.start_cp -= 1; b.from_pm -= 1;
+  const chars = Array.from(first.text);
+  second.text = chars.pop()! + second.text;
+  first.text = chars.join("");
+  for (const ch of [first, second]) { ch.text_sha256 = sha256Text(ch.text); ch.length_cp = Array.from(ch.text).length; }
+  return shifted;
+}
+
+function chapterValues(manifest: ReturnType<typeof chapterManifest>, events: number) {
+  const tampered = structuredClone(manifest);
+  tampered.chapters[0].text = "변조";
+  const coverage = { events_expected: events, events_accounted: events, ai_requests_expected: 0, ai_requests_accounted: 0, missing_ids: [] };
+  return {
+    $manifest: manifest, $manifest_sha256: sha256Json(manifest), $tampered_manifest: tampered,
+    $shifted_manifest: shiftedManifest(manifest),
+    $chapter_id: manifest.chapters[0].chapter_id, $coverage: coverage, $short_coverage: { ...coverage, events_accounted: events - 1 },
+  };
+}
+
+/** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
+async function build(scenario: string): Promise<Record<string, unknown>> {
+  if (scenario === "none") return {};
+  let finalDoc: unknown = textDoc("가".repeat(150));
+  let extra: Record<string, unknown> = {};
+  let s: S;
+  if (["writing", "submitted", "revealed"].includes(scenario)) {
+    s = await start({});
+    if (scenario !== "writing") await submit(s, finalDoc);
+    if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+  } else if (scenario === "writing_review_no_baseline") {
+    s = await start({ review_enabled: true });
+  } else if (scenario === "pre_done_adoption") {
+    s = await start({ variant: JR, review_enabled: true, keyword_seed: { ...SEED, protocol: "keyword-adoption-v1" } });
+    const id = uuid();
+    const ai = await ok("POST", `${s.url}/ai`, { request_id: id, client_id: s.clientId, button_id: "vocab", base_seq: s.lastSeq,
+      selection: { from: 1, to: 9, text: "오늘은 날씨가 좋다" } });
+    await send(s, "ai_accept", { suggestion_id: id, base_seq: ai.base_seq, proposed_sha256: ai.proposed_sha256, applied_sha256: ai.proposed_sha256,
+      steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
+    await submit(s, finalDoc);
+    await pre(s);
+  } else if (scenario === "pre_done_chapter" || scenario === "pre_done_chapter_frozen") {
+    s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700, keyword_seed: { ...SEED, protocol: "keyword-chapter-v1" } });
+    finalDoc = textDoc(CHAPTER_TEXT);
+    await submit(s, finalDoc);
+    await pre(s);
+    const values = chapterValues(chapterManifest(finalDoc, s.lastSeq), s.lastSeq);
+    extra = values;
+    if (scenario === "pre_done_chapter_frozen") {
+      await ok("POST", `${s.url}/chapters`, { manifest: values.$manifest, evidence_schema: "chapter-evidence-v2", evidence_sha256: "c".repeat(64), coverage: values.$coverage });
+    }
+  } else {
+    throw new Error(`unknown scenario ${scenario}`);
+  }
+  return {
+    $sid: s.sid, $client_id: s.clientId, $other_client_id: uuid(), $last_seq: s.lastSeq,
+    $final_doc: finalDoc, $final_doc_sha256: sha256Json(finalDoc), ...extra,
+  };
+}
+
+function resolve(value: Json | undefined, values: Record<string, unknown>): unknown {
+  if (Array.isArray(value)) return value.map((v) => resolve(v, values));
+  if (value && typeof value === "object") {
+    const out = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, values)]));
+    if (out.doc_sha256 === "$doc_sha256") out.doc_sha256 = sha256Json(out.doc);
+    return out;
+  }
+  if (typeof value === "string" && value.startsWith("$")) {
+    const m = /^\$doc:(\d+)$/.exec(value);
+    if (m) return textDoc("가".repeat(Number(m[1])));
+    if (value === "$doc_sha256") return value; // filled by the enclosing body
+    if (!(value in values)) throw new Error(`placeholder ${value} is not available`);
+    return values[value];
+  }
+  return value;
+}
+
+describe("contract table (mock)", () => {
+  it.each(MOCK_CASES.map((c) => [c.id, c] as const))("%s", async (_id, c) => {
+    const values = await build(c.scenario);
+    const path = c.request.path.replace("$sid", String(values.$sid));
+    const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values));
+    expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
+    if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
+  });
+});
+
+describe("contract table is well formed", () => {
+  const strings = (v: unknown): string[] =>
+    typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+  it("has unique ids, known scenarios and placeholders, and a reason for every one-sided case", () => {
+    const ids = TABLE.cases.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const known = new Set([...Object.keys(TABLE.placeholders), "$doc"]);
+    for (const c of TABLE.cases) {
+      expect(Object.keys(TABLE.scenarios), c.id).toContain(c.scenario);
+      expect(c.targets.length, c.id).toBeGreaterThan(0);
+      for (const t of c.targets) expect(["mock", "server"], c.id).toContain(t);
+      if (c.targets.length === 1) expect(c.reason?.trim(), c.id).toBeTruthy();
+      for (const k of Object.keys(c.expect)) expect(["status", "code", "details_subset"], c.id).toContain(k);
+      for (const s of strings(c.request.body).filter((x) => x.startsWith("$"))) {
+        expect(s, c.id).toMatch(/^\$[a-z_0-9]+(:\d+)?$/);
+        expect(known.has(s.split(":")[0]), `${c.id}: ${s}`).toBe(true);
+      }
+      if (c.scenario !== "none") expect(c.request.path, c.id).toContain("$sid");
+    }
+  });
+  it("runs every scenario on the mock side", () => {
+    expect(new Set(MOCK_CASES.map((c) => c.scenario))).toEqual(new Set(Object.keys(TABLE.scenarios)));
+  });
+});

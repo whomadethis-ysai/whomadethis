@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { ReplaceStep } from "@tiptap/pm/transform";
@@ -207,4 +208,58 @@ it("explicit v1 evidence reproduces the preserved legacy digest",()=>{
   const evidence=chapterEvidence([{...event,content_sha256:eventContentHash(event)}],[],doc,1,"chapter-evidence-v1");
   expect(evidence.schema).toBe("chapter-evidence-v1");
   expect(sha256Json(evidence)).toBe("526f228430ad12be3e6b9c4aefe2fd3e8530845bf291866c3be4ab4d38bbadf2");
+});
+
+/**
+ * Golden digests for a fixed multi-event session (accept, edit, undo, paste, reject, focus,
+ * a multi-paragraph final document). Captured before chapterEvidence was split into
+ * traceInsertions + linkEvidence; any change to the evidence bytes fails here.
+ */
+function goldenSession() {
+  const f=fixture();
+  const human="사람이 처음 쓴 문장입니다. 두 번째 생각을 이어서 적습니다. ".repeat(9);
+  f.insert(human,1);
+  const acceptAt=1+[...human].length;
+  const ai="AI가 제안한 문장을 받아들였습니다. ";
+  f.insert(ai,acceptAt,"g-accept");
+  f.remove(acceptAt+2,acceptAt+4);
+  const undoStep=new ReplaceStep(acceptAt+2,acceptAt+2,new Slice(Fragment.from(schema.text("제안",[schema.marks.prov.create({origin:"ai",suggestion_id:"g-accept",stage:"sentence",edited:false,after_ai:false})])),0,0));
+  f.event("undo",undoStep);
+  const pasted="붙여 넣은 사람의 문장입니다. ";
+  f.event("paste_internal",new ReplaceStep(3,3,new Slice(Fragment.from(schema.text(pasted)),0,0)));
+  f.event("ai_reject",undefined,"g-reject");
+  f.event("focus");
+  return f;
+}
+it("chapterEvidence keeps golden v1 and v2 digests for a multi-event session",()=>{
+  const f=goldenSession();
+  const reqs=[request("g-accept",1,"accepted"),request("g-reject",4)];
+  reqs[1].context="문맥";
+  const v2=chapterEvidence(f.events,reqs,f.doc(),f.events.length);
+  const v1=chapterEvidence(f.events,reqs,f.doc(),f.events.length,"chapter-evidence-v1");
+  expect(v2.manifest.chapters).toHaveLength(3);
+  expect(v2.ledger.map(e=>[e.evidence_id,e.level,e.chapter_ids.join(",")])).toEqual([
+    ["E:e1","candidate","C01,C02,C03"],["R:g-accept","candidate","C03"],["E:e2","candidate","C03"],
+    ["E:e3","unattributed",""],["E:e4","direct","C03"],["R:g-reject","unattributed",""],
+    ["E:e5","direct","C01"],["E:e6","unattributed",""],["E:e7","operational",""],
+  ]);
+  expect(sha256Json(v2)).toBe("970f465443d5c66288d5b4ed3f520cd0ede66b81c4e1475b1c60664b65f858b8");
+  expect(sha256Json(v1)).toBe("38514bfea511380956b6b75037df078bccfaf78c435b2ea4618acdefb5c31f98");
+});
+
+/**
+ * Shared segmentation fixture (written by test/gen-chapter-segmentation-cases.ts). The server's
+ * Python port (app/chapter_segment.py) must give the same manifests from its byte-identical copy.
+ */
+describe("chapter segmentation parity fixture",()=>{
+  const sdkCopy=readFileSync(new URL("./fixtures/chapter-segmentation-cases.json",import.meta.url));
+  const serverCopy=readFileSync(new URL("../../../../server/backend/tests/fixtures/chapter-segmentation-cases.json",import.meta.url));
+  const cases=JSON.parse(sdkCopy.toString("utf8")) as {name:string;doc:unknown;final_seq:number;expected_manifest:unknown}[];
+  it("server copy is byte-identical",()=>{
+    expect(sha256Text(serverCopy.toString("utf8"))).toBe(sha256Text(sdkCopy.toString("utf8")));
+    expect(cases.length).toBeGreaterThanOrEqual(15);
+  });
+  it.each(cases.map(c=>[c.name,c] as const))("%s matches chapterManifest",(_name,c)=>{
+    expect(chapterManifest(c.doc,c.final_seq)).toEqual(c.expected_manifest);
+  });
 });

@@ -79,13 +79,14 @@ whomadethis/
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR도 main push도 바뀐 곳만. scripts/ci-scope.sh가 범위를 정함. 공통 설치·캐시는 actions/editor-setup), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
+├── contract/cases.json    # mock ↔ 서버 계약 표(상태 코드·오류 코드). SDK Vitest와 서버 pytest가 함께 돌림
 ├── server/                # 백엔드 (Python, FastAPI. 팀원 PR 가능, infra/는 팀장만)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
 │   ├── docker-compose.yml # DynamoDB Local :8001
 │   └── backend/
-│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, routes/(sessions·events·ai·surveys)
-│       ├── scripts/       # create_table, show_session, export, reconcile, usage_report
+│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, protocols, reveal, rubric, chapter_segment, routes/(sessions·events·ai·surveys·chapters)
+│       ├── scripts/       # create_table, show_session, export(+export_protocols), reconcile, usage_report
 │       └── tests/         # pytest
 └── editor/                # 에디터 (Next.js, TipTap, pnpm 워크스페이스)
     ├── AGENTS.md          # editor 규칙 (CLAUDE.md는 @AGENTS.md)
@@ -140,6 +141,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 규칙 원본은 `AGENTS.md`, 각 폴더의 `CLAUDE.md`는 `@AGENTS.md` 한 줄 | Codex와 Claude Code가 같은 규칙을 읽게 함 |
 | 규칙 문서는 루트 → `server/`·`editor/` → `editor/variants/`(팀원용 안내) 순서로 나눔 | 팀원은 `variants/` 안에서만 작업하므로 읽을 범위를 맞춤 |
 | SPEC은 참고 자료이고 이 문서가 우선. 로드맵은 큰 흐름만 | 실행해 보기 전에 정한 설계가 많음. 세부는 단계를 시작할 때 정함 |
+| SPEC 10장의 단계 C(`server/contract/`, `spec-sync-check.yml`) 대신 `server/backend/tests/test_spec_sync.py`(와 SDK `test/version-sync.test.ts`)가 `CONTRACT_VERSION`이 `config.py`·`api.ts`·이 문서 7.3에서 같은지, 두 SPEC의 7장이 같은지 확인. 두 SPEC은 이미 어긋나 있어(editor SPEC 7장에 `reopen_disabled`·`channel_mismatch`·reopen 없음, 둘 다 2.1.0) SPEC 검사 2개는 strict xfail. SPEC을 맞추면(승인 필요) 표시를 지움 | 따로 워크플로를 두면 Actions 시간과 관리가 드는데 쓰는 곳이 없음 |
 | 문서는 "지금 기준" 한 버전만 둠. 아직 만들지 않은 설계는 `(배포 단계)`로 표시 | 팀원이 읽을 때 무엇이 지금 사실인지 헷갈리지 않게 |
 | 요청받은 기능은 계획을 한 번 승인받고 끝까지 만듦(1장) | 작은 단계마다 멈추면 진행이 느림 |
 | `next dev`의 AGENTS.md 자동 생성 끔(`agentRules: false`) | 변형 폴더 문서와 섞이지 않게. Next 문서 안내는 `editor/AGENTS.md`에 |
@@ -154,6 +156,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 변형 두 개를 동시에 볼 때는 설정 파일을 바꾸지 않고 `CORS_ALLOW_ORIGINS` 환경 변수로 3002번을 허용 | 기본 CORS는 3000번만. 배포 설정에 영향 없게 |
 | `pnpm dev:all <변형> [--mock]`: DynamoDB Local + API + 변형을 한 번에 켜고 Ctrl+C로 함께 끔 | 비개발자 팀원이 여러 창에서 서버를 켜지 않게 |
 | mock 모드는 SDK 안의 메모리 서버(`src/mock.ts`), 빌드 폴더 `.next-mock`, 포트 3001. 변형 자신의 `buttons.yaml`을 씀(`next.config.ts`가 `publicButtonsJson()`으로 넣음) | 서버 없이 화면을 보고, 일반 dev 서버와 동시에 실행 |
+| mock과 서버가 같은 요청에 같은 상태·오류 코드를 주는지는 표 하나로 확인: `contract/cases.json`(시나리오 이름 + 요청 + 기대 `status`·`code`·`details` 일부. 메시지 문구와 전체 응답은 비교하지 않음). SDK `test/contract.test.ts`가 mock에, 서버 `tests/test_contract.py`가 API에 돌림. 시나리오는 양쪽에 코드로 한 번씩. 한쪽만 도는 줄(인증·출처 헤더 등 mock이 다루지 않는 것)은 `reason`이 있어야 함. mock은 서버와 같은 순서로 검사(제출: 문서 해시 → 같은 문서 재제출은 200, 다른 문서는 `409 conflict` → 문서 검사 → 글자 수 → `baseline_required` → lease → `unsynced_events`), 상태 `409 conflict`에 `details.status` | 손으로 맞추던 mock이 서버와 어긋나 있었음(제출 재시도가 mock에서만 `session_closed` 등). 어긋나면 한쪽 테스트가 실패함 |
 | 글꼴은 npm으로 사이트에 포함(외부 폰트·CDN 금지) | 배포 후 CSP가 외부 리소스를 막음 |
 | pnpm의 "나온 지 하루 안 된 버전 설치 금지"(minimumReleaseAge)에 예외를 두지 않음. 실행하지 않을 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에 false로 적음 | 공급망 보호 설정을 느슨하게 하지 않음. 적지 않으면 `pnpm install`이 실패 |
 | E2E는 Playwright + 이 컴퓨터의 Chrome(`channel: chrome`) | 브라우저를 따로 내려받지 않음 |
@@ -173,8 +176,11 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.10.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
-| `reconcile`은 기본이 보고만, `--apply`일 때만 정리 | 실수로 기록을 바꾸지 않게 |
+| 계약 버전 2.11.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| `reconcile`은 기본이 보고만, `--apply`일 때만 정리(`--check-chapters`는 항상 보고만) | 실수로 기록을 바꾸지 않게 |
+| `reconcile`의 blob 보고는 `app.blobs`가 고르는 저장소(DATA_BUCKET이 있으면 S3 버킷)를 `snapshots/`·`blobs/`·`events/`(예전 로컬 키) 접두사로 나열해, 참조 없는 blob과 참조는 있는데 없는 blob을 보여 줌. 목록만 보고 내용은 읽지 않으며(해시 비교 없음) 버킷에 쓰지 않음. `verification/`은 보지 않음. 찾은 것이 있어도 종료 코드는 0 | 배포 환경에서 돌리면 로컬 폴더를 보고 잘못된 결과를 냈음. 해시 비교(GET 전부), `verification/` 사본 쓰기, `incomplete` 플래그는 따로 승인 |
+| export의 프로토콜별 파일은 등록 목록 하나(`scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`: review, keyword-seed, chapter 순서)로 정하고, 출력은 등록 전과 바이트까지 같음(`tests/test_export.py`가 등록 전 코드의 고정 사본 `tests/export_legacy.py`와 비교). 지금의 두 특이점은 그대로 둠: Chapter 세션도 빈 `adoption_reviews.json`(`[]`), 확정 전 Chapter 세션은 `chapter_manifest.json`이 `null` | 새 프로토콜은 한 줄로 더함. 분석과 검증이 읽는 파일 구성을 바꾸려면 따로 승인 |
+| `pnpm verify-sessions`는 재현 검증 뒤 프로토콜별 검사(`@whomade/editor-sdk/audit`의 `PROTOCOL_AUDITS`, 지금은 `keyword-chapter-v1`: 증거 재계산·`evidence_sha256`·coverage·평가)를 세션마다 돌려 결과 파일에 `protocol_audit`(`verified`/`failed`/`skipped`, `reason`, `checks`. 검사가 없는 프로토콜은 `null`, 재현 실패면 `replay_failed`)을 더함. 검사 실패도 종료 코드 1, 요약 줄에 개수. 한 세션의 실패가 다른 세션 검사를 멈추지 않음. SDK 검사 코드는 `node:fs`를 쓰지 않고(파일 읽기는 `editor/scripts/export-dir.mts`), 브라우저 번들에 들어가지 않게 별도 진입점. `reconcile`은 아직 `protocol_audit`을 기록하지 않고 `replay_checked`에서 뺌 | 예전 Chapter 검사는 첫 실패에서 전체가 멈추고 세션별 결과가 없었으며 e2e에서만 돌았음. 저장되는 `replay_checked`는 예전 모양 그대로 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
 
 ### 7.4 AI 버튼
@@ -185,7 +191,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 여러 문단 선택 허용. 문단 사이는 `\n`으로 보내고, 제안의 `\n`은 문단 나눔으로 되돌림 | 여러 줄을 한 번에 고치는 사용 흐름 |
 | 제안 검토는 인라인 diff(본문 안 취소선·밑줄) + 결정 막대. ⌘/Ctrl+Enter 바꾸기, Esc 그대로 두기 | SPEC 5.6. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | `output: panel`은 모든 단계에서 허용. 답은 카드로 쌓이고 "커서 위치에 넣기"로 AI 글이 됨(`outline_copy`). 이 세션의 panel 답이 아닌 요청을 가리키면 `ai_conflict` | 프롬프트 카드(HaLLMark). 다른 세션의 답을 넣는 기록을 막음 |
-| `GET /sessions/{sid}/ai`: 세션의 AI 요청 기록(프롬프트 원문 제외). 새로고침 뒤 카드 복원에 씀 | 받은 답이 새로고침으로 사라지지 않게 |
+| `GET /sessions/{sid}/ai`: 세션의 AI 요청 기록(프롬프트 원문 제외). 새로고침 뒤 카드 복원에 씀. 요청 하나를 이 기록(AiRecord)으로 바꾸는 규칙은 한곳: 서버 `routes/ai.py`의 `ai_record`(저장 항목), SDK `src/ai-record.ts`의 `aiRecordFromExportRow`(export의 `ai.jsonl` 행. Chapter export 검증과 mock이 씀). 둘이 같은지는 `server/backend/tests/fixtures/ai_record_cases.json`으로 서버·SDK 테스트가 확인 | 받은 답이 새로고침으로 사라지지 않게. Chapter 증거 v1은 이 기록 전체를 해시하므로, 화면이 받은 기록과 export에서 다시 만든 기록이 조금만 달라도 검증이 모두 실패함 |
 | `output: continue`(CoAuthor): Tab → 커서 앞 글을 이어 쓸 후보 1~5개(첫 문장만, 중복 제거). 고른 후보는 커서 위치에 AI 글로 들어감. 수락은 고른 후보(`candidate_index`·`candidate_sha256`)로 검증 | `seung-coauthor`(논문 구현). 다른 변형도 `buttons.yaml`로 씀 |
 | continue 제안: 닫으면 `dismissed`(`ai_reopen`으로 다시 열기), 후보가 없으면 `empty`. 기다리는 동안 편집을 잠그지 않고, 타이핑하면 그 요청은 `dismissed`(`typed_while_waiting`) | 논문의 "계속 쓰기·다시 열기" 흐름 |
 | 수락률 = accepted ÷ (accepted + rejected + dismissed) | 닫은 이어쓰기 제안도 "수락 안 함"으로 셈 |
@@ -204,6 +210,11 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | SDK `computeMetrics`는 서버 `metrics.py`와 같은 규칙, 서버가 만든 기대값으로 테스트. 공식 값은 서버 | 화면 비교·mock 모드용 |
 | 키워드 시작·채택도 평가(이슈 #10, PR #13)는 세션을 만들 때 `review_enabled`(+ 선택 `keyword_seed`)를 켠 경우에만 동작. API `GET·POST /sessions/{sid}/baseline`, `GET·POST /sessions/{sid}/review`, `POST /sessions/{sid}/adoption-review`. 평가 대상(AI 수락 사건 최대 5개)과 구간은 작성이 끝난 뒤 처음 계산할 때 META(`adoption_targets`)에 한 번만 저장. `final_seq`를 넘는 AI 요청은 경계로 쓰지 않고 `adoption_request_beyond_final_seq` 표시 | 다른 변형은 그대로. 평가 저장 뒤 구간이 바뀌어 결과 공개가 막히지 않게(2장 "조용히 정상 처리하지 않음") |
 | `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
+| 키워드 프로토콜(`keyword-adoption-v1`·`-v2`, `keyword-chapter-v1`)의 규칙은 표 하나: 서버 `app/protocols.py`의 `PROTOCOLS`와 SDK `src/protocols.ts`의 `PROTOCOLS`(평가 종류 `adoption`/`chapter`, 선정 방식, 만들 때 허용하는 제출 글자 수 정책과 변형, 제출 때 문서 검사). 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 서버·SDK 테스트가 모두 확인. 모든 판단은 저장된 META(`review_enabled`, `keyword_seed.protocol`, `submit_min_chars`/`submit_max_chars`, 없으면 120~200)로 하고, 모르는 프로토콜이 저장된 세션은 `500 unknown_protocol`. 평가 방식은 저장 필드에서 이끌어 냄(`review_mode`/`reviewMode`: `review_enabled` 없음 = `none`, 씨앗 없음 = `baseline-v1`(초안 확정 전 AI·제출 막음, 결과 공개 뒤 평가), 씨앗 있음 = `keyword`(결과 공개 전 평가)). 씨앗은 계속 `review_enabled`가 있어야 만들 수 있음 | 서버와 mock에 같은 규칙이 다른 모양으로 흩어져 있었음. 규칙을 바꾸지 않고 한곳에 모아, 새 프로토콜은 표에 한 줄로 더함. 씨앗만 따로 켜게 하면 export 폴더 구성(`seed.json`이 `review_enabled` 아래)이 달라짐 |
+| 결과 공개 관문은 규칙 하나: 서버 `app/reveal.py`의 `results_locked_by`(씨앗 없음 = 잠금 없음, `adoption` = 선정된 사건을 모두 평가하기 전 `adoption_review`, `chapter` = 확정된 manifest의 `manifest_sha256`에 묶인 평가가 모든 글뭉치에 있기 전 `chapter_review`). `GET /metrics`는 같은 메시지의 `409 review_required`에 `details.locked_by`를 더하고, `GET /sessions/{sid}`는 `results_locked_by`(`pre_done`에서만 계산, 공개 뒤 `[]`, 그 전 `null`). 세션 조회는 META에 쓰지 않음: 평가 대상이 저장돼 있지 않으면 메모리에서만 고르고, `adoption_targets`는 예전처럼 `GET /metrics`·`GET·POST /review`·`POST /adoption-review`에서만 저장. SDK는 `useRevealGate(sid)`(`loading`/`locked`/`open`/`error`, `lockedBy`, `refresh()`), mock도 같은 규칙(Chapter도 해시 일치로 셈) | 서버·mock·변형 화면이 각자 판단하던 것을 한곳에. 세션 조회가 대상을 저장하면 `submitted`에서 굳어 reopen 뒤 새 `final_seq`로 다시 고르지 못함(2장). 화면용 값은 안내일 뿐 공개는 계속 `GET /metrics`가 막음 |
+| Chapter 나누기(`document-grounded-v1`)는 서버도 직접 계산: `app/chapter_segment.py`의 `chapter_manifest`는 SDK `chapterManifest`를 한 줄씩 옮긴 것(반올림은 JS `Math.round`처럼 0.5 올림, 문장 끝 공백은 JS `\s`와 같은 글자 목록, PM 위치는 UTF-16). 둘이 같은지는 SDK가 만든 `test/fixtures/chapter-segmentation-cases.json`(`test/gen-chapter-segmentation-cases.ts`로 다시 만듦)과 서버 `tests/fixtures/`의 같은 바이트 사본으로 양쪽 테스트가 확인. 새로 확정하는 manifest는 서버 계산과 같아야 함(다르면 `400 invalid_manifest`, mock은 원래 그랬음). 이미 확정된 세션의 재전송은 다시 검사하지 않고 예전처럼 receipt만 비교. 확정 항목에 `segmentation_checked`(receipt 밖)를 저장하고, `GET /sessions/{sid}/chapters`는 `segmentation_server_checked`(예전 항목은 `false`)와 `proposed_manifest`(`pre_done`에서 확정 전일 때 서버 계산, 그 밖 `null`)를 더함(2.11.0에 함께). 예전 세션 확인은 `reconcile --check-chapters`(보고만, 고치지 않음). 서버가 확인하는 것은 나누기뿐이고 증거(`evidence_verified`)는 여전히 SDK 재현 검증 몫 | 서버는 구조만 보고 같은 정책 이름의 다른 나누기도 받아 mock과 달랐음. 저장되는 manifest·receipt·해시는 그대로 |
+| 네 가지 평가 척도의 답(`adoption-v1`, `chapter-contribution-v1`)의 공통 모양은 서버 `app/rubric.py`(`RATING_VALUES`, `FourLevelRatings`, `Ownership`(1~5 정수), `Reason`(1~2000자, 빈칸만은 안 됨, 앞뒤 공백을 지워 저장))와 SDK `src/rubric.ts`(`RATING_VALUES`, `FOUR_LEVEL_DIMENSIONS`, `RubricAnswer`, `validRubricAnswer`). 문항·선택지 문구는 프로토콜마다 따로(`ADOPTION_RUBRIC`/`ADOPTION_OPTIONS`, `CHAPTER_RUBRIC`/`CHAPTER_OPTIONS`). 저장되는 답(`response`, `response_sha256`)은 예전과 바이트까지 같음(`tests/test_rubric.py`) | 같은 척도를 서버·SDK에서 두 번씩 다른 방식으로 검사하고 있었음. 문구는 연구 도구의 일부라 합치지 않음. 기본값 있는 필드를 더하면 기존 기록과 재전송 비교가 깨짐 |
+| 이벤트 종류 목록(서버 `routes/events.py`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_TYPE`, `routes/review.py`의 `TEXT_REVISION` / SDK `types.ts`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_EVENT_TYPE`, `review.ts`의 `TEXT_REVISION`)은 `test/fixtures/event-types.json`으로 서버·SDK가 같은지 테스트. `label_mark`는 문서를 바꾸지만 글자 수정(`TEXT_REVISION`)은 아님. mock도 서버처럼 모르는 종류의 이벤트 배치를 `400 invalid_request`로 거절 | 한쪽만 바뀌면 실행해 봐야 알 수 있었음. mock에서 오타 난 이벤트 종류가 통과하지 않게 |
 | 이전 단계로는 두 곳만: POST → 결과(화면만), PRE → 글쓰기(PRE 저장 전, `POST /sessions/{sid}/reopen`: `submitted → writing`, 이벤트는 이어서 기록, 지운 최종 문서 정보는 META `reopens`에, `reopen_count`). `ALLOW_REOPEN`(비면 `study`가 아닐 때만 켜짐). 브라우저 뒤로가기도 같은 일을 하고, 세션 화면에서는 앱을 벗어나지 않음(SDK `useResearchFlow().back`) | 파일럿에서 제출 뒤 글을 더 고치고 싶다는 요청. 결과를 보기 전이라 결과 정보는 새지 않지만, 자기평가 질문을 본 뒤 고친 글이라 분석 때 `reopen_count`로 나눠 봄. 결과 → PRE는 결과를 본 뒤 자기평가를 바꾸게 되므로 막음. 본 연구에서 켤지는 따로 정함 |
 
 ### 7.6 변형과 팀원
@@ -221,6 +232,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 화면 UI는 Astryx 0.7.10(`@astryxdesign/core` + `@astryxdesign/theme-neutral`, 정확한 버전 고정, SDK와 변형이 같은 버전)으로만 만듦. SDK 공통 부품(`SyncStatus`, `PercentField`, `ProvenanceText`/`ProvenanceLegend`, `VerificationBadge`, 제안 검토 막대, `ModelPicker`)도 SDK 안에서 Astryx로 그려지고, 변형은 `app/providers.tsx`에서 SDK `CowriteProviders`로 Theme를 감쌈. 기본 틀, 팀장 변형, 팀원 변형 모두 같음. 버튼·입력·선택·라디오·표·배너·대화상자·진행 막대·접기는 Astryx 컴포넌트를 쓰고, 같은 역할의 HTML 요소(`<button>` `<input>` `<select>` `<textarea>` `<table>` `<dialog>` `<progress>` `<meter>` `<details>`)를 직접 꾸미거나 다른 UI 라이브러리를 쓰지 않음. 예외: ① 연구 조건 때문에 Astryx로 표현할 수 없는 부분(에디터 본문과 인라인 diff, `PercentField`의 값 없이 시작하는 슬라이더 본체, 결과 화면의 어절 출처 표시)은 SDK가 Astryx 토큰으로 그림, ② 대응 부품이 없는 시각화는 `editor/scripts/check-rules.mjs`의 `ASTRYX_RAW_ALLOWED`(팀장만 추가). `pnpm check`의 `[디자인]` 검사가 확인함. 아직 옮기지 않은 변형은 `ASTRYX_PENDING`에 있어 경고만 나옴(목록은 `check-rules.mjs`) | 변형마다 부품의 모양·키보드·스크린리더 수준이 다르면 화면 품질이 비교 연구의 또 다른 변수가 됨. 사람이나 AI가 잊어도 검사가 잡게. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | 역할색은 "역할과 구분"만 지키고 값은 변형이 정함(`[data-astryx-theme]`의 `--color-*`, SDK `--cw-*`). 대비 4.5:1 이상 | 디자인 시스템은 하나지만 변형마다 분위기는 다르게 |
 | 팀원은 변형 PR에서 SDK·서버(`server/backend/`)도 고칠 수 있음. 기존 동작은 그대로, 새 동작은 켜야만(기본값 유지, API는 추가만). `server/infra/`·CI·검사 도구·규칙 문서는 팀장만. 팀장이 (에이전트와) 리뷰하며 기존·신규 코드가 함께 동작하게 일반화한 뒤 합침(3장 "팀원의 SDK·서버 변경 PR", `editor/variants/AGENTS.md` 10장) | 기능이 필요할 때마다 팀장 요청을 기다리지 않게(예: 이슈 #10). 2장 원칙과 연구 조건은 CI와 팀장 리뷰·승인으로 지킴 |
+| 제출 조건은 SDK가 한곳에서 정함: `useCowriteEditor`의 `submitRange`(세션 값, 없으면 120~200), `submitChecks`(글자 수 → 연결 → AI 진행 중 → 글뭉치 문단(Chapter만) → 초안 확정 → 기록 준비), `submitBlockReason`(첫 이유). 앞의 셋은 변형들이 쓰던 문구·순서 그대로이고, `submit()`도 같은 문구. Chapter 판정은 `isChapterSession`(씨앗의 프로토콜, 없으면 저장된 400~700). `_template`과 `junhyun-review`가 씀(다른 변형은 주인이 옮김). 오류 코드의 한국어 문장은 SDK `errorMessage`(`src/errors.ts`) 하나 | 변형마다 120/200과 이유 순서를 복사하고 있었고, Chapter 줄바꿈·lease 대기는 누른 뒤에만 알 수 있었음(UX-PROPOSAL "제출 조건을 미리 알려 줌"). 화면 문구는 연구 기록이 아니므로 데이터는 그대로 |
 | 팀원용 안내(`editor/variants/AGENTS.md`)는 함께 일하는 AI가 읽고 따르는 형식. 도구: `check-setup`, `check <변형>`, `e2e <변형> --mock`, `new-variant --branch` | 비개발자 팀원이 문서와 AI만으로 변형을 만들 수 있게 |
 | SDK `login()`은 토큰 앞뒤 공백을 지우고, 출력 가능한 ASCII가 아니면(한글·중간 공백·빈 값) 요청 없이 `ApiError(401)` → 모든 변형이 "토큰이 맞지 않아요". mock 모드도 같음 | 브라우저가 ASCII 아닌 헤더에서 예외를 내 "서버에 연결하지 못했어요"로 잘못 보였음 |
 | `main`은 PR + 팀장 리뷰로만 바뀜(팀원은 `variant/<변형>`, 팀장 작업도 브랜치 → PR, 에이전트는 merge하지 않음). CI(`.github/workflows/check.yml`)와 `CODEOWNERS`(`* @leo-im`)는 만들어 둠. 브랜치 보호는 GitHub 설정에서 켬(비공개 저장소는 GitHub Pro·Team 이상에서만 강제됨, editor SPEC 8.5) | PR마다 같은 검사를 강제하고 팀장 리뷰 없이 합쳐지지 않게 |
@@ -249,5 +261,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 233개, SDK Vitest 108개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 420개(+ SPEC 동기화 strict xfail 2개), SDK Vitest 324개(둘 다 `contract/cases.json` 포함), 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

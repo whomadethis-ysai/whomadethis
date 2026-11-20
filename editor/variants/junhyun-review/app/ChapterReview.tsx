@@ -1,35 +1,23 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import {
-  api, ApiError, chapterEvidence, replay, editorSchema, sha256Json,
+  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
 } from "@whomade/editor-sdk";
 
-function errorMessage(error:unknown):string {
-  if(error instanceof ApiError){
-    const messages:Record<string,string>={
-      ai_in_progress:"AI 응답을 정리하는 중이에요. 잠시 뒤 다시 시도해 주세요.",
-      retry_later:"서버가 기록을 정리하는 중이에요. 잠시 뒤 다시 시도해 주세요.",
-      review_conflict:"이미 저장한 평가와 달라서 바꿀 수 없어요. 저장 상태를 다시 확인해 주세요.",
-      manifest_conflict:"확정한 글뭉치 분석과 달라요. 기존 기록은 바꾸지 않고 평가를 멈췄어요.",
-      manifest_missing:"확정한 글뭉치 분석을 찾지 못했어요. 다시 시도해 주세요.",
-      unauthorized:"로그인 정보를 확인해 주세요.",
-      forbidden:"이 기록을 열 권한이 없어요. 로그인 정보를 확인해 주세요.",
-      review_required:"모든 글뭉치의 평가를 먼저 저장해 주세요.",
-    };
-    return messages[error.code]??"요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
-  }
-  if(error instanceof Error && /[가-힣]/.test(error.message))return error.message;
-  return "서버에 연결하거나 기록을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
-}
+/** SDK sentences; this screen keeps its own two fallbacks (unknown API code / no response). */
+const UNREACHABLE="서버에 연결하거나 기록을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
+const errorMessage=(error:unknown)=>sdkErrorMessage(error,{
+  fallback:"요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.",network:UNREACHABLE,unexpected:UNREACHABLE,
+});
 const ratingLabel=(value:ChapterRatingValue)=>CHAPTER_OPTIONS.find(option=>option.value===value)?.label??"판단을 확인할 수 없어요";
 const requestStatusLabel=(status:string)=>({processing:"응답 처리 중",pending:"제안 대기",accepted:"수락",rejected:"거절",dismissed:"닫음",abandoned:"종료",failed:"실패",empty:"후보 없음",stale:"만료",panel:"답변"}[status]??"기록된 상태");
 const ownershipLabel=(value:number)=>value===1?"1 · 전혀 내 글 같지 않다":value===5?"5 · 완전히 내 글 같다":String(value);
 
 /** PRE must be committed before this component is mounted. Only replay-verified evidence is shown. */
-export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onReveal?:()=>void}) {
+export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onReveal?:()=>Promise<boolean>}) {
   const [state,setState]=useState<ChapterState|null>(null);
   const [report,setReport]=useState<ChapterEvidence|null>(null);
   const [requests,setRequests]=useState<AiRecord[]>([]);
@@ -87,12 +75,12 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     ai_reopen:"AI 제안 다시 열기",ai_error:"AI 오류",outline_copy:"AI 답 넣기",label_mark:"AI 영향 표시",paste_internal:"붙여넣기·옮기기",
     paste_blocked:"붙여넣기 차단",drop_blocked:"끌어다 놓기 차단",client_recovery:"기록 복구",ai_request:"AI 요청"} as Record<string,string>)[type.split(":")[0]]??"기타 기록";
   function evidenceText(x: ChapterEvidence["ledger"][number]) {
-    const request=requests.find(r=>r.suggestion_id===x.suggestion_id);
+    const shown=requestEvidence(x,requests);
     return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}</p>
       {x.text_before!==undefined&&<details><summary>수정 전후 글 보기</summary>
         <p>수정 전</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_before||"(빈 글)"}</pre>
         <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></details>}
-      {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{request?.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??request?.suggestion?.proposed??"제안 본문 없음"}</pre>}
+      {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{shown.candidates?.join("\n---\n")??shown.proposed??"제안 본문 없음"}</pre>}
     </>;
   }
   const ready=CHAPTER_RUBRIC.every(({id})=>ratings[id]!==undefined) && !!ownership && !!reason.trim();
@@ -110,7 +98,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   async function reveal(){
     if(!state?.complete||busy)return;
     setBusy(true);setError(null);
-    try{await api.metrics(sessionId);onReveal?.();}
+    try{if(onReveal&&!(await onReveal())){setError("아직 저장하지 않은 글뭉치 평가가 있어요.");setRetryAction("reveal");}}
     catch(e){setError(errorMessage(e));setRetryAction("reveal");}
     finally{setBusy(false);}
   }

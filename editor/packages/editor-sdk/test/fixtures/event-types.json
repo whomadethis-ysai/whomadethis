@@ -1,0 +1,23 @@
+{
+  "types": [
+    "human_input",
+    "undo",
+    "redo",
+    "paste_internal",
+    "paste_blocked",
+    "drop_blocked",
+    "blur",
+    "focus",
+    "ai_accept",
+    "ai_reject",
+    "ai_stale",
+    "ai_error",
+    "ai_reopen",
+    "outline_copy",
+    "label_mark",
+    "client_recovery"
+  ],
+  "doc_changing": ["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy", "label_mark"],
+  "text_revision": ["human_input", "undo", "redo", "paste_internal", "ai_accept", "outline_copy"],
+  "custom_pattern": "^x_[a-z0-9_]{1,40}$"
+}

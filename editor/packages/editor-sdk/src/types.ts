@@ -1,22 +1,27 @@
 export type Stage = "idea" | "structure" | "sentence" | "revision";
 
-export type EventType =
-  | "human_input"
-  | "undo"
-  | "redo"
-  | "paste_internal"
-  | "paste_blocked"
-  | "drop_blocked"
-  | "blur"
-  | "focus"
-  | "ai_accept"
-  | "ai_reject"
-  | "ai_stale"
-  | "ai_error"
-  | "ai_reopen"
-  | "outline_copy"
-  | "label_mark"
-  | "client_recovery";
+/** Every SDK event type (same set as the server's EVENT_TYPES; test/fixtures/event-types.json). */
+export const EVENT_TYPES = [
+  "human_input",
+  "undo",
+  "redo",
+  "paste_internal",
+  "paste_blocked",
+  "drop_blocked",
+  "blur",
+  "focus",
+  "ai_accept",
+  "ai_reject",
+  "ai_stale",
+  "ai_error",
+  "ai_reopen",
+  "outline_copy",
+  "label_mark",
+  "client_recovery",
+] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
+/** Variant-defined events `x_<name>` (logEvent); the server accepts the same pattern. */
+export const CUSTOM_EVENT_TYPE = /^x_[a-z0-9_]{1,40}$/;
 
 /** Events that change the document (SPEC 7.2). */
 export const DOC_CHANGING: ReadonlySet<string> = new Set([
@@ -138,7 +143,16 @@ export interface SessionState {
   reopen_count: number;
   /** `submitted` and this environment allows going back to writing (off in the study). */
   can_reopen: boolean;
+  /**
+   * Reviews that still keep the results closed (contract 2.11.0; GET metrics answers 409
+   * review_required with the same list in details.locked_by). Computed at `pre_done`; [] once
+   * revealed; null while writing or submitted. Advisory: GET metrics is the enforcing check.
+   */
+  results_locked_by?: ResultsLock[] | null;
 }
+
+/** A review that keeps the results closed, one per protocol review kind (protocols.ts RESULTS_LOCK). */
+export type ResultsLock = "adoption_review" | "chapter_review";
 
 export type WordOrigin = "human" | "ai" | "ai_edited";
 

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, revisionHistory, textDiff, ADOPTION_RUBRIC, ADOPTION_OPTIONS,
   type AdoptionResponse, type AdoptionDimension, type AdoptionRating, type ReviewState } from "@whomade/editor-sdk";
 
-export default function AdoptionReview({sessionId, onReveal}: {sessionId:string; onReveal?:()=>void}) {
+/** onReveal re-reads the reveal gate (SDK useRevealGate) and resolves true once the results may open. */
+export default function AdoptionReview({sessionId, onReveal}: {sessionId:string; onReveal?:()=>Promise<boolean>}) {
   const [state,setState] = useState<ReviewState | null>(null);
   const [doc,setDoc] = useState<Awaited<ReturnType<typeof api.getDoc>> | null>(null);
   const [ai,setAi] = useState<Awaited<ReturnType<typeof api.listAI>>>([]);
@@ -59,7 +60,7 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
   async function reveal() {
     if(!adoption?.complete || busy)return;
     setBusy(true);setError(null);
-    try {await api.metrics(sessionId);onReveal?.();}
+    try {if(onReveal && !(await onReveal()))setError("아직 저장하지 않은 평가가 있어요.");}
     catch(e){setError(e instanceof Error?e.message:"결과를 열지 못했어요.");} finally{setBusy(false);}
   }
   if(loadError || history.error)return <p role="alert">{loadError ?? history.error}</p>;

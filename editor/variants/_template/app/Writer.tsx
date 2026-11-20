@@ -23,8 +23,6 @@ import { useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
 import { CardPage, Header, LengthMeter, Loading, ToolTile } from "./ui";
 
-const MIN = 120;
-const MAX = 200;
 const SCALE = 220; // length bar scale, so 200 is not the very end
 /** Hangul characters a tool button shows on one line in the 320px tool column (measured: 19); longer labels get a tooltip. */
 const LABEL_FITS = 18;
@@ -37,12 +35,6 @@ const HINT: Record<string, string> = {
   logic: "어색한 논리를 고쳐요",
   vocab: "뜻은 두고 단어만 바꿔요",
 };
-
-function lengthReason(count: number): string | null {
-  if (count < MIN) return `${MIN - count}자 더 쓰면 제출할 수 있어요.`;
-  if (count > MAX) return `${count - MAX}자를 줄이면 제출할 수 있어요.`;
-  return null;
-}
 
 export default function Writer({
   sessionId,
@@ -96,16 +88,9 @@ export default function Writer({
   const waiting = cw.ai.status === "requesting";
   const busy = cw.ai.status !== "idle" || cw.submitting;
   const count = cw.charCount;
-
-  const submitReason =
-    lengthReason(count) ??
-    (state === "offline"
-      ? "연결이 돌아오면 제출할 수 있어요."
-      : !writable
-        ? "지금은 제출할 수 없어요."
-        : busy
-          ? "AI 제안을 먼저 마무리해 주세요."
-          : null);
+  // The session's range (120-200 unless it stored another) and why submit is off, from the SDK.
+  const { min, max } = cw.submitRange;
+  const submitReason = cw.submitBlockReason;
 
   async function submit() {
     setSubmitError(null);
@@ -177,7 +162,7 @@ export default function Writer({
               <div id="editor" className="mt-editor" data-state={waiting ? "waiting" : "idle"}>
                 {count === 0 && !busy && (
                   <Text as="p" color="placeholder" className="mt-placeholder" aria-hidden="true">
-                    여기에 글을 쓰세요. 120~200자를 쓰면 제출할 수 있어요.
+                    여기에 글을 쓰세요. {min}~{max}자를 쓰면 제출할 수 있어요.
                   </Text>
                 )}
                 <EditorContent editor={cw.editor} />
@@ -283,7 +268,7 @@ export default function Writer({
 
       <footer className="mt-bar">
         <HStack className="mt-bar-inner" justify="between" align="center" gap={4} wrap="wrap">
-          <LengthMeter count={count} min={MIN} max={MAX} scale={SCALE} />
+          <LengthMeter count={count} min={min} max={max} scale={SCALE} />
           <HStack gap={3} align="center" wrap="wrap">
             {submitError ? (
               <FieldStatus type="error" message={submitError} variant="detached" />
