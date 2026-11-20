@@ -13,7 +13,7 @@
 ```text
 editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
-│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), testing(변형 E2E용 [연구] 검사)
+│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), testing(변형 E2E용 [연구] 검사)
 │   └── test/              # Vitest
 ├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions, upload-variant·smoke-routes(배포 CI용)
 └── variants/

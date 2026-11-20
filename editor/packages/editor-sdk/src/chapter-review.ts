@@ -1,5 +1,6 @@
 /** Opt-in document-grounded assessment, separate from per-acceptance `adoption-v1`. */
 import type { ChapterManifest, ChapterEvidenceSchema } from "./chapter-analysis";
+import type { RatingValue, RubricAnswer } from "./rubric";
 export const CHAPTER_RUBRIC = [
   {id:"content", label:"핵심 내용", hint:"이 글뭉치의 관점·근거·주제에 AI가 끼친 영향"},
   {id:"structure", label:"전개·구성", hint:"이 글뭉치가 조직되고 전체 글과 연결되는 방식에 끼친 영향"},
@@ -7,20 +8,17 @@ export const CHAPTER_RUBRIC = [
   {id:"word", label:"단어 선택", hint:"최종 어휘에 끼친 영향"},
 ] as const;
 export type ChapterDimension = typeof CHAPTER_RUBRIC[number]["id"];
-export type ChapterRatingValue = "1"|"2"|"3"|"4"|"5"|"uncertain"|"not_applicable";
+export type ChapterRatingValue = RatingValue;
 export const CHAPTER_OPTIONS: ReadonlyArray<{value:ChapterRatingValue;label:string}> = [
   {value:"1",label:"1 · 영향 없음"},{value:"2",label:"2 · 제한적 영향"},
   {value:"3",label:"3 · 일부 영향"},{value:"4",label:"4 · 큰 영향"},
   {value:"5",label:"5 · 결정적 영향"},{value:"uncertain",label:"판단 불가"},
   {value:"not_applicable",label:"해당 없음"},
 ];
-export interface ChapterResponse {
+export interface ChapterResponse extends RubricAnswer<ChapterDimension> {
   chapter_id:string;
   manifest_sha256:string;
   rubric_version:"chapter-contribution-v1";
-  ratings:Record<ChapterDimension,ChapterRatingValue>;
-  ownership:number;
-  reason:string;
 }
 export interface ChapterState {
   manifest:ChapterManifest|null;

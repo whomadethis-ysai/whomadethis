@@ -1,5 +1,6 @@
 import type { CowriteEvent } from "./types";
 import { isProtocolId, type ProtocolId } from "./protocols";
+import { validRubricAnswer, type RatingValue, type RubricAnswer } from "./rubric";
 
 export interface KeywordSeed {
   protocol: ProtocolId;
@@ -15,17 +16,15 @@ export const ADOPTION_RUBRIC = [
   {id: "word", label: "단어", hint: "AI가 제안한 개별 어휘"},
 ] as const;
 export type AdoptionDimension = typeof ADOPTION_RUBRIC[number]["id"];
-export type AdoptionRating = "1" | "2" | "3" | "4" | "5" | "uncertain" | "not_applicable";
+export type AdoptionRating = RatingValue;
 export const ADOPTION_OPTIONS: ReadonlyArray<{value: AdoptionRating; label: string}> = [
   {value:"1",label:"1 — 반영 없음"}, {value:"2",label:"2 — 소폭 반영"},
   {value:"3",label:"3 — 부분 반영"}, {value:"4",label:"4 — 대부분 반영"},
   {value:"5",label:"5 — 거의 그대로 반영"},
   {value:"uncertain",label:"판단 불가"}, {value:"not_applicable",label:"해당 없음"},
 ];
-export interface AdoptionResponse {
+export interface AdoptionResponse extends RubricAnswer<AdoptionDimension> {
   seq: number; event_id: string; end_seq?: number; rubric_version: "adoption-v1";
-  ratings: Record<AdoptionDimension, AdoptionRating>;
-  ownership: number; reason: string;
 }
 export interface AdoptionTarget {seq: number; event_id: string; suggestion_id: string | null; end_seq?: number}
 export interface AdoptionState {
@@ -53,10 +52,7 @@ export function validAdoption(value: unknown): value is AdoptionResponse {
   const v = value as AdoptionResponse;
   return (Object.keys(v).length === 6 || (Object.keys(v).length === 7 && v.end_seq !== undefined))
     && (v.end_seq === undefined || (Number.isInteger(v.end_seq) && v.end_seq >= v.seq)) && v.rubric_version === "adoption-v1" && Number.isInteger(v.seq) && v.seq > 0 && typeof v.event_id === "string"
-    && Number.isInteger(v.ownership) && v.ownership >= 1 && v.ownership <= 5
-    && typeof v.reason === "string" && !!v.reason.trim() && v.reason.length <= 2000
-    && !!v.ratings && Object.keys(v.ratings).length === 4
-    && ADOPTION_RUBRIC.every(({id}) => ADOPTION_OPTIONS.some((o) => o.value === v.ratings[id]));
+    && validRubricAnswer(v);
 }
 
 export function validKeywordSeed(value: unknown): value is KeywordSeed {

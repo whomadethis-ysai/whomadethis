@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {existsSync,readdirSync,readFileSync,statSync} from "node:fs";
 import {join} from "node:path";
 import {chapterEvidence,type ChapterEvidenceSchema} from "../src/chapter-analysis";
+import {aiRecordFromExportRow} from "../src/ai-record";
 import {sha256Json} from "../src/hash";
 import type {AiRecord,CowriteEvent} from "../src/types";
 
@@ -29,12 +30,7 @@ export function auditChapterExport(root:string){
       }
       const schema:ChapterEvidenceSchema=frozen.evidence_schema??"chapter-evidence-v1";
       if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(schema))throw Error(`${sid}: unknown evidence schema`);
-      const requests:AiRecord[]=rows(join(dir,"ai.jsonl")).filter(row=>row.SK.endsWith("#REQ")).map(row=>({
-        suggestion_id:row.SK.split("#")[3],button_id:row.button_id,stage:row.stage,output:row.output??"replace",
-        status:row.status,base_seq:Number(row.base_seq),started_at:row.started_at,resolved_seq:row.resolved_seq==null?null:Number(row.resolved_seq),
-        context:row.selection?JSON.parse(row.selection)?.text??"":"",model_id:row.model_id??null,
-        suggestion:row.response?JSON.parse(row.response):null,
-      }));
+      const requests:AiRecord[]=rows(join(dir,"ai.jsonl")).filter(row=>row.SK.endsWith("#REQ")).map(aiRecordFromExportRow);
       const evidence=chapterEvidence(rows(join(dir,"events.jsonl")) as CowriteEvent[],requests,
         json(join(dir,"snapshots",`${meta.final_seq}.json`)),meta.final_seq,schema);
       if(evidence.manifest.final_doc_sha256!==meta.final_doc_sha256

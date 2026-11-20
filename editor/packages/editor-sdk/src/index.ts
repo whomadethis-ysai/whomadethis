@@ -66,7 +66,10 @@ export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, vali
 export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, AdoptionDimension } from "./adoption";
 
 // Opt-in offline analysis for document-grounded, whole-record Chapter reviews.
-export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash } from "./chapter-analysis";
+export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash, requestEvidence } from "./chapter-analysis";
+export { aiRecordFromExportRow } from "./ai-record";
 export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
 export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete } from "./chapter-review";
+export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubric";
+export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.protocols import ProtocolId, protocol_of, seed_of
+from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
 from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
 
 # Set once, after the session left "writing" (no REQ can be added then; see request_ai).
@@ -38,15 +39,9 @@ class KeywordSeed(BaseModel):
         return values
 
 
-Rating = Literal["1", "2", "3", "4", "5", "uncertain", "not_applicable"]
-
-
-class AdoptionRatings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    content: Rating
-    structure: Rating
-    expression: Rating
-    word: Rating
+# Kept for existing imports; the shared rubric shape is app/rubric.py.
+Rating = RatingValue
+AdoptionRatings = FourLevelRatings
 
 
 class AdoptionResponse(BaseModel):
@@ -54,17 +49,10 @@ class AdoptionResponse(BaseModel):
     seq: int = Field(ge=1, strict=True)
     event_id: str
     rubric_version: Literal["adoption-v1"]
-    ratings: AdoptionRatings
-    ownership: int = Field(ge=1, le=5, strict=True)
+    ratings: FourLevelRatings
+    ownership: Ownership
     end_seq: int | None = Field(default=None, ge=1, strict=True)
-    reason: str = Field(min_length=1, max_length=2000)
-
-    @field_validator("reason")
-    @classmethod
-    def nonblank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("reason required")
-        return value.strip()
+    reason: Reason
 
 
 def select_targets(

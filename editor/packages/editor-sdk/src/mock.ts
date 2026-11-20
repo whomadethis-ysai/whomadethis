@@ -14,7 +14,9 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { CHAPTER_OPTIONS, CHAPTER_RUBRIC, chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import { validRubricAnswer } from "./rubric";
+import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
@@ -261,10 +263,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const rating=body as unknown as ChapterResponse;
       // Like the server: no manifest yet, or a different one, is 409 manifest_missing.
       if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
-      if(Object.keys(body).length!==6 || !rating.ratings || Object.keys(rating.ratings).length!==4
-        || !CHAPTER_RUBRIC.every(x=>CHAPTER_OPTIONS.some(o=>o.value===rating.ratings[x.id]))
-        || !Number.isInteger(rating.ownership) || rating.ownership<1 || rating.ownership>5
-        || typeof rating.reason!=="string" || !rating.reason.trim() || rating.reason.length>2000
+      if(Object.keys(body).length!==6 || !validRubricAnswer(rating)
         || rating.rubric_version!=="chapter-contribution-v1"
         ||!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_request");
       rating.reason=rating.reason.trim();
@@ -308,19 +307,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "GET buttons":
       return { buttons: BUTTONS };
     case "GET ai":
+      // The same projection as the server and the export audit (ai-record.ts), from a stored-row shape.
       return {
-        requests: [...s.reqs.entries()].map(([id, r]) => ({
-          suggestion_id: id,
-          model_id: "mock",
-          button_id: r.button_id,
-          stage: r.stage,
-          output: r.output,
-          status: r.status,
-          base_seq: r.base_seq,
-          started_at: r.started_at,
-          resolved_seq: null,
-          context: r.context,
-          suggestion: r.response,
+        requests: [...s.reqs.entries()].map(([id, r]) => aiRecordFromExportRow({
+          SK: `S#${parts[1]}#AI#${id}#REQ`, model_id: "mock", button_id: r.button_id, stage: r.stage,
+          output: r.output, status: r.status, base_seq: r.base_seq, started_at: r.started_at,
+          selection: JSON.stringify({ text: r.context }), response: JSON.stringify(r.response),
         })),
       };
     case "POST lease":

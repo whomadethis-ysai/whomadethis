@@ -1,0 +1,428 @@
+{
+  "_doc": "Raw DynamoDB AI REQ items (SK uses the placeholder sid 'SID'), the export row (store.item_json, as in ai.jsonl) and the AiRecord that GET /sessions/{sid}/ai returns. Shared by server tests/test_ai_record.py and SDK test/ai-record.test.ts.",
+  "list_order": [
+    "r-panel",
+    "r-legacy",
+    "r-accepted",
+    "r-continue"
+  ],
+  "cases": [
+    {
+      "name": "accepted replace with selection, model and resolved_seq",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-accepted#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:20.000Z"
+        },
+        "topic": {
+          "S": "주말"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.7"
+        },
+        "max_tokens": {
+          "N": "400"
+        },
+        "backend_version": {
+          "S": "0.1.0"
+        },
+        "status": {
+          "S": "accepted"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:00:02.000Z"
+        },
+        "button_id": {
+          "S": "polish"
+        },
+        "stage": {
+          "S": "draft"
+        },
+        "output": {
+          "S": "replace"
+        },
+        "base_seq": {
+          "N": "2"
+        },
+        "resolved_seq": {
+          "N": "4"
+        },
+        "model_id": {
+          "S": "mock-model"
+        },
+        "selection": {
+          "S": "{\"from\": 1, \"to\": 5, \"text\": \"원래 글\"}"
+        },
+        "response": {
+          "S": "{\"suggestion_id\": \"r-accepted\", \"button_id\": \"polish\", \"stage\": \"draft\", \"output\": \"replace\", \"original\": \"원래 글\", \"proposed\": \"다듬은 글\", \"base_seq\": 2, \"proposed_sha256\": \"340f88887e8f028b2a72d1e68eaa989e03b105e71aeabccd32252cc5350feae9\"}"
+        },
+        "proposed_sha256": {
+          "S": "340f88887e8f028b2a72d1e68eaa989e03b105e71aeabccd32252cc5350feae9"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-accepted",
+        "model_id": "mock-model",
+        "button_id": "polish",
+        "stage": "draft",
+        "output": "replace",
+        "status": "accepted",
+        "base_seq": 2,
+        "started_at": "2026-11-08T01:00:02.000Z",
+        "resolved_seq": 4,
+        "context": "원래 글",
+        "suggestion": {
+          "suggestion_id": "r-accepted",
+          "button_id": "polish",
+          "stage": "draft",
+          "output": "replace",
+          "original": "원래 글",
+          "proposed": "다듬은 글",
+          "base_seq": 2,
+          "proposed_sha256": "340f88887e8f028b2a72d1e68eaa989e03b105e71aeabccd32252cc5350feae9"
+        }
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-accepted#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:20.000Z",
+        "topic": "주말",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.7,
+        "max_tokens": 400,
+        "backend_version": "0.1.0",
+        "status": "accepted",
+        "started_at": "2026-11-08T01:00:02.000Z",
+        "button_id": "polish",
+        "stage": "draft",
+        "output": "replace",
+        "base_seq": 2,
+        "resolved_seq": 4,
+        "model_id": "mock-model",
+        "selection": "{\"from\": 1, \"to\": 5, \"text\": \"원래 글\"}",
+        "response": "{\"suggestion_id\": \"r-accepted\", \"button_id\": \"polish\", \"stage\": \"draft\", \"output\": \"replace\", \"original\": \"원래 글\", \"proposed\": \"다듬은 글\", \"base_seq\": 2, \"proposed_sha256\": \"340f88887e8f028b2a72d1e68eaa989e03b105e71aeabccd32252cc5350feae9\"}",
+        "proposed_sha256": "340f88887e8f028b2a72d1e68eaa989e03b105e71aeabccd32252cc5350feae9"
+      },
+      "v1_source_sha256": "09dd50d178fe91afd21aed056a7d7d37a0bcee790a9622ae46b77538b09443e8",
+      "v2_source_sha256": "37f8ae864fc4822524fa8d08bfb2653da733b71d0c01f724ebee0866ef72f276"
+    },
+    {
+      "name": "legacy: no output, no model_id, no resolved_seq, null selection, no response",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-legacy#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:20.000Z"
+        },
+        "topic": {
+          "S": "주말"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.7"
+        },
+        "max_tokens": {
+          "N": "400"
+        },
+        "backend_version": {
+          "S": "0.1.0"
+        },
+        "status": {
+          "S": "processing"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:00:01.000Z"
+        },
+        "button_id": {
+          "S": "outline"
+        },
+        "stage": {
+          "S": "plan"
+        },
+        "base_seq": {
+          "N": "0"
+        },
+        "selection": {
+          "S": "null"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-legacy",
+        "model_id": null,
+        "button_id": "outline",
+        "stage": "plan",
+        "output": "replace",
+        "status": "processing",
+        "base_seq": 0,
+        "started_at": "2026-11-08T01:00:01.000Z",
+        "resolved_seq": null,
+        "context": "",
+        "suggestion": null
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-legacy#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:20.000Z",
+        "topic": "주말",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.7,
+        "max_tokens": 400,
+        "backend_version": "0.1.0",
+        "status": "processing",
+        "started_at": "2026-11-08T01:00:01.000Z",
+        "button_id": "outline",
+        "stage": "plan",
+        "base_seq": 0,
+        "selection": "null"
+      },
+      "v1_source_sha256": "0f60300d6d6fc019b2ac767354f548b644bc946c276b4a31234bea5b006bd637",
+      "v2_source_sha256": "1023b6144187712470cd668e5c9eb69ed2c7628647063c546820b8f0236ce465"
+    },
+    {
+      "name": "continue with candidates, no selection attribute",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-continue#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:20.000Z"
+        },
+        "topic": {
+          "S": "주말"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.7"
+        },
+        "max_tokens": {
+          "N": "400"
+        },
+        "backend_version": {
+          "S": "0.1.0"
+        },
+        "status": {
+          "S": "dismissed"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:00:03.000Z"
+        },
+        "button_id": {
+          "S": "continue"
+        },
+        "stage": {
+          "S": "draft"
+        },
+        "output": {
+          "S": "continue"
+        },
+        "base_seq": {
+          "N": "5"
+        },
+        "resolved_seq": {
+          "N": "6"
+        },
+        "model_id": {
+          "S": "other-model"
+        },
+        "response": {
+          "S": "{\"suggestion_id\": \"r-continue\", \"button_id\": \"continue\", \"stage\": \"draft\", \"output\": \"continue\", \"original\": \"\", \"proposed\": \"\", \"base_seq\": 5, \"candidates\": [{\"text\": \"하나.\", \"sha256\": \"d4b6682bc2133af42606f4375e645cd1b3e13d3c961f4590490c85f34bfb58b4\"}, {\"text\": \"둘.\", \"sha256\": \"61c21732b948fd45f8d427128e338a07795f6c69284e3b2ec0b6615c85778cea\"}], \"proposed_sha256\": \"f74e58c1c6a5bb2813d4974320e98bb66de0f0e3412ec71e2e0668078e11fbe2\"}"
+        },
+        "proposed_sha256": {
+          "S": "f74e58c1c6a5bb2813d4974320e98bb66de0f0e3412ec71e2e0668078e11fbe2"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-continue",
+        "model_id": "other-model",
+        "button_id": "continue",
+        "stage": "draft",
+        "output": "continue",
+        "status": "dismissed",
+        "base_seq": 5,
+        "started_at": "2026-11-08T01:00:03.000Z",
+        "resolved_seq": 6,
+        "context": "",
+        "suggestion": {
+          "suggestion_id": "r-continue",
+          "button_id": "continue",
+          "stage": "draft",
+          "output": "continue",
+          "original": "",
+          "proposed": "",
+          "base_seq": 5,
+          "candidates": [
+            {
+              "text": "하나.",
+              "sha256": "d4b6682bc2133af42606f4375e645cd1b3e13d3c961f4590490c85f34bfb58b4"
+            },
+            {
+              "text": "둘.",
+              "sha256": "61c21732b948fd45f8d427128e338a07795f6c69284e3b2ec0b6615c85778cea"
+            }
+          ],
+          "proposed_sha256": "f74e58c1c6a5bb2813d4974320e98bb66de0f0e3412ec71e2e0668078e11fbe2"
+        }
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-continue#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:20.000Z",
+        "topic": "주말",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.7,
+        "max_tokens": 400,
+        "backend_version": "0.1.0",
+        "status": "dismissed",
+        "started_at": "2026-11-08T01:00:03.000Z",
+        "button_id": "continue",
+        "stage": "draft",
+        "output": "continue",
+        "base_seq": 5,
+        "resolved_seq": 6,
+        "model_id": "other-model",
+        "response": "{\"suggestion_id\": \"r-continue\", \"button_id\": \"continue\", \"stage\": \"draft\", \"output\": \"continue\", \"original\": \"\", \"proposed\": \"\", \"base_seq\": 5, \"candidates\": [{\"text\": \"하나.\", \"sha256\": \"d4b6682bc2133af42606f4375e645cd1b3e13d3c961f4590490c85f34bfb58b4\"}, {\"text\": \"둘.\", \"sha256\": \"61c21732b948fd45f8d427128e338a07795f6c69284e3b2ec0b6615c85778cea\"}], \"proposed_sha256\": \"f74e58c1c6a5bb2813d4974320e98bb66de0f0e3412ec71e2e0668078e11fbe2\"}",
+        "proposed_sha256": "f74e58c1c6a5bb2813d4974320e98bb66de0f0e3412ec71e2e0668078e11fbe2"
+      },
+      "v1_source_sha256": "4db76ab7eaf582d545c9d0c40e373270ac373034a16c9df78a5bac8addc827f0",
+      "v2_source_sha256": "d64bedf418de623688f2e3956b7f82d9890aa71f715031c8eb58088803614af1"
+    },
+    {
+      "name": "failed panel request, response null",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-panel#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:20.000Z"
+        },
+        "topic": {
+          "S": "주말"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.7"
+        },
+        "max_tokens": {
+          "N": "400"
+        },
+        "backend_version": {
+          "S": "0.1.0"
+        },
+        "status": {
+          "S": "failed"
+        },
+        "error_code": {
+          "S": "timeout"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:00:00.500Z"
+        },
+        "button_id": {
+          "S": "ideas"
+        },
+        "stage": {
+          "S": "plan"
+        },
+        "output": {
+          "S": "panel"
+        },
+        "base_seq": {
+          "N": "1"
+        },
+        "model_id": {
+          "S": "mock-model"
+        },
+        "selection": {
+          "S": "null"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-panel",
+        "model_id": "mock-model",
+        "button_id": "ideas",
+        "stage": "plan",
+        "output": "panel",
+        "status": "failed",
+        "base_seq": 1,
+        "started_at": "2026-11-08T01:00:00.500Z",
+        "resolved_seq": null,
+        "context": "",
+        "suggestion": null
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-panel#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:20.000Z",
+        "topic": "주말",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.7,
+        "max_tokens": 400,
+        "backend_version": "0.1.0",
+        "status": "failed",
+        "error_code": "timeout",
+        "started_at": "2026-11-08T01:00:00.500Z",
+        "button_id": "ideas",
+        "stage": "plan",
+        "output": "panel",
+        "base_seq": 1,
+        "model_id": "mock-model",
+        "selection": "null"
+      },
+      "v1_source_sha256": "852a0bdaa999b963f7d8c33147ec635f793626922fa1cde7d6d4b218f47c3736",
+      "v2_source_sha256": "c4c6179f86c1f4e82457d543e5ce3643f6f60095cdb99b498e483959cdbdb89d"
+    }
+  ],
+  "selection_without_text": {
+    "_doc": "Not a stored state (AiRequest.selection.text is required). Pinned as it is: the server raises KeyError (GET /ai would be 500), the export audit gives context ''.",
+    "export_row": {
+      "SK": "S#SID#AI#r-odd#REQ",
+      "button_id": "polish",
+      "stage": "draft",
+      "status": "accepted",
+      "base_seq": 1,
+      "started_at": "2026-11-08T01:00:00.000Z",
+      "selection": "{\"from\": 1, \"to\": 2}"
+    },
+    "audit_context": ""
+  }
+}

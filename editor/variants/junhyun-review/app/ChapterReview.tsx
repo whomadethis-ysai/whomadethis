@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import {
-  api, ApiError, chapterEvidence, replay, editorSchema, sha256Json,
+  api, ApiError, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
@@ -87,12 +87,12 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     ai_reopen:"AI 제안 다시 열기",ai_error:"AI 오류",outline_copy:"AI 답 넣기",label_mark:"AI 영향 표시",paste_internal:"붙여넣기·옮기기",
     paste_blocked:"붙여넣기 차단",drop_blocked:"끌어다 놓기 차단",client_recovery:"기록 복구",ai_request:"AI 요청"} as Record<string,string>)[type.split(":")[0]]??"기타 기록";
   function evidenceText(x: ChapterEvidence["ledger"][number]) {
-    const request=requests.find(r=>r.suggestion_id===x.suggestion_id);
+    const shown=requestEvidence(x,requests);
     return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}</p>
       {x.text_before!==undefined&&<details><summary>수정 전후 글 보기</summary>
         <p>수정 전</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_before||"(빈 글)"}</pre>
         <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></details>}
-      {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{request?.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??request?.suggestion?.proposed??"제안 본문 없음"}</pre>}
+      {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{shown.candidates?.join("\n---\n")??shown.proposed??"제안 본문 없음"}</pre>}
     </>;
   }
   const ready=CHAPTER_RUBRIC.every(({id})=>ratings[id]!==undefined) && !!ownership && !!reason.trim();

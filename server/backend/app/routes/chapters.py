@@ -10,7 +10,7 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import blobs
 from app.deps import current_member, load_session_meta
@@ -18,6 +18,7 @@ from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
 from app.protocols import protocol_of, validate_chapter_document
 from app.routes.ai import close_expired
+from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
 from app.store import (
     cancel_codes,
     get_client,
@@ -96,39 +97,19 @@ class FreezeRequest(BaseModel):
     evidence_schema: Literal["chapter-evidence-v1", "chapter-evidence-v2"] = "chapter-evidence-v1"
 
 
-Rating = str
-
-
-class Ratings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    content: Rating
-    structure: Rating
-    expression: Rating
-    word: Rating
-
-    @field_validator("content", "structure", "expression", "word")
-    @classmethod
-    def valid_rating(cls, v: str) -> str:
-        if v not in {"1", "2", "3", "4", "5", "uncertain", "not_applicable"}:
-            raise ValueError("invalid chapter contribution rating")
-        return v
+# Kept for existing imports; the shared rubric shape is app/rubric.py.
+Rating = RatingValue
+Ratings = FourLevelRatings
 
 
 class ChapterRating(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chapter_id: str = Field(pattern=r"^C[0-9]{2}$")
     manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    rubric_version: str = Field(pattern=r"^chapter-contribution-v1$")
-    ratings: Ratings
-    ownership: int = Field(ge=1, le=5, strict=True)
-    reason: str = Field(min_length=1, max_length=2000)
-
-    @field_validator("reason")
-    @classmethod
-    def reason_not_empty(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("reason must be nonblank")
-        return v.strip()
+    rubric_version: Literal["chapter-contribution-v1"]
+    ratings: FourLevelRatings
+    ownership: Ownership
+    reason: Reason
 
 
 def _require_chapter(meta: dict) -> None:

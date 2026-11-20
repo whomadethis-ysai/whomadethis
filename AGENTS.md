@@ -84,7 +84,7 @@ whomadethis/
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
 │   ├── docker-compose.yml # DynamoDB Local :8001
 │   └── backend/
-│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, protocols, reveal, routes/(sessions·events·ai·surveys)
+│       ├── app/           # main, config, auth, store, blobs, buttons, mock_ai, continuation, metrics, protocols, reveal, rubric, routes/(sessions·events·ai·surveys)
 │       ├── scripts/       # create_table, show_session, export, reconcile, usage_report
 │       └── tests/         # pytest
 └── editor/                # 에디터 (Next.js, TipTap, pnpm 워크스페이스)
@@ -185,7 +185,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 여러 문단 선택 허용. 문단 사이는 `\n`으로 보내고, 제안의 `\n`은 문단 나눔으로 되돌림 | 여러 줄을 한 번에 고치는 사용 흐름 |
 | 제안 검토는 인라인 diff(본문 안 취소선·밑줄) + 결정 막대. ⌘/Ctrl+Enter 바꾸기, Esc 그대로 두기 | SPEC 5.6. 화면 원칙은 `editor/docs/UX-PROPOSAL.md` |
 | `output: panel`은 모든 단계에서 허용. 답은 카드로 쌓이고 "커서 위치에 넣기"로 AI 글이 됨(`outline_copy`). 이 세션의 panel 답이 아닌 요청을 가리키면 `ai_conflict` | 프롬프트 카드(HaLLMark). 다른 세션의 답을 넣는 기록을 막음 |
-| `GET /sessions/{sid}/ai`: 세션의 AI 요청 기록(프롬프트 원문 제외). 새로고침 뒤 카드 복원에 씀 | 받은 답이 새로고침으로 사라지지 않게 |
+| `GET /sessions/{sid}/ai`: 세션의 AI 요청 기록(프롬프트 원문 제외). 새로고침 뒤 카드 복원에 씀. 요청 하나를 이 기록(AiRecord)으로 바꾸는 규칙은 한곳: 서버 `routes/ai.py`의 `ai_record`(저장 항목), SDK `src/ai-record.ts`의 `aiRecordFromExportRow`(export의 `ai.jsonl` 행. Chapter export 검증과 mock이 씀). 둘이 같은지는 `server/backend/tests/fixtures/ai_record_cases.json`으로 서버·SDK 테스트가 확인 | 받은 답이 새로고침으로 사라지지 않게. Chapter 증거 v1은 이 기록 전체를 해시하므로, 화면이 받은 기록과 export에서 다시 만든 기록이 조금만 달라도 검증이 모두 실패함 |
 | `output: continue`(CoAuthor): Tab → 커서 앞 글을 이어 쓸 후보 1~5개(첫 문장만, 중복 제거). 고른 후보는 커서 위치에 AI 글로 들어감. 수락은 고른 후보(`candidate_index`·`candidate_sha256`)로 검증 | `seung-coauthor`(논문 구현). 다른 변형도 `buttons.yaml`로 씀 |
 | continue 제안: 닫으면 `dismissed`(`ai_reopen`으로 다시 열기), 후보가 없으면 `empty`. 기다리는 동안 편집을 잠그지 않고, 타이핑하면 그 요청은 `dismissed`(`typed_while_waiting`) | 논문의 "계속 쓰기·다시 열기" 흐름 |
 | 수락률 = accepted ÷ (accepted + rejected + dismissed) | 닫은 이어쓰기 제안도 "수락 안 함"으로 셈 |
@@ -206,6 +206,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | `junhyun-review`는 PRE 뒤, 결과 공개 전에 채택도 평가 단계가 있는 다른 연구 조건. 분석 때 따로 봄 | 화면 순서가 다른 변형과 다름(팀장 승인) |
 | 키워드 프로토콜(`keyword-adoption-v1`·`-v2`, `keyword-chapter-v1`)의 규칙은 표 하나: 서버 `app/protocols.py`의 `PROTOCOLS`와 SDK `src/protocols.ts`의 `PROTOCOLS`(평가 종류 `adoption`/`chapter`, 선정 방식, 만들 때 허용하는 제출 글자 수 정책과 변형, 제출 때 문서 검사). 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 서버·SDK 테스트가 모두 확인. 모든 판단은 저장된 META(`review_enabled`, `keyword_seed.protocol`, `submit_min_chars`/`submit_max_chars`, 없으면 120~200)로 하고, 모르는 프로토콜이 저장된 세션은 `500 unknown_protocol`. 평가 방식은 저장 필드에서 이끌어 냄(`review_mode`/`reviewMode`: `review_enabled` 없음 = `none`, 씨앗 없음 = `baseline-v1`(초안 확정 전 AI·제출 막음, 결과 공개 뒤 평가), 씨앗 있음 = `keyword`(결과 공개 전 평가)). 씨앗은 계속 `review_enabled`가 있어야 만들 수 있음 | 서버와 mock에 같은 규칙이 다른 모양으로 흩어져 있었음. 규칙을 바꾸지 않고 한곳에 모아, 새 프로토콜은 표에 한 줄로 더함. 씨앗만 따로 켜게 하면 export 폴더 구성(`seed.json`이 `review_enabled` 아래)이 달라짐 |
 | 결과 공개 관문은 규칙 하나: 서버 `app/reveal.py`의 `results_locked_by`(씨앗 없음 = 잠금 없음, `adoption` = 선정된 사건을 모두 평가하기 전 `adoption_review`, `chapter` = 확정된 manifest의 `manifest_sha256`에 묶인 평가가 모든 글뭉치에 있기 전 `chapter_review`). `GET /metrics`는 같은 메시지의 `409 review_required`에 `details.locked_by`를 더하고, `GET /sessions/{sid}`는 `results_locked_by`(`pre_done`에서만 계산, 공개 뒤 `[]`, 그 전 `null`). 세션 조회는 META에 쓰지 않음: 평가 대상이 저장돼 있지 않으면 메모리에서만 고르고, `adoption_targets`는 예전처럼 `GET /metrics`·`GET·POST /review`·`POST /adoption-review`에서만 저장. SDK는 `useRevealGate(sid)`(`loading`/`locked`/`open`/`error`, `lockedBy`, `refresh()`), mock도 같은 규칙(Chapter도 해시 일치로 셈) | 서버·mock·변형 화면이 각자 판단하던 것을 한곳에. 세션 조회가 대상을 저장하면 `submitted`에서 굳어 reopen 뒤 새 `final_seq`로 다시 고르지 못함(2장). 화면용 값은 안내일 뿐 공개는 계속 `GET /metrics`가 막음 |
+| 네 가지 평가 척도의 답(`adoption-v1`, `chapter-contribution-v1`)의 공통 모양은 서버 `app/rubric.py`(`RATING_VALUES`, `FourLevelRatings`, `Ownership`(1~5 정수), `Reason`(1~2000자, 빈칸만은 안 됨, 앞뒤 공백을 지워 저장))와 SDK `src/rubric.ts`(`RATING_VALUES`, `FOUR_LEVEL_DIMENSIONS`, `RubricAnswer`, `validRubricAnswer`). 문항·선택지 문구는 프로토콜마다 따로(`ADOPTION_RUBRIC`/`ADOPTION_OPTIONS`, `CHAPTER_RUBRIC`/`CHAPTER_OPTIONS`). 저장되는 답(`response`, `response_sha256`)은 예전과 바이트까지 같음(`tests/test_rubric.py`) | 같은 척도를 서버·SDK에서 두 번씩 다른 방식으로 검사하고 있었음. 문구는 연구 도구의 일부라 합치지 않음. 기본값 있는 필드를 더하면 기존 기록과 재전송 비교가 깨짐 |
 | 이벤트 종류 목록(서버 `routes/events.py`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_TYPE`, `routes/review.py`의 `TEXT_REVISION` / SDK `types.ts`의 `EVENT_TYPES`·`DOC_CHANGING`·`CUSTOM_EVENT_TYPE`, `review.ts`의 `TEXT_REVISION`)은 `test/fixtures/event-types.json`으로 서버·SDK가 같은지 테스트. `label_mark`는 문서를 바꾸지만 글자 수정(`TEXT_REVISION`)은 아님. mock도 서버처럼 모르는 종류의 이벤트 배치를 `400 invalid_request`로 거절 | 한쪽만 바뀌면 실행해 봐야 알 수 있었음. mock에서 오타 난 이벤트 종류가 통과하지 않게 |
 | 이전 단계로는 두 곳만: POST → 결과(화면만), PRE → 글쓰기(PRE 저장 전, `POST /sessions/{sid}/reopen`: `submitted → writing`, 이벤트는 이어서 기록, 지운 최종 문서 정보는 META `reopens`에, `reopen_count`). `ALLOW_REOPEN`(비면 `study`가 아닐 때만 켜짐). 브라우저 뒤로가기도 같은 일을 하고, 세션 화면에서는 앱을 벗어나지 않음(SDK `useResearchFlow().back`) | 파일럿에서 제출 뒤 글을 더 고치고 싶다는 요청. 결과를 보기 전이라 결과 정보는 새지 않지만, 자기평가 질문을 본 뒤 고친 글이라 분석 때 `reopen_count`로 나눠 봄. 결과 → PRE는 결과를 본 뒤 자기평가를 바꾸게 되므로 막음. 본 연구에서 켤지는 따로 정함 |
 
@@ -252,5 +253,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 265개, SDK Vitest 131개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 309개, SDK Vitest 192개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

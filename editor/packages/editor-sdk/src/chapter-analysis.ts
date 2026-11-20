@@ -258,6 +258,17 @@ export function chapterRequestSourceHash(req: AiRecord): string {
 }
 
 /**
+ * The AI request behind one evidence entry, for showing what was proposed. An event entry has
+ * none (request null). `candidates` is null when the answer had no candidate list (a replace
+ * or panel answer), so an empty list from a continue request stays distinguishable.
+ */
+export function requestEvidence(entry: Pick<EvidenceEntry,"kind"|"suggestion_id">, requests: readonly AiRecord[]):
+    {request: AiRecord | null; candidates: string[] | null; proposed: string | null} {
+  const request = entry.kind==="ai_request" ? requests.find(r=>r.suggestion_id===entry.suggestion_id) ?? null : null;
+  return {request, candidates: request?.suggestion?.candidates?.map(c=>c.text) ?? null, proposed: request?.suggestion?.proposed ?? null};
+}
+
+/**
  * Replay the *entire* input. Input events MUST start at seq=1 and have no gaps;
  * `aiRequests` MUST contain the complete request records, even unaccepted ones.
  * No server response or participant rating may be passed into segmentation.
