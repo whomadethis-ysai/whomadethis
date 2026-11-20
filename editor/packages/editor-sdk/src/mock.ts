@@ -267,7 +267,10 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
         evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:chaptersRated(s),
-        revealed:st.status!=="pre_done"};
+        revealed:st.status!=="pre_done",
+        // Server chapters.chapter_state: the accepted manifest while nothing is frozen at pre_done.
+        proposed_manifest:!s.chapterManifest&&st.status==="pre_done"?chapterManifest(s.finalDoc,st.last_seq):null,
+        segmentation_server_checked:!!s.chapterManifest};
     }
     case "POST chapters": {
       requireChapter(s);
@@ -287,7 +290,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
       return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
-        evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false};
+        evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false,
+        proposed_manifest:null,segmentation_server_checked:true};
     }
     case "POST chapter-reviews": {
       const rating=body as unknown as ChapterResponse;

@@ -23,6 +23,7 @@
     "$manifest": "the Chapter manifest of the submitted document",
     "$manifest_sha256": "its sha256Json",
     "$tampered_manifest": "$manifest with the first chapter's text changed",
+    "$shifted_manifest": "$manifest with the C01/C02 boundary one code point earlier: a valid partition (text, hashes, positions match) that is not the document-grounded-v1 split",
     "$chapter_id": "the first chapter id of $manifest",
     "$coverage": "complete coverage for this session",
     "$short_coverage": "$coverage with events_accounted one short"
@@ -208,6 +209,9 @@
      "expect": {"status": 200, "code": null}},
     {"id": "chapters-tampered-manifest", "scenario": "pre_done_chapter", "targets": ["mock", "server"],
      "request": {"method": "POST", "path": "/sessions/$sid/chapters", "body": {"manifest": "$tampered_manifest", "evidence_schema": "chapter-evidence-v2", "evidence_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "coverage": "$coverage"}},
+     "expect": {"status": 400, "code": "invalid_manifest"}},
+    {"id": "chapters-non-canonical-segmentation", "scenario": "pre_done_chapter", "targets": ["mock", "server"],
+     "request": {"method": "POST", "path": "/sessions/$sid/chapters", "body": {"manifest": "$shifted_manifest", "evidence_schema": "chapter-evidence-v2", "evidence_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "coverage": "$coverage"}},
      "expect": {"status": 400, "code": "invalid_manifest"}},
     {"id": "chapters-incomplete-coverage", "scenario": "pre_done_chapter", "targets": ["mock", "server"],
      "request": {"method": "POST", "path": "/sessions/$sid/chapters", "body": {"manifest": "$manifest", "evidence_schema": "chapter-evidence-v2", "evidence_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "coverage": "$short_coverage"}},

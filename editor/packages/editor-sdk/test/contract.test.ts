@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chapterManifest } from "../src/chapter-analysis";
-import { sha256Json } from "../src/hash";
+import { sha256Json, sha256Text } from "../src/hash";
 import { mockRequest } from "../src/mock";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -72,12 +72,26 @@ async function submit(s: S, doc: unknown) {
 }
 const pre = (s: S) => ok("POST", `${s.url}/survey/pre`, { self_pct: 50, reason: "판단" });
 
+/** Same as server tests/test_chapter_segment.py shifted_manifest: valid partition, not the policy's split. */
+function shiftedManifest(manifest: ReturnType<typeof chapterManifest>) {
+  const shifted = structuredClone(manifest);
+  const [first, second] = shifted.chapters;
+  const a = first.spans[0], b = second.spans[0];
+  a.end_cp -= 1; a.to_pm -= 1; b.start_cp -= 1; b.from_pm -= 1;
+  const chars = Array.from(first.text);
+  second.text = chars.pop()! + second.text;
+  first.text = chars.join("");
+  for (const ch of [first, second]) { ch.text_sha256 = sha256Text(ch.text); ch.length_cp = Array.from(ch.text).length; }
+  return shifted;
+}
+
 function chapterValues(manifest: ReturnType<typeof chapterManifest>, events: number) {
   const tampered = structuredClone(manifest);
   tampered.chapters[0].text = "변조";
   const coverage = { events_expected: events, events_accounted: events, ai_requests_expected: 0, ai_requests_accounted: 0, missing_ids: [] };
   return {
     $manifest: manifest, $manifest_sha256: sha256Json(manifest), $tampered_manifest: tampered,
+    $shifted_manifest: shiftedManifest(manifest),
     $chapter_id: manifest.chapters[0].chapter_id, $coverage: coverage, $short_coverage: { ...coverage, events_accounted: events - 1 },
   };
 }

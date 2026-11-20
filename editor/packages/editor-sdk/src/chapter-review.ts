@@ -29,6 +29,10 @@ export interface ChapterState {
   responses:ChapterResponse[];
   complete:boolean;
   revealed:boolean;
+  /** Server-computed document-grounded-v1 manifest while PRE is done and nothing is frozen; else null. */
+  proposed_manifest?:ChapterManifest|null;
+  /** True when the server checked the frozen manifest against its own segmentation; false for older freezes. */
+  segmentation_server_checked?:boolean;
 }
 
 /**

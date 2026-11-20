@@ -14,7 +14,7 @@
 editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
 │   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), audit(export 세션의 프로토콜별 검사, 별도 진입점 `@whomade/editor-sdk/audit`. `node:fs` 없음), testing(변형 E2E용 [연구] 검사)
-│   └── test/              # Vitest (contract.test.ts는 저장소 루트 contract/cases.json을 mock에 돌림)
+│   └── test/              # Vitest (contract.test.ts는 저장소 루트 contract/cases.json을 mock에 돌림. fixtures/chapter-segmentation-cases.json은 gen-chapter-segmentation-cases.ts가 만들고 서버 tests/fixtures/에 같은 바이트로 복사)
 ├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions(+export-dir: export 폴더 읽기), upload-variant·smoke-routes(배포 CI용)
 └── variants/
     ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)

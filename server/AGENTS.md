@@ -13,6 +13,7 @@
 - API 요청·응답 형식을 바꾸면, 그 API를 쓰는 `editor/` 코드도 같은 커밋에서 함께 고칩니다.
 - 상태 코드·오류 코드·검사 순서를 바꾸면 저장소 루트 `contract/cases.json`에 줄을 더하거나 고치고, SDK mock(`editor/packages/editor-sdk/src/mock.ts`)도 같은 커밋에서 맞춥니다. `tests/test_contract.py`(서버)와 SDK `test/contract.test.ts`(mock)가 같은 표를 돌립니다.
 - 로그에 토큰이나 글 내용을 남기지 않습니다(메타데이터만).
+- Chapter 나누기(`app/chapter_segment.py`)는 SDK `chapterManifest`와 같아야 합니다. 둘 중 하나를 바꾸면 `editor/`에서 `pnpm exec tsx packages/editor-sdk/test/gen-chapter-segmentation-cases.ts`로 공유 픽스처(SDK `test/fixtures/`와 `tests/fixtures/`의 `chapter-segmentation-cases.json`)를 다시 만들고 양쪽 테스트를 돌립니다.
 
 ## 실행 명령
 
@@ -34,6 +35,7 @@ uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-
 uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
+uv run python -m scripts.reconcile --check-chapters             # 보고만: 확정된 Chapter manifest를 서버 나누기(app/chapter_segment.py)로 다시 계산해 다른 세션을 보여 줌(있으면 종료 코드 1, 아무것도 고치지 않음)
 curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
 
 # server/backend/ 에서: 컨테이너 이미지 (ECS용은 linux/amd64)

@@ -66,3 +66,21 @@ it("mock answers freeze and review errors in the server's order and codes",async
   } finally { spy.mockRestore(); }
   await expect(mockRequest("POST",`${url}/chapters`,{...good,coverage:{...good.coverage,events_accounted:1}})).rejects.toMatchObject({status:400,code:"incomplete_coverage"});
 });
+
+it("mock GET chapters proposes the server's manifest until frozen, like chapters.chapter_state",async()=>{
+  const {mockRequest}=await import("../src/mock");
+  const created=await mockRequest("POST","/sessions",{
+    variant:"junhyun-review",review_enabled:true,submit_min_chars:400,submit_max_chars:700,
+    keyword_seed:{protocol:"keyword-chapter-v1",question:"질문",keywords:["키워드"],intent:"의도"},topic:"주제",
+  }) as {session_id:string};
+  const url=`/sessions/${created.session_id}`;
+  const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(200)+". "+"나".repeat(250)}]}]};
+  await mockSubmit(url,doc);
+  await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
+  const manifest=chapterManifest(doc,0);
+  await expect(mockRequest("GET",`${url}/chapters`)).resolves.toMatchObject({manifest:null,proposed_manifest:manifest,segmentation_server_checked:false});
+  const frozen=await mockRequest("POST",`${url}/chapters`,{manifest,evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),
+    coverage:{events_expected:0,events_accounted:0,ai_requests_expected:0,ai_requests_accounted:0,missing_ids:[]}});
+  expect(frozen).toMatchObject({proposed_manifest:null,segmentation_server_checked:true});
+  await expect(mockRequest("GET",`${url}/chapters`)).resolves.toMatchObject({manifest,proposed_manifest:null,segmentation_server_checked:true});
+});

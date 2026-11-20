@@ -4,6 +4,7 @@ Usage:
   uv run python -m scripts.reconcile                             # report only (writes nothing)
   uv run python -m scripts.reconcile --apply                     # also close expired AI requests
   uv run python -m scripts.reconcile --apply-verification <dir>  # record replay results
+  uv run python -m scripts.reconcile --check-chapters            # Chapter segmentation report
 
 Report: writing sessions older than 24 hours and local blob files (snapshots, offloaded event
 payloads, large AI prompts and answers) no item refers to, and AI requests left in `processing`
@@ -12,6 +13,9 @@ session is no longer writing, else failed(abandoned_processing), conditioned on 
 attempt/processing_until read, so a concurrent API takeover wins.
 Results: <dir>/*.json objects {session_id, member_id, status: verified|failed,
 first_mismatch_seq, checked_snapshots} set META replay_status (failed also flags replay_failed).
+Chapter check (report only, never writes): recompute app.chapter_segment for every frozen
+Chapter manifest and print sessions whose stored manifest differs (exit code 1 if any). A
+mismatch is reported and the record is left as stored.
 """
 
 import argparse
@@ -21,6 +25,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from app import blobs
+from app.chapter_segment import SegmentationError, chapter_manifest
 from app.routes.ai import close_expired
 from app.store import get_client, iso, key, meta_sk, now_dt, s, table
 from scripts.export import scan_all
@@ -117,11 +122,52 @@ def apply_verification(folder: Path) -> int:
     return 0
 
 
+def check_chapters() -> int:
+    """Report frozen Chapter manifests that differ from the server segmentation. Read only."""
+    metas: dict[tuple[str, str], dict] = {}
+    frozen: list[tuple[str, str, dict]] = []
+    for item in scan_all():
+        if not item["PK"]["S"].startswith("M#"):
+            continue
+        member, sk = item["PK"]["S"][2:], item["SK"]["S"]
+        sid = sk.split("#")[1]
+        if sk.endswith("#META"):
+            metas[(member, sid)] = item
+        elif sk.endswith("#CHAPTER#MANIFEST"):
+            frozen.append((member, sid, item))
+    problems = 0
+    print(f"frozen Chapter manifests: {len(frozen)}")
+    for member, sid, item in sorted(frozen, key=lambda f: (f[0], f[1])):
+        checked = "server-checked" if "segmentation_checked" in item else "legacy"
+        meta = metas.get((member, sid))
+        try:
+            if meta is None:
+                raise SegmentationError("session META missing")
+            doc = blobs.get_json(meta["final_doc_s3_key"]["S"])
+            expected = chapter_manifest(doc, int(meta["final_seq"]["N"]))
+        except Exception as exc:  # report every unreadable session, never stop or repair
+            problems += 1
+            print(f"  {member} {sid}: error ({checked}): {exc}")
+            continue
+        if json.loads(item["manifest"]["S"]) == expected:
+            print(f"  {member} {sid}: ok ({checked})")
+        else:
+            problems += 1
+            print(f"  {member} {sid}: mismatch ({checked})")
+    print(f"mismatches or errors: {problems} (nothing was changed)")
+    return 1 if problems else 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="close expired AI requests")
     parser.add_argument("--apply-verification", type=Path)
+    parser.add_argument(
+        "--check-chapters", action="store_true", help="report Chapter segmentation mismatches"
+    )
     args = parser.parse_args(argv)
+    if args.check_chapters:
+        return check_chapters()
     if args.apply_verification:
         return apply_verification(args.apply_verification)
     return report(apply=args.apply)

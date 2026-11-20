@@ -17,6 +17,7 @@ from app.hashing import json_sha256
 from tests.helpers import Session, doc_of, prov, resolution, session_body
 from tests.test_chapter_review import SEED as CHAPTER_SEED
 from tests.test_chapter_review import chapter_setup, freeze_body
+from tests.test_chapter_segment import shifted_manifest
 
 CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
 TABLE = json.loads(CASES_FILE.read_text(encoding="utf-8"))
@@ -65,6 +66,7 @@ def _chapter_values(manifest: dict) -> dict:
         "$manifest": manifest,
         "$manifest_sha256": json_sha256(manifest),
         "$tampered_manifest": tampered,
+        "$shifted_manifest": shifted_manifest(manifest),
         "$chapter_id": manifest["chapters"][0]["chapter_id"],
         "$coverage": coverage,
         "$short_coverage": {**coverage, "events_accounted": coverage["events_accounted"] - 1},
