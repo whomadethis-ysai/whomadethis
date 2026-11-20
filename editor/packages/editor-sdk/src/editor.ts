@@ -9,7 +9,6 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
-import { chapterManifest } from "./chapter-analysis";
 import { sha256Json, sha256Text } from "./hash";
 import { COWRITE_META, type ProvAttrs } from "./prov";
 import { LeaseKeeper } from "./lease";
@@ -31,7 +30,17 @@ import type { Baseline } from "./review";
 import type { KeywordSeed } from "./adoption";
 import { baseExtensions, editorSchema } from "./schema";
 import { VARIANT, renewTabClientId, tabClientId } from "./session";
-import { baselineMissing, submitRange } from "./protocols";
+import { baselineMissing, isChapterSession, submitRange } from "./protocols";
+import { errorMessage } from "./errors";
+import {
+  BASELINE_FIRST,
+  CHAPTER_HARD_BREAK,
+  WAIT_FOR_LEASE,
+  buildSubmitChecks,
+  chapterParagraphsOk,
+  submitBlockReasonOf,
+  type SubmitCheck,
+} from "./submit-checks";
 import type { Button, CowriteEvent, ModelList, ModelOption, SessionState, Suggestion, VariantHooks } from "./types";
 import { initialModel, loadModels, nextModelId, storeModel, storedModel, withModel } from "./models";
 
@@ -44,8 +53,6 @@ const EDIT_STOP_UNSENT = 500;
 const LEASE_RENEW_MS = 30_000;
 const AI_RETRY_MS = 3000;
 const AI_RETRY_FOR_MS = 45_000;
-/** Shown while this tab has no lease yet: nothing can be recorded, so nothing may change the text. */
-const WAIT_FOR_LEASE = "서버 연결을 확인하는 중이에요. 잠시 후 쓸 수 있어요.";
 
 /** Text of a selection or document: paragraphs joined by "\n" (same as the server sees). */
 export function docText(doc: PMNode, from = 0, to = doc.content.size): string {
@@ -198,6 +205,15 @@ export interface CowriteEditor {
   docVersion: number;
   /** Listen to every recorded event (live timelines). Returns an unsubscribe function. */
   onEvent(listener: (event: CowriteEvent) => void): () => void;
+  /** Submittable length of this session (stored submit_min_chars/submit_max_chars, else 120-200). */
+  submitRange: { min: number; max: number };
+  /**
+   * Every submit condition in blocking order (length, sync, ai_busy, chapter_paragraphs,
+   * baseline, recording), recomputed on document, sync, AI and lease changes.
+   */
+  submitChecks: ReadonlyArray<SubmitCheck>;
+  /** The first failing check's message, or null when submit is allowed. Show it next to the button. */
+  submitBlockReason: string | null;
   /** Send every edit, then submit. Resolves true when the server accepted it. */
   submit(): Promise<{ ok: true } | { ok: false; message: string }>;
   /** Short confirmation after accept/reject/insert, cleared after a few seconds. */
@@ -912,7 +928,9 @@ export function useCowriteEditor({
             }
           }
           const code = e instanceof ApiError ? e.code : "unknown";
-          unlock(`AI 제안을 받지 못했어요 (${code}). 다시 눌러 주세요.`, button.id);
+          // A known code says what happened instead of "press again" (src/errors.ts); others as before.
+          const why = e instanceof ApiError ? errorMessage(e, { fallback: "" }) : "";
+          unlock(why ? `AI 제안을 받지 못했어요 (${code}). ${why}` : `AI 제안을 받지 못했어요 (${code}). 다시 눌러 주세요.`, button.id);
           return;
         }
       }
@@ -1288,19 +1306,19 @@ export function useCowriteEditor({
 
   const submit = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!editor) return { ok: false, message: "에디터가 아직 준비되지 않았어요." };
-    if (freezeInFlight.current || baselineMissing({ reviewEnabled, seed, baseline })) return { ok: false, message: "먼저 인간 초안을 확정해 주세요." };
+    if (freezeInFlight.current || baselineMissing({ reviewEnabled, seed, baseline })) return { ok: false, message: BASELINE_FIRST };
     // Only a tab that records (lease held and the server checked) may submit: until then its
     // document may be old, and recovery notes are not recorded yet (they are recorded when the
     // lease comes, then sent by the drain below before the submit).
     if (!recorder.recording) return { ok: false, message: WAIT_FOR_LEASE };
     const chars = Array.from(editor.state.doc.textContent).length;
-    const { min: minChars, max: maxChars } = submitRange(load.status === "ready" ? load.session : {});
+    const session = load.status === "ready" ? load.session : {};
+    const { min: minChars, max: maxChars } = submitRange(session);
     if (chars < minChars || chars > maxChars) {
       return { ok: false, message: `${minChars}-${maxChars}자일 때 제출할 수 있어요 (지금 ${chars}자).` };
     }
-    if (minChars === 400 && maxChars === 700) {
-      try { chapterManifest(editor.state.doc.toJSON(), 0); }
-      catch { return {ok:false,message:"글뭉치 평가에서는 수동 줄바꿈(Shift+Enter) 대신 문단 나눔(Enter)을 사용해 주세요."}; }
+    if (isChapterSession(session, seed) && !chapterParagraphsOk(editor.state.doc.toJSON())) {
+      return { ok: false, message: CHAPTER_HARD_BREAK };
     }
     setSubmitting(true);
     try {
@@ -1328,7 +1346,9 @@ export function useCowriteEditor({
         } catch (e) {
           if (e instanceof ApiError && e.code === "unsynced_events" && attempt === 0) continue;
           const code = e instanceof ApiError ? e.code : "network";
-          return { ok: false, message: `제출하지 못했어요 (${code}).` };
+          // The code stays for support; a known code adds its sentence (src/errors.ts).
+          const why = errorMessage(e, { fallback: "", unexpected: "" });
+          return { ok: false, message: why ? `제출하지 못했어요 (${code}). ${why}` : `제출하지 못했어요 (${code}).` };
         }
       }
       return { ok: false, message: "제출하지 못했어요." };
@@ -1348,7 +1368,7 @@ export function useCowriteEditor({
     [recorder],
   );
 
-  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : baselineMissing({ reviewEnabled, seed, baseline }) ? "먼저 인간 초안을 확정해 주세요." :
+  const aiBlocked = freezingBaseline ? "초안을 저장하는 중이에요." : baselineMissing({ reviewEnabled, seed, baseline }) ? BASELINE_FIRST :
     sync.state === "conflict"
       ? "기록 문제로 AI를 쓸 수 없어요."
       : sync.state === "readonly"
@@ -1360,6 +1380,27 @@ export function useCowriteEditor({
           : rateLimitedUntil > now
             ? `${Math.ceil((rateLimitedUntil - now) / 1000)}초 뒤에 다시 쓸 수 있어요.`
             : null;
+
+  const readySession = load.status === "ready" ? load.session : null;
+  const range = useMemo(() => submitRange(readySession ?? {}), [readySession]);
+  const chapter = readySession !== null && isChapterSession(readySession, seed);
+  const submitChecks = useMemo(
+    () =>
+      buildSubmitChecks({
+        chars: charCount,
+        range,
+        sync: sync.state,
+        aiStatus: ai.status,
+        submitting,
+        recording,
+        baselineMissing: freezingBaseline || baselineMissing({ reviewEnabled, seed, baseline }),
+        chapterDoc: chapter && editor ? () => editor.state.doc.toJSON() : null,
+      }),
+    // docVersion: the chapter check reads the document, which changes without charCount changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [charCount, docVersion, range, sync.state, ai.status, submitting, recording, freezingBaseline, reviewEnabled, seed, baseline, chapter, editor],
+  );
+  const submitBlockReason = submitBlockReasonOf(submitChecks);
 
   return {
     baseline,
@@ -1390,6 +1431,9 @@ export function useCowriteEditor({
     selectText,
     docVersion,
     onEvent,
+    submitRange: range,
+    submitChecks,
+    submitBlockReason,
     submit,
     logEvent,
     notice,

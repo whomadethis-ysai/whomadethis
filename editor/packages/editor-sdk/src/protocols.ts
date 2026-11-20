@@ -96,3 +96,16 @@ export function creationAllowed(body: { variant?: unknown; review_enabled?: unkn
   return policies.some((p) => same(p.min_chars, body.submit_min_chars) && same(p.max_chars, body.submit_max_chars)
     && (p.variants === null || p.variants.includes(String(body.variant))));
 }
+
+/**
+ * A Chapter session (paragraph check before submit): the seed's protocol when known, else the
+ * stored 400-700 range, which the server allows only for keyword-chapter-v1.
+ */
+export function isChapterSession(
+  session: { submit_min_chars?: number; submit_max_chars?: number },
+  seed: { protocol: string } | null | undefined,
+): boolean {
+  if (seed && isProtocolId(seed.protocol)) return PROTOCOLS[seed.protocol].review_kind === "chapter";
+  const { min, max } = submitRange(session);
+  return min === 400 && max === 700;
+}

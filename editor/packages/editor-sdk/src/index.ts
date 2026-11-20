@@ -57,7 +57,11 @@ export { CowriteProviders } from "./ui/providers";
 export { TEXT_REVISION, revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";
 
-export { PROTOCOLS, RESULTS_LOCK, protocolOf, reviewMode, submitRange } from "./protocols";
+export { PROTOCOLS, RESULTS_LOCK, isChapterSession, protocolOf, reviewMode, submitRange } from "./protocols";
+export { buildSubmitChecks, lengthReason, submitBlockReasonOf } from "./submit-checks";
+export type { SubmitCheck, SubmitCheckId, SubmitCheckInput } from "./submit-checks";
+export { ERROR_FALLBACK_KO, ERROR_MESSAGES_KO, NETWORK_ERROR_KO, errorMessage } from "./errors";
+export type { ErrorMessageOptions } from "./errors";
 export { revealGateOf, useRevealGate } from "./reveal";
 export type { RevealGate } from "./reveal";
 export type { Protocol, ProtocolId, ReviewMode, SubmitPolicy } from "./protocols";

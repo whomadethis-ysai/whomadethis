@@ -161,8 +161,9 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
   await toEnd(page);
   await page.keyboard.press("Shift+Enter");
   await waitSaved(page);
-  await submit.click();
-  await expect(page.getByRole("alert").filter({hasText:"수동 줄바꿈"})).toBeVisible();
+  // The SDK's submit checks show the hard-break problem before the click (cw.submitBlockReason).
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAccessibleDescription(/수동 줄바꿈/);
   await expect(editor(page)).toHaveAttribute("contenteditable","true");
 });
 

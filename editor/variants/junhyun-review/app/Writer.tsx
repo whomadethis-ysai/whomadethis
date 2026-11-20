@@ -22,15 +22,7 @@ import { variantHooks } from "./hooks";
 import { Header } from "./ui";
 import LegacyWriter from "./LegacyWriter";
 
-const MIN_DEFAULT = 120;
-const MAX_DEFAULT = 200;
 const SCALE = 220; // meter scale, so 200 is not the very end
-
-function lengthReason(count: number, min: number, max: number): string | null {
-  if (count < min) return `${min - count}자 더 쓰면 제출할 수 있어요.`;
-  if (count > max) return `${count - max}자를 줄이면 제출할 수 있어요.`;
-  return null;
-}
 
 /** CoAuthor keys (Lee et al., CHI 2022, Table 1), shown next to the editor as in the paper. */
 const SHORTCUTS: [string[], string][] = [
@@ -95,19 +87,12 @@ function SeedWriter({
   const waiting = cw.ai.status === "requesting";
   const choosing = cw.ai.status === "choosing";
   const count = cw.charCount;
-  const min = session.submit_min_chars ?? MIN_DEFAULT;
-  const max = session.submit_max_chars ?? MAX_DEFAULT;
+  const { min, max } = cw.submitRange;
 
   const aiReason = !writable || state === "offline" ? "연결이 돌아오면 쓸 수 있어요." : cw.aiBlocked;
-  const submitReason =
-    lengthReason(count, min, max) ??
-    (state === "offline"
-      ? "연결이 돌아오면 제출할 수 있어요."
-      : !writable
-        ? "지금은 제출할 수 없어요."
-        : cw.ai.status !== "idle" || cw.submitting
-          ? "AI 제안을 먼저 마무리해 주세요."
-          : null);
+  // Same order and wording as before (length, connection, AI), then the SDK's Chapter paragraph,
+  // draft and lease checks, which used to appear only after pressing submit.
+  const submitReason = cw.submitBlockReason;
 
   async function submit() {
     setSubmitError(null);
