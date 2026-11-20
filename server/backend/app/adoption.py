@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.protocols import ProtocolId, protocol_of, seed_of
+from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
 from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
 
 # Set once, after the session left "writing" (no REQ can be added then; see request_ai).
@@ -16,12 +18,7 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    protocol: Literal[
-        "keyword-adoption-v1",
-        "keyword-adoption-v2",
-        "keyword-chapter-v1",
-        "keyword-chapter-v2",
-    ]
+    protocol: ProtocolId
     study_role: Literal["free", "ai_ideas_human_writes", "human_ideas_ai_writes"] | None = None
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
@@ -49,15 +46,9 @@ class KeywordSeed(BaseModel):
         return self
 
 
-Rating = Literal["1", "2", "3", "4", "5", "uncertain", "not_applicable"]
-
-
-class AdoptionRatings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    content: Rating
-    structure: Rating
-    expression: Rating
-    word: Rating
+# Kept for existing imports; the shared rubric shape is app/rubric.py.
+Rating = RatingValue
+AdoptionRatings = FourLevelRatings
 
 
 class AdoptionResponse(BaseModel):
@@ -65,21 +56,10 @@ class AdoptionResponse(BaseModel):
     seq: int = Field(ge=1, strict=True)
     event_id: str
     rubric_version: Literal["adoption-v1"]
-    ratings: AdoptionRatings
-    ownership: int = Field(ge=1, le=5, strict=True)
+    ratings: FourLevelRatings
+    ownership: Ownership
     end_seq: int | None = Field(default=None, ge=1, strict=True)
-    reason: str = Field(min_length=1, max_length=2000)
-
-    @field_validator("reason")
-    @classmethod
-    def nonblank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("reason required")
-        return value.strip()
-
-
-def seed_of(meta: dict) -> dict | None:
-    return json.loads(meta["keyword_seed"]["S"]) if "keyword_seed" in meta else None
+    reason: Reason
 
 
 def select_targets(
@@ -115,12 +95,10 @@ def select_targets(
     return targets
 
 
-def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
-    """Targets and boundaries are computed once and never move afterwards."""
-    if FROZEN_TARGETS in meta:
-        return json.loads(meta[FROZEN_TARGETS]["S"])
+def _selected_targets(member_id: str, sid: str, meta: dict) -> tuple[list[dict], bool]:
+    """Targets from the stored events and REQs, in memory. True when a REQ is past final_seq."""
     final_seq = int(meta["final_seq"]["N"])
-    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
+    episode = protocol_of(meta).selection_policy == "accepted-episode-v2"
     requests = (
         [
             {"base_seq": int(i["base_seq"]["N"])}
@@ -131,7 +109,14 @@ def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
         else None
     )
     targets = select_targets(committed_events(member_id, sid, 0, final_seq), requests, final_seq)
-    beyond = bool(requests) and any(r["base_seq"] > final_seq for r in requests)
+    return targets, bool(requests) and any(r["base_seq"] > final_seq for r in requests)
+
+
+def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
+    """Targets and boundaries are computed once and never move afterwards."""
+    if FROZEN_TARGETS in meta:
+        return json.loads(meta[FROZEN_TARGETS]["S"])
+    targets, beyond = _selected_targets(member_id, sid, meta)
     client = get_client()
     try:
         client.update_item(
@@ -155,13 +140,12 @@ def _frozen_targets(member_id: str, sid: str, meta: dict) -> list[dict]:
     return targets
 
 
-def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
-    episode = seed_of(meta)["protocol"] == "keyword-adoption-v2"
-    targets = _frozen_targets(member_id, sid, meta)
-    responses = [
-        json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#ADOPTION#")
-    ]
-    complete = all(
+def _responses(member_id: str, sid: str) -> list[dict]:
+    return [json.loads(i["response"]["S"]) for i in query_prefix(member_id, f"S#{sid}#ADOPTION#")]
+
+
+def _all_rated(targets: list[dict], responses: list[dict]) -> bool:
+    return all(
         any(
             r["seq"] == t["seq"]
             and r["event_id"] == t["event_id"]
@@ -170,11 +154,27 @@ def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
         )
         for t in targets
     )
+
+
+def adoption_complete(member_id: str, sid: str, meta: dict, *, persist: bool) -> bool:
+    """Every selected event is rated. persist=False never writes: without stored targets it
+    selects them in memory, so reading the gate cannot freeze them earlier than before."""
+    if persist or FROZEN_TARGETS in meta:
+        targets = _frozen_targets(member_id, sid, meta)
+    else:
+        targets, _ = _selected_targets(member_id, sid, meta)
+    return _all_rated(targets, _responses(member_id, sid))
+
+
+def adoption_state(member_id: str, sid: str, meta: dict) -> dict:
+    targets = _frozen_targets(member_id, sid, meta)
+    responses = _responses(member_id, sid)
+    complete = _all_rated(targets, responses)
     return {
         "seed": seed_of(meta),
         "targets": targets,
         "responses": responses,
         "complete": complete,
         "revealed": meta["status"]["S"] in {"revealed", "post_done"},
-        "selection_policy": "accepted-episode-v2" if episode else "accepted-even-v1",
+        "selection_policy": protocol_of(meta).selection_policy,
     }

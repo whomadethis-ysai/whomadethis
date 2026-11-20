@@ -11,7 +11,9 @@
 ## 규칙
 
 - API 요청·응답 형식을 바꾸면, 그 API를 쓰는 `editor/` 코드도 같은 커밋에서 함께 고칩니다.
+- 상태 코드·오류 코드·검사 순서를 바꾸면 저장소 루트 `contract/cases.json`에 줄을 더하거나 고치고, SDK mock(`editor/packages/editor-sdk/src/mock.ts`)도 같은 커밋에서 맞춥니다. `tests/test_contract.py`(서버)와 SDK `test/contract.test.ts`(mock)가 같은 표를 돌립니다.
 - 로그에 토큰이나 글 내용을 남기지 않습니다(메타데이터만).
+- Chapter 나누기(`app/chapter_segment.py`)는 SDK `chapterManifest`와 같아야 합니다. 둘 중 하나를 바꾸면 `editor/`에서 `pnpm exec tsx packages/editor-sdk/test/gen-chapter-segmentation-cases.ts`로 공유 픽스처(SDK `test/fixtures/`와 `tests/fixtures/`의 `chapter-segmentation-cases.json`)를 다시 만들고 양쪽 테스트를 돌립니다.
 
 ## 실행 명령
 
@@ -30,9 +32,10 @@ uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json
 uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke] [--channel main|preview|preview:<변형>/<버전>]   # 사용량 표(팀원별·변형별·채널별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
-uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
+uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 blob과 참조는 있는데 없는 blob(DATA_BUCKET이 있으면 그 버킷, 없으면 로컬 폴더. verification/은 보지 않음), 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
+uv run python -m scripts.reconcile --check-chapters             # 보고만: 확정된 Chapter manifest를 서버 나누기(app/chapter_segment.py)로 다시 계산해 다른 세션을 보여 줌(있으면 종료 코드 1, 아무것도 고치지 않음)
 curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
 
 # server/backend/ 에서: 컨테이너 이미지 (ECS용은 linux/amd64)
@@ -49,6 +52,8 @@ export AWS_REGION=ap-northeast-2
 eval "$(aws configure export-credentials --format env)"   # aws login 자격 증명을 이 셸에만 넣음 (boto3는 login 방식을 직접 못 읽음)
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<terraform output env의 task_settings.data_bucket> \
   uv run python -m scripts.export --out <폴더>
+DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<위와 같은 버킷> \
+  uv run python -m scripts.reconcile   # 보고만: 버킷 목록과 테이블 참조 비교(s3:ListBucket 필요. 팀장 자격 증명으로, 태스크 역할에는 없음). --apply는 쓰지 않음
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report [--days 7] [--by day] [--json]   # 사용량 표 (읽기만, 글 내용은 읽지 않음)
 # 이어서 editor/에서 pnpm verify-sessions --input <폴더> --output <결과 폴더> (제출된 세션만 검증)
 ```
@@ -62,6 +67,7 @@ DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report 
 - **blob:** `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR`(기본 `server/.local-blobs/`, git 제외). 키는 같음: 스냅샷 `snapshots/<member>/<sid>/<seq>-<sha12>.json`.
 - **CORS:** 기본 `http://localhost:3000`만 허용. 다른 포트를 더하려면 `CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]'`(JSON 목록)으로 API를 켭니다.
 - AI 요청 한도: `AI_RATE_PER_MIN`(기본 10), `AI_RATE_PER_DAY`(기본 200). `BEDROCK_MODEL_ID`가 있으면 로컬에서는 `502 llm_error`(실제 Bedrock 호출 없음), 배포 환경에서는 Bedrock Converse(`app/llm.py`, 태스크당 동시 `BEDROCK_MAX_CONCURRENCY`개, 재시도 없음, 실패는 `failed` + `error_code`로 기록하고 `502 llm_error`). 비어 있으면 어디서나 mock.
+- **export 파일 구성:** 모든 세션 공통 파일 뒤에, 프로토콜별 파일은 `scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`(이름, `applies(meta)`, `write`)가 정합니다(`review` → `baseline.json`·`reviews.json`, `keyword-seed` → `seed.json`·`adoption_reviews.json`, `chapter` → `chapter_manifest.json`·`chapter_reviews.json`). 바꿀 때는 `tests/test_export.py`의 골든 테스트(`tests/export_legacy.py`와 바이트 비교)가 통과해야 합니다. `reconcile --apply-verification`은 결과 파일의 `protocol_audit`을 `replay_checked`에 넣지 않습니다(서버에 기록하지 않음).
 - 64 KB 넘는 이벤트 payload는 `blobs/events/<member>/<sid>/<seq>-<sha12>.json`에 저장(이벤트 항목에는 참조만. 예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음). 트랜잭션 작업 100개 또는 3.5 MB를 넘는 배치는 seq 순으로 나눠 커밋.
 
 - 로컬 API 포트는 **8010**입니다(8000은 이 컴퓨터의 다른 프로젝트가 사용 중).

@@ -1,9 +1,13 @@
 import type { CowriteEvent } from "./types";
+import { isProtocolId, type ProtocolId } from "./protocols";
+import { validRubricAnswer, type RatingValue, type RubricAnswer } from "./rubric";
+
+export const STUDY_ROLES = ["free", "ai_ideas_human_writes", "human_ideas_ai_writes"] as const;
 
 export interface KeywordSeed {
-  protocol: "keyword-adoption-v1" | "keyword-adoption-v2" | "keyword-chapter-v1" | "keyword-chapter-v2";
-  /** Only in opt-in v2: role emphasis assigned before writing, not proof of actual behavior. */
-  study_role?: "free" | "ai_ideas_human_writes" | "human_ideas_ai_writes";
+  protocol: ProtocolId;
+  /** Only in opt-in Chapter v2. */
+  study_role?: (typeof STUDY_ROLES)[number];
   question: string;
   keywords: string[];
   intent: string;
@@ -16,17 +20,15 @@ export const ADOPTION_RUBRIC = [
   {id: "word", label: "단어", hint: "AI가 제안한 개별 어휘"},
 ] as const;
 export type AdoptionDimension = typeof ADOPTION_RUBRIC[number]["id"];
-export type AdoptionRating = "1" | "2" | "3" | "4" | "5" | "uncertain" | "not_applicable";
+export type AdoptionRating = RatingValue;
 export const ADOPTION_OPTIONS: ReadonlyArray<{value: AdoptionRating; label: string}> = [
   {value:"1",label:"1 — 반영 없음"}, {value:"2",label:"2 — 소폭 반영"},
   {value:"3",label:"3 — 부분 반영"}, {value:"4",label:"4 — 대부분 반영"},
   {value:"5",label:"5 — 거의 그대로 반영"},
   {value:"uncertain",label:"판단 불가"}, {value:"not_applicable",label:"해당 없음"},
 ];
-export interface AdoptionResponse {
+export interface AdoptionResponse extends RubricAnswer<AdoptionDimension> {
   seq: number; event_id: string; end_seq?: number; rubric_version: "adoption-v1";
-  ratings: Record<AdoptionDimension, AdoptionRating>;
-  ownership: number; reason: string;
 }
 export interface AdoptionTarget {seq: number; event_id: string; suggestion_id: string | null; end_seq?: number}
 export interface AdoptionState {
@@ -54,19 +56,16 @@ export function validAdoption(value: unknown): value is AdoptionResponse {
   const v = value as AdoptionResponse;
   return (Object.keys(v).length === 6 || (Object.keys(v).length === 7 && v.end_seq !== undefined))
     && (v.end_seq === undefined || (Number.isInteger(v.end_seq) && v.end_seq >= v.seq)) && v.rubric_version === "adoption-v1" && Number.isInteger(v.seq) && v.seq > 0 && typeof v.event_id === "string"
-    && Number.isInteger(v.ownership) && v.ownership >= 1 && v.ownership <= 5
-    && typeof v.reason === "string" && !!v.reason.trim() && v.reason.length <= 2000
-    && !!v.ratings && Object.keys(v.ratings).length === 4
-    && ADOPTION_RUBRIC.every(({id}) => ADOPTION_OPTIONS.some((o) => o.value === v.ratings[id]));
+    && validRubricAnswer(v);
 }
 
 export function validKeywordSeed(value: unknown): value is KeywordSeed {
   if (!value || typeof value !== "object") return false;
   const v = value as KeywordSeed;
-  return (v.protocol === "keyword-chapter-v2"
-      ? Object.keys(v).length === 5 && ["free", "ai_ideas_human_writes", "human_ideas_ai_writes"].includes(v.study_role ?? "")
+  return isProtocolId(v.protocol)
+    && (v.protocol === "keyword-chapter-v2"
+      ? Object.keys(v).length === 5 && STUDY_ROLES.some((role) => role === v.study_role)
       : Object.keys(v).length === 4)
-    && ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"].includes(v.protocol)
     && [v.question,v.intent].every((s) => typeof s === "string" && !!s.trim() && s.length <= 1000)
     && Array.isArray(v.keywords) && v.keywords.length >= 1 && v.keywords.length <= 8
     && v.keywords.every((s) => typeof s === "string" && !!s.trim() && s.trim().length <= 100)

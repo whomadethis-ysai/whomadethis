@@ -1,0 +1,2103 @@
+[
+ {
+  "name": "455cp-3.5-rounds-up-to-4",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 7,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 7,
+   "final_doc_sha256": "a07547d92ec6538346fe0a66de541fb276e401b1af9cc7ce8634cb1c5bed8441",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 91,
+       "from_pm": 1,
+       "to_pm": 92
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "30b583f28e12d75af8cd582cefd37a33464ac6fdd4307410cf8d9848a6841aae",
+     "length_cp": 91
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 91,
+       "end_cp": 182,
+       "from_pm": 92,
+       "to_pm": 183
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "30b583f28e12d75af8cd582cefd37a33464ac6fdd4307410cf8d9848a6841aae",
+     "length_cp": 91
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 182,
+       "end_cp": 273,
+       "from_pm": 183,
+       "to_pm": 274
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "30b583f28e12d75af8cd582cefd37a33464ac6fdd4307410cf8d9848a6841aae",
+     "length_cp": 91
+    },
+    {
+     "chapter_id": "C04",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 273,
+       "end_cp": 455,
+       "from_pm": 274,
+       "to_pm": 456
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "04cdde2cd9333a307c9851642a07a18a80b91aa20a281e301adeabe3c6403da1",
+     "length_cp": 182
+    }
+   ],
+   "covered_cp": 455
+  }
+ },
+ {
+  "name": "585cp-4.5-rounds-up-to-5-not-bankers",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 12,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 12,
+   "final_doc_sha256": "1d977d8f1a56be9bae815f4e26e7b6a314e52737fa56dae143d7bf7aa5e371a9",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 117,
+       "from_pm": 1,
+       "to_pm": 118
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "26197d2ebda9aac8c25189931040f606b542b0245c734ebf12b0fbf25f9b0601",
+     "length_cp": 117
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 117,
+       "end_cp": 234,
+       "from_pm": 118,
+       "to_pm": 235
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "26197d2ebda9aac8c25189931040f606b542b0245c734ebf12b0fbf25f9b0601",
+     "length_cp": 117
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 234,
+       "end_cp": 351,
+       "from_pm": 235,
+       "to_pm": 352
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "26197d2ebda9aac8c25189931040f606b542b0245c734ebf12b0fbf25f9b0601",
+     "length_cp": 117
+    },
+    {
+     "chapter_id": "C04",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 351,
+       "end_cp": 468,
+       "from_pm": 352,
+       "to_pm": 469
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "26197d2ebda9aac8c25189931040f606b542b0245c734ebf12b0fbf25f9b0601",
+     "length_cp": 117
+    },
+    {
+     "chapter_id": "C05",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 468,
+       "end_cp": 585,
+       "from_pm": 469,
+       "to_pm": 586
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+     "text_sha256": "96094668a663c8da0340b25fc4c4fb2fac198724c273f69cb5e82f4dd2f1f711",
+     "length_cp": 117
+    }
+   ],
+   "covered_cp": 585
+  }
+ },
+ {
+  "name": "325cp-2.5-rounds-up-to-3-not-bankers",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 3,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 3,
+   "final_doc_sha256": "ecbf0343f2ed7e865a5825b505bd9c491089e96c7f2c8c5c9cc3c1938cec1b73",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 130,
+       "from_pm": 1,
+       "to_pm": 131
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "fc3e53c2d3035338c964de1b2f80cb7f2c9d2e9a7d752d48f44308f1fab4094f",
+     "length_cp": 130
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 130,
+       "end_cp": 260,
+       "from_pm": 131,
+       "to_pm": 261
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "fc3e53c2d3035338c964de1b2f80cb7f2c9d2e9a7d752d48f44308f1fab4094f",
+     "length_cp": 130
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 260,
+       "end_cp": 325,
+       "from_pm": 261,
+       "to_pm": 326
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "3f9d9f3fd81a69d43abe308ce36ceeeea6a176e5c03c3ed5f88038440dd79305",
+     "length_cp": 65
+    }
+   ],
+   "covered_cp": 325
+  }
+ },
+ {
+  "name": "195cp-1.5-rounds-up-to-2",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 1,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 1,
+   "final_doc_sha256": "5246886edcba0fd910de937a508af9cf3f99b61c4c1f7888abc9b5b9f66f2409",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 65,
+       "from_pm": 1,
+       "to_pm": 66
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "4702af9ebd7e73ba043998910da2c3b2b4117b548d7234c50176d1f3ae62e04e",
+     "length_cp": 65
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 65,
+       "end_cp": 195,
+       "from_pm": 66,
+       "to_pm": 196
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "1d8a4e0bd353c3e0cc2a2f546493e1f8b689e5de856e67fc489c00fb16e5a137",
+     "length_cp": 130
+    }
+   ],
+   "covered_cp": 195
+  }
+ },
+ {
+  "name": "65cp-0.5-clamps-to-1",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 0,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 0,
+   "final_doc_sha256": "add7cd3da40730a46b6f73c07f9bb805ea048252c5fcf01ffdb5946654aba175",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 65,
+       "from_pm": 1,
+       "to_pm": 66
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "20ff50359b35d6d5c3d62be64702a862397360906798b2c2e6dc791827cf20e9",
+     "length_cp": 65
+    }
+   ],
+   "covered_cp": 65
+  }
+ },
+ {
+  "name": "64cp-below-half-still-1",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 2,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 2,
+   "final_doc_sha256": "e5bcc1605872e2935649e0bb2c465a79e81e52bc44892b984ea3cb57a1a4e216",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 64,
+       "from_pm": 1,
+       "to_pm": 65
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "69a92f20511a417c253dd8a73ab2bbe912cc81738547a6c341d6fd72c8b7adde",
+     "length_cp": 64
+    }
+   ],
+   "covered_cp": 64
+  }
+ },
+ {
+  "name": "over-5-targets-clamps-to-5",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. "
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 9,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 9,
+   "final_doc_sha256": "6462bb18058d3411ffa29fd1d4275eb97449c69cc785772cb9bb28caaa33e34b",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 100,
+       "from_pm": 1,
+       "to_pm": 101
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "e4446ffcc5ccfd5ee4841e26685947b575695c97d3c831ece5db47aa68a77621",
+     "length_cp": 100
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 100,
+       "end_cp": 300,
+       "from_pm": 101,
+       "to_pm": 301
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "f92f6e6bf50932161cd743cfcb39051e6255e4bf7773fc4b9cac3162632d762a",
+     "length_cp": 200
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 300,
+       "end_cp": 500,
+       "from_pm": 301,
+       "to_pm": 501
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "f92f6e6bf50932161cd743cfcb39051e6255e4bf7773fc4b9cac3162632d762a",
+     "length_cp": 200
+    },
+    {
+     "chapter_id": "C04",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 500,
+       "end_cp": 700,
+       "from_pm": 501,
+       "to_pm": 701
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "f92f6e6bf50932161cd743cfcb39051e6255e4bf7773fc4b9cac3162632d762a",
+     "length_cp": 200
+    },
+    {
+     "chapter_id": "C05",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 700,
+       "end_cp": 900,
+       "from_pm": 701,
+       "to_pm": 901
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "f92f6e6bf50932161cd743cfcb39051e6255e4bf7773fc4b9cac3162632d762a",
+     "length_cp": 200
+    }
+   ],
+   "covered_cp": 900
+  }
+ },
+ {
+  "name": "single-paragraph-without-punctuation",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 4,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 4,
+   "final_doc_sha256": "7f6ed6edea1eac887de35aca624a8f7c8a3e6ea96548818779b826adb32133cd",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 400,
+       "from_pm": 1,
+       "to_pm": 401
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+     "text_sha256": "42a8fdefa5b76d686ed0caaa0bfd45ad4c118ae4cbfd41ba1404ce2dc8b4e961",
+     "length_cp": 400
+    }
+   ],
+   "covered_cp": 400
+  }
+ },
+ {
+  "name": "korean-fullwidth-punctuation-and-closing-quotes",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "그는 \"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가。” 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나！’ 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다？) 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라] 마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 5,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 5,
+   "final_doc_sha256": "d66d3c128b749ffabc03cfa70605d71ec5badba7db3e66f9998c790604c7ff7c",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 87,
+       "from_pm": 1,
+       "to_pm": 88
+      }
+     ],
+     "text": "그는 \"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가。” ",
+     "text_sha256": "de5738faa9049e22424755b82f4627bd7f7e10114c167ba864e83ee4ef6d85ec",
+     "length_cp": 87
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 87,
+       "end_cp": 253,
+       "from_pm": 88,
+       "to_pm": 254
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나！’ 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다？) ",
+     "text_sha256": "e1c72a1985438f4eb05897108fd0c42c45e8f02e46754b7e08fca3075abfbf8f",
+     "length_cp": 166
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 253,
+       "end_cp": 395,
+       "from_pm": 254,
+       "to_pm": 396
+      }
+     ],
+     "text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라] 마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마",
+     "text_sha256": "484602bc5f4975cc9bd3eb846ef1b760ea8fa14a54f0f8345fbd85c57ccef8e4",
+     "length_cp": 142
+    }
+   ],
+   "covered_cp": 395
+  }
+ },
+ {
+  "name": "ellipsis-and-mixed-runs",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가... 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나?! 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다!!! 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라."
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 6,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 6,
+   "final_doc_sha256": "582d6d3385879086f23cdcb78ab49839c6ef8bbe34f0f6e60cfefc4df2dd4c26",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 147,
+       "from_pm": 1,
+       "to_pm": 148
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가... 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나?! ",
+     "text_sha256": "2be6323883466e3f81b586870481fde6d21492595254e253d21a8762e805f355",
+     "length_cp": 147
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 147,
+       "end_cp": 292,
+       "from_pm": 148,
+       "to_pm": 293
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다!!! 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라.",
+     "text_sha256": "409f492492a11961356cdc5c341d7d2060e56eb968a90b8f13d6feff94a31ea9",
+     "length_cp": 145
+    }
+   ],
+   "covered_cp": 292
+  }
+ },
+ {
+  "name": "punctuation-at-end-of-string",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나?"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 2,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 2,
+   "final_doc_sha256": "f9707b1e6ad83b40534181b5ecd5690ac04087e3c0de054ea10fdc6ccdd306c3",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 150,
+       "from_pm": 1,
+       "to_pm": 151
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "ff04aeee1a61439f70cf8617d54adb14618d887823f54d64076ad059732a0e14",
+     "length_cp": 150
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 150,
+       "end_cp": 299,
+       "from_pm": 151,
+       "to_pm": 300
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나?",
+     "text_sha256": "47f515b52af231abf5c33b5ac94652dd30e735d5fe5bcb0406f90fc124b83844",
+     "length_cp": 149
+    }
+   ],
+   "covered_cp": 299
+  }
+ },
+ {
+  "name": "nbsp-ideographic-space-bom-split-like-js",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.　다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.﻿라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. 마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마. 끝"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 3,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 3,
+   "final_doc_sha256": "0fabe39d02d9e0c7ae1fc7b424ff67830d865e45378dbe27460b192e7de870de",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 144,
+       "from_pm": 1,
+       "to_pm": 145
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.　",
+     "text_sha256": "9cdb9dcb16ca4cf1c9338710fb558219f618deba8db5f5acdbf57c54db3cfea6",
+     "length_cp": 144
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 144,
+       "end_cp": 288,
+       "from_pm": 145,
+       "to_pm": 289
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.﻿라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. ",
+     "text_sha256": "0b8deecf1a4bb5c65a9c3bd3057131c70022caebea16858dcd06121c61bd6d76",
+     "length_cp": 144
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 288,
+       "end_cp": 361,
+       "from_pm": 289,
+       "to_pm": 362
+      }
+     ],
+     "text": "마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마마. 끝",
+     "text_sha256": "9373edee3f5c5304a8732a458d8fe9975936ed569864df3bcf6387027198cacb",
+     "length_cp": 73
+    }
+   ],
+   "covered_cp": 361
+  }
+ },
+ {
+  "name": "bom-after-period-splits-like-js",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.﻿나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 1,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 1,
+   "final_doc_sha256": "e5ca6a9d6b35ef4f48f86f2fd8e4c3b815db6ca4e3ed6344c09d580fecfb9070",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 102,
+       "from_pm": 1,
+       "to_pm": 103
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.﻿",
+     "text_sha256": "b35a879a1ea7d3acd8428901ef6846915e61f65d6cbd5113343f73c7e257535c",
+     "length_cp": 102
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 102,
+       "end_cp": 202,
+       "from_pm": 103,
+       "to_pm": 203
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+     "text_sha256": "48e17638dc202d3b49717eba75d0dc340913b771ebff06090e9eafca3aee5f1c",
+     "length_cp": 100
+    }
+   ],
+   "covered_cp": 202
+  }
+ },
+ {
+  "name": "info-separators-and-nel-do-not-split-like-js",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.\u001c나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.\u001f다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 3,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 3,
+   "final_doc_sha256": "57b0dcd4f3838dc74500a81f4215d7fe049eb246708b009b26c2d9035fde0c6a",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 366,
+       "from_pm": 1,
+       "to_pm": 367
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.\u001c나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.\u001f다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라",
+     "text_sha256": "c3b2ee5b4eda1f6c13bf2a09b1e1a4d73cae53a294a514fbbbacd0e5390e8f76",
+     "length_cp": 366
+    }
+   ],
+   "covered_cp": 366
+  }
+ },
+ {
+  "name": "ascii-whitespace-runs-tab-vt-ff",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.\t\t나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.\u000b다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.\f 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 1,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 1,
+   "final_doc_sha256": "5ca4b5b93e2407ba78b11c2ced6b2a1192506510c97413dd9f98faf82a7660f0",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 88,
+       "from_pm": 1,
+       "to_pm": 89
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.\t\t",
+     "text_sha256": "a9920fb6505156cf67f411cec6690f5deaeb95b0381c2133dd8542576030fd2f",
+     "length_cp": 88
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 88,
+       "end_cp": 175,
+       "from_pm": 89,
+       "to_pm": 176
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나.\u000b",
+     "text_sha256": "9d33fbb05bcfdbc1eb4eea9ea3114f12edbb9261bef3c60c070c064c532ce158",
+     "length_cp": 87
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 175,
+       "end_cp": 348,
+       "from_pm": 176,
+       "to_pm": 349
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다.\f 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라",
+     "text_sha256": "9a6a7f4c433f3de6c37fa5b03635c6bf19de6b42092885e558b12ca74f5bad84",
+     "length_cp": 173
+    }
+   ],
+   "covered_cp": 348
+  }
+ },
+ {
+  "name": "emoji-and-astral-utf16-offsets",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄. 𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜! 가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "👩‍👩‍👧 가족. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 8,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 8,
+   "final_doc_sha256": "a465d7df68744122e596b28a4dc93845a092c71468d2d4f4baec95d0eddd010d",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 124,
+       "from_pm": 1,
+       "to_pm": 245
+      }
+     ],
+     "text": "😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄😄. 𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜𝒜! ",
+     "text_sha256": "d275bc08ccca87369f2c67ebb81d50933070ce579b55b9fafd430a5bf2dcad43",
+     "length_cp": 124
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 124,
+       "end_cp": 204,
+       "from_pm": 245,
+       "to_pm": 365
+      },
+      {
+       "paragraph_index": 1,
+       "start_cp": 0,
+       "end_cp": 10,
+       "from_pm": 367,
+       "to_pm": 380
+      }
+     ],
+     "text": "가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄가😄\n👩‍👩‍👧 가족. ",
+     "text_sha256": "287953c7bd667d783d0cfffb66f2bcbbfe830f4b9d5e7d72d7c90fa84fa5c9bb",
+     "length_cp": 90
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 10,
+       "end_cp": 130,
+       "from_pm": 380,
+       "to_pm": 500
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+     "text_sha256": "7d0dc14ff32111240723f4239f0e57955b8db06bc9de09052c93924407c84365",
+     "length_cp": 120
+    }
+   ],
+   "covered_cp": 334
+  }
+ },
+ {
+  "name": "empty-paragraphs-between-text",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph"
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      }
+     ]
+    },
+    {
+     "type": "paragraph"
+    },
+    {
+     "type": "paragraph"
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다"
+      }
+     ]
+    },
+    {
+     "type": "paragraph"
+    }
+   ]
+  },
+  "final_seq": 4,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 4,
+   "final_doc_sha256": "a71dce6a42fd4a13484af3c399b1ab6073cf779caa40771cdbaf9daf7063765f",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 0,
+       "end_cp": 140,
+       "from_pm": 3,
+       "to_pm": 143
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "fd179fb257ccef32d5d8d052f90287b1dc22213039066b8938d5ba631d554f3c",
+     "length_cp": 140
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 140,
+       "end_cp": 240,
+       "from_pm": 143,
+       "to_pm": 243
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+     "text_sha256": "699eb89f6a4cefe24fdd5bddd05a65ead217e2368a28850d5283ec27c7a97164",
+     "length_cp": 100
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 4,
+       "start_cp": 0,
+       "end_cp": 180,
+       "from_pm": 249,
+       "to_pm": 429
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+     "text_sha256": "a76370d0f4c8be808d86442043717a7148ab40131769d3fdcf7e16f74c3871bc",
+     "length_cp": 180
+    }
+   ],
+   "covered_cp": 420
+  }
+ },
+ {
+  "name": "paragraph-count-reaches-target-whole-paragraphs",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. "
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "다다다다다다다다다다다다다다다다다다다다. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 3,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 3,
+   "final_doc_sha256": "00158de4d463c0e6a14b2b911c84671d1e8a228a41714825a448b83e3450a3a4",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 150,
+       "from_pm": 1,
+       "to_pm": 151
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "55c253dba83829ac73ae15a6a8ad9a7f97b72ab76f6003cd34d18ddd45eb93b1",
+     "length_cp": 150
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 0,
+       "end_cp": 140,
+       "from_pm": 153,
+       "to_pm": 293
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+     "text_sha256": "afc41a49832fc598e02a51bd11c686a9d67e86704c26937809758c3dcf8f2990",
+     "length_cp": 140
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 2,
+       "start_cp": 0,
+       "end_cp": 122,
+       "from_pm": 295,
+       "to_pm": 417
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+     "text_sha256": "4f69c86048c2f568537a50f2420dcccbed743eeec360da7b5afc7c6212e093c9",
+     "length_cp": 122
+    }
+   ],
+   "covered_cp": 412
+  }
+ },
+ {
+  "name": "fewer-atoms-than-target",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 2,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 2,
+   "final_doc_sha256": "91d34f28eac65202e1ee15e717dd6423bfb64650f8190b54bcd0124bb8bc34f5",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 302,
+       "from_pm": 1,
+       "to_pm": 303
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "8f506459c8ce7f7f4bacf457bb6388a265b4be934320b6e417c7a4f5c08f2329",
+     "length_cp": 302
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 302,
+       "end_cp": 502,
+       "from_pm": 303,
+       "to_pm": 503
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+     "text_sha256": "bfdf0ccc9a69994a563bbf25ef89c215ad887b1c99b01df5e65cba26f0211f8b",
+     "length_cp": 200
+    }
+   ],
+   "covered_cp": 502
+  }
+ },
+ {
+  "name": "short-sentence-atoms-under-30cp",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다. 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. 마마마마마마마마. "
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 5,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 5,
+   "final_doc_sha256": "6d6342790cbb5b6c12af38d6908fe3572217f2fd84513fa386b7a5eb2aed6574",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 130,
+       "from_pm": 1,
+       "to_pm": 131
+      }
+     ],
+     "text": "가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. ",
+     "text_sha256": "c796fe14c6601182cd799ba540e2704e7e6675fa2c22b23cb023465c22c1118c",
+     "length_cp": 130
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 130,
+       "end_cp": 270,
+       "from_pm": 131,
+       "to_pm": 271
+      }
+     ],
+     "text": "다다다다다다다다. 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. 마마마마마마마마. ",
+     "text_sha256": "e1d1222c75ddb3a8cf29ed059727d068ab342b6282ce58d167aba709bc704193",
+     "length_cp": 140
+    }
+   ],
+   "covered_cp": 270
+  }
+ },
+ {
+  "name": "exact-dp-tie-keeps-first-split",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. "
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 2,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 2,
+   "final_doc_sha256": "68e560c4ed8b576166b6ef163d23d3d63d8958ed58be95ae0c1d335a94905a4e",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 80,
+       "from_pm": 1,
+       "to_pm": 81
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "2fae9640646492ffeaafef5868b40acfbcff5b9e7dfa82ed6783a03547cd7b8d",
+     "length_cp": 80
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 80,
+       "end_cp": 240,
+       "from_pm": 81,
+       "to_pm": 241
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. ",
+     "text_sha256": "5019d4e7fb078bd281012a6847aee0c57d7fe3eb3c1328b7a4b4abc2b2098452",
+     "length_cp": 160
+    }
+   ],
+   "covered_cp": 240
+  }
+ },
+ {
+  "name": "near-tie-unequal-sentences",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. "
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 2,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 2,
+   "final_doc_sha256": "da666fe59ee1caaf7feb7c4705146b1463bd92fd37a811ee063ea0046315d2ed",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 130,
+       "from_pm": 1,
+       "to_pm": 131
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. ",
+     "text_sha256": "f943ca3c5664c72c8ed20a2215982a08d6e781c5e8b3bfcb42278d29c05d0038",
+     "length_cp": 130
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 130,
+       "end_cp": 260,
+       "from_pm": 131,
+       "to_pm": 261
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. 라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. ",
+     "text_sha256": "7296176960d703ce398f87d5ca18ec045906572b21b5d12eef44d048e56ea903",
+     "length_cp": 130
+    }
+   ],
+   "covered_cp": 260
+  }
+ },
+ {
+  "name": "multiple-text-runs-and-ai-marks-in-one-paragraph",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. "
+      },
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "ai",
+          "suggestion_id": "s1",
+          "stage": "sentence",
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. "
+      },
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "ai",
+          "suggestion_id": "s2",
+          "stage": "sentence",
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라!"
+      },
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": " 끝."
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 11,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 11,
+   "final_doc_sha256": "c8165dfe5392c8f08721bc8482c7382cf0285986f0317d6d954eadd019bea350",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 170,
+       "from_pm": 1,
+       "to_pm": 171
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+     "text_sha256": "f3972634bbfbf418ebd25c0116f34f50806f5c23795c5643a6ea9525200e873f",
+     "length_cp": 170
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 0,
+       "end_cp": 104,
+       "from_pm": 173,
+       "to_pm": 277
+      }
+     ],
+     "text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라! 끝.",
+     "text_sha256": "d032cc5a6560319f0f0b00ae7638ac7bb2564380d8ffd6b08dd0c6aab439fda8",
+     "length_cp": 104
+    }
+   ],
+   "covered_cp": 274
+  }
+ },
+ {
+  "name": "four-paragraphs-five-target-uses-sentences",
+  "doc": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. "
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. "
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. "
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "marks": [
+        {
+         "type": "prov",
+         "attrs": {
+          "origin": "human",
+          "suggestion_id": null,
+          "stage": null,
+          "edited": false,
+          "after_ai": false
+         }
+        }
+       ],
+       "text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. 마마마마마마마마마마마마마마마마마마마마"
+      }
+     ]
+    }
+   ]
+  },
+  "final_seq": 6,
+  "expected_manifest": {
+   "schema": "chapter-manifest-v1",
+   "segmentation_policy": "document-grounded-v1",
+   "final_seq": 6,
+   "final_doc_sha256": "9ecfd4c7d515f1bfc06c050939f7b4dab2cc682d3a615b7657a733dabf174641",
+   "chapters": [
+    {
+     "chapter_id": "C01",
+     "spans": [
+      {
+       "paragraph_index": 0,
+       "start_cp": 0,
+       "end_cp": 160,
+       "from_pm": 1,
+       "to_pm": 161
+      }
+     ],
+     "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가. ",
+     "text_sha256": "24b500106bb43b51dfd8fefef20328aaf1dce1810ab1fa92085270a91f0f7c9c",
+     "length_cp": 160
+    },
+    {
+     "chapter_id": "C02",
+     "spans": [
+      {
+       "paragraph_index": 1,
+       "start_cp": 0,
+       "end_cp": 160,
+       "from_pm": 163,
+       "to_pm": 323
+      }
+     ],
+     "text": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나. ",
+     "text_sha256": "ade617d216e1abe4334a8931b17506bfc55e75181e356a6c4fcc7fda9d74ff02",
+     "length_cp": 160
+    },
+    {
+     "chapter_id": "C03",
+     "spans": [
+      {
+       "paragraph_index": 2,
+       "start_cp": 0,
+       "end_cp": 160,
+       "from_pm": 325,
+       "to_pm": 485
+      }
+     ],
+     "text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다. ",
+     "text_sha256": "066a77819dfd77248c533c139875ff1a958fbc8edfd4225e433cdbe79e85b2b8",
+     "length_cp": 160
+    },
+    {
+     "chapter_id": "C04",
+     "spans": [
+      {
+       "paragraph_index": 3,
+       "start_cp": 0,
+       "end_cp": 160,
+       "from_pm": 487,
+       "to_pm": 647
+      }
+     ],
+     "text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라. ",
+     "text_sha256": "6aade28eefb92edc3a92814ab3b7056db4a19e3e90ec3b8e67d367e5e55264b3",
+     "length_cp": 160
+    },
+    {
+     "chapter_id": "C05",
+     "spans": [
+      {
+       "paragraph_index": 3,
+       "start_cp": 160,
+       "end_cp": 180,
+       "from_pm": 647,
+       "to_pm": 667
+      }
+     ],
+     "text": "마마마마마마마마마마마마마마마마마마마마",
+     "text_sha256": "84bd4d480bcdc58338f0e578c05f1a7c2b90c1ba1a0643aa37e78b6761a5ec8b",
+     "length_cp": 20
+    }
+   ],
+   "covered_cp": 660
+  }
+ }
+]

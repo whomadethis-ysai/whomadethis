@@ -19,8 +19,10 @@ import {
   api,
   editorSchema,
   markOnce,
+  protocolOf,
   replay,
   survey,
+  useRevealGate,
   type Metrics,
   type Stage,
 } from "@whomade/editor-sdk";
@@ -281,21 +283,37 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 }
 
 export default function Results(props: {sessionId:string; onReassess:()=>void}) {
-  const [ready, setReady] = useState<{seeded:boolean; revealed:boolean;chapter:boolean} | null>(null);
+  // The server says which review still locks the results (SDK useRevealGate, results_locked_by).
+  const gate = useRevealGate(props.sessionId);
+  // Which review this session has: shown before results even once every rating is saved,
+  // so the writer opens the results with the review screen's button.
+  const [kind, setKind] = useState<"adoption" | "chapter" | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
-  const [attempt,setAttempt]=useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
     let live=true;
     setFailed(false);
-    Promise.all([api.getBaseline(props.sessionId), api.getSession(props.sessionId)])
-      .then(([base, session]) => {if(live) setReady({seeded:!!base.seed, revealed:["revealed","post_done"].includes(session.status),chapter:base.seed?.protocol === "keyword-chapter-v1" || base.seed?.protocol === "keyword-chapter-v2"});})
+    api.getBaseline(props.sessionId)
+      .then((base) => {if(live) setKind(protocolOf(base.seed)?.review_kind ?? null);})
       .catch(() => {if(live) setFailed(true);});
     return () => {live=false;};
-  },[props.sessionId,attempt]);
-  if(failed)return <><Header/><main className="mt-results"><Banner status="error" title="평가 준비를 불러오지 못했어요."
-    endContent={<Button label="다시 불러오기" onClick={()=>setAttempt(value=>value+1)}/>}/></main></>;
-  if(!ready) return <p role="status">평가 준비를 불러오는 중이에요.</p>;
-  if(ready.chapter && !ready.revealed) return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
-  if(ready.seeded && !ready.revealed) return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={() => setReady({...ready,revealed:true})}/></main></>;
-  return <OfficialResults {...props} seeded={ready.seeded} chapter={ready.chapter}/>;
+  },[props.sessionId, attempt]);
+  if(failed || gate.state === "error") return <><Header/><main className="mt-results"><Banner status="error" title="평가 준비를 불러오지 못했어요."
+    endContent={<Button label="다시 불러오기" onClick={() => {
+      setAttempt(value => value + 1);
+      void gate.refresh().catch(() => setFailed(true));
+    }}/>}/></main></>;
+  if(kind === undefined || gate.state === "loading") return <p role="status">평가 준비를 불러오는 중이에요.</p>;
+  const reveal = async () => {
+    const next = await gate.refresh();
+    if (next.state === "open") setOpened(true);
+    return next.state === "open";
+  };
+  const lock = gate.lockedBy[0];
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened ? kind : null;
+  if(review === "chapter") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
+  if(review === "adoption") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
+  if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
+  return <OfficialResults {...props} seeded={kind !== null} chapter={kind === "chapter"}/>;
 }

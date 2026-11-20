@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs, llm
-from app.adoption import seed_of
 from app.buttons import find_button, parse_buttons, render_prompt
 from app.config import BACKEND_VERSION, get_settings
 from app.continuation import build_candidates, candidates_sha256
@@ -22,6 +21,7 @@ from app.errors import ApiError
 from app.hashing import str_sha256
 from app.mock_ai import mock_continuations, mock_panel, mock_suggestion
 from app.model_catalog import BY_ID, ModelSpec
+from app.protocols import baseline_missing, seed_of
 from app.store import (
     ai_req_sk,
     ai_res_sk,
@@ -263,11 +263,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
 
     # New request: validate before recording anything.
     require_writing(meta)
-    if (
-        meta.get("review_enabled", {}).get("BOOL")
-        and "baseline_seq" not in meta
-        and "keyword_seed" not in meta
-    ):
+    if baseline_missing(meta):
         raise ApiError(409, "baseline_required", "freeze the human draft before using AI")
     require_lease(meta, body.client_id, now_iso())
     buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
@@ -724,6 +720,30 @@ def finalize(
     return response
 
 
+def ai_record(item: dict) -> dict:
+    """One AI REQ item as the AiRecord of GET /sessions/{sid}/ai (no prompt).
+
+    The SDK's aiRecordFromExportRow (ai-record.ts) mirrors this for export rows; both are
+    pinned by tests/fixtures/ai_record_cases.json. Chapter evidence v1 hashes this whole
+    record, so a change here changes that evidence.
+    """
+    selection = json.loads(item["selection"]["S"]) if "selection" in item else None
+    response = json.loads(item["response"]["S"]) if "response" in item else None
+    return {
+        "suggestion_id": item["SK"]["S"].split("#")[3],
+        "model_id": opt_s(item, "model_id"),
+        "button_id": item["button_id"]["S"],
+        "stage": item["stage"]["S"],
+        "output": opt_s(item, "output") or "replace",
+        "status": item["status"]["S"],
+        "base_seq": int(item["base_seq"]["N"]),
+        "started_at": item["started_at"]["S"],
+        "resolved_seq": int(item["resolved_seq"]["N"]) if "resolved_seq" in item else None,
+        "context": selection["text"] if selection else "",
+        "suggestion": response,
+    }
+
+
 @router.get("/sessions/{sid}/ai")
 def list_ai(sid: str, member_id: str = Depends(current_member)):
     """This session's AI requests, oldest first (prompt history, HaLLMark-style cards).
@@ -732,24 +752,6 @@ def list_ai(sid: str, member_id: str = Depends(current_member)):
     """
     load_session_meta(member_id, sid)
     items = [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
-    out = []
-    for i in items:
-        selection = json.loads(i["selection"]["S"]) if "selection" in i else None
-        response = json.loads(i["response"]["S"]) if "response" in i else None
-        out.append(
-            {
-                "suggestion_id": i["SK"]["S"].split("#")[3],
-                "model_id": opt_s(i, "model_id"),
-                "button_id": i["button_id"]["S"],
-                "stage": i["stage"]["S"],
-                "output": opt_s(i, "output") or "replace",
-                "status": i["status"]["S"],
-                "base_seq": int(i["base_seq"]["N"]),
-                "started_at": i["started_at"]["S"],
-                "resolved_seq": int(i["resolved_seq"]["N"]) if "resolved_seq" in i else None,
-                "context": selection["text"] if selection else "",
-                "suggestion": response,
-            }
-        )
+    out = [ai_record(i) for i in items]
     out.sort(key=lambda r: r["started_at"])
     return {"requests": out}

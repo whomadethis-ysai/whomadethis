@@ -265,8 +265,9 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
   await toEnd(page);
   await page.keyboard.press("Shift+Enter");
   await waitSaved(page);
-  await submit.click();
-  await expect(page.getByRole("alert").filter({hasText:"수동 줄바꿈"})).toBeVisible();
+  // The SDK's submit checks show the hard-break problem before the click (cw.submitBlockReason).
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAccessibleDescription(/수동 줄바꿈/);
   await expect(editor(page)).toHaveAttribute("contenteditable","true");
 });
 
@@ -291,8 +292,12 @@ for(const chapter of [false,true]){
     test.skip(models.length<2,"로컬 API가 선택 가능한 모델을 두 개 이상 제공해야 합니다.");
     const selected=models.at(-1)!;
     const picker=page.getByRole("combobox",{name:"AI 모델"});
+    await write(page,chapter?TEXT.repeat(3):TEXT);
+    await waitSaved(page);
     const choose=async()=>{
+      await picker.scrollIntoViewIfNeeded();
       await picker.click();
+      await expect(picker).toHaveAttribute("aria-expanded", "true");
       await page.getByRole("option").filter({hasText:selected.label}).click();
       await expect(picker).toContainText(selected.label);
     };
@@ -300,7 +305,6 @@ for(const chapter of [false,true]){
     await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();
     await expect(picker).toContainText(models[0].label);
     await choose();
-    await write(page,chapter?TEXT.repeat(3):TEXT);
     await acceptContinue(page);
     await waitSaved(page);
     if(!chapter)await fitForSubmission(page);

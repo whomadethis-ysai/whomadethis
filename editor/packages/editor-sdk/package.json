@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./ui.css": "./src/ui/styles.css",
     "./testing": "./src/testing.ts",
+    "./audit": "./src/audit/index.ts",
     "./build": {
       "types": "./build/buttons-env.d.mts",
       "default": "./build/buttons-env.mjs"

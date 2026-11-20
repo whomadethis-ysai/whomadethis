@@ -1,8 +1,9 @@
 """Opt-in Chapter review after blind PRE, before results reveal.
 
-The server validates document spans and immutable participant responses. It does NOT
-certify the browser's event-to-chapter evidence mapping: an independent replay audit
-must verify the declared evidence SHA-256 before any scientific use.
+The server validates document spans and immutable participant responses, and a new manifest
+must equal the server's own document-grounded-v1 segmentation (app/chapter_segment.py). It does
+NOT certify the browser's event-to-chapter evidence mapping: an independent replay audit must
+verify the declared evidence SHA-256 before any scientific use.
 """
 
 import json
@@ -10,14 +11,16 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import blobs
-from app.adoption import seed_of
+from app.chapter_segment import POLICY, SegmentationError, chapter_manifest
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
+from app.protocols import protocol_of, validate_chapter_document
 from app.routes.ai import close_expired
+from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
 from app.store import (
     cancel_codes,
     get_client,
@@ -34,14 +37,13 @@ from app.store import (
 )
 
 router = APIRouter()
-PROTOCOLS = {"keyword-chapter-v1", "keyword-chapter-v2"}
 RUBRIC = "chapter-contribution-v1"
 _SHA = re.compile(r"^[a-f0-9]{64}$")
 
 
 def is_chapter(meta: dict) -> bool:
-    seed = seed_of(meta)
-    return bool(seed and seed.get("protocol") in PROTOCOLS)
+    protocol = protocol_of(meta)
+    return protocol is not None and protocol.review_kind == "chapter"
 
 
 def manifest_sk(sid: str) -> str:
@@ -97,39 +99,19 @@ class FreezeRequest(BaseModel):
     evidence_schema: Literal["chapter-evidence-v1", "chapter-evidence-v2"] = "chapter-evidence-v1"
 
 
-Rating = str
-
-
-class Ratings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    content: Rating
-    structure: Rating
-    expression: Rating
-    word: Rating
-
-    @field_validator("content", "structure", "expression", "word")
-    @classmethod
-    def valid_rating(cls, v: str) -> str:
-        if v not in {"1", "2", "3", "4", "5", "uncertain", "not_applicable"}:
-            raise ValueError("invalid chapter contribution rating")
-        return v
+# Kept for existing imports; the shared rubric shape is app/rubric.py.
+Rating = RatingValue
+Ratings = FourLevelRatings
 
 
 class ChapterRating(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chapter_id: str = Field(pattern=r"^C[0-9]{2}$")
     manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    rubric_version: str = Field(pattern=r"^chapter-contribution-v1$")
-    ratings: Ratings
-    ownership: int = Field(ge=1, le=5, strict=True)
-    reason: str = Field(min_length=1, max_length=2000)
-
-    @field_validator("reason")
-    @classmethod
-    def reason_not_empty(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("reason must be nonblank")
-        return v.strip()
+    rubric_version: Literal["chapter-contribution-v1"]
+    ratings: FourLevelRatings
+    ownership: Ownership
+    reason: Reason
 
 
 def _require_chapter(meta: dict) -> None:
@@ -137,33 +119,6 @@ def _require_chapter(meta: dict) -> None:
         raise ApiError(409, "wrong_protocol", "not a Chapter review session")
     if meta["status"]["S"] not in {"pre_done", "revealed", "post_done"}:
         raise ApiError(409, "conflict", "complete blind PRE before Chapter review")
-
-
-def validate_chapter_document(doc: dict) -> None:
-    """Reject unsupported structure before submission becomes immutable."""
-    if (
-        not isinstance(doc, dict)
-        or doc.get("type") != "doc"
-        or not isinstance(doc.get("content"), list)
-    ):
-        raise ApiError(400, "invalid_request", "Chapter requires a paragraph document")
-    for paragraph in doc["content"]:
-        if not isinstance(paragraph, dict) or paragraph.get("type") != "paragraph":
-            raise ApiError(400, "invalid_request", "Chapter requires paragraph objects")
-        content = paragraph.get("content", [])
-        if not isinstance(content, list):
-            raise ApiError(400, "invalid_request", "paragraph content must be a list")
-        for node in content:
-            if (
-                not isinstance(node, dict)
-                or node.get("type") != "text"
-                or not isinstance(node.get("text"), str)
-            ):
-                raise ApiError(
-                    400,
-                    "invalid_request",
-                    "Chapter requires text nodes without inline atoms/hard breaks",
-                )
 
 
 def _verify_manifest(manifest: ChapterManifest, doc: dict, meta: dict) -> None:
@@ -227,7 +182,32 @@ def _verify_manifest(manifest: ChapterManifest, doc: dict, meta: dict) -> None:
         raise ApiError(400, "invalid_manifest", "not all final text is covered")
 
 
-def chapter_state(member_id: str, sid: str, meta: dict) -> dict:
+def _require_canonical(manifest: ChapterManifest, doc: dict, meta: dict) -> None:
+    """A new manifest must be exactly the server's document-grounded-v1 segmentation."""
+    try:
+        expected = chapter_manifest(doc, int(meta["final_seq"]["N"]))
+    except SegmentationError as exc:
+        raise ApiError(400, "invalid_manifest", "document cannot be segmented") from exc
+    if manifest.model_dump(by_alias=True) != expected:
+        raise ApiError(
+            400, "invalid_manifest", "manifest is not the document-grounded-v1 segmentation"
+        )
+
+
+def _proposed_manifest(meta: dict) -> dict | None:
+    """The manifest the server would accept now; only while PRE is done and nothing is frozen."""
+    if meta["status"]["S"] != "pre_done":
+        return None
+    try:
+        return chapter_manifest(
+            blobs.get_json(meta["final_doc_s3_key"]["S"]), int(meta["final_seq"]["N"])
+        )
+    except SegmentationError:
+        # A freeze of this document is rejected as well; nothing is proposed.
+        return None
+
+
+def chapter_state(member_id: str, sid: str, meta: dict, *, propose: bool = False) -> dict:
     _require_chapter(meta)
     item = get_item(member_id, manifest_sk(sid))
     responses = [
@@ -243,6 +223,8 @@ def chapter_state(member_id: str, sid: str, meta: dict) -> dict:
             "responses": responses,
             "complete": False,
             "revealed": meta["status"]["S"] != "pre_done",
+            "proposed_manifest": _proposed_manifest(meta) if propose else None,
+            "segmentation_server_checked": False,
         }
     manifest = json.loads(item["manifest"]["S"])
     ids = {ch["chapter_id"] for ch in manifest["chapters"]}
@@ -260,12 +242,15 @@ def chapter_state(member_id: str, sid: str, meta: dict) -> dict:
         "responses": responses,
         "complete": complete,
         "revealed": meta["status"]["S"] != "pre_done",
+        "proposed_manifest": None,
+        # Legacy items (frozen before the server checked segmentation) have no attribute.
+        "segmentation_server_checked": opt_s(item, "segmentation_checked") == POLICY,
     }
 
 
 @router.get("/sessions/{sid}/chapters")
 def get_chapters(sid: str, member_id: str = Depends(current_member)):
-    return chapter_state(member_id, sid, load_session_meta(member_id, sid))
+    return chapter_state(member_id, sid, load_session_meta(member_id, sid), propose=True)
 
 
 @router.post("/sessions/{sid}/chapters")
@@ -274,7 +259,12 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
     _require_chapter(meta)
     if meta["status"]["S"] != "pre_done":
         raise ApiError(409, "conflict", "chapter manifest must be frozen before results")
-    _verify_manifest(body.manifest, blobs.get_json(meta["final_doc_s3_key"]["S"]), meta)
+    doc = blobs.get_json(meta["final_doc_s3_key"]["S"])
+    _verify_manifest(body.manifest, doc, meta)
+    # Only a new freeze is checked: a retry for an already frozen (possibly legacy) manifest
+    # keeps comparing receipts below, so stored sessions are never re-validated here.
+    if get_item(member_id, manifest_sk(sid)) is None:
+        _require_canonical(body.manifest, doc, meta)
     events = int(meta["final_seq"]["N"])
 
     def ai_requests():
@@ -359,6 +349,8 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
                             ),
                             "coverage": s(json.dumps(coverage.model_dump(), sort_keys=True)),
                             "receipt": s(payload),
+                            # Outside the receipt, so receipt comparison stays as before.
+                            "segmentation_checked": s(POLICY),
                             "created_at": s(now_iso()),
                         },
                         "ConditionExpression": "attribute_not_exists(SK)",

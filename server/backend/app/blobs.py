@@ -2,6 +2,7 @@
 DATA_LOCAL_DIR. Keys are the same in both."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,32 @@ def get_json(blob_key: str) -> Any:
     if bucket := _bucket():
         return json.loads(_s3().get_object(Bucket=bucket, Key=blob_key)["Body"].read())
     return json.loads((root() / blob_key).read_bytes())
+
+
+def location() -> str:
+    """Where blobs live, for reports: `s3://<bucket>` or `local <dir>`."""
+    if bucket := _bucket():
+        return f"s3://{bucket}"
+    return f"local {root()}"
+
+
+def list_keys(prefixes: tuple[str, ...]) -> Iterator[str]:
+    """Every *.json blob key under the given prefixes, in the store DATA_BUCKET selects.
+    S3 needs s3:ListBucket (the lead's credentials; the task role has none). Read only."""
+    if bucket := _bucket():
+        pages = _s3().get_paginator("list_objects_v2")
+        for prefix in prefixes:
+            for page in pages.paginate(Bucket=bucket, Prefix=prefix):
+                for obj in page.get("Contents", []):
+                    if obj["Key"].endswith(".json"):
+                        yield obj["Key"]
+        return
+    base = root()
+    for prefix in prefixes:
+        folder = base / prefix
+        if folder.is_dir():
+            for path in sorted(folder.rglob("*.json")):
+                yield path.relative_to(base).as_posix()
 
 
 def exists(blob_key: str) -> bool:

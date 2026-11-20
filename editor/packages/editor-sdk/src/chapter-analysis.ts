@@ -258,17 +258,31 @@ export function chapterRequestSourceHash(req: AiRecord): string {
 }
 
 /**
- * Replay the *entire* input. Input events MUST start at seq=1 and have no gaps;
- * `aiRequests` MUST contain the complete request records, even unaccepted ones.
- * No server response or participant rating may be passed into segmentation.
+ * The AI request behind one evidence entry, for showing what was proposed. An event entry has
+ * none (request null). `candidates` is null when the answer had no candidate list (a replace
+ * or panel answer), so an empty list from a continue request stays distinguishable.
  */
-export function chapterEvidence(
-  events: readonly CowriteEvent[], aiRequests: readonly AiRecord[],
-  finalDocJson: unknown, finalSeq: number,
-  evidenceSchema: ChapterEvidenceSchema = "chapter-evidence-v2",
-): ChapterEvidence {
+export function requestEvidence(entry: Pick<EvidenceEntry,"kind"|"suggestion_id">, requests: readonly AiRecord[]):
+    {request: AiRecord | null; candidates: string[] | null; proposed: string | null} {
+  const request = entry.kind==="ai_request" ? requests.find(r=>r.suggestion_id===entry.suggestion_id) ?? null : null;
+  return {request, candidates: request?.suggestion?.candidates?.map(c=>c.text) ?? null, proposed: request?.suggestion?.proposed ?? null};
+}
+
+/** Replay result: final document, one ledger entry per event, and every traced insertion range. */
+interface InsertionTrace {
+  ordered: CowriteEvent[];
+  doc: PMNode;
+  finalSeq: number;
+  entries: Map<string, EvidenceEntry>;
+  tracked: TrackedRange[];
+}
+
+/**
+ * Replay every event from INITIAL_DOC, verifying seq continuity and content hashes, and track each
+ * insertion interval through later steps. No manifest, AI request or rating is consulted here.
+ */
+function traceInsertions(events: readonly CowriteEvent[]): InsertionTrace {
   const schema = editorSchema();
-  const expected = chapterManifest(finalDocJson, finalSeq);
   const ordered = [...events].sort((a,b)=>a.seq-b.seq);
   let doc = schema.nodeFromJSON(INITIAL_DOC);
   let seq = 0;
@@ -313,8 +327,31 @@ export function chapterEvidence(
     }
     entries.get(id)!.text_after = doc.textBetween(0,doc.content.size,"\n","\n");
   }
-  if (seq !== finalSeq) throw new Error(`final_seq ${finalSeq} differs from replayed ${seq}`);
-  if (sha256Json(doc.toJSON()) !== expected.final_doc_sha256) throw new Error("replayed final document hash differs");
+  return {ordered, doc, finalSeq: seq, entries, tracked};
+}
+
+/**
+ * Replay the *entire* input. Input events MUST start at seq=1 and have no gaps;
+ * `aiRequests` MUST contain the complete request records, even unaccepted ones.
+ * No server response or participant rating may be passed into segmentation.
+ */
+export function chapterEvidence(
+  events: readonly CowriteEvent[], aiRequests: readonly AiRecord[],
+  finalDocJson: unknown, finalSeq: number,
+  evidenceSchema: ChapterEvidenceSchema = "chapter-evidence-v2",
+): ChapterEvidence {
+  const expected = chapterManifest(finalDocJson, finalSeq);
+  const trace = traceInsertions(events);
+  if (trace.finalSeq !== finalSeq) throw new Error(`final_seq ${finalSeq} differs from replayed ${trace.finalSeq}`);
+  if (sha256Json(trace.doc.toJSON()) !== expected.final_doc_sha256) throw new Error("replayed final document hash differs");
+  return linkEvidence(trace, expected, events.length, aiRequests, finalSeq, evidenceSchema);
+}
+
+/** Link traced insertions, final marks and AI requests to the manifest's Chapters. */
+function linkEvidence(
+  {ordered, doc, entries, tracked}: InsertionTrace, expected: ChapterManifest, eventCount: number,
+  aiRequests: readonly AiRecord[], finalSeq: number, evidenceSchema: ChapterEvidenceSchema,
+): ChapterEvidence {
   const finalAi = markedText(doc,expected,"prov");
   const finalInfluence = markedText(doc,expected,"influence");
   const byEvent = new Map<string,TrackedRange[]>();
@@ -393,7 +430,7 @@ export function chapterEvidence(
     .filter(id=>!entries.has(id));
   if (missingIds.length || entries.size!==ordered.length+aiRequests.length) throw new Error("ledger coverage mismatch");
   return {schema:evidenceSchema,manifest:expected,manifest_sha256:sha256Json(expected),
-    ledger,coverage:{events_expected:events.length,events_accounted:ledger.filter(l=>l.kind==="event").length,
+    ledger,coverage:{events_expected:eventCount,events_accounted:ledger.filter(l=>l.kind==="event").length,
       ai_requests_expected:aiRequests.length,ai_requests_accounted:ledger.filter(l=>l.kind==="ai_request").length,missing_ids:missingIds},
     final_ai_chars_by_chapter:finalAi,final_self_labeled_influence_by_chapter:finalInfluence};
 }

@@ -147,6 +147,8 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | AI 버튼 | `buttons.yaml` (아래 표) |
 | AI 응답 후처리·자체 지표 | `app/hooks.ts`의 `variantHooks` |
 | continue 버튼의 키보드 | `useCowriteEditor({ ..., continueButton })`를 주면 Tab·↑↓·Enter·Esc·Shift+Tab을 SDK가 처리. 후보 목록 모양은 내 화면에서(`cw.ai.status === "choosing"`) |
+| 제출 버튼을 끌지와 그 이유 | `cw.submitBlockReason`(첫 번째 이유 문구, 없으면 `null`)을 버튼 옆에 보여 주고 버튼을 끔. 글자 수 범위는 `cw.submitRange`(`{min, max}`, 세션에 저장된 값), 조건 전체는 `cw.submitChecks`(글자 수 → 연결 → AI 진행 중 → 글뭉치 문단 → 초안 확정 → 기록 준비 순서). `_template`이 이렇게 씀 |
+| 오류를 한국어 문장으로 | SDK `errorMessage(e)`(오류 코드별 문장, 모르는 코드는 기본 문장. 화면에 맞게 `{fallback, overrides}`) |
 | 내 변형만의 기록 | `logEvent(이름, 내용)` → `x_<이름>` 이벤트로 남음 |
 | 테스트 | `e2e/`의 `SCREEN` 문구, 내 화면에 맞는 테스트 순서(`FIXED`와 `expectProvenanceHidden` 줄은 그대로) |
 
