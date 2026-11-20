@@ -141,6 +141,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 규칙 원본은 `AGENTS.md`, 각 폴더의 `CLAUDE.md`는 `@AGENTS.md` 한 줄 | Codex와 Claude Code가 같은 규칙을 읽게 함 |
 | 규칙 문서는 루트 → `server/`·`editor/` → `editor/variants/`(팀원용 안내) 순서로 나눔 | 팀원은 `variants/` 안에서만 작업하므로 읽을 범위를 맞춤 |
 | SPEC은 참고 자료이고 이 문서가 우선. 로드맵은 큰 흐름만 | 실행해 보기 전에 정한 설계가 많음. 세부는 단계를 시작할 때 정함 |
+| SPEC 10장의 단계 C(`server/contract/`, `spec-sync-check.yml`) 대신 `server/backend/tests/test_spec_sync.py`(와 SDK `test/version-sync.test.ts`)가 `CONTRACT_VERSION`이 `config.py`·`api.ts`·이 문서 7.3에서 같은지, 두 SPEC의 7장이 같은지 확인. 두 SPEC은 이미 어긋나 있어(editor SPEC 7장에 `reopen_disabled`·`channel_mismatch`·reopen 없음, 둘 다 2.1.0) SPEC 검사 2개는 strict xfail. SPEC을 맞추면(승인 필요) 표시를 지움 | 따로 워크플로를 두면 Actions 시간과 관리가 드는데 쓰는 곳이 없음 |
 | 문서는 "지금 기준" 한 버전만 둠. 아직 만들지 않은 설계는 `(배포 단계)`로 표시 | 팀원이 읽을 때 무엇이 지금 사실인지 헷갈리지 않게 |
 | 요청받은 기능은 계획을 한 번 승인받고 끝까지 만듦(1장) | 작은 단계마다 멈추면 진행이 느림 |
 | `next dev`의 AGENTS.md 자동 생성 끔(`agentRules: false`) | 변형 폴더 문서와 섞이지 않게. Next 문서 안내는 `editor/AGENTS.md`에 |
@@ -177,6 +178,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
 | 계약 버전 2.11.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리(`--check-chapters`는 항상 보고만) | 실수로 기록을 바꾸지 않게 |
+| `reconcile`의 blob 보고는 `app.blobs`가 고르는 저장소(DATA_BUCKET이 있으면 S3 버킷)를 `snapshots/`·`blobs/`·`events/`(예전 로컬 키) 접두사로 나열해, 참조 없는 blob과 참조는 있는데 없는 blob을 보여 줌. 목록만 보고 내용은 읽지 않으며(해시 비교 없음) 버킷에 쓰지 않음. `verification/`은 보지 않음. 찾은 것이 있어도 종료 코드는 0 | 배포 환경에서 돌리면 로컬 폴더를 보고 잘못된 결과를 냈음. 해시 비교(GET 전부), `verification/` 사본 쓰기, `incomplete` 플래그는 따로 승인 |
 | export의 프로토콜별 파일은 등록 목록 하나(`scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`: review, keyword-seed, chapter 순서)로 정하고, 출력은 등록 전과 바이트까지 같음(`tests/test_export.py`가 등록 전 코드의 고정 사본 `tests/export_legacy.py`와 비교). 지금의 두 특이점은 그대로 둠: Chapter 세션도 빈 `adoption_reviews.json`(`[]`), 확정 전 Chapter 세션은 `chapter_manifest.json`이 `null` | 새 프로토콜은 한 줄로 더함. 분석과 검증이 읽는 파일 구성을 바꾸려면 따로 승인 |
 | `pnpm verify-sessions`는 재현 검증 뒤 프로토콜별 검사(`@whomade/editor-sdk/audit`의 `PROTOCOL_AUDITS`, 지금은 `keyword-chapter-v1`: 증거 재계산·`evidence_sha256`·coverage·평가)를 세션마다 돌려 결과 파일에 `protocol_audit`(`verified`/`failed`/`skipped`, `reason`, `checks`. 검사가 없는 프로토콜은 `null`, 재현 실패면 `replay_failed`)을 더함. 검사 실패도 종료 코드 1, 요약 줄에 개수. 한 세션의 실패가 다른 세션 검사를 멈추지 않음. SDK 검사 코드는 `node:fs`를 쓰지 않고(파일 읽기는 `editor/scripts/export-dir.mts`), 브라우저 번들에 들어가지 않게 별도 진입점. `reconcile`은 아직 `protocol_audit`을 기록하지 않고 `replay_checked`에서 뺌 | 예전 Chapter 검사는 첫 실패에서 전체가 멈추고 세션별 결과가 없었으며 e2e에서만 돌았음. 저장되는 `replay_checked`는 예전 모양 그대로 |
 | export는 blob으로 빠진 큰 이벤트 payload와 AI 원문(`rendered_prompt`, `raw`)을 원래 필드 이름으로 채워 넣음(참조·해시 필드도 남김). blob이 없거나 해시가 다르면 export 전체를 멈춤 | 분석 파일만으로 원문을 볼 수 있게. 깨진 기록을 조용히 내보내지 않음(2장) |
@@ -259,5 +261,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 415개, SDK Vitest 323개(둘 다 `contract/cases.json` 포함), 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 420개(+ SPEC 동기화 strict xfail 2개), SDK Vitest 324개(둘 다 `contract/cases.json` 포함), 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

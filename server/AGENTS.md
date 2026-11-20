@@ -32,7 +32,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json
 uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke] [--channel main|preview|preview:<변형>/<버전>]   # 사용량 표(팀원별·변형별·채널별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
-uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
+uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 blob과 참조는 있는데 없는 blob(DATA_BUCKET이 있으면 그 버킷, 없으면 로컬 폴더. verification/은 보지 않음), 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
 uv run python -m scripts.reconcile --check-chapters             # 보고만: 확정된 Chapter manifest를 서버 나누기(app/chapter_segment.py)로 다시 계산해 다른 세션을 보여 줌(있으면 종료 코드 1, 아무것도 고치지 않음)
@@ -52,6 +52,8 @@ export AWS_REGION=ap-northeast-2
 eval "$(aws configure export-credentials --format env)"   # aws login 자격 증명을 이 셸에만 넣음 (boto3는 login 방식을 직접 못 읽음)
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<terraform output env의 task_settings.data_bucket> \
   uv run python -m scripts.export --out <폴더>
+DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<위와 같은 버킷> \
+  uv run python -m scripts.reconcile   # 보고만: 버킷 목록과 테이블 참조 비교(s3:ListBucket 필요. 팀장 자격 증명으로, 태스크 역할에는 없음). --apply는 쓰지 않음
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report [--days 7] [--by day] [--json]   # 사용량 표 (읽기만, 글 내용은 읽지 않음)
 # 이어서 editor/에서 pnpm verify-sessions --input <폴더> --output <결과 폴더> (제출된 세션만 검증)
 ```
