@@ -31,6 +31,7 @@ while IFS= read -r f; do
     editor/*) editor=all ;; # SDK, scripts, lockfile, workspace files: every variant depends on them
     server/infra/*) infra=true ;; # fmt/validate + function test; plan/apply run on the lead PC
     server/*) server=true ;;
+    contract/*) editor=all; server=true ;; # shared mock<->server contract table, run by vitest and pytest
     *) editor=all; server=true; infra=true ;; # .github/, root files, anything new
   esac
 done
