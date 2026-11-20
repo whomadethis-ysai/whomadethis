@@ -1,64 +1,28 @@
-/** Independent replay audit for local exported fixtures. Never updates server records. */
-import {createHash} from "node:crypto";
-import {existsSync,readdirSync,readFileSync,statSync} from "node:fs";
-import {join} from "node:path";
-import {chapterEvidence,type ChapterEvidenceSchema} from "../src/chapter-analysis";
-import {aiRecordFromExportRow} from "../src/ai-record";
-import {sha256Json} from "../src/hash";
-import type {AiRecord,CowriteEvent} from "../src/types";
+/**
+ * Chapter audit of a whole export folder, in the old {verified, skipped, status} shape that
+ * chapter-pilot.spec.ts reads. Each session is audited by @whomade/editor-sdk/audit (the same
+ * code verify-sessions runs), so one failed session never stops the others: every failure is
+ * listed in the error. Never updates server records.
+ */
+import { auditChapterSession, CHAPTER_PROTOCOL, exportedProtocol, type ProtocolAudit } from "../src/audit";
+import { manifestMismatches, sessionDirs, sessionReader } from "../../../scripts/export-dir.mts";
 
-export function auditChapterExport(root:string){
-  const json=(file:string)=>JSON.parse(readFileSync(file,"utf8"));
-  const rows=(file:string)=>readFileSync(file,"utf8").split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));
-  for(const [path,hash] of Object.entries(json(join(root,"manifest.json")).files)){
-    if(createHash("sha256").update(readFileSync(join(root,path))).digest("hex")!==hash)throw Error(`export checksum mismatch: ${path}`);
-  }
-  let verified=0,skipped=0;
-  for(const member of readdirSync(root)){
-    if(!statSync(join(root,member)).isDirectory())continue;
-    for(const sid of readdirSync(join(root,member))){
-      const dir=join(root,member,sid);
-      if(!statSync(dir).isDirectory())continue;
-      const meta=json(join(dir,"meta.json"));
-      const seed=existsSync(join(dir,"seed.json"))?json(join(dir,"seed.json")):null;
-      if(seed?.protocol!=="keyword-chapter-v1")continue;
-      const manifestFile=join(dir,"chapter_manifest.json");
-      const frozen=existsSync(manifestFile)?json(manifestFile):null;
-      if(!frozen){
-        if(["revealed","post_done"].includes(meta.status))throw Error(`${sid}: missing frozen Chapter manifest`);
-        skipped++;continue;
-      }
-      const schema:ChapterEvidenceSchema=frozen.evidence_schema??"chapter-evidence-v1";
-      if(!["chapter-evidence-v1","chapter-evidence-v2"].includes(schema))throw Error(`${sid}: unknown evidence schema`);
-      const requests:AiRecord[]=rows(join(dir,"ai.jsonl")).filter(row=>row.SK.endsWith("#REQ")).map(aiRecordFromExportRow);
-      const evidence=chapterEvidence(rows(join(dir,"events.jsonl")) as CowriteEvent[],requests,
-        json(join(dir,"snapshots",`${meta.final_seq}.json`)),meta.final_seq,schema);
-      if(evidence.manifest.final_doc_sha256!==meta.final_doc_sha256
-        || evidence.manifest_sha256!==frozen.manifest_sha256
-        || sha256Json(evidence.manifest)!==sha256Json(frozen.manifest)
-        || sha256Json(evidence)!==frozen.evidence_sha256
-        || sha256Json(evidence.coverage)!==sha256Json(frozen.coverage))throw Error(`${sid}: frozen evidence mismatch`);
-      const ratings=rowsFromRatings(json(join(dir,"chapter_reviews.json")),schema);
-      const ids=new Set(evidence.manifest.chapters.map(chapter=>chapter.chapter_id));
-      if(new Set(ratings.map(rating=>rating.chapter_id)).size!==ratings.length)throw Error(`${sid}: duplicate ratings`);
-      for(const rating of ratings){
-        if(!ids.has(rating.chapter_id)||rating.manifest_sha256!==frozen.manifest_sha256)throw Error(`${sid}: invalid rating identity`);
-      }
-      if(["revealed","post_done"].includes(meta.status)&&ratings.length!==ids.size)throw Error(`${sid}: incomplete ratings`);
-      verified++;
-    }
-  }
-  if(!verified)throw Error("No frozen Chapter session was audited");
-  return {verified,skipped,status:"PASS"};
-}
-function rowsFromRatings(items:Array<Record<string,unknown>>,schema:ChapterEvidenceSchema){
-  return items.map(item=>{
-    if(typeof item.response!=="string"){
-      if(schema!=="chapter-evidence-v1")throw Error("Chapter response metadata missing");
-      return item as {chapter_id:string;manifest_sha256:string}; // preserved historical v1 export format
-    }
-    const response=JSON.parse(item.response);
-    if(item.response_sha256!==sha256Json(response)||typeof item.created_at!=="string")throw Error("Chapter response metadata mismatch");
-    return response as {chapter_id:string;manifest_sha256:string};
+export function auditChapterSessions(root: string): { sid: string; audit: ProtocolAudit }[] {
+  const bad = manifestMismatches(root);
+  if (bad.length) throw Error(`export checksum mismatch: ${bad.join(", ")}`);
+  return sessionDirs(root).flatMap(({ sid, dir }) => {
+    const read = sessionReader(dir);
+    if (exportedProtocol(read) !== CHAPTER_PROTOCOL) return [];
+    return [{ sid, audit: auditChapterSession(read, JSON.parse(read("meta.json")!)) }];
   });
+}
+
+export function auditChapterExport(root: string) {
+  const results = auditChapterSessions(root);
+  const failed = results.filter((r) => r.audit.status === "failed");
+  if (failed.length) throw Error(failed.map((r) => `${r.sid}: ${r.audit.reason}`).join("; "));
+  const verified = results.filter((r) => r.audit.status === "verified").length;
+  const skipped = results.filter((r) => r.audit.status === "skipped").length;
+  if (!verified) throw Error("No frozen Chapter session was audited");
+  return { verified, skipped, status: "PASS" };
 }

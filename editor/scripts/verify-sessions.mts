@@ -9,13 +9,14 @@
  *   {session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason}
  * Record the results on the server with `scripts/reconcile.py --apply-verification <output>`.
  */
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { auditSession, replayFailedAudit, type ProtocolAudit } from "../packages/editor-sdk/src/audit";
 import { eventContentHash, sha256Json } from "../packages/editor-sdk/src/hash";
 import { applySteps } from "../packages/editor-sdk/src/replay";
 import { INITIAL_DOC, editorSchema } from "../packages/editor-sdk/src/schema";
 import { DOC_CHANGING, type CowriteEvent } from "../packages/editor-sdk/src/types";
+import { manifestMismatches, sessionDirs, sessionReader } from "./export-dir.mts";
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -32,14 +33,9 @@ const output = arg("output");
 mkdirSync(output, { recursive: true });
 
 // 1. The export must be exactly what the server wrote.
-const manifest = JSON.parse(readFileSync(join(input, "manifest.json"), "utf8")) as {
-  files: Record<string, string>;
-};
-const badFiles = Object.entries(manifest.files).filter(
-  ([path, sha]) => createHash("sha256").update(readFileSync(join(input, path))).digest("hex") !== sha,
-);
+const badFiles = manifestMismatches(input);
 if (badFiles.length) {
-  console.error(`manifest mismatch: ${badFiles.map(([p]) => p).join(", ")}`);
+  console.error(`manifest mismatch: ${badFiles.join(", ")}`);
   process.exit(1);
 }
 
@@ -128,18 +124,23 @@ function verify(dir: string, memberId: string, sessionId: string): Result | null
 
 let verified = 0;
 let failed = 0;
-for (const member of readdirSync(input, { withFileTypes: true })) {
-  if (!member.isDirectory()) continue;
-  for (const session of readdirSync(join(input, member.name), { withFileTypes: true })) {
-    if (!session.isDirectory()) continue;
-    const dir = join(input, member.name, session.name);
-    const result = verify(dir, member.name, session.name);
-    if (!result) continue;
-    writeFileSync(join(output, `${session.name}.json`), JSON.stringify(result, null, 2));
-    if (result.status === "verified") verified++;
-    else failed++;
-    console.log(`${result.status.padEnd(8)} ${relative(input, dir)}${result.reason ? `  (${result.reason})` : ""}`);
-  }
+const audits = { verified: 0, failed: 0, skipped: 0 };
+for (const { member, sid, dir } of sessionDirs(input)) {
+  const replay = verify(dir, member, sid);
+  if (!replay) continue;
+  const read = sessionReader(dir);
+  const audit: ProtocolAudit | null =
+    replay.status === "verified" ? auditSession(read, JSON.parse(read("meta.json")!)) : replayFailedAudit(read);
+  const result = { ...replay, protocol_audit: audit };
+  writeFileSync(join(output, `${sid}.json`), JSON.stringify(result, null, 2));
+  if (replay.status === "verified") verified++;
+  else failed++;
+  if (audit) audits[audit.status]++;
+  const auditNote = audit && audit.status !== "verified" ? `  [${audit.protocol} audit ${audit.status}${audit.reason ? `: ${audit.reason}` : ""}]` : "";
+  console.log(`${replay.status.padEnd(8)} ${relative(input, dir)}${replay.reason ? `  (${replay.reason})` : ""}${auditNote}`);
 }
-console.log(`\nverified ${verified}, failed ${failed}`);
-process.exit(failed ? 1 : 0);
+console.log(
+  `\nverified ${verified}, failed ${failed}; protocol audit verified ${audits.verified}, failed ${audits.failed}, skipped ${audits.skipped}`,
+);
+if (audits.failed) console.log("exit 1: a protocol audit failed (see protocol_audit in the result files)");
+process.exit(failed || audits.failed ? 1 : 0);

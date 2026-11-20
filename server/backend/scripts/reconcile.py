@@ -88,6 +88,9 @@ def apply_verification(folder: Path) -> int:
     count = 0
     for path in sorted(folder.glob("*.json")):
         result = json.loads(path.read_text())
+        # verify-sessions also writes protocol_audit; replay_checked keeps only the replay
+        # result, as before. Audits are not recorded on the server yet.
+        result.pop("protocol_audit", None)
         status = result["status"]
         if status not in ("verified", "failed"):
             print(f"skip {path.name}: status must be verified or failed")

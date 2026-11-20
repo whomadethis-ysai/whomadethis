@@ -8,6 +8,7 @@ import pytest
 from app import blobs
 from app.store import ai_res_sk, get_client, key, n, s, table
 from scripts.export import export
+from tests.helpers import Session, doc_of, prov, resolution, session_body
 
 BIG = "가" * 30_000  # 90 KB in UTF-8, over blobs.AI_TEXT_LIMIT
 
@@ -63,3 +64,142 @@ def test_a_missing_ai_blob_stops_the_export(sess, broken_res, tmp_path):
     (blobs.root() / blobs.ai_text_key("member1", sess.sid, rid, "res-1")).unlink()
     with pytest.raises(FileNotFoundError):
         export(tmp_path / "out")
+
+
+# --- Per-protocol export files (item 6a): golden against the frozen pre-refactor export ---
+
+
+def _adoption_reviewed(client, protocol: str) -> Session:
+    """A keyword adoption session with one accepted AI answer, submitted, PRE done, reviewed."""
+    from tests.test_adoption import SEED
+
+    created = client.post(
+        "/api/v1/sessions",
+        json=session_body(review_enabled=True, keyword_seed={**SEED, "protocol": protocol}),
+    )
+    assert created.status_code == 200, created.text
+    s = Session(client, created.json()["session_id"], str(uuid.uuid4()))
+    assert s.lease().status_code == 200
+    ai = s.ai().json()
+    s.send(
+        "ai_accept",
+        resolution(
+            "ai_accept", ai, steps=[{"stepType": "replace"}], chars={"inserted": 1, "deleted": 0}
+        ),
+    )
+    assert s.submit(doc_of([("최종 글", prov())])).status_code == 200
+    pre = client.post(f"{s.url}/survey/pre", json={"self_pct": 70, "reason": "의도"})
+    assert pre.status_code == 200
+    targets = client.get(f"{s.url}/review").json()["adoption"]["targets"]
+    for target in targets:
+        body = {
+            "seq": target["seq"],
+            "event_id": target["event_id"],
+            "rubric_version": "adoption-v1",
+            "ratings": {"content": "1", "structure": "5", "expression": "2", "word": "3"},
+            "ownership": 3,
+            "reason": "내 뜻",
+        }
+        if "end_seq" in target:
+            body["end_seq"] = target["end_seq"]
+        response = client.post(f"{s.url}/adoption-review", json=body)
+        assert response.status_code == 200, response.text
+    return s
+
+
+def _review_only(client) -> Session:
+    from tests.helpers import make_event
+    from tests.test_review import baseline_body, response_body, reveal, review_session
+
+    s = review_session(client)
+    assert client.post(f"{s.url}/baseline", json=baseline_body(s)).status_code == 200
+    ev = make_event(s.sid, 2, payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    assert s.post_events(1, [ev]).status_code == 200
+    s.last_seq = 2
+    reveal(s)
+    assert client.post(f"{s.url}/review", json=response_body(2, ev["event_id"])).status_code == 200
+    return s
+
+
+def _chapter(client, schema: str | None) -> Session:
+    from tests.test_chapter_review import chapter_setup, freeze_body, rating
+
+    s, manifest = chapter_setup(client)
+    if schema is not None:
+        frozen = client.post(f"{s.url}/chapters", json=freeze_body(manifest, schema=schema))
+        assert frozen.status_code == 200, frozen.text
+        body = rating("C01", frozen.json()["manifest_sha256"])
+        assert client.post(f"{s.url}/chapter-reviews", json=body).status_code == 200
+    return s
+
+
+COMMON = {"meta.json", "events.jsonl", "ai.jsonl", "surveys.json", "metrics.json"}
+REVIEW = {"baseline.json", "reviews.json"}
+SEEDED = REVIEW | {"seed.json", "adoption_reviews.json"}
+CHAPTER = SEEDED | {"chapter_manifest.json", "chapter_reviews.json"}
+
+
+@pytest.fixture
+def protocol_sessions(client, buttons_dir) -> dict[str, Session]:
+    folder = buttons_dir / "junhyun-review"
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    plain = Session.create(client)
+    plain.send(payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    return {
+        "plain": plain,
+        "review-only": _review_only(client),
+        "adoption-v1": _adoption_reviewed(client, "keyword-adoption-v1"),
+        "adoption-v2": _adoption_reviewed(client, "keyword-adoption-v2"),
+        "chapter-unfrozen": _chapter(client, None),
+        "chapter-v1": _chapter(client, "chapter-evidence-v1"),
+        "chapter-v2": _chapter(client, "chapter-evidence-v2"),
+    }
+
+
+def _session_files(out, sid: str) -> set[str]:
+    base = out / "member1" / sid
+    return {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()} - {
+        p.relative_to(base).as_posix() for p in (base / "snapshots").rglob("*")
+    }
+
+
+def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_sessions, tmp_path):
+    from tests.export_legacy import export as legacy_export
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    legacy_files = legacy_export(old)
+    files = export(new)
+    assert files == legacy_files  # every session in the table, not only these seven
+    assert (new / "manifest.json").read_bytes() == (old / "manifest.json").read_bytes()
+    for rel in files:
+        assert (new / rel).read_bytes() == (old / rel).read_bytes(), rel
+
+
+def test_protocol_file_sets_keep_todays_quirks(protocol_sessions, tmp_path):
+    export(tmp_path)
+    expected = {
+        "plain": COMMON,
+        "review-only": COMMON | REVIEW,
+        "adoption-v1": COMMON | SEEDED,
+        "adoption-v2": COMMON | SEEDED,
+        "chapter-unfrozen": COMMON | CHAPTER,
+        "chapter-v1": COMMON | CHAPTER,
+        "chapter-v2": COMMON | CHAPTER,
+    }
+    for name, session in protocol_sessions.items():
+        assert _session_files(tmp_path, session.sid) == expected[name], name
+    base = tmp_path / "member1"
+    # Quirk (a): a Chapter session also has an empty adoption_reviews.json.
+    chapter = base / protocol_sessions["chapter-v2"].sid
+    assert (chapter / "adoption_reviews.json").read_text() == "[]\n"
+    # Quirk (b): an unfrozen Chapter session has chapter_manifest.json with null.
+    unfrozen = base / protocol_sessions["chapter-unfrozen"].sid
+    assert (unfrozen / "chapter_manifest.json").read_text() == "null\n"
+    assert (unfrozen / "chapter_reviews.json").read_text() == "[]\n"
+    frozen = json.loads((chapter / "chapter_manifest.json").read_text())
+    assert isinstance(frozen["manifest"], dict) and isinstance(frozen["coverage"], dict)
+    for name in ("adoption-v1", "adoption-v2"):
+        path = base / protocol_sessions[name].sid / "adoption_reviews.json"
+        rows = json.loads(path.read_text())
+        assert rows and all(json.loads(r["response"]) for r in rows), name

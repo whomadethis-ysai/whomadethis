@@ -13,9 +13,9 @@
 ```text
 editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
-│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), testing(변형 E2E용 [연구] 검사)
+│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), audit(export 세션의 프로토콜별 검사, 별도 진입점 `@whomade/editor-sdk/audit`. `node:fs` 없음), testing(변형 E2E용 [연구] 검사)
 │   └── test/              # Vitest (contract.test.ts는 저장소 루트 contract/cases.json을 mock에 돌림)
-├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions, upload-variant·smoke-routes(배포 CI용)
+├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions(+export-dir: export 폴더 읽기), upload-variant·smoke-routes(배포 CI용)
 └── variants/
     ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
     ├── _template/         # 기본 틀: Astryx(neutral)로 만든 에디터 (Next.js 정적 사이트, /v/_template/), buttons.yaml
@@ -62,7 +62,7 @@ pnpm build               # 정적 빌드 (variants/<변형>/out/)
 pnpm check-rules         # 정적 export 금지 항목 검사 (--built: out/ 구조도 검사)
 pnpm sdk-hash            # SDK 트리 해시 (빌드 때 NEXT_PUBLIC_SDK_TREE_SHA256으로 넣음)
 pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # _template 복사로 새 변형 만들기 (예: seung-wmt)
-pnpm verify-sessions --input <export 폴더> --output <결과 폴더>         # 기록 재현 검증
+pnpm verify-sessions --input <export 폴더> --output <결과 폴더>         # 기록 재현 검증 + 프로토콜별 검사(결과의 protocol_audit, 실패하면 종료 코드 1)
 ```
 
 **기록 재현 검증 전체 순서:** `server/backend`에서 `uv run python -m scripts.export --out <A>` → `editor`에서 `pnpm verify-sessions --input <A> --output <B>` → `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <B>`.

@@ -43,3 +43,63 @@ def test_large_ai_text_blob_is_not_an_orphan(sess, capsys):
     out = capsys.readouterr().out
     assert blob_key not in out
     assert stray in out
+
+
+def _result(sid: str, status: str = "verified") -> dict:
+    return {
+        "session_id": sid,
+        "member_id": "member1",
+        "status": status,
+        "first_mismatch_seq": None if status == "verified" else 3,
+        "checked_snapshots": [0, 2],
+        "reason": None if status == "verified" else "final document hash differs",
+    }
+
+
+def _apply(tmp_path, result: dict) -> dict:
+    import json
+
+    from app.store import meta_sk
+    from scripts.reconcile import apply_verification
+
+    folder = tmp_path / "results"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{result['session_id']}.json").write_text(json.dumps(result, indent=2))
+    assert apply_verification(folder) == 0
+    return get_item("member1", meta_sk(result["session_id"]))
+
+
+def test_apply_verification_stores_the_result_as_replay_checked(sess, tmp_path):
+    import json
+
+    for status in ("verified", "failed"):
+        result = _result(sess.sid, status)
+        meta = _apply(tmp_path, result)
+        assert meta["replay_status"]["S"] == status
+        assert meta["replay_checked"]["S"] == json.dumps(result, ensure_ascii=False)
+    assert meta["integrity_flags"]["SS"] == ["replay_failed"]
+
+
+def test_apply_verification_keeps_protocol_audit_out_of_replay_checked(sess, tmp_path):
+    """verify-sessions adds protocol_audit (item 6b); replay_checked keeps its old shape and
+    nothing new is stored until reconcile records audits on purpose (item 6c)."""
+    import json
+
+    audit = {
+        "protocol": "keyword-chapter-v1",
+        "status": "failed",
+        "reason": "duplicate ratings",
+        "evidence_schema": "chapter-evidence-v2",
+        "checks": {
+            "manifest": True,
+            "evidence_sha256": True,
+            "coverage": True,
+            "ratings": False,
+            "blob": None,
+        },
+    }
+    result = _result(sess.sid)
+    meta = _apply(tmp_path, {**result, "protocol_audit": audit})
+    assert meta["replay_checked"]["S"] == json.dumps(result, ensure_ascii=False)
+    assert "integrity_flags" not in meta
+    assert not any(k.startswith("protocol_audit") for k in meta)

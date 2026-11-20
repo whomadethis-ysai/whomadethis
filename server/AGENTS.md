@@ -63,6 +63,7 @@ DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report 
 - **blob:** `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR`(기본 `server/.local-blobs/`, git 제외). 키는 같음: 스냅샷 `snapshots/<member>/<sid>/<seq>-<sha12>.json`.
 - **CORS:** 기본 `http://localhost:3000`만 허용. 다른 포트를 더하려면 `CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]'`(JSON 목록)으로 API를 켭니다.
 - AI 요청 한도: `AI_RATE_PER_MIN`(기본 10), `AI_RATE_PER_DAY`(기본 200). `BEDROCK_MODEL_ID`가 있으면 로컬에서는 `502 llm_error`(실제 Bedrock 호출 없음), 배포 환경에서는 Bedrock Converse(`app/llm.py`, 태스크당 동시 `BEDROCK_MAX_CONCURRENCY`개, 재시도 없음, 실패는 `failed` + `error_code`로 기록하고 `502 llm_error`). 비어 있으면 어디서나 mock.
+- **export 파일 구성:** 모든 세션 공통 파일 뒤에, 프로토콜별 파일은 `scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`(이름, `applies(meta)`, `write`)가 정합니다(`review` → `baseline.json`·`reviews.json`, `keyword-seed` → `seed.json`·`adoption_reviews.json`, `chapter` → `chapter_manifest.json`·`chapter_reviews.json`). 바꿀 때는 `tests/test_export.py`의 골든 테스트(`tests/export_legacy.py`와 바이트 비교)가 통과해야 합니다. `reconcile --apply-verification`은 결과 파일의 `protocol_audit`을 `replay_checked`에 넣지 않습니다(서버에 기록하지 않음).
 - 64 KB 넘는 이벤트 payload는 `blobs/events/<member>/<sid>/<seq>-<sha12>.json`에 저장(이벤트 항목에는 참조만. 예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음). 트랜잭션 작업 100개 또는 3.5 MB를 넘는 배치는 seq 순으로 나눠 커밋.
 
 - 로컬 API 포트는 **8010**입니다(8000은 이 컴퓨터의 다른 프로젝트가 사용 중).
