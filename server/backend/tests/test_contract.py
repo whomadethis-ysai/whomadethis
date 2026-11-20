@@ -1,0 +1,203 @@
+"""The shared mock <-> server contract table (contract/cases.json) against the real API.
+
+editor/packages/editor-sdk/test/contract.test.ts runs the same table against src/mock.ts.
+Only the status, error.code and a details subset are compared. Scenarios are named code on
+each side (below), so the table itself stays plain data.
+"""
+
+import copy
+import json
+import re
+import uuid
+from pathlib import Path
+
+import pytest
+
+from app.hashing import json_sha256
+from tests.helpers import Session, doc_of, prov, resolution, session_body
+from tests.test_chapter_review import SEED as CHAPTER_SEED
+from tests.test_chapter_review import chapter_setup, freeze_body
+
+CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
+TABLE = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+SERVER_CASES = [c for c in TABLE["cases"] if "server" in c["targets"]]
+JR = "junhyun-review"
+ADOPTION_SEED = {**CHAPTER_SEED, "protocol": "keyword-adoption-v1"}
+
+# Every case uses the real 120-200 submit range, like the mock (conftest otherwise widens it).
+pytestmark = pytest.mark.real_submit_length
+
+
+@pytest.fixture(autouse=True)
+def junhyun_buttons(buttons_dir):
+    folder = buttons_dir / JR
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+
+
+def text_doc(n: int) -> dict:
+    return doc_of([("가" * n, prov())])
+
+
+def _start(client, **body) -> Session:
+    r = client.post("/api/v1/sessions", json=session_body(**body))
+    assert r.status_code == 200, r.text
+    s = Session(client, r.json()["session_id"], str(uuid.uuid4()))
+    assert s.lease().status_code == 200
+    s.send()  # one event, so final_seq is not the initial snapshot's seq 0
+    return s
+
+
+def _submit(s: Session, doc: dict) -> None:
+    assert s.submit(doc).status_code == 200
+
+
+def _pre(client, s: Session) -> None:
+    r = client.post(f"{s.url}/survey/pre", json={"self_pct": 50, "reason": "판단"})
+    assert r.status_code == 200, r.text
+
+
+def _chapter_values(manifest: dict) -> dict:
+    tampered = copy.deepcopy(manifest)
+    tampered["chapters"][0]["text"] = "변조"
+    coverage = freeze_body(manifest)["coverage"]
+    return {
+        "$manifest": manifest,
+        "$manifest_sha256": json_sha256(manifest),
+        "$tampered_manifest": tampered,
+        "$chapter_id": manifest["chapters"][0]["chapter_id"],
+        "$coverage": coverage,
+        "$short_coverage": {**coverage, "events_accounted": coverage["events_accounted"] - 1},
+    }
+
+
+def build(scenario: str, client) -> dict:
+    """Scenario state as placeholder values. Keep in step with contract.test.ts."""
+    if scenario == "none":
+        return {}
+    final_doc = text_doc(150)
+    extra: dict = {}
+    if scenario in ("writing", "submitted", "revealed"):
+        s = _start(client)
+        if scenario != "writing":
+            _submit(s, final_doc)
+        if scenario == "revealed":
+            _pre(client, s)
+            assert client.get(f"{s.url}/metrics").status_code == 200
+    elif scenario == "writing_review_no_baseline":
+        s = _start(client, review_enabled=True)
+    elif scenario == "pre_done_adoption":
+        s = _start(client, variant=JR, review_enabled=True, keyword_seed=ADOPTION_SEED)
+        ai = s.ai().json()
+        s.send(
+            "ai_accept",
+            resolution(
+                "ai_accept",
+                ai,
+                steps=[{"stepType": "replace"}],
+                chars={"inserted": 1, "deleted": 0},
+            ),
+        )
+        _submit(s, final_doc)
+        _pre(client, s)
+    elif scenario in ("pre_done_chapter", "pre_done_chapter_frozen"):
+        s, manifest = chapter_setup(client)
+        extra = _chapter_values(manifest)
+        final_doc = _chapter_final_doc(manifest)
+        if scenario == "pre_done_chapter_frozen":
+            r = client.post(f"{s.url}/chapters", json=freeze_body(manifest))
+            assert r.status_code == 200, r.text
+    else:
+        raise AssertionError(f"unknown scenario {scenario}")
+    last_seq = client.get(s.url).json()["last_seq"]
+    return {
+        "$sid": s.sid,
+        "$client_id": s.client_id,
+        "$other_client_id": str(uuid.uuid4()),
+        "$last_seq": last_seq,
+        "$final_doc": final_doc,
+        "$final_doc_sha256": json_sha256(final_doc),
+        **extra,
+    }
+
+
+def _chapter_final_doc(manifest: dict) -> dict:
+    """chapter_setup submits one paragraph made of the chapters' texts."""
+    return doc_of([("".join(c["text"] for c in manifest["chapters"]), prov())])
+
+
+DOC_N = re.compile(r"^\$doc:(\d+)$")
+
+
+def resolve(value, values: dict):
+    if isinstance(value, dict):
+        out = {k: resolve(v, values) for k, v in value.items()}
+        if out.get("doc_sha256") == "$doc_sha256":
+            out["doc_sha256"] = json_sha256(out["doc"])
+        return out
+    if isinstance(value, list):
+        return [resolve(v, values) for v in value]
+    if isinstance(value, str) and value.startswith("$"):
+        if m := DOC_N.match(value):
+            return text_doc(int(m.group(1)))
+        if value == "$doc_sha256":
+            return value  # filled by the enclosing body
+        assert value in values, f"placeholder {value} is not available"
+        return values[value]
+    return value
+
+
+def is_subset(sub, full) -> bool:
+    if isinstance(sub, dict):
+        return isinstance(full, dict) and all(
+            k in full and is_subset(v, full[k]) for k, v in sub.items()
+        )
+    return sub == full
+
+
+@pytest.mark.parametrize("case", SERVER_CASES, ids=[c["id"] for c in SERVER_CASES])
+def test_contract_case(client, case):
+    values = build(case["scenario"], client)
+    req = case["request"]
+    path = "/api/v1" + req["path"].replace("$sid", values.get("$sid", "$sid"))
+    body = resolve(req.get("body"), values) if "body" in req else None
+    resp = client.request(req["method"], path, json=body, headers=req.get("headers"))
+    expect = case["expect"]
+    data = resp.json()
+    error = data.get("error") if isinstance(data, dict) else None
+    assert (resp.status_code, error and error["code"]) == (expect["status"], expect["code"]), (
+        resp.text
+    )
+    if expect.get("details_subset"):
+        assert is_subset(expect["details_subset"], error["details"]), error
+
+
+PLACEHOLDER = re.compile(r"^\$[a-z_0-9]+(:\d+)?$")
+KNOWN = set(TABLE["placeholders"]) | {"$doc"}
+
+
+def _strings(value):
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v)
+    elif isinstance(value, str):
+        yield value
+
+
+def test_contract_table_is_well_formed():
+    ids = [c["id"] for c in TABLE["cases"]]
+    assert len(ids) == len(set(ids)), "case ids must be unique"
+    for c in TABLE["cases"]:
+        assert c["scenario"] in TABLE["scenarios"], c["id"]
+        assert set(c["targets"]) <= {"mock", "server"} and c["targets"], c["id"]
+        if len(c["targets"]) == 1:
+            assert c.get("reason", "").strip(), f"{c['id']}: a one-sided case needs a reason"
+        assert set(c["expect"]) <= {"status", "code", "details_subset"}, c["id"]
+        for s in _strings(c["request"].get("body")):
+            if s.startswith("$"):
+                assert PLACEHOLDER.match(s), (c["id"], s)
+                assert s.split(":")[0] in KNOWN or s in KNOWN, (c["id"], s)
+        assert "$sid" in c["request"]["path"] or c["scenario"] == "none", c["id"]

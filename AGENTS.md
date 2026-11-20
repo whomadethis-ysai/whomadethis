@@ -79,6 +79,7 @@ whomadethis/
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR도 main push도 바뀐 곳만. scripts/ci-scope.sh가 범위를 정함. 공통 설치·캐시는 actions/editor-setup), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
+├── contract/cases.json    # mock ↔ 서버 계약 표(상태 코드·오류 코드). SDK Vitest와 서버 pytest가 함께 돌림
 ├── server/                # 백엔드 (Python, FastAPI. 팀원 PR 가능, infra/는 팀장만)
 │   ├── AGENTS.md          # server 규칙 (CLAUDE.md는 @AGENTS.md)
 │   ├── docs/SPEC.md       # 참고: 백엔드 설계
@@ -154,6 +155,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 변형 두 개를 동시에 볼 때는 설정 파일을 바꾸지 않고 `CORS_ALLOW_ORIGINS` 환경 변수로 3002번을 허용 | 기본 CORS는 3000번만. 배포 설정에 영향 없게 |
 | `pnpm dev:all <변형> [--mock]`: DynamoDB Local + API + 변형을 한 번에 켜고 Ctrl+C로 함께 끔 | 비개발자 팀원이 여러 창에서 서버를 켜지 않게 |
 | mock 모드는 SDK 안의 메모리 서버(`src/mock.ts`), 빌드 폴더 `.next-mock`, 포트 3001. 변형 자신의 `buttons.yaml`을 씀(`next.config.ts`가 `publicButtonsJson()`으로 넣음) | 서버 없이 화면을 보고, 일반 dev 서버와 동시에 실행 |
+| mock과 서버가 같은 요청에 같은 상태·오류 코드를 주는지는 표 하나로 확인: `contract/cases.json`(시나리오 이름 + 요청 + 기대 `status`·`code`·`details` 일부. 메시지 문구와 전체 응답은 비교하지 않음). SDK `test/contract.test.ts`가 mock에, 서버 `tests/test_contract.py`가 API에 돌림. 시나리오는 양쪽에 코드로 한 번씩. 한쪽만 도는 줄(인증·출처 헤더 등 mock이 다루지 않는 것)은 `reason`이 있어야 함. mock은 서버와 같은 순서로 검사(제출: 문서 해시 → 같은 문서 재제출은 200, 다른 문서는 `409 conflict` → 문서 검사 → 글자 수 → `baseline_required` → lease → `unsynced_events`), 상태 `409 conflict`에 `details.status` | 손으로 맞추던 mock이 서버와 어긋나 있었음(제출 재시도가 mock에서만 `session_closed` 등). 어긋나면 한쪽 테스트가 실패함 |
 | 글꼴은 npm으로 사이트에 포함(외부 폰트·CDN 금지) | 배포 후 CSP가 외부 리소스를 막음 |
 | pnpm의 "나온 지 하루 안 된 버전 설치 금지"(minimumReleaseAge)에 예외를 두지 않음. 실행하지 않을 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에 false로 적음 | 공급망 보호 설정을 느슨하게 하지 않음. 적지 않으면 `pnpm install`이 실패 |
 | E2E는 Playwright + 이 컴퓨터의 Chrome(`channel: chrome`) | 브라우저를 따로 내려받지 않음 |
@@ -253,5 +255,5 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
 - 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
-- 자동 테스트: 서버 pytest 309개, SDK Vitest 192개, 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
+- 자동 테스트: 서버 pytest 377개, SDK Vitest 260개(둘 다 `contract/cases.json` 포함), 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

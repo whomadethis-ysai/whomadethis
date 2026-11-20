@@ -1,6 +1,7 @@
 import {describe,expect,it,vi} from "vitest";
 import {CHAPTER_OPTIONS,CHAPTER_RUBRIC} from "../src/chapter-review";
 import {chapterManifest} from "../src/chapter-analysis";
+import {mockSubmit} from "./mock-submit";
 
 describe("chapter-contribution-v1 is not adoption-v1",()=>{
   it("has four distinct independent dimensions and missingness codes",()=>{
@@ -30,7 +31,7 @@ it("mock freeze rejects processing AI and succeeds after requests settle",async(
   }) as {session_id:string};
   const url=`/sessions/${created.session_id}`;
   const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(400)}]}]};
-  await mockRequest("POST",`${url}/submit`,{doc,final_seq:0});
+  await mockSubmit(url,doc);
   await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
   const body={manifest:chapterManifest(doc,0),evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),
     coverage:{events_expected:0,events_accounted:0,ai_requests_expected:0,ai_requests_accounted:0,missing_ids:[]}};
@@ -49,11 +50,11 @@ it("mock answers freeze and review errors in the server's order and codes",async
   }) as {session_id:string};
   const url=`/sessions/${created.session_id}`;
   const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(400)}]}]};
-  await mockRequest("POST",`${url}/submit`,{doc,final_seq:0});
+  await mockSubmit(url,doc);
   await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
   const manifest=chapterManifest(doc,0);
   // A review before any freeze: 409 manifest_missing (server chapters.py), not a generic conflict.
-  await expect(mockRequest("POST",`${url}/chapter-reviews`,{chapter_id:manifest.chapters[0].chapter_id,ratings:{},ownership:3,
+  await expect(mockRequest("POST",`${url}/chapter-reviews`,{chapter_id:manifest.chapters[0].chapter_id,ratings:{content:"3",structure:"3",expression:"3",word:"3"},ownership:3,
     reason:"이유",rubric_version:"chapter-contribution-v1",manifest_sha256:"b".repeat(64)})).rejects.toMatchObject({status:409,code:"manifest_missing"});
   const good={manifest,evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),
     coverage:{events_expected:0,events_accounted:0,ai_requests_expected:0,ai_requests_accounted:0,missing_ids:[]}};

@@ -4,6 +4,7 @@ import {CHAPTER_OPTIONS,CHAPTER_RUBRIC} from "../src/chapter-review";
 import {FOUR_LEVEL_DIMENSIONS,RATING_VALUES,validRubricAnswer} from "../src/rubric";
 import {chapterManifest} from "../src/chapter-analysis";
 import {sha256Json} from "../src/hash";
+import {mockSubmit} from "./mock-submit";
 
 const DIMS=["content","structure","expression","word"] as const;
 const ADOPTION={seq:3,event_id:"e-3",rubric_version:"adoption-v1",
@@ -52,7 +53,7 @@ describe("chapter-contribution-v1 answers (mock POST chapter-reviews)",()=>{
     }) as {session_id:string};
     const url=`/sessions/${created.session_id}`;
     const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(400)}]}]};
-    await mockRequest("POST",`${url}/submit`,{doc,final_seq:0});
+    await mockSubmit(url,doc);
     await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
     const manifest=chapterManifest(doc,0);
     await mockRequest("POST",`${url}/chapters`,{manifest,evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),

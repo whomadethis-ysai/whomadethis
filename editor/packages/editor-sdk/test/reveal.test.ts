@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { chapterManifest } from "../src/chapter-analysis";
 import { mockRequest } from "../src/mock";
 import { chapterComplete } from "../src/chapter-review";
+import { mockSubmit } from "./mock-submit";
 
 const JR = "junhyun-review";
 const seed = (protocol: string) => ({ protocol, question: "경험?", keywords: ["변화"], intent: "작은 변화" });
@@ -33,7 +34,7 @@ async function accept(url: string) {
 
 async function toPreDone(url: string, chars = 150) {
   const state = (await mockRequest("GET", url, {})) as { last_seq: number };
-  await mockRequest("POST", `${url}/submit`, { doc: text(chars), final_seq: state.last_seq });
+  await mockSubmit(url, text(chars), state.last_seq);
   await mockRequest("POST", `${url}/survey/pre`, { self_pct: 50, reason: "판단" });
 }
 
@@ -92,7 +93,7 @@ describe("mock reveal gate (pinned)", () => {
     const url = await start("keyword-adoption-v2");
     await accept(url);
     const state = (await mockRequest("GET", url, {})) as { last_seq: number };
-    await mockRequest("POST", `${url}/submit`, { doc: text(150), final_seq: state.last_seq });
+    await mockSubmit(url, text(150), state.last_seq);
     await mockRequest("GET", url, {});
     await mockRequest("POST", `${url}/reopen`, { via: "button" });
     await accept(url);

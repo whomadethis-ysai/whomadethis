@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mockRequest } from "../src/mock";
 import { PROTOCOLS, baselineMissing, protocolOf, reviewMode, submitRange } from "../src/protocols";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "../src/types";
+import { mockSubmit } from "./mock-submit";
 
 const IDS = ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"] as const;
 const JR = "junhyun-review";
@@ -92,17 +93,18 @@ describe("mock review gates per mode", () => {
     const keyword = await make(body(JR, "keyword-adoption-v2", true));
     const ai = { request_id: "r1", button_id: "outline", base_seq: 0 };
     await expect(mockRequest("POST", `${base}/ai`, ai)).rejects.toMatchObject({ status: 409, code: "baseline_required" });
-    await expect(mockRequest("POST", `${base}/submit`, { doc: {}, final_seq: 0 })).rejects.toMatchObject({ code: "baseline_required" });
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "가".repeat(150) }] }] };
+    await expect(mockSubmit(base, doc)).rejects.toMatchObject({ code: "baseline_required" });
     await expect(mockRequest("POST", `${none}/ai`, ai)).resolves.toBeTruthy();
     await expect(mockRequest("POST", `${keyword}/ai`, { ...ai, request_id: "r2" })).resolves.toBeTruthy();
     await expect(mockRequest("GET", `${none}/baseline`, {})).resolves.toMatchObject({ enabled: false });
     await expect(mockRequest("POST", `${none}/baseline`, {})).rejects.toMatchObject({ code: "review_disabled" });
     await expect(mockRequest("POST", `${keyword}/baseline`, {})).rejects.toMatchObject({ code: "conflict" });
-    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "가".repeat(150) }] }] };
-    await mockRequest("POST", `${keyword}/submit`, { doc, final_seq: 0 });
+    await mockSubmit(keyword, doc);
     await expect(mockRequest("GET", `${keyword}/review`, {})).rejects.toMatchObject({ code: "conflict" });
     await mockRequest("POST", `${keyword}/survey/pre`, {});
     await expect(mockRequest("GET", `${keyword}/review`, {})).resolves.toHaveProperty("adoption");
-    await expect(mockRequest("GET", `${none}/review`, {})).rejects.toMatchObject({ code: "conflict" });
+    // Like the server's enabled_meta (contract/cases.json review-get-plain); the mock used to say conflict.
+    await expect(mockRequest("GET", `${none}/review`, {})).rejects.toMatchObject({ code: "review_disabled" });
   });
 });

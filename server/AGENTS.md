@@ -11,6 +11,7 @@
 ## 규칙
 
 - API 요청·응답 형식을 바꾸면, 그 API를 쓰는 `editor/` 코드도 같은 커밋에서 함께 고칩니다.
+- 상태 코드·오류 코드·검사 순서를 바꾸면 저장소 루트 `contract/cases.json`에 줄을 더하거나 고치고, SDK mock(`editor/packages/editor-sdk/src/mock.ts`)도 같은 커밋에서 맞춥니다. `tests/test_contract.py`(서버)와 SDK `test/contract.test.ts`(mock)가 같은 표를 돌립니다.
 - 로그에 토큰이나 글 내용을 남기지 않습니다(메타데이터만).
 
 ## 실행 명령

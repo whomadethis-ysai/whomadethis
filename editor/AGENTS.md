@@ -14,7 +14,7 @@
 editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
 │   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov, replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), testing(변형 E2E용 [연구] 검사)
-│   └── test/              # Vitest
+│   └── test/              # Vitest (contract.test.ts는 저장소 루트 contract/cases.json을 mock에 돌림)
 ├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions, upload-variant·smoke-routes(배포 CI용)
 └── variants/
     ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
@@ -31,6 +31,7 @@ pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가�
 - 이 폴더에는 서버 코드를 두지 않습니다. 서버 기능이 필요하면 `server/`에서 만듭니다.
 - 편집 기록(이벤트)과 출처 표시(`prov` mark)를 건너뛰거나 우회하는 코드를 만들지 않습니다. 연구 데이터가 깨집니다.
 - 기록·출처·서버 통신 코드는 SDK에만 둡니다. 변형에는 화면만 둡니다.
+- `src/mock.ts`는 서버와 같은 상태·오류 코드를 같은 순서로 줍니다. 바꾸면 저장소 루트 `contract/cases.json`에 줄을 더해 서버(`server/backend/tests/test_contract.py`)와 함께 확인합니다.
 - 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다. 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않고, 변형의 mock 테스트에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`, 실제로 그려진 모양을 비교)를 둡니다. 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
 - 외부 폰트·이미지·스크립트(CDN)를 쓰지 않습니다. 필요하면 npm 패키지나 변형 폴더 안의 파일로 넣습니다.
 - 화면 부품은 Astryx 0.7.10으로만 만듭니다. SDK도 Astryx 위에 있어서 `@whomade/editor-sdk`와 변형의 Astryx 버전이 같아야 합니다. 변형은 `app/providers.tsx`에서 SDK `CowriteProviders`로 감쌉니다. `<button>`·`<input>`·`<select>`·`<textarea>`·`<table>`·`<dialog>`·`<progress>`·`<meter>`·`<details>` 대신 Button·IconButton·ToggleButton·ClickableCard / TextInput·NumberInput·RadioList·CheckboxInput·Switch / Selector / TextArea / Table / Dialog·AlertDialog / ProgressBar / Collapsible을 씁니다. 다른 UI 라이브러리와 직접 만든 부품 CSS는 쓰지 않습니다. `globals.css`에는 배치와 토큰 값만 둡니다. `pnpm check`의 `[디자인]` 검사가 확인합니다(아직 옮기지 않은 변형은 `ASTRYX_PENDING`에 있어 경고만 나옴).
