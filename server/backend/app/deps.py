@@ -1,3 +1,4 @@
+from app import channel
 from app.auth import current_member
 from app.errors import ApiError
 from app.store import get_item, meta_sk
@@ -9,6 +10,14 @@ def load_session_meta(member_id: str, sid: str) -> dict:
     meta = get_item(member_id, meta_sk(sid))
     if meta is None:
         raise ApiError(404, "not_found", "session not found")
+    page = channel.request_channel()
+    if page is not None and page != channel.session_channel(meta):
+        raise ApiError(
+            409,
+            "channel_mismatch",
+            "this session belongs to another build of the site",
+            {"session_channel": channel.session_channel(meta), "page_channel": page},
+        )
     return meta
 
 

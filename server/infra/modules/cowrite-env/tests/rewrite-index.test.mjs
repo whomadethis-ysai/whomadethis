@@ -31,3 +31,11 @@ test("the redirect keeps the query string", () => {
   assert.equal(res.statusCode, 301);
   assert.equal(res.headers.location.value, "/v/seung-wmt/?sid=abc&debug");
 });
+
+test("preview builds under /p/ get the same treatment (editor SPEC 8.7)", () => {
+  assert.equal(handler(request("/p/seung-wmt/try-tab/")).uri, "/p/seung-wmt/try-tab/index.html");
+  assert.equal(handler(request("/p/seung-wmt/try-tab/_next/static/a.js")).uri, "/p/seung-wmt/try-tab/_next/static/a.js");
+  const res = handler(request("/p/seung-wmt/try-tab", { sid: { value: "abc" } }));
+  assert.equal(res.statusCode, 301);
+  assert.equal(res.headers.location.value, "/p/seung-wmt/try-tab/?sid=abc");
+});

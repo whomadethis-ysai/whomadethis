@@ -177,7 +177,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | 로그인 | `app/Login.tsx` | `tokenLabel`, `loginButton` |
 | 주제 입력 | `app/Topic.tsx` | `topicHeading`, `topicLabel`, `startButton` |
 | 글쓰기(본문, AI 도구, 글자 수, 제출) | `app/Writer.tsx` | `writingMain`, `toolsAside`, `counterMeter`, `submitButton`, `submitLengthHint`, `selectFirstHint`, `readonlyNotice`, `vocabButton` |
-| 자기평가(PRE)·재평가(POST) | `app/Surveys.tsx` | `preHeading`, `preRating`, `preReason`, `preDone`, `postUnchanged`, `postRating`, `postReason`, `postSubmit` |
+| 자기평가(PRE)·재평가(POST) | `app/Surveys.tsx` (이전 단계로 버튼은 `useResearchFlow().back`이 있을 때만: PRE → 글쓰기, POST → 결과) | `preHeading`, `preRating`, `preReason`, `preDone`, `preBack`, `postUnchanged`, `postRating`, `postReason`, `postSubmit`, `postBack` |
 | 결과 | `app/Results.tsx` | `reassessButton` |
 | 배치와 색·글꼴 값(토큰) | `app/globals.css` (배치 클래스 이름은 `mt-`로 시작. 부품 모양은 Astryx가 그리고, 여기서는 `[data-astryx-theme]`·`:root` 값만 바꿈) | |
 
@@ -286,6 +286,15 @@ gh pr create --fill                     # PR 만들기 (처음 한 번). 이후�
 - SDK나 서버를 고쳤으면 PR 설명에 **"SDK·서버 변경"** 칸을 둡니다(10장).
 - PR을 만들면 GitHub에서 같은 검사(`pnpm check`, 브라우저 mock 테스트)가 자동으로 돌고, 팀장이 리뷰한 뒤 합칩니다. SDK를 고친 PR은 모든 변형을, 서버를 고친 PR은 서버 테스트도 검사합니다. `server/infra/`·`.github/`·`editor/scripts/`·다른 사람 변형 폴더가 바뀌어 있으면 리뷰에서 되돌립니다.
 - **배포:** 팀장이 PR을 합치면 내 변형이 자동으로 파일럿 사이트 `https://<사이트 주소>/v/<변형 이름>/`에 올라갑니다(몇 분). 주소와 결과는 GitHub Actions의 `deploy-variants` 실행 요약에 나옵니다. 거기서는 팀장에게 받은 내 토큰으로 들어가고, AI 버튼은 실제 모델이 답합니다. 합치기 전에는 지금처럼 내 컴퓨터에서 `pnpm dev:all <변형 이름>`으로 봅니다. 내 브랜치에 push하는 것만으로는 배포되지 않습니다.
+- **미리보기(합치기 전에 여러 버전 써 보기):** `preview/<변형 이름>/<버전>` 브랜치를 만들어 push하면, 리뷰 없이 몇 분 뒤 `https://<사이트 주소>/p/<변형 이름>/<버전>/`에 그 버전이 올라갑니다. 버전 이름은 영어 소문자·숫자·하이픈만(예: `v2`, `try-tab`). 다른 버전을 또 따면 주소가 하나 더 생기고, 같은 브랜치에 다시 push하면 그 주소가 새 내용으로 바뀝니다. 주소와 결과는 GitHub Actions의 `deploy-preview` 실행 요약에 나옵니다.
+  ```bash
+  git switch -c preview/<변형 이름>/<버전>    # 지금 작업 상태에서 버전 따기
+  git push -u origin preview/<변형 이름>/<버전>
+  git push origin --delete preview/<변형 이름>/<버전>   # 다 쓴 버전 지우기(주소도 사라짐)
+  ```
+  - 같은 파일럿 서버와 기록 저장소를 씁니다. 미리보기에서 쓴 글은 "어느 버전에서 썼는지"가 함께 남고, 본 변형(`/v/`)이나 다른 버전의 글은 열리지 않습니다(각자 따로 시작).
+  - 미리보기 기능이 들어간 뒤의 `main`에서 딴 브랜치만 배포됩니다. push해도 Actions에 `deploy-preview`가 안 보이면 `git pull origin main` 후 다시 push합니다.
+  - SDK·서버를 고친 버전은 미리볼 수 없습니다(서버는 하나뿐). 그런 변경은 PR로 합친 뒤에 봅니다. 배포가 "main을 받아 주세요"라고 하면 `git pull origin main` 후 다시 push합니다.
 - 다른 사람이 `main`을 바꾼 뒤 내 PR에 충돌이 나면: AI에게 "main을 내 브랜치에 합쳐 줘"라고 요청합니다(`git pull origin main`). 내 폴더 밖의 충돌은 팀장에게 묻습니다.
 
 ## 10. SDK·서버를 고칠 때

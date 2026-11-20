@@ -55,7 +55,7 @@ pnpm dev:mock            # 서버 없이 화면만: http://localhost:3001/v/_tem
 pnpm check               # 타입 검사 + SDK 테스트 + 규칙 검사 + 빌드 + 빌드 결과 검사 (모든 변형, push 전에 항상)
 pnpm check <변형>        # 그 변형만 (약 10초)
 pnpm test                # SDK 테스트 (Vitest)
-pnpm e2e [<변형>] [--mock]   # 브라우저 E2E (Playwright, 설치된 Chrome, 기본 _template). mock 4개 + live 6개, live는 API(:8010)가 켜져 있어야 함. --mock은 3001번만 씀
+pnpm e2e [<변형>] [--mock]   # 브라우저 E2E (Playwright, 설치된 Chrome, 기본 _template). _template은 mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), live는 API(:8010)가 켜져 있어야 함. --mock은 3001번만 씀
 pnpm typecheck           # 타입 검사만
 pnpm build               # 정적 빌드 (variants/<변형>/out/)
 pnpm check-rules         # 정적 export 금지 항목 검사 (--built: out/ 구조도 검사)

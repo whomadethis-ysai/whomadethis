@@ -51,3 +51,29 @@ it.each(["keyword-chapter-v1","keyword-chapter-v2"])("mock %s freeze rejects pro
   await expect(mockRequest("POST",`${url}/survey/post`,{...post,...(protocol==="keyword-chapter-v2"?{author_claim:"no"}:{})})).resolves.toMatchObject({status:"post_done"});
 
 });
+
+it("mock answers freeze and review errors in the server's order and codes",async()=>{
+  const {mockRequest}=await import("../src/mock");
+  const chapterModule=await import("../src/chapter-review");
+  const created=await mockRequest("POST","/sessions",{
+    variant:"junhyun-review",review_enabled:true,submit_min_chars:400,submit_max_chars:700,
+    keyword_seed:{protocol:"keyword-chapter-v1",question:"질문",keywords:["키워드"],intent:"의도"},topic:"주제",
+  }) as {session_id:string};
+  const url=`/sessions/${created.session_id}`;
+  const doc={type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"가".repeat(400)}]}]};
+  await mockRequest("POST",`${url}/submit`,{doc,final_seq:0});
+  await mockRequest("POST",`${url}/survey/pre`,{self_pct:50,reason:"이유"});
+  const manifest=chapterManifest(doc,0);
+  // A review before any freeze: 409 manifest_missing (server chapters.py), not a generic conflict.
+  await expect(mockRequest("POST",`${url}/chapter-reviews`,{chapter_id:manifest.chapters[0].chapter_id,ratings:{},ownership:3,
+    reason:"이유",rubric_version:"chapter-contribution-v1",manifest_sha256:"b".repeat(64)})).rejects.toMatchObject({status:409,code:"manifest_missing"});
+  const good={manifest,evidence_schema:"chapter-evidence-v2",evidence_sha256:"a".repeat(64),
+    coverage:{events_expected:0,events_accounted:0,ai_requests_expected:0,ai_requests_accounted:0,missing_ids:[]}};
+  const spy=vi.spyOn(chapterModule,"hasProcessingChapterRequests").mockReturnValue(true);
+  try {
+    // A wrong manifest is reported first, even while a request is still processing.
+    await expect(mockRequest("POST",`${url}/chapters`,{...good,evidence_sha256:"x"})).rejects.toMatchObject({status:400,code:"invalid_manifest"});
+    await expect(mockRequest("POST",`${url}/chapters`,good)).rejects.toMatchObject({status:409,code:"ai_in_progress"});
+  } finally { spy.mockRestore(); }
+  await expect(mockRequest("POST",`${url}/chapters`,{...good,coverage:{...good.coverage,events_accounted:1}})).rejects.toMatchObject({status:400,code:"incomplete_coverage"});
+});

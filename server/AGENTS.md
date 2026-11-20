@@ -29,7 +29,7 @@ uv run pytest                                   # DynamoDB Local이 켜져 있�
 uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json
-uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke]   # 사용량 표(팀원별·변형별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
+uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke] [--channel main|preview|preview:<변형>/<버전>]   # 사용량 표(팀원별·변형별·채널별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
 uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 로컬 blob, 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)
 uv run python -m scripts.reconcile --apply-verification <폴더>  # 재현 검증 결과(<폴더>/*.json)를 replay_status에 기록
@@ -57,7 +57,8 @@ DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report 
 
 - **인증:** `/health` 외 모든 요청에 `Authorization: Bearer <token>`. `APP_ENV=local`(기본)이고 `TOKENS_LOCAL_JSON`이 없으면 로컬 전용 개발 토큰을 씁니다: `dev-member1`~`dev-member4`, `dev-lead` → `member1`~`member4`, `lead`. 다른 맵은 `TOKENS_LOCAL_JSON='{"<토큰 sha256 hex>": "member1"}'`. 배포 환경(`APP_ENV`가 `local`이 아님)은 `TOKENS_PARAM_NAME`의 SSM 값을 5분 캐시하고, 읽지 못하면 `503 retry_later`(개발 토큰은 쓰이지 않음).
 - **비밀 헤더:** `APP_ENV`가 `local`이 아니면 `X-Origin-Verify`가 `ORIGIN_VERIFY_HEADER`와 다른 요청은 `403 forbidden`(health 제외, 값이 없으면 모두 거절).
-- **buttons.yaml:** 세션 생성 시 `BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(`CONFIG_BUCKET`이 있으면 `s3://<버킷>/config/<variant>/buttons.yaml`)을 읽어 검증하고 META에 복사합니다. 기본 `BUTTONS_LOCAL_DIR`는 저장소의 `editor/variants`.
+- **buttons.yaml:** 세션 생성 시 `BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(`CONFIG_BUCKET`이 있으면 `s3://<버킷>/config/<variant>/buttons.yaml`, 미리보기 채널은 `config/preview/<variant>/<version>/buttons.yaml`)을 읽어 검증하고 META에 복사합니다. 기본 `BUTTONS_LOCAL_DIR`는 저장소의 `editor/variants`.
+- **채널:** 세션 META `channel`은 요청 페이지 주소(`Referer`)로 정합니다(`/p/<variant>/<version>/` → `preview:<variant>/<version>`, 그 밖 `main`). 채널이 다른 페이지가 세션을 열면 `409 channel_mismatch`(SPEC 5.2).
 - **blob:** `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR`(기본 `server/.local-blobs/`, git 제외). 키는 같음: 스냅샷 `snapshots/<member>/<sid>/<seq>-<sha12>.json`.
 - **CORS:** 기본 `http://localhost:3000`만 허용. 다른 포트를 더하려면 `CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]'`(JSON 목록)으로 API를 켭니다.
 - AI 요청 한도: `AI_RATE_PER_MIN`(기본 10), `AI_RATE_PER_DAY`(기본 200). `BEDROCK_MODEL_ID`가 있으면 로컬에서는 `502 llm_error`(실제 Bedrock 호출 없음), 배포 환경에서는 Bedrock Converse(`app/llm.py`, 태스크당 동시 `BEDROCK_MAX_CONCURRENCY`개, 재시도 없음, 실패는 `failed` + `error_code`로 기록하고 `502 llm_error`). 비어 있으면 어디서나 mock.

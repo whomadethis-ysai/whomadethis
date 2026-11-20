@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api, onUnauthorized } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, api, onUnauthorized } from "./api";
 import {
   VARIANT,
   cleanupOldQueues,
@@ -17,6 +17,11 @@ import type { SessionState } from "./types";
  * login → topic → write → pre (self-assessment) → results → post (re-assessment) → done.
  * Which screen is shown is decided by the server's session state, so a refresh lands on the same
  * screen (?sid= in the URL, or this variant's stored current session).
+ *
+ * Going back (SPEC 6.1) is allowed in two places only: POST → results (both after the reveal), and
+ * PRE → writing before PRE is saved (`api.reopen`, when the server allows it; off in the study).
+ * The browser's back button does the same there and nothing elsewhere: it never leaves the app
+ * from a session screen.
  */
 export type Screen =
   | { name: "booting" }
@@ -48,8 +53,12 @@ function setSidInUrl(sid: string | null) {
   const url = new URL(window.location.href);
   if (sid) url.searchParams.set("sid", sid);
   else url.searchParams.delete("sid");
-  window.history.replaceState(null, "", url);
+  // Keep the state: it marks the back-button guard entry.
+  window.history.replaceState(window.history.state, "", url);
 }
+
+const GUARD = "cowrite-back-guard";
+const SESSION_SCREENS: ReadonlySet<Screen["name"]> = new Set(["write", "pre", "results", "post", "done"]);
 
 /**
  * Use in the variant's page (every variant must; `pnpm check` checks it):
@@ -64,6 +73,7 @@ export function useResearchFlow() {
   const [memberId, setMemberId] = useState<string | null | undefined>(undefined);
   const [sid, setSid] = useState<string | null>(null);
   const [view, setView] = useState<FlowView | null>(null);
+  const [canReopen, setCanReopen] = useState(false);
 
   useEffect(() => {
     restoreLogin().then((m) => {
@@ -95,9 +105,19 @@ export function useResearchFlow() {
           return;
         }
         setView(viewFor(s.status));
+        setCanReopen(s.can_reopen === true);
         setSidInUrl(id);
         if (s.status === "post_done") setCurrentSessionId(null);
-      } catch {
+      } catch (e) {
+        // A session of another build (main vs preview, server SPEC 5.2) is not opened here; like
+        // another variant's session, drop it from the URL and keep this build's own session.
+        if (e instanceof ApiError && e.code === "channel_mismatch") {
+          setSidInUrl(null);
+          const own = getCurrentSessionId();
+          setSid(own && own !== id ? own : null);
+          setView(null);
+          return;
+        }
         reset();
       }
     },
@@ -115,6 +135,43 @@ export function useResearchFlow() {
   else if (!view) screen = { name: "booting" };
   else screen = { name: view, sid };
 
+  const back = useCallback(
+    async (via: "button" | "browser") => {
+      if (!sid) return;
+      if (view === "post") {
+        setView("results");
+      } else if (view === "pre") {
+        // Right after submit the answer to "may PRE go back?" can still be on its way: ask.
+        if (!canReopen && !(await api.getSession(sid)).can_reopen) return;
+        try {
+          await api.reopen(sid, via);
+        } finally {
+          await refresh(sid); // the server's state decides the screen, also when reopen failed
+        }
+      }
+    },
+    [sid, view, canReopen, refresh],
+  );
+  const allowed = (view === "post" || (view === "pre" && canReopen)) && !!sid;
+
+  // Browser back on a session screen: run `back` where allowed, otherwise stay. A guard history
+  // entry on top of the page's own one catches the press without leaving the app.
+  const backRef = useRef(back);
+  backRef.current = back;
+  const inSession = SESSION_SCREENS.has(screen.name);
+  useEffect(() => {
+    if (!inSession) return;
+    if (window.history.state?.[GUARD] !== true) {
+      window.history.pushState({ [GUARD]: true }, "", window.location.href);
+    }
+    const onPop = () => {
+      window.history.pushState({ [GUARD]: true }, "", window.location.href);
+      void backRef.current("browser").catch(() => undefined);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [inSession]);
+
   return {
     screen,
     memberId: memberId ?? null,
@@ -128,8 +185,12 @@ export function useResearchFlow() {
       setView("write");
       setSidInUrl(id);
     },
-    /** Writing submitted → self-assessment (PRE). */
-    submitted: () => setView("pre"),
+    /** Writing submitted → self-assessment (PRE). Asks the server whether PRE may go back. */
+    submitted: () => {
+      setView("pre");
+      setCanReopen(false);
+      if (sid) void api.getSession(sid).then((s) => setCanReopen(s.can_reopen === true), () => undefined);
+    },
     /** PRE saved → results. */
     preDone: () => setView("results"),
     /** "재평가하기" on the results screen → re-assessment (POST). POST opens only from results. */
@@ -140,5 +201,11 @@ export function useResearchFlow() {
     closedTo: (s: SessionState) => setView(viewFor(s.status)),
     /** "새 글 쓰기": forget the current session and go to the topic screen. */
     newWriting: reset,
+    /**
+     * The screen's back button, or null where going back is not allowed: POST → results, and
+     * PRE → writing (`api.reopen`; rejects if the server refused, then shows the server's screen).
+     * The browser's back button does the same.
+     */
+    back: allowed ? () => back("button") : null,
   };
 }

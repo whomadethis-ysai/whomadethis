@@ -1,6 +1,11 @@
 "use client";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Button } from "@astryxdesign/core/Button";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextArea } from "@astryxdesign/core/TextArea";
 import { FieldState } from "./FieldState";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, ApiError, chapterEvidence, replay, editorSchema, sha256Json,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
@@ -29,16 +34,27 @@ const ratingLabel=(value:ChapterRatingValue)=>CHAPTER_OPTIONS.find(option=>optio
 const requestStatusLabel=(status:string)=>({processing:"응답 처리 중",pending:"제안 대기",accepted:"수락",rejected:"거절",dismissed:"닫음",abandoned:"종료",failed:"실패",empty:"후보 없음",stale:"만료",panel:"답변"}[status]??"기록된 상태");
 const ownershipLabel=(value:number)=>value===1?"1 · 전혀 내 글 같지 않다":value===5?"5 · 완전히 내 글 같다":String(value);
 
+type Draft = {
+  ratings: Partial<Record<ChapterDimension, ChapterRatingValue>>;
+  ownership: string;
+  reason: string;
+};
+const emptyDraft: Draft = {ratings:{}, ownership:"", reason:""};
+const chapterOptions = CHAPTER_OPTIONS.map(({value,label})=>({value,label}));
+const ownershipOptions = [1,2,3,4,5].map(n=>({value:String(n),label:ownershipLabel(n)}));
+
 /** PRE must be committed before this component is mounted. Only replay-verified evidence is shown. */
 export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onReveal?:()=>void}) {
   const [state,setState]=useState<ChapterState|null>(null);
   const [report,setReport]=useState<ChapterEvidence|null>(null);
   const [requests,setRequests]=useState<AiRecord[]>([]);
   const [index,setIndex]=useState(0);
-  const [ratings,setRatings]=useState<Partial<Record<ChapterDimension,ChapterRatingValue>>>({});
-  const [ownership,setOwnership]=useState("");
-  const [reason,setReason]=useState("");
+  const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [busy,setBusy]=useState(false);
+  const pending=useRef(false);
+  const chapterText=useRef<HTMLDivElement>(null);
+  const focusChapter=useRef(false);
+  const [notice,setNotice]=useState("");
   const [error,setError]=useState<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [loadAttempt,setLoadAttempt]=useState(0);
@@ -74,8 +90,20 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     return ()=>{live=false;};
   },[sessionId,loadAttempt]);
 
-  useEffect(()=>{setRatings({});setOwnership("");setReason("");},[index]);
+  useEffect(()=>{
+    if(focusChapter.current){
+      chapterText.current?.focus();
+      focusChapter.current=false;
+    }
+  },[index]);
   const chapter=state?.manifest?.chapters[index];
+  const draftKey=chapter && state?.manifest_sha256
+    ? `${sessionId}/${state.manifest_sha256}/${chapter.chapter_id}` : "";
+  const {ratings,ownership,reason}=drafts[draftKey]??emptyDraft;
+  function updateDraft(update: (draft: Draft)=>Draft){
+    if(!draftKey || pending.current)return;
+    setDrafts(previous=>({...previous,[draftKey]:update(previous[draftKey]??emptyDraft)}));
+  }
   const saved=state?.responses.find(x=>x.chapter_id===chapter?.chapter_id);
   const related=useMemo(()=>report?.ledger.filter(x=>x.chapter_ids.includes(chapter?.chapter_id??""))??[],[report,chapter?.chapter_id]);
   const unlinkedEntries=report?.ledger.filter(x=>x.chapter_ids.length===0)??[];
@@ -83,94 +111,178 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const unlinkedRequestIds=new Set(unlinkedEntries.filter(entry=>entry.kind==="ai_request").map(entry=>entry.suggestion_id));
   const unlinkedRequests=requests.filter(request=>unlinkedRequestIds.has(request.suggestion_id));
   const levelLabel={direct:"직접 연결",candidate:"연관 후보",global:"전역 문맥",unattributed:"미귀속",operational:"운영 사건"};
+  // Internal event codes stay in the export; the screen shows what happened in plain words.
+  const eventLabel=(type:string)=>({human_input:"직접 입력",ai_accept:"AI 제안 수락",ai_reject:"AI 제안 거절",ai_stale:"AI 제안 만료",
+    ai_reopen:"AI 제안 다시 열기",ai_error:"AI 오류",outline_copy:"AI 답 넣기",label_mark:"AI 영향 표시",paste_internal:"붙여넣기·옮기기",
+    paste_blocked:"붙여넣기 차단",drop_blocked:"끌어다 놓기 차단",client_recovery:"기록 복구",ai_request:"AI 요청"} as Record<string,string>)[type.split(":")[0]]??"기타 기록";
   function evidenceText(x: ChapterEvidence["ledger"][number]) {
     const request=requests.find(r=>r.suggestion_id===x.suggestion_id);
-    return <><p>기록 {x.seq} · {x.event_type} · {levelLabel[x.level]}</p>
-      {x.kind==="ai_request"&&<p>요청에 기록된 모델: {x.model_id??"기록 없음"} (후보별 모델은 별도 기록되지 않음)</p>}
+    return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}</p>
       {x.text_before!==undefined&&<details><summary>수정 전후 글 보기</summary>
         <p>수정 전</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_before||"(빈 글)"}</pre>
         <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></details>}
       {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{request?.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??request?.suggestion?.proposed??"제안 본문 없음"}</pre>}
     </>;
   }
-  const ready=CHAPTER_RUBRIC.every(({id})=>ratings[id]!==undefined) && !!ownership && !!reason.trim();
+  const missing=[
+    ...CHAPTER_RUBRIC.filter(({id})=>ratings[id]===undefined).map(({label})=>label),
+    ...(!ownership?["내 글이라는 느낌"]:[]),
+    ...(!reason.trim()?["판단한 이유"]:[]),
+  ];
+  const ready=missing.length===0;
+  const remaining=state?.manifest?.chapters.filter(ch=>!state.responses.some(r=>r.chapter_id===ch.chapter_id))??[];
+  const next=remaining.find(ch=>ch.chapter_id!==chapter?.chapter_id);
+
+  function openChapter(i:number){
+    setIndex(i);
+    setError(null);
+  }
 
   async function save(){
-    if(!chapter||!state?.manifest_sha256||!ready||busy)return;
-    setBusy(true);setError(null);
+    if(!chapter||!state?.manifest_sha256||!ready||pending.current||saved||state.revealed)return;
+    pending.current=true;setBusy(true);setError(null);setNotice("");
+    const response:ChapterResponse={chapter_id:chapter.chapter_id,manifest_sha256:state.manifest_sha256,
+      rubric_version:"chapter-contribution-v1",ratings:ratings as ChapterResponse["ratings"],ownership:Number(ownership),reason:reason.trim()};
+    function confirm(updated: ChapterState){
+      setState(updated);
+      setDrafts(previous=>{
+        const copy={...previous};
+        delete copy[draftKey];
+        return copy;
+      });
+      setNotice(`글뭉치 ${index+1} 평가를 저장했어요.`);
+    }
     try{
-      const response:ChapterResponse={chapter_id:chapter.chapter_id,manifest_sha256:state.manifest_sha256,
-        rubric_version:"chapter-contribution-v1",ratings:ratings as ChapterResponse["ratings"],ownership:Number(ownership),reason:reason.trim()};
-      await api.saveChapterReview(sessionId,response);
-      setState(await api.getChapters(sessionId));
-    }catch(e){setError(errorMessage(e));setRetryAction("save");}finally{setBusy(false);}
+      const receipt=await api.saveChapterReview(sessionId,response);
+      if(!receipt.ok||sha256Json(receipt.response)!==sha256Json(response))throw Error("서버 저장 확인이 응답과 달라요.");
+      const responses=[...state.responses,receipt.response];
+      confirm({...state,responses,complete:state.manifest?.chapters.every(ch=>responses.some(r=>r.chapter_id===ch.chapter_id))??false});
+    }catch(e){
+      // A lost response may follow a successful write. Only confirmed server data can lock the form.
+      const actual=await api.getChapters(sessionId).catch(()=>null);
+      if(actual?.manifest_sha256===state.manifest_sha256 && actual.responses.some(r=>r.chapter_id===chapter.chapter_id)){
+        confirm(actual);
+      }else{
+        setError(errorMessage(e));setRetryAction("save");
+      }
+    }finally{pending.current=false;setBusy(false);}
   }
   async function reveal(){
-    if(!state?.complete||busy)return;
-    setBusy(true);setError(null);
+    if(!state?.complete||pending.current)return;
+    pending.current=true;setBusy(true);setError(null);
     try{await api.metrics(sessionId);onReveal?.();}
     catch(e){setError(errorMessage(e));setRetryAction("reveal");}
-    finally{setBusy(false);}
+    finally{pending.current=false;setBusy(false);}
   }
   function retry(){
     if(retryAction==="save")void save();
     else if(retryAction==="reveal")void reveal();
     else setLoadAttempt(value=>value+1);
   }
-  const errorView=error?<div><p role="alert">{error}</p><button type="button" onClick={retry} disabled={busy}>다시 시도</button></div>:null;
+  const errorView=error?<div className="jr-recovery"><p role="alert">{error}</p>
+    <Button label="다시 시도" onClick={retry} isLoading={busy}/></div>:null;
   if(loading)return <p role="status">전체 기록을 검증하고 글뭉치를 준비하고 있어요.</p>;
   if(error&&!state)return errorView;
   if(!state?.manifest||!report)return <p role="alert">글뭉치 분석 결과를 찾지 못했어요.</p>;
   const total=state.manifest.chapters.length;
   const direct=related.filter(x=>x.level==="direct").length;
   const possible=related.filter(x=>x.level==="candidate").length;
-  return <section className="jr-review" aria-label="글뭉치별 기여 평가">
-    <h2>글뭉치별 기여 평가</h2>
+  return <section className="jr-review jr-chapter-review" aria-label="글뭉치별 기여 평가">
+    <Heading level={2}>글뭉치별 기여 평가</Heading>
     <p>전체 작성 기록과 완성된 글을 보고 평가해 주세요. 글자의 출처가 곧 창작 기여도라는 뜻은 아니에요.</p>
     <p>모든 기록: {report.coverage.events_accounted}개 편집·동작 사건, {report.coverage.ai_requests_accounted}개 AI 요청.
       그중 최종 글뭉치에 직접 연결되지 않은 기록 {unlinked}건도 분석에 그대로 남겨 두었어요.</p>
-    <p>평가 저장 {state.responses.length} / {total}. 모든 글뭉치의 평가를 저장하면 결과를 볼 수 있어요.</p>
-    <nav aria-label="평가할 글뭉치 선택" className="jr-timeline">
-      {state.manifest.chapters.map((c,i)=><button key={c.chapter_id} type="button" disabled={busy} aria-pressed={index===i}
-        onClick={()=>setIndex(i)}>{c.chapter_id} {state.responses.some(r=>r.chapter_id===c.chapter_id)?"✓":""}</button>)}
-    </nav>
+    <div className="jr-chapter-progress">
+      <p role="status">현재 글뭉치 {index+1} / {total} · {state.responses.length}개 저장 · {remaining.length}개 남음</p>
+      {!state.revealed && <>
+        <ProgressBar label="글뭉치 평가 저장 진행률" value={state.responses.length} max={total}
+          isLabelHidden formatValueLabel={(value,max)=>`${value} / ${max}개 저장`}/>
+        <p className="mt-hint">모든 글뭉치의 평가를 저장하면 결과를 볼 수 있어요.</p>
+      </>}
+      <nav aria-label="평가할 글뭉치 선택" className="jr-timeline">
+        {state.manifest.chapters.map((c,i)=>{
+          const complete=state.responses.some(response=>response.chapter_id===c.chapter_id);
+          return <Button key={c.chapter_id} label={`글뭉치 ${i+1} · ${complete?"저장됨":"미완료"}`}
+            type="button" isDisabled={busy} aria-current={index===i?"step":undefined}
+            variant={index===i?"primary":"secondary"} size="sm" onClick={()=>openChapter(i)}/>;
+        })}
+      </nav>
+    </div>
     {chapter&&<>
-      <h3>글뭉치 {index+1} / {total}</h3>
-      <blockquote><p style={{whiteSpace:"pre-wrap"}}>{chapter.text}</p></blockquote>
+      <div className="jr-chapter-text" ref={chapterText} tabIndex={-1} aria-label={`글뭉치 ${index+1} 본문`}>
+        <Heading level={3}>글뭉치 {index+1} / {total}</Heading>
+        {!state.revealed && <p className="mt-hint">완성한 글을 몇 부분으로 나누어 하나씩 살펴봐요.</p>}
+        <blockquote><p>{chapter.text}</p></blockquote>
+      </div>
+      <section className="jr-evidence" aria-label="작성 기록">
       <p>이 부분과 관련된 추적 기록: 직접 {direct}건, 연결 후보 {possible}건.
         연결을 확인할 수 없는 기록은 임의로 연결하지 않았어요.</p>
+      <p className="mt-hint">연결 후보는 이 글뭉치와 관련 있어 보이지만 연결이 확인되지 않은 기록이에요.</p>
       <details><summary>작성 과정의 근거 보기 ({related.length}건)</summary>
         <ol>{related.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
       </details>
-      <details><summary>전역·미귀속·운영 기록 전체 보기 ({unlinked}건)</summary>
+      <details><summary aria-describedby="chapter-unlinked-help">전역·미귀속·운영 기록 전체 보기 ({unlinked}건)</summary>
         <p>전역은 요청의 문맥 범위이며, 모든 글뭉치에 영향을 주었다는 뜻은 아니에요. 연관 후보도 의미적 영향을 증명하지 않아요.</p>
         <ol>{unlinkedEntries.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
       </details>
+      <p id="chapter-unlinked-help" className="mt-hint">글 전체를 참고한 요청, 어느 부분에 속하는지 확인하기 어려운 기록, 편집창에 들어오거나 나가는 등의 기록을 볼 수 있어요.</p>
       <details><summary>연결이 확정되지 않은 AI 요청·거절 후보 보기 ({unlinkedRequests.length}건)</summary>
         <ol>{unlinkedRequests.map(r=><li key={r.suggestion_id}>{requestStatusLabel(r.status)} · {r.suggestion_id}
           <pre style={{whiteSpace:"pre-wrap"}}>{r.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??r.suggestion?.proposed??"제안 본문 없음"}</pre>
         </li>)}</ol>
       </details>
+      </section>
       {saved?<FieldState label="저장된 평가" ready saved><div className="jr-saved"><h4>저장된 평가</h4>
-        <p>{CHAPTER_RUBRIC.map(x=>`${x.label}: ${ratingLabel(saved.ratings[x.id])}`).join(" · ")}</p>
-        <p>내 글이라는 느낌: {ownershipLabel(saved.ownership)} / 5</p><p>{saved.reason}</p>
+        <dl className="jr-saved-answers">
+          {CHAPTER_RUBRIC.map(x=><div key={x.id}><dt>{x.label}</dt><dd>{ratingLabel(saved.ratings[x.id])}</dd></div>)}
+          <div><dt>내 글이라는 느낌</dt><dd>{ownershipLabel(saved.ownership)} / 5</dd></div>
+          <div><dt>판단한 이유</dt><dd>{saved.reason}</dd></div>
+        </dl>
+        {!state.revealed && <p className="mt-hint">서버에서 저장을 확인했어요. 저장한 응답은 수정할 수 없어요.</p>}
       </div></FieldState>:<form onSubmit={e=>{e.preventDefault();void save();}}>
-        <fieldset disabled={busy||state.revealed}>
+        <fieldset disabled={busy||state.revealed} className="jr-chapter-questions">
           <legend>이 글뭉치에 대한 AI의 기여·영향 인식</legend>
-          {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={CHAPTER_OPTIONS.some(option=>option.value===ratings[x.id])}><label>{x.label} — {x.hint}
-            <select required value={ratings[x.id]??""} onChange={e=>setRatings(p=>({...p,[x.id]:e.target.value as ChapterRatingValue}))}>
-              <option value="">선택해 주세요</option>{CHAPTER_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </label></FieldState>)}
-          <FieldState label="내 글이라는 느낌" ready={!!ownership}><label>이 부분이 얼마나 내 글이라고 느껴지나요?<select required value={ownership} onChange={e=>setOwnership(e.target.value)}>
-            <option value="">선택해 주세요</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>{ownershipLabel(n)}</option>)}
-          </select></label></FieldState>
-          <FieldState label="그렇게 판단한 이유" ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><label>그렇게 판단한 이유<textarea required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label></FieldState>
-        </fieldset><button type="submit" className="jr-button" disabled={!ready||busy||state.revealed}>평가 저장</button>
+          <div>
+            <p className="mt-hint">필수 응답 {6-missing.length} / 6</p>
+            <p className="mt-hint">근거가 부족하면 ‘판단 불가’, 평가할 요소가 없으면 ‘해당 없음’을 골라 주세요.</p>
+          </div>
+          {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={ratings[x.id]!==undefined}>
+            <Selector label={x.label} description={x.hint} placeholder="선택해 주세요" presentation="bottom-sheet" options={chapterOptions}
+              value={ratings[x.id]} isDisabled={busy||state.revealed}
+              onChange={value=>updateDraft(previous=>({...previous,ratings:{...previous.ratings,[x.id]:value as ChapterRatingValue}}))}/>
+          </FieldState>)}
+          <FieldState label="내 글이라는 느낌" ready={!!ownership}>
+            <Selector label="이 부분이 얼마나 내 글이라고 느껴지나요?" options={ownershipOptions}
+              placeholder="선택해 주세요" presentation="bottom-sheet" value={ownership||undefined} isDisabled={busy||state.revealed}
+              onChange={value=>updateDraft(previous=>({...previous,ownership:value}))}/>
+          </FieldState>
+          <FieldState label="그렇게 판단한 이유" help="선택한 응답의 이유를 적어 주세요." ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}>
+            <TextArea label="그렇게 판단한 이유" rows={4} value={reason} isRequired isDisabled={busy||state.revealed}
+              ref={input=>{if(input)input.maxLength=2000;}}
+              onChange={value=>updateDraft(previous=>({...previous,reason:value}))}/>
+          </FieldState>
+        </fieldset>
+        <div className="jr-review-actions">
+          <Button type="submit" label="평가 저장" variant="primary" isDisabled={!ready||busy||state.revealed}
+            isLoading={busy} aria-describedby={missing.length?"chapter-missing":undefined}/>
+          {missing.length>0&&<p id="chapter-missing" className="mt-hint">남은 응답: {missing.join(", ")}</p>}
+        </div>
       </form>}
+      {saved&&next&&!state.revealed&&<Button label="다음 미완료 글뭉치" variant="primary" onClick={()=>{
+        const nextIndex=state.manifest?.chapters.indexOf(next);
+        if(nextIndex!==undefined){
+          focusChapter.current=true;
+          openChapter(nextIndex);
+        }
+      }}/>}
     </>}
+    {notice&&<p role="status" className="jr-save-confirmation">{notice}</p>}
     {errorView}
-    {!state.revealed&&<button type="button" className="jr-button" disabled={!state.complete||busy} onClick={()=>void reveal()}>모든 글뭉치 평가를 마치고 결과 보기</button>}
+    {!state.revealed&&<div className="jr-review-actions">
+      <Button label="모든 글뭉치 평가를 마치고 결과 보기" variant={state.complete?"primary":"secondary"}
+        isDisabled={!state.complete||busy} aria-describedby={!state.complete?"chapter-reveal-hint":undefined} onClick={()=>void reveal()}/>
+      {!state.complete&&<p id="chapter-reveal-hint" className="mt-hint">글뭉치 {remaining.length}개의 평가를 더 저장하면 결과를 볼 수 있어요.</p>}
+    </div>}
     {state.revealed&&<p>완료된 평가예요. 자동 분석은 출처를 추적하지만 인간의 창의적 기여를 판정하지 않아요.</p>}
   </section>;
 }

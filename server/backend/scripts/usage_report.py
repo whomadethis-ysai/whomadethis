@@ -2,6 +2,7 @@
 
 Usage:
   uv run python -m scripts.usage_report [--days N] [--by day] [--json] [--include-smoke]
+                                        [--channel main|preview|preview:<variant>/<version>]
                                         [--max-cost USD] [--yes]
 
 Before scanning it calls DescribeTable (free) and prints the estimated scan cost. Above
@@ -22,6 +23,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from app.channel import preview_of
 from app.store import get_client, table
 
 KST = timezone(timedelta(hours=9))
@@ -39,6 +41,7 @@ PROJECTED = [
     "SK",
     "status",
     "variant",
+    "channel",
     "created_at",
     "topic",
     "latency_ms",
@@ -127,6 +130,7 @@ class SessionRow:
     sid: str
     variant: str
     status: str
+    channel: str
     created_at: datetime | None
     smoke: bool
     ai: Counter = field(default_factory=Counter)
@@ -168,6 +172,7 @@ def records(items: list[dict]) -> list[SessionRow]:
             sid=sess[1],
             variant=_v(m, "variant") or "?",
             status=_v(m, "status") or "?",
+            channel=_v(m, "channel") or "main",  # sessions from before channels are main
             created_at=_parse_ts(_v(m, "created_at")),
             smoke=(_v(m, "topic") or "").startswith("[smoke]"),
         )
@@ -229,6 +234,11 @@ def _counts(group: list[SessionRow]) -> list:
     ]
 
 
+def in_channel(channel: str, wanted: str) -> bool:
+    """`preview` matches every preview build; anything else must match exactly."""
+    return channel.startswith("preview:") if wanted == "preview" else channel == wanted
+
+
 def summarize(sessions: list[SessionRow], by: str) -> list[tuple[str, list]]:
     """[(group name, counts)] sorted by name, plus a 합계 row."""
 
@@ -276,6 +286,7 @@ def report(sessions: list[SessionRow], smoke_excluded: int, by_day: bool) -> dic
         "smoke_excluded": smoke_excluded,
         "by_member": summarize(sessions, "member"),
         "by_variant": summarize(sessions, "variant"),
+        "by_channel": summarize(sessions, "channel"),
     }
     if by_day:
         out["by_day"] = summarize(sessions, "day")
@@ -292,6 +303,8 @@ def as_text(rep: dict) -> str:
         render("팀원별", "팀원", rep["by_member"]),
         "",
         render("변형별", "변형", rep["by_variant"]),
+        "",
+        render("채널별 (main = /v/, preview:<변형>/<버전> = /p/)", "채널", rep["by_channel"]),
     ]
     if "by_day" in rep:
         parts += ["", render("날짜별 (KST)", "날짜", rep["by_day"])]
@@ -309,7 +322,7 @@ def as_json(rep: dict, estimate: dict) -> str:
 
     out = {k: v for k, v in rep.items() if not k.startswith("by_")}
     out["scan_estimate"] = estimate
-    for k in ("by_member", "by_variant", "by_day"):
+    for k in ("by_member", "by_variant", "by_channel", "by_day"):
         if k in rep:
             out[k] = rows(rep[k])
     return json.dumps(out, ensure_ascii=False, indent=2)
@@ -324,11 +337,16 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     parser.add_argument("--by", choices=["day"], help="add a per-day table")
     parser.add_argument("--json", action="store_true", help="JSON instead of tables")
     parser.add_argument("--include-smoke", action="store_true")
+    parser.add_argument(
+        "--channel", help="only this channel: main, preview, or preview:<variant>/<version>"
+    )
     parser.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST_USD, help="USD")
     parser.add_argument("--yes", action="store_true", help="scan even above --max-cost")
     args = parser.parse_args(argv)
     if args.days is not None and args.days < 1:
         parser.error("--days must be 1 or more")
+    if args.channel and not (args.channel in ("main", "preview") or preview_of(args.channel)):
+        parser.error("--channel must be main, preview or preview:<variant>/<version>")
 
     check = check_cost(describe(), args.max_cost, args.yes)
     # Estimate goes to stderr so --json stdout stays machine-readable.
@@ -337,9 +355,10 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     if not check.ok:
         return 2
 
-    sessions, smoke = select(
-        records(scan_items()), args.days, now or datetime.now(KST), args.include_smoke
-    )
+    rows = records(scan_items())
+    if args.channel:  # before select, so the smoke count is for this channel too
+        rows = [s for s in rows if in_channel(s.channel, args.channel)]
+    sessions, smoke = select(rows, args.days, now or datetime.now(KST), args.include_smoke)
     rep = report(sessions, smoke, args.by == "day")
     print(as_json(rep, check.estimate) if args.json else as_text(rep))
     return 0

@@ -7,8 +7,11 @@ export const SDK_TREE_SHA256 = process.env.NEXT_PUBLIC_SDK_TREE_SHA256 ?? "dev";
 
 /** This build's variant (folder name, set in the variant's next.config.ts). */
 export const VARIANT = process.env.NEXT_PUBLIC_VARIANT ?? "";
-// Per variant: every variant shares one origin, so a shared key would reopen another variant's session.
-const CURRENT_SID_KEY = `cowrite:current_sid:${VARIANT}`;
+/** Preview build version (/p/<variant>/<version>/), "" for the main build (/v/<variant>/). */
+export const PREVIEW = process.env.NEXT_PUBLIC_PREVIEW ?? "";
+// Per variant and build: every variant and every preview shares one origin, so a shared key
+// would reopen a session of another variant or another build (the server refuses those).
+const CURRENT_SID_KEY = PREVIEW ? `cowrite:current_sid:${VARIANT}@${PREVIEW}` : `cowrite:current_sid:${VARIANT}`;
 
 // Issued tokens are URL-safe ASCII. Anything else (e.g. Korean typed with the IME on) cannot go
 // into an Authorization header: fetch would throw and the screen would wrongly say "no connection".

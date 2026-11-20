@@ -27,15 +27,22 @@ def _invalid(reason: str) -> ApiError:
     return ApiError(422, "invalid_buttons_config", reason)
 
 
-def load_variant_yaml(variant: str) -> bytes:
+def load_variant_yaml(variant: str, preview_version: str | None = None) -> bytes:
     """The variant's buttons.yaml: s3://CONFIG_BUCKET/config/<variant>/buttons.yaml when the
-    bucket is set (SPEC 5.8), else BUTTONS_LOCAL_DIR/<variant>/buttons.yaml."""
+    bucket is set (SPEC 5.8), else BUTTONS_LOCAL_DIR/<variant>/buttons.yaml. A preview build's
+    own copy is config/preview/<variant>/<version>/buttons.yaml (the local folder is the
+    checkout being previewed, so the local path is the same)."""
     if bucket := get_settings().config_bucket:
         from app.aws import client
 
         s3 = client("s3")
+        prefix = (
+            f"config/preview/{variant}/{preview_version}"
+            if preview_version
+            else f"config/{variant}"
+        )
         try:
-            obj = s3.get_object(Bucket=bucket, Key=f"config/{variant}/buttons.yaml")
+            obj = s3.get_object(Bucket=bucket, Key=f"{prefix}/buttons.yaml")
         except s3.exceptions.NoSuchKey as e:
             raise _invalid(f"buttons.yaml not found for variant {variant}") from e
         except s3.exceptions.ClientError as e:

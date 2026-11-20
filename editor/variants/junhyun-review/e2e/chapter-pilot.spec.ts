@@ -2,15 +2,23 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
+import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const narrow of [false,true]){
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${narrow?" at 320px":""}`,async({page}, testInfo)=>{
-  if(narrow)await page.setViewportSize({width:320,height:844});
+for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
+  // The complete flow saves up to five chapters; Live also exports and replays the session.
+  test.setTimeout(120_000);
+  if(width)await page.setViewportSize({width,height:844});
+  const capture=async(stage:string)=>{
+    if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
+      await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
+    }
+  };
   const live = testInfo.project.name === "live";
   const headers = {Authorization:"Bearer dev-member3"};
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
@@ -22,7 +30,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       } else await route.continue();
     });
   }
+  if(process.env.PR32_UI_CAPTURE){
+    await page.goto("./");
+    await expect(page.getByRole("button",{name:SCREEN.loginButton})).toBeVisible();
+    await capture("01-login");
+  }
   await login(page);
+  await capture("02-topic");
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
   await startWriting(page);
   if(live) {
@@ -31,12 +45,16 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
   }
   await write(page,TEXT.repeat(3));
+  await capture("03-writing");
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
+  // [연구] Research rule 3 also holds in Chapter sessions (SDK helper; keep this line).
+  await expectProvenanceHidden(page);
   await toEnd(page);
   await page.keyboard.insertText(" 내가 다시 정리했다.");
   await page.keyboard.press("Tab");
   await expect(candidates(page).getByRole("option")).not.toHaveCount(0);
+  await capture("04-candidates");
   await page.keyboard.press("Escape");
   await waitSaved(page);
   if(live) {
@@ -51,9 +69,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const count=Array.from((await editor(page).textContent())??"").length;
   expect(count).toBeGreaterThanOrEqual(400);
   expect(count).toBeLessThanOrEqual(700);
-  await expect(page.getByRole("meter")).toHaveAttribute("aria-valuetext",`${count}자`);
+  await expect(page.getByRole("progressbar",{name:"글자 수",exact:true})).toHaveAttribute("aria-valuetext",`${count}자`);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   if(live) expect((await page.request.get(`${url()}/chapters`,{headers})).status()).toBe(409);
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.preRating))).toBeVisible();
+  await expect(page.getByRole("slider", { name: SCREEN.preRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await capture("05-pre");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
   await page.getByText("예",{exact:true}).click();
@@ -67,7 +88,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});
   await expect(review).toBeVisible();
-  if(narrow)expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
   if(live){
     const records=await (await page.request.get(`${url()}/ai`,{headers})).json();
@@ -82,23 +103,44 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   expect(countChapters).toBeLessThanOrEqual(5);
   const reveal=review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"});
   await expect(reveal).toBeDisabled();
+  const overview = page.getByRole("region", { name: "한눈에 보는 결과" });
+  await expect(overview).toHaveCount(0);
+  await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow","0");
+  const form=review.locator("form");
+  const selectRating=async(index:number,label:string)=>{
+    await form.getByRole("combobox").nth(index).click();
+    await page.getByRole("option",{name:label,exact:true}).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  const reason=form.getByRole("textbox",{name:"그렇게 판단한 이유"});
   for(let i=0;i<countChapters;i++){
-    await nav.getByRole("button").nth(i).click();
-    const form=review.locator("form");
+    if(i!==1)await nav.getByRole("button").nth(i).click();
     await expect(form.locator('[data-field-state="empty"]')).toHaveCount(6);
-    for(const select of await form.locator("fieldset select").all())await select.selectOption("3");
     if(i===0){
-      await form.getByRole("combobox").nth(0).selectOption("");
-      await expect(form.locator('[data-field-label="핵심 내용"]')).toHaveAttribute("data-field-state","empty");
-      await form.getByRole("combobox").nth(0).selectOption("uncertain");
-      await form.getByRole("combobox").nth(3).selectOption("not_applicable");
-      await expect(form.getByRole("option",{name:"1 · 전혀 내 글 같지 않다",exact:true})).toHaveCount(1);
-      await expect(form.getByRole("option",{name:"5 · 완전히 내 글 같다",exact:true})).toHaveCount(1);
+      await selectRating(0,"판단 불가");
+      await reason.fill("다른 글뭉치로 가도 남겨 두는 입력");
+      await expect(reason).toHaveValue("다른 글뭉치로 가도 남겨 두는 입력");
+      await nav.getByRole("button").nth(1).click();
+      await expect(reason).toHaveValue("");
+      await nav.getByRole("button").nth(0).click();
+      await expect(reason).toHaveValue("다른 글뭉치로 가도 남겨 두는 입력");
+      await expect(form.getByRole("combobox").nth(0)).toContainText("판단 불가");
+      await expect(form.getByRole("button",{name:"평가 저장"})).toBeDisabled();
+    }
+    for(let dimension=i===0?1:0;dimension<4;dimension++){
+      await selectRating(dimension,i===0&&dimension===3?"해당 없음":"3 · 일부 영향");
+    }
+    if(i===0){
+      await form.getByRole("combobox").nth(4).click();
+      await expect(page.getByRole("option",{name:"1 · 전혀 내 글 같지 않다",exact:true})).toHaveCount(1);
+      await expect(page.getByRole("option",{name:"5 · 완전히 내 글 같다",exact:true})).toHaveCount(1);
+      await page.getByRole("option",{name:"3",exact:true}).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       if(live) await page.route("**/api/v1/sessions/*/chapter-reviews",async route=>{
         await page.unroute("**/api/v1/sessions/*/chapter-reviews");
         await route.fulfill({status:503,headers:{"access-control-allow-origin":"http://localhost:3000"},contentType:"application/json",body:JSON.stringify({error:{code:"retry_later",message:"English transaction conflict",details:{}}})});
       });
-    }
+    }else await selectRating(4,"3");
     await form.locator("textarea").fill(" ");
     await expect(form.locator('[data-field-state="error"]')).toHaveCount(1);
     await form.locator("textarea").fill(`이 부분은 ${i+1}번째 글뭉치입니다`);
@@ -110,7 +152,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     }
     await expect(review.getByText("저장된 평가")).toBeVisible();
     await expect(review.getByRole("status").filter({hasText:/^저장됨$/})).toBeVisible();
+    await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow",String(i+1));
     if(i===0){
+      await capture("07-saved");
       await expect(review.locator(".jr-saved")).toContainText("판단 불가");
       await expect(review.locator(".jr-saved")).toContainText("해당 없음");
       await expect(review.locator(".jr-saved")).not.toContainText("not_applicable");
@@ -123,14 +167,45 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       expect((await page.request.post(`${url()}/chapter-reviews`,{headers,data:response})).status()).toBe(200);
       expect((await page.request.post(`${url()}/chapter-reviews`,{headers,data:{...response,ownership:1}})).status()).toBe(409);
     }
+    if(i===0){
+      await review.getByRole("button",{name:"다음 미완료 글뭉치"}).click();
+      await expect(nav.getByRole("button").nth(1)).toHaveAttribute("aria-current","step");
+    }
     if(live && i<countChapters-1) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
   }
   await expect(reveal).toBeEnabled();
   if(live) await page.reload();
-  await expect(review.getByText(`평가 저장 ${countChapters} / ${countChapters}`)).toBeVisible();
+  await expect(review.getByText(`${countChapters}개 저장 · 0개 남음`,{exact:false})).toBeVisible();
   await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
+  await expect(overview).toBeVisible();
+  if (!live) {
+    // The assigned study role can vary the Mock candidate and the final source counts.
+    const sourceRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "텍스트 출처 비율" }) });
+    const residualRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "최종본에 남은 글자" }) });
+    const pct = (await sourceRow.getByRole("cell").innerText()).match(/[\d.]+%/)?.[0];
+    const counts = (await residualRow.getByRole("cell").innerText()).match(/사람 ([\d,]+)자, AI ([\d,]+)자/);
+    expect(pct).toBeDefined();
+    expect(counts).not.toBeNull();
+    const [, humanChars, aiChars] = counts!;
+    await expect(overview).toContainText(pct!);
+    await expect(overview).toContainText(`${humanChars}자`);
+    await expect(overview).toContainText(`${aiChars}자`);
+    const aiSource = overview.getByRole("progressbar", { name: "AI 출처 글자 수" });
+    await expect(aiSource).toHaveAttribute("aria-valuenow", aiChars.replaceAll(",", ""));
+    await expect(aiSource).toHaveAttribute("aria-valuemax", String(Math.max(
+      Number(humanChars.replaceAll(",", "")), Number(aiChars.replaceAll(",", "")),
+    )));
+    const acceptance = overview.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
+    await expect(acceptance).toHaveAttribute("aria-valuenow", "1");
+    await expect(acceptance).toHaveAttribute("aria-valuemax", "2");
+    await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 1건 / 결정 2건, 50%");
+    await expect(overview.getByText("수락 1건 / 결정 2건", { exact: true })).toBeVisible();
+    await expect(overview.getByText(/어절 기준이며, 이 막대는 공백을 제외한 글자 수 기준/)).toBeVisible();
+    await expect(overview.getByText(/전체 요청 수를 기준으로 계산한 값은 아닙니다/)).toBeVisible();
+  }
   await expect(review.getByText("완료된 평가예요.",{exact:false})).toBeVisible();
+  await capture("08-results");
   if(live){
     const state = await (await page.request.get(`${url()}/chapters`,{headers})).json();
     expect(state.complete).toBe(true);
@@ -138,6 +213,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect((await page.request.post(`${url()}/chapter-reviews`,{headers,data:state.responses[0]})).status()).toBe(409);
   }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+  await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
+  await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await capture("09-post");
   await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
   await page.getByLabel(SCREEN.postReason).fill("최종 결과를 확인했습니다");
@@ -145,6 +223,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(page.locator('[data-field-label="저자 주장"]')).toHaveAttribute("data-field-state","ready");
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  await capture("10-done");
   if(live){
     const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
@@ -178,8 +257,8 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
     await page.keyboard.press(`Shift+${DOC_END}`);
     await page.keyboard.insertText("😄".repeat(size));
     await waitSaved(page);
-    await expect(page.getByRole("meter")).toHaveAttribute("aria-valuetext",`${size}자`);
-    await expect(page.getByRole("meter")).toHaveAttribute("aria-valuemax","700");
+    await expect(page.getByRole("progressbar",{name:"글자 수",exact:true})).toHaveAttribute("aria-valuetext",`${size}자`);
+    await expect(page.getByRole("progressbar",{name:"글자 수",exact:true})).toHaveAttribute("aria-valuemax","700");
     if(size===400||size===700) await expect(submit).toBeEnabled();
     else await expect(submit).toBeDisabled();
   }
@@ -402,6 +481,11 @@ test.describe("mobile input and cursor controls",()=>{
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       const b=await floating.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width);
     }
+    await page.setViewportSize({width:768,height:844});
+    await expect(floating).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await page.setViewportSize({width:390,height:620});
+    await expect(floating).toBeVisible();
     await page.screenshot({path:`/tmp/pr32-ux-mobile-${info.project.name}.png`});
     await floating.tap();
     await expect(floating).toHaveCount(0);

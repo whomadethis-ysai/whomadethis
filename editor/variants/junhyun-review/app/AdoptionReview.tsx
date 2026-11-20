@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@astryxdesign/core/Button";
 import { useEffect, useMemo, useState } from "react";
 import { api, revisionHistory, textDiff, ADOPTION_RUBRIC, ADOPTION_OPTIONS,
   type AdoptionResponse, type AdoptionDimension, type AdoptionRating, type ReviewState } from "@whomade/editor-sdk";
@@ -14,14 +15,16 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState<string | null>(null);
   const [loadError,setLoadError] = useState<string | null>(null);
+  const [loadAttempt,setLoadAttempt]=useState(0);
   const adoption=state?.adoption;
   useEffect(() => {
     let live=true;
+    setLoadError(null);
     Promise.all([api.getReview(sessionId),api.getDoc(sessionId,true),api.listAI(sessionId)])
       .then(([s,d,a]) => {if(live){setState(s);setDoc(d);setAi(a);}})
-      .catch((e) => {if(live)setLoadError(e instanceof Error?e.message:"리뷰를 불러오지 못했어요.");});
+      .catch(() => {if(live)setLoadError("평가에 필요한 작성 기록을 불러오지 못했어요.");});
     return () => {live=false;};
-  },[sessionId]);
+  },[sessionId,loadAttempt]);
   useEffect(() => {setRatings({});setOwnership("");setReason("");setError(null);},[index]);
   const history = useMemo(() => {
     if(!state || !doc || !adoption) return {items:[],error:null};
@@ -62,7 +65,10 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
     try {await api.metrics(sessionId);onReveal?.();}
     catch(e){setError(e instanceof Error?e.message:"결과를 열지 못했어요.");} finally{setBusy(false);}
   }
-  if(loadError || history.error)return <p role="alert">{loadError ?? history.error}</p>;
+  if(loadError || history.error)return <div className="jr-recovery">
+    <p role="alert">{loadError ?? history.error}</p>
+    <Button label="작성 기록 다시 불러오기" onClick={()=>setLoadAttempt(value=>value+1)}/>
+  </div>;
   if(!adoption || !doc)return <p role="status">수정 이력을 불러오는 중이에요.</p>;
   const diff=textDiff(item?.revision.before??"",item?.revision.after??"");
   return <section className="jr-review" aria-label="채택도 사후 평가">
@@ -72,7 +78,8 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
     <p>AI 제안 수락 사건을 시간순으로 최대 5개 골랐어요. 모든 평가를 저장한 후 출처 결과를 열 수 있어요. 현재 LLM 평가기는 미연결이에요.</p>
     <p>{adoption.selection_policy === "accepted-episode-v2" ? "수락 후 직접 고치거나 지운 내용까지 포함해, 다음 AI 요청 직전의 글을 평가해 주세요. 마지막 단계는 제출본까지 봐요." : "이전 방식의 세션으로, 수락 직후의 글을 평가해요."}</p>
     <p>평가 저장: {adoption.responses.length} / {adoption.targets.length}</p>
-    <nav className="jr-timeline" aria-label="평가 단계 선택">{history.items.map((entry,i)=><button type="button" key={entry.target.seq} aria-pressed={index===i} onClick={()=>setIndex(i)} disabled={busy}>단계 {i+1} (기록 {entry.target.seq})</button>)}</nav>
+    <nav className="jr-timeline" aria-label="평가 단계 선택">{history.items.map((entry,i)=><Button key={entry.target.seq} label={`단계 ${i+1} (기록 ${entry.target.seq})`}
+      aria-pressed={index===i} variant={index===i?"primary":"secondary"} onClick={()=>setIndex(i)} isDisabled={busy}/>)}</nav>
     {!item ? <p>본문에 삽입된 AI 제안 수락 사건이 없어 단계별 평가를 생략해요.</p> : <>
       <h3>{item.revision.before.trim()?"수정 단계":"최초 생성 단계 — 직전 본문 없음"}</h3>
       <div className="jr-diff">
@@ -95,11 +102,11 @@ export default function AdoptionReview({sessionId, onReveal}: {sessionId:string;
             <option value="">선택해 주세요</option><option value="1">1 — 전혀 내 글 같지 않음</option><option value="2">2 — 별로 내 글 같지 않음</option><option value="3">3 — 중간</option><option value="4">4 — 대체로 내 글 같음</option><option value="5">5 — 매우 내 글 같음</option>
           </select></label>
           <label>이렇게 판단한 이유<textarea required maxLength={2000} value={reason} onChange={(e)=>setReason(e.target.value)}/></label>
-        </fieldset><button className="jr-button" disabled={!complete || busy}>단계 평가 저장</button>
+        </fieldset><Button type="submit" label="단계 평가 저장" variant="primary" isDisabled={!complete || busy} isLoading={busy}/>
       </form>}
     </>}
     {error && <p role="alert">{error}</p>}
-    {!adoption.revealed && <button type="button" className="jr-button" disabled={!adoption.complete || busy} onClick={()=>void reveal()}>모든 평가를 마치고 결과 보기</button>}
+    {!adoption.revealed && <Button type="button" label="모든 평가를 마치고 결과 보기" variant="primary" isDisabled={!adoption.complete || busy} onClick={()=>void reveal()}/>}
     {adoption.revealed && <p>LLM 평가기 미연결 — 모델 점수와 근거 설명은 생성하지 않았어요. 네 점수를 합산한 저자성 %도 계산하지 않아요.</p>}
   </section>;
 }

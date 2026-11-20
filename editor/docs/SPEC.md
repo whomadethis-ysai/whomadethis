@@ -97,7 +97,7 @@ editor/
 
 - `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
 - 팀원 시작 안내는 `editor/README.md` 대신 `variants/AGENTS.md`가 맡습니다. 사람용 소개는 저장소 루트 `README.md`입니다.
-- 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR은 바뀐 곳만, `main` push는 전체. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
+- 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR과 `main` push 모두 바뀐 곳만. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
 
 ## 3. 기술 스택과 버전
 
@@ -176,6 +176,7 @@ useResearchFlow(): {
   postDone(): Promise<void>;   // POST → 서버 상태로 (done)
   closedTo(s: SessionState): void;  // 이미 닫힌 세션: 서버 상태의 화면으로
   newWriting(): void;          // [새 글 쓰기] → 주제
+  back: (() => Promise<void>) | null;  // 이전 단계로 (5.13). 갈 수 없는 화면에서는 null
 }
 
 // 세션 (session.ts)
@@ -459,6 +460,8 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - **변형별 세션:** 다른 변형에서 시작한 세션은 열지 않습니다. 흐름은 URL의 `sid`를 지우고 이 변형의 현재 세션(없으면 주제 화면)으로 갑니다. 에디터(`useCowriteEditor`)도 `session.variant !== VARIANT`면 기록하지 않고 오류를 보여 줍니다. 모든 변형이 같은 origin을 써서, 다른 변형의 글이 다른 화면으로 기록되는 것을 막기 위해서입니다.
 - 화면 전환은 순서를 지키는 함수(`started`, `submitted`, `preDone`, `reassess`, `postDone`, `closedTo`, `newWriting`)로만 합니다. POST는 결과 화면의 `reassess()`로만 열리고, 새로고침하면 결과 화면으로 돌아갑니다. `post_done`이 되면 현재 세션 저장값을 지웁니다.
 - 어느 요청이든 401이면 로그인 화면으로 갑니다(`onUnauthorized`).
+- **이전 단계로(`back`)는 두 곳만:** POST → 결과(둘 다 결과를 본 뒤라 연구에 영향 없음, 입력 중인 값은 `cowrite:post_draft:<sid>`에 남음), PRE → 글쓰기(PRE 저장 전, `api.reopen(sid, via)` → server SPEC 5.3. 서버의 `can_reopen`이 `true`일 때만, 본 연구에서는 기본으로 꺼짐). 결과 → PRE, 완료 → 앞 화면, 글쓰기 → 주제는 없습니다. 다른 화면에서 `back`은 `null`이라 변형이 버튼을 그리지 않습니다. 다시 고치기가 실패하면 `back()`이 거절(reject)되고 서버 상태의 화면을 보여 줍니다.
+- **브라우저 뒤로가기:** 세션 화면(글쓰기~완료)에서는 지금 기록 위에 표시용 기록(`history.pushState`)을 하나 더 두어, 뒤로가기를 눌러도 앱을 벗어나지 않습니다. 누르면 위 `back`과 같은 일을 하고(다시 고치기는 `via: "browser"`로 기록), 갈 수 없는 화면에서는 그대로 머뭅니다. 주소의 `?sid=`는 `replaceState`로 바꾸므로 화면마다 기록이 쌓이지 않습니다.
 
 ### 5.14 공통 UI와 디자인 토큰 (`ui/components.tsx`, `ui/styles.css`)
 
@@ -489,9 +492,9 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | 1. 토큰 입력 | 로그인 안 됨 | `login` |
 | 2. 주제 입력 | URL `?sid=`도, localStorage `cowrite:current_sid:<변형>`도 없음(또는 다른 변형의 세션) | 주제 한 줄(1~100자) → `createSession({ variant: VARIANT, topic })` → URL `?sid=` |
 | 3. 글쓰기 | `writing` | 에디터(최대 2000자 입력), 글자 수(제출 120~200, 막대 눈금 220), 버튼(`api.getButtons`), 답 카드(panel), 저장 상태(`SyncStatus`), [제출하기]. 출처 색 **표시 안 함**(예외: `PROVENANCE_VISIBLE` 변형, 8.1) |
-| 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수) |
+| 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수). `back`이 있으면 [← 글 다시 고치기] → 3(같은 글을 이어서 고치고 다시 제출, 5.13) |
 | 5. 결과 공개 | `pre_done` 또는 `revealed` | `survey.getMetrics` → 어절별 출처 표시, 지표 카드(아래), 변형 자체 지표(훅이 있을 때, 5.2), [재평가하기] 버튼. 지표 카드가 처음 그려진 시각을 `markOnce("cowrite:shown:<sid>")`로 sessionStorage에 보관. 이미 값이 있으면 덮어쓰지 않음 |
-| 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관) |
+| 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관). [← 결과 다시 보기] → 5(입력 중인 값은 그대로) |
 | 7. 완료 | `post_done` | [새 글 쓰기] → 2 |
 
 - 새로고침하면 `?sid=`(없으면 `cowrite:current_sid:<변형>`)로 서버 세션을 읽고 서버 상태에 맞는 화면으로 갑니다. 5·6 구분 외에는 화면을 클라이언트가 따로 결정하지 않습니다. 세션이 `post_done`이 되면 현재 세션 저장값을 지웁니다.
@@ -905,7 +908,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 ### 8.6 `deploy-variant.yml` (배포 단계)
 
-**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 `pnpm check <변형>`(빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
+**지금 있는 것(파일럿):** `.github/workflows/deploy-variants.yml`. `main` push 때 바뀐 변형만(SDK·스크립트·워크플로가 바뀌면 전체, `.github/scripts/ci-scope.sh`로 판단) 팀장 역할(`deploy-variant-lead`)로 먼저 SDK 타입 검사·테스트를 한 번(실패하면 아무것도 올리지 않음), 변형마다 `pnpm check <변형> --build-only`(규칙·빌드·빌드 결과 검사. 변형 타입은 `next build`가 검사. 빌드 때 `NEXT_PUBLIC_API_BASE=/api/v1`) → `scripts/upload-variant.mjs`(아래 7·8단계와 `build-info.json`) → `scripts/smoke-routes.mjs`(9단계 + `build-info.json`의 `git_sha`)를 실행합니다. 팀원 브랜치 push 배포(1~4단계, 팀원별 역할)는 아직 없고, 팀원 변형은 팀장이 PR을 합칠 때 배포됩니다. 아래는 원래 설계입니다.
 
 1. 트리거: `variant/**` push. 권한 `id-token: write`, `contents: read`. `concurrency: { group: deploy-<variant>, cancel-in-progress: true }`.
 2. 브랜치에서 `<variant>` 추출, `variants/<variant>/` 존재 확인.
@@ -923,6 +926,15 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 `deploy-template.yml`은 `main` push 중 `variants/_template/` 변경 시 같은 5~9단계를 `DEPLOY_ROLE_ARN_LEAD`로 실행합니다. `sdk-allowlist.yml`은 `main` push 중 `packages/editor-sdk/` 변경 시 `DEPLOY_ROLE_ARN_LEAD`로 allowlist에 해시를 추가합니다.
 
+### 8.7 미리보기 배포 (`deploy-preview.yml`, `cleanup-preview.yml`)
+
+팀원이 PR을 합치기 전에 같은 변형의 여러 버전을 파일럿 사이트에 올려 써 보는 길입니다.
+
+- **브랜치 → 주소:** `preview/<변형>/<버전>`을 push하면 그 변형 하나만 빌드해 `https://<사이트>/p/<변형>/<버전>/`에 올립니다. 버전은 소문자·숫자·하이픈 1~32자(앞뒤 하이픈 없음). 같은 브랜치에 다시 push하면 덮어쓰고, 브랜치를 지우면 `cleanup-preview.yml`(항상 `main`의 파일로 실행)이 파일과 캐시를 지웁니다. 리뷰 없이 누구나 배포합니다. 배포 역할 `deploy-preview`는 S3 `p/*`·`config/preview/*`와 캐시 무효화만 할 수 있어 본 변형(`v/*`)은 바꿀 수 없습니다.
+- **빌드:** `COWRITE_PREVIEW_VERSION=<버전>`으로 변형의 `build`를 돌리면 `next.config.ts`의 `variantBasePath(VARIANT)`(SDK `@whomade/editor-sdk/build`)가 basePath를 `/p/<변형>/<버전>`으로, `NEXT_PUBLIC_PREVIEW`를 버전으로 정합니다. 비어 있으면 지금과 같은 `/v/<변형>`. `check-rules --built`도 같은 값으로 에셋 경로를 봅니다. 업로드는 `upload-variant.mjs --preview <버전>`(`p/<변형>/<버전>/`, `config/preview/<변형>/<버전>/buttons.yaml`), 확인은 `smoke-routes.mjs --preview <버전>`.
+- **기록:** 같은 API·테이블에 기록되고 세션 META의 `channel`이 `preview:<변형>/<버전>`입니다(server SPEC 5.2). 본 빌드와 미리보기, 다른 버전끼리는 서로의 세션을 열 수 없습니다(`409 channel_mismatch`). SDK의 현재 세션 키도 빌드마다 따로입니다(`cowrite:current_sid:<변형>@<버전>`). 로그인 토큰은 같은 사이트라 함께 씁니다. 사용량은 `usage_report`의 채널별 표와 `--channel`로 나눠 봅니다.
+- **한계:** 서버는 파일럿 서버 하나라 서버 변경은 미리볼 수 없습니다. 브랜치 SDK의 계약 버전이 파일럿 서버보다 높으면 배포가 이유를 적고 멈춥니다. 미리보기를 지원하는 `next.config.ts`(`basePath: variantBasePath(VARIANT)`)가 없는 브랜치도 멈추고 `main`을 받으라고 안내합니다. 로컬 개발 서버(`pnpm dev`)는 API가 다른 포트라 브라우저가 페이지 경로를 보내지 않아, 로컬에서 만든 세션은 모두 `main`으로 저장됩니다.
+
 ## 9. 테스트
 
 **명령** (`editor/`에서)
@@ -937,7 +949,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
 | `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
 
-CI(`.github/workflows/check.yml`)는 `main` push마다 전체(`pnpm check`, 모든 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest)를 돌립니다. PR은 바뀐 파일로 범위를 정합니다(`.github/scripts/ci-scope.sh`).
+CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main` push는 그 push가 바꾼 파일(`before`..`sha`, 모르면 전체)로 범위를 정합니다(`.github/scripts/ci-scope.sh`). 범위 안에서 `pnpm check`, 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest를 돌립니다. 설치는 공통 action `.github/actions/editor-setup`(pnpm store와 변형별 Next 빌드 캐시, 서버는 uv 캐시)을 씁니다.
 
 | PR에서 바뀐 것 | 돌리는 것 |
 |---|---|
@@ -947,7 +959,7 @@ CI(`.github/workflows/check.yml`)는 `main` push마다 전체(`pnpm check`, 모�
 | `server/`(`server/infra/` 제외) | 서버 ruff·pytest |
 | `.github/`, 루트 파일, 처음 보는 경로 | 전부 |
 
-마지막 `result` 작업이 결과를 모읍니다(건너뛴 작업은 통과로 봄). 브랜치 보호를 켜면 이 검사 하나를 필수로 지정합니다. ESLint는 아직 없습니다.
+작업은 `changes`(범위 정하기), `editor`, `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 셋입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
 
 **Vitest 45개**
 

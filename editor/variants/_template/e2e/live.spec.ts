@@ -58,6 +58,44 @@ test("live: full flow, then the records replay to the same document (verify-sess
   expect(s.integrity_flags).toEqual([]);
 });
 
+test("live: back from PRE to writing is saved, and the records replay (verify-sessions)", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "다시 고치기");
+  await write(page);
+  await acceptVocab(page);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  await page.getByRole("button", { name: SCREEN.preBack }).click();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 끝.");
+  await waitSaved(page);
+  await finishResearchFlow(page);
+
+  const exportDir = mkdtempSync(join(tmpdir(), "cowrite-export-"));
+  const resultDir = mkdtempSync(join(tmpdir(), "cowrite-verify-"));
+  execFileSync("uv", ["run", "python", "-m", "scripts.export", "--out", exportDir], { cwd: backend });
+  execFileSync("pnpm", ["-s", "verify-sessions", "--input", exportDir, "--output", resultDir], {
+    cwd: join(repo, "editor"),
+  });
+  const result = JSON.parse(readFileSync(join(resultDir, `${sid}.json`), "utf8"));
+  expect(result.status).toBe("verified");
+  const meta = JSON.parse(readFileSync(join(exportDir, "member3", sid, "meta.json"), "utf8"));
+  expect(meta.reopen_count).toBe(1);
+  expect(meta.reopens).toHaveLength(1);
+  expect(meta.reopens[0].via).toBe("button");
+  expect(meta.final_seq).toBeGreaterThan(meta.reopens[0].final_seq);
+  expect(meta.final_text).toContain("끝.");
+
+  const s = await serverSession(page, sid);
+  expect(s.status).toBe("post_done");
+  expect(s.reopen_count).toBe(1);
+  expect(s.integrity_flags).toEqual([]);
+});
+
 test.describe("live: copy, cut and drag inside the editor", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 

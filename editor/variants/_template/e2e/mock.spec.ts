@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
+import { DOC_END, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN, literal } from "./labels";
-import { acceptVocab, editor, finishResearchFlow, login, selectStart, startWriting, write } from "./helpers";
+import { TEXT, acceptVocab, editor, finishResearchFlow, login, selectStart, startWriting, write } from "./helpers";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
 test("mock: write, AI accept with editing locked, submit, PRE, results, POST", async ({ page }) => {
@@ -257,4 +257,54 @@ test.describe("mock: copy, cut, drag inside the editor", () => {
     await expect(page.getByRole("status").filter({ hasText: FIXED.pasteBlocked })).toBeVisible();
     expect(await editor(page).innerText()).toBe(before);
   });
+});
+
+test("mock: going back — PRE to writing, POST to results; browser back never leaves the app", async ({ page }) => {
+  const submit = async () => {
+    await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+    await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  };
+  const results = page.getByRole("heading", { name: FIXED.resultsTitle });
+  await login(page, "anything");
+  await startWriting(page);
+  await write(page);
+  await submit();
+
+  // The PRE button goes back to the same text, which can be edited and submitted again.
+  await page.getByRole("button", { name: SCREEN.preBack }).click();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await expect(editor(page)).toContainText(TEXT);
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 끝.");
+  await submit();
+
+  // The browser's back on PRE does the same.
+  await page.goBack();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await expect(editor(page)).toContainText("끝.");
+  // On the writing screen it does nothing.
+  await page.goBack();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await submit();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
+  await page.getByLabel(SCREEN.preReason).fill("대부분 직접 썼다");
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(results).toBeVisible();
+
+  // Results: no way back to PRE, and the browser's back stays here.
+  await expect(page.getByRole("button", { name: SCREEN.preBack })).toHaveCount(0);
+  await page.goBack();
+  await expect(results).toBeVisible();
+
+  // POST back to results (button and browser), keeping what was typed.
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
+  await page.getByRole("button", { name: SCREEN.postBack }).click();
+  await expect(results).toBeVisible();
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("결과가 비슷했다");
+  await page.goBack();
+  await expect(results).toBeVisible();
+  expect(new URL(page.url()).pathname).toContain("/v/");
 });

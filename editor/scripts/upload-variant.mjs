@@ -1,7 +1,10 @@
 /**
  * Upload one built variant to the site and config buckets (editor SPEC 8.6, step 6-8).
  *
- *   node scripts/upload-variant.mjs <variant> --site-bucket <b> --config-bucket <b> [--dry-run]
+ *   node scripts/upload-variant.mjs <variant> --site-bucket <b> --config-bucket <b> [--preview <version>] [--dry-run]
+ *
+ * --preview <version>: a preview build (editor SPEC 8.7) goes to p/<variant>/<version>/ and its
+ * buttons.yaml to config/preview/<variant>/<version>/ (build it with COWRITE_PREVIEW_VERSION).
  *
  * Run after the variant's own `build` script (out/ exists). Uses the AWS CLI with whatever
  * credentials the caller has (CI: the deploy role from OIDC). Order matters:
@@ -27,6 +30,7 @@ const opt = (name) => {
 const siteBucket = opt("--site-bucket");
 const configBucket = opt("--config-bucket");
 const dryRun = args.includes("--dry-run");
+const preview = opt("--preview");
 
 function fail(msg) {
   console.error(`upload-variant: ${msg}`);
@@ -35,6 +39,8 @@ function fail(msg) {
 
 if (!variant || !/^(_template|[a-z0-9]+(-[a-z0-9]+)+)$/.test(variant)) fail("variant name missing or invalid");
 if (!siteBucket || !configBucket) fail("--site-bucket and --config-bucket are required");
+if (preview !== undefined && !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(preview)) fail("--preview version invalid");
+if ((preview ?? "") !== (process.env.COWRITE_PREVIEW_VERSION ?? "")) fail("--preview must match the COWRITE_PREVIEW_VERSION the build used");
 const dir = join(editor, "variants", variant);
 const out = join(dir, "out");
 if (!existsSync(join(out, "index.html"))) fail(`${out}/index.html not found; build the variant first`);
@@ -51,17 +57,19 @@ const buildInfo = {
   sdk_version: sdkPkg.version,
   contract_version: api.match(/CONTRACT_VERSION = "([^"]+)"/)?.[1] ?? "unknown",
   built_at: new Date().toISOString(),
+  ...(preview ? { preview } : {}),
 };
 writeFileSync(join(out, "build-info.json"), `${JSON.stringify(buildInfo, null, 2)}\n`);
 console.log(`build-info: ${JSON.stringify(buildInfo)}`);
 
-const prefix = `s3://${siteBucket}/v/${variant}`;
+const prefix = preview ? `s3://${siteBucket}/p/${variant}/${preview}` : `s3://${siteBucket}/v/${variant}`;
+const configKey = preview ? `config/preview/${variant}/${preview}/buttons.yaml` : `config/${variant}/buttons.yaml`;
 const steps = [
   ["static files (kept, cached 1 year)", ["s3", "cp", join(out, "_next/static"), `${prefix}/_next/static`,
     "--recursive", "--cache-control", "public, max-age=31536000, immutable", "--only-show-errors"]],
   ["pages and build-info (no-cache, old pages removed)", ["s3", "sync", out, prefix, "--delete",
     "--exclude", "_next/static/*", "--cache-control", "no-cache", "--only-show-errors"]],
-  ["buttons.yaml", ["s3", "cp", buttons, `s3://${configBucket}/config/${variant}/buttons.yaml`,
+  ["buttons.yaml", ["s3", "cp", buttons, `s3://${configBucket}/${configKey}`,
     "--content-type", "application/x-yaml", "--only-show-errors"]],
 ];
 for (const [label, awsArgs] of steps) {

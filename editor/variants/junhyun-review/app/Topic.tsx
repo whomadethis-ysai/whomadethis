@@ -2,6 +2,7 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -77,51 +78,13 @@ export default function Topic({
                 </Text>
                 <Heading level={1}>무엇에 대해 쓸까요?</Heading>
                 <Text as="p" color="secondary">
-                  키워드와 의도를 준비해 공동 작성합니다. 일반 평가 180-200자, 글뭉치 파일럿 400-700자입니다.
+                  오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요.
                 </Text>
               </VStack>
-              <p><strong>오늘의 질문:</strong> {SEED_QUESTION}</p>
-              <label><input type="checkbox" checked={chapterPilot} onChange={e=>setChapterPilot(e.target.checked)}/> 글뭉치 평가 파일럿 v2 (400-700자, 전체 작성 이력·역할 조건)</label>
-              {chapterPilot && <p>실험 역할은 시작할 때 세 조건 중 하나로 무작위 배정됩니다. AI 후보는 자유롭게 선택·거절·수정할 수 있습니다.</p>}
-              <FieldState
-                label="키워드"
-                ready={keywordsValid}
-                error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}
-                inlineIndicator
-              >
-                <TextInput
-                  label="키워드 (쉼표로 구분, 5개 내외)"
-                  value={keywords}
-                  onChange={setKeywords}
-                  placeholder="예: 여행, 바다, 친구, 기차, 변화"
-                  autoComplete="off"
-                  isRequired
-                  controlClassName="jr-topic-control"
-                  status={keywordsValid ? READY_STATUS : undefined}
-                  ref={(input) => { if (input) input.maxLength = 808; }}
-                />
-                <p>중복 없이 1~8개를 입력해 주세요. 키워드는 본문 글자 수에 포함되지 않아요.</p>
-              </FieldState>
-              <FieldState
-                label={INTENT_LABEL}
-                ready={intentValid}
-                error={intent.length > 0 && !intentValid ? "공백 이외의 내용을 입력해 주세요." : undefined}
-                inlineIndicator
-              >
-                <TextArea
-                  label={INTENT_LABEL}
-                  value={intent}
-                  onChange={setIntent}
-                  placeholder="예: 친구와 떠난 여행에서 작은 경험이 오래 기억에 남는 이유를 쓰고 싶어요."
-                  rows={2}
-                  isRequired
-                  controlClassName="jr-topic-control"
-                  status={intentValid ? READY_STATUS : undefined}
-                  ref={(input) => { if (input) input.maxLength = 1000; }}
-                />
-              </FieldState>
+              <div className="jr-question"><strong>오늘의 질문</strong><p>{SEED_QUESTION}</p></div>
               <FieldState
                 label="주제"
+                help="오늘의 질문에 답할 글의 제목이나 주제를 적어 주세요."
                 ready={topicValid}
                 error={tooLong ? "주제는 100자 이내로 입력해 주세요." : topic.length > 0 && !topic.trim() ? "공백 이외의 주제를 입력해 주세요." : undefined}
                 inlineIndicator
@@ -138,21 +101,66 @@ export default function Topic({
                   status={topicValid ? READY_STATUS : undefined}
                 />
               </FieldState>
-              {missingFields.length > 0 && (
-                <p id={startHintId} className="jr-topic-start-hint" role="status">
-                  쓰기를 시작하려면 입력을 확인해 주세요. {missingFields.join(", ")}
-                </p>
-              )}
+              <FieldState
+                label="키워드"
+                help="쉼표로 구분해 중복 없이 1–8개를 적어 주세요. AI가 제안할 때 참고해요. 본문 글자 수에는 포함되지 않아요."
+                ready={keywordsValid}
+                error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}
+                inlineIndicator
+              >
+                <TextInput
+                  label="키워드 (쉼표로 구분, 5개 내외)"
+                  value={keywords}
+                  onChange={setKeywords}
+                  placeholder="예: 여행, 바다, 친구, 기차, 변화"
+                  autoComplete="off"
+                  isRequired
+                  controlClassName="jr-topic-control"
+                  status={keywordsValid ? READY_STATUS : undefined}
+                  ref={(input) => { if (input) input.maxLength = 808; }}
+                />
+              </FieldState>
+              <FieldState
+                label={INTENT_LABEL}
+                help="이 글에서 전달하고 싶은 생각이나 메시지를 자유롭게 적어 주세요."
+                ready={intentValid}
+                error={intent.length > 0 && !intentValid ? "공백 이외의 내용을 입력해 주세요." : undefined}
+                inlineIndicator
+              >
+                <TextArea
+                  label={INTENT_LABEL}
+                  value={intent}
+                  onChange={setIntent}
+                  placeholder="예: 친구와 떠난 여행에서 작은 경험이 오래 기억에 남는 이유를 쓰고 싶어요."
+                  rows={2}
+                  isRequired
+                  controlClassName="jr-topic-control"
+                  status={intentValid ? READY_STATUS : undefined}
+                  ref={(input) => { if (input) input.maxLength = 1000; }}
+                />
+              </FieldState>
+              <section className="jr-writing-mode" aria-label="작성 방식">
+                <CheckboxInput label="글뭉치 평가 파일럿 v2" value={chapterPilot} onChange={setChapterPilot} />
+                <p className="mt-hint">{chapterPilot ? "선택한 글뭉치 파일럿의 목표는 400–700자예요." : "선택한 일반 글쓰기의 목표는 180–200자예요."} 일반 글쓰기는 제안 채택을, 파일럿은 완성 글의 각 부분을 평가해요.</p>
+                {chapterPilot && <p>글뭉치 파일럿에서는 쓰기를 시작할 때 세 작성 조건 중 하나가 무작위로 배정돼요. AI 후보는 자유롭게 선택·거절·수정할 수 있어요.</p>}
+              </section>
               {error && <p role="alert">{error}</p>}
-              <Button
-                label={busy ? "준비하는 중" : "쓰기 시작"}
-                variant="primary"
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                isDisabled={!topicValid || !seedValid}
-                aria-describedby={missingFields.length > 0 ? startHintId : undefined}
-              />
+              <div className="jr-topic-actions">
+                <Button
+                  label={busy ? "준비하는 중" : "쓰기 시작"}
+                  variant="primary"
+                  type="submit"
+                  size="lg"
+                  isLoading={busy}
+                  isDisabled={!topicValid || !seedValid}
+                  aria-describedby={missingFields.length > 0 ? startHintId : undefined}
+                />
+                {missingFields.length > 0 && (
+                  <p id={startHintId} className="mt-hint jr-field-help jr-topic-start-hint" role="status">
+                    쓰기를 시작하려면 입력을 확인해 주세요. {missingFields.join(", ")}
+                  </p>
+                )}
+              </div>
             </VStack>
           </form>
         </Card>

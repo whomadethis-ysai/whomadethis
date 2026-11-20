@@ -134,6 +134,10 @@ export interface SessionState {
   pre_submitted_at: string | null;
   metrics_first_served_at: string | null;
   post_submitted_at: string | null;
+  /** How many times the writer went back from the self-assessment to writing (server SPEC 5.3). */
+  reopen_count: number;
+  /** `submitted` and this environment allows going back to writing (off in the study). */
+  can_reopen: boolean;
 }
 
 export type WordOrigin = "human" | "ai" | "ai_edited";
