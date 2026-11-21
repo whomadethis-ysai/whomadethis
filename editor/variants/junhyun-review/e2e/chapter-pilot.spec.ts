@@ -144,7 +144,22 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(turnText).toBeEmpty();
   for(let n=0;n<5 && await nextTurn.isEnabled();n++) await nextTurn.click();
   await expect(turnText.locator(".jr-replay-ai").first()).toBeVisible();
-  await expect(turnText.locator(".jr-replay-ai").first()).toHaveCSS("color","rgb(24, 93, 204)");
+  const sourceMark = turnText.locator(".jr-replay-ai").first();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({colorScheme});
+    const contrast = await sourceMark.evaluate(mark => {
+      const style = getComputedStyle(mark);
+      const background = getComputedStyle(mark.closest(".jr-replay-text")!).backgroundColor;
+      const luminance = (rgb: string) => rgb.match(/\d+/g)!.slice(0,3).map(Number)
+        .map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum,c,i) => sum + c * [.2126,.7152,.0722][i], 0);
+      const colors = [luminance(style.color),luminance(background)].sort((a,b) => b-a);
+      return {ratio:(colors[0]+.05)/(colors[1]+.05), token:style.getPropertyValue("--cw-ai-strong").trim()};
+    });
+    expect(contrast.token).toBeTruthy();
+    expect(contrast.ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  await page.emulateMedia({colorScheme:"light"});
   await capture("06-chapter-replay");
   await chapterReplay.getByRole("button",{name:"처음"}).click();
   await expect(turnText).toBeEmpty();
@@ -304,6 +319,47 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
 
 }
 
+test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", async ({page}, info) => {
+  test.skip(info.project.name !== "mock", "the immutable trace is already exercised in Live");
+  await login(page);
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await startWriting(page);
+  const left = "가".repeat(137)+". ";
+  await write(page, left+"삭제"+"나".repeat(137)+". "+"다".repeat(145)+".");
+  await editor(page).evaluate((root, offset) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const len = node.textContent!.length;
+      if (offset+2 <= len) {
+        const range = document.createRange();
+        range.setStart(node,offset);
+        range.setEnd(node,offset+2);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        return;
+      }
+      offset -= len;
+    }
+    throw Error("synthetic boundary absent");
+  },left.length);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page)).not.toContainText("삭제");
+  await waitSaved(page);
+  await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
+  await page.getByLabel(SCREEN.preReason).fill("합성 경계 검증");
+  await page.getByText("예",{exact:true}).click();
+  await page.getByRole("button",{name:SCREEN.preDone}).click();
+  const playback = page.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  await expect(playback).toContainText("이전 경계를 확인할 수 없어요");
+  await page.getByRole("button",{name:/상세 로그 보기/}).click();
+  await expect(page.getByRole("button",{name:/재생 경계를 확인할 수 없는 기록/})).toBeVisible();
+  await page.getByRole("navigation",{name:"평가할 글뭉치 선택"}).getByRole("button",{name:/글뭉치 3 /}).click();
+  await playback.getByRole("button",{name:"다음 턴"}).click();
+  await expect(playback.getByLabel("이 턴까지 작성된 글뭉치")).toContainText("다다다");
+});
+
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
@@ -354,12 +410,13 @@ for(const chapter of [false,true]){
     const picker=page.getByRole("combobox",{name:"AI 모델"});
     await write(page,chapter?TEXT.repeat(3):TEXT);
     await waitSaved(page);
+    const nextModel = page.getByRole("button",{name:"다음 모델 고르기",exact:true});
     const choose=async()=>{
-      await picker.scrollIntoViewIfNeeded();
-      await picker.click();
-      await expect(picker).toHaveAttribute("aria-expanded", "true");
-      await page.getByRole("option").filter({hasText:selected.label}).click();
-      await expect(picker).toContainText(selected.label);
+      await expect(picker).toContainText(models[0].label);
+      for (const model of models.slice(1)) {
+        await nextModel.click();
+        await expect(picker).toContainText(model.label);
+      }
     };
     await choose();
     await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();

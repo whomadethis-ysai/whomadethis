@@ -83,6 +83,7 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
     const body=route.request().postDataJSON();
     body.keyword_seed.protocol="keyword-chapter-v1";
     delete body.keyword_seed.study_role;
+    delete body.results_ui_version;
     await route.continue({postData:JSON.stringify(body)});
   });
   const modelResponse = page.waitForResponse(response => response.request().method() === "GET"
@@ -92,11 +93,14 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
   await startWriting(page);
   const sid=sessionId(page),headers={Authorization:"Bearer dev-member3"};
   const models: {id: string; label: string}[] = (await (await modelResponse).json()).models;
-  test.skip(models.length === 0, "로컬 API가 선택 가능한 모델을 제공해야 합니다.");
+  test.skip(models.length < 2, "로컬 API가 선택 가능한 모델을 두 개 이상 제공해야 합니다.");
   const selected = models.at(-1)!;
   const picker = page.getByRole("combobox", {name: "AI 모델"});
-  await picker.click();
-  await page.getByRole("option").filter({hasText: selected.label}).click();
+  await expect(picker).toContainText(models[0].label);
+  for (const model of models.slice(1)) {
+    await page.getByRole("button", {name:"다음 모델 고르기", exact:true}).click();
+    await expect(picker).toContainText(model.label);
+  }
   await write(page,TEXT.repeat(3));await acceptContinue(page);await waitSaved(page);
   await page.reload();await expect(editor(page)).toHaveAttribute("contenteditable","true");
   await expect(picker).toContainText(selected.label);await waitSaved(page);

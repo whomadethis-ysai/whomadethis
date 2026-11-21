@@ -73,7 +73,7 @@ export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, Adop
 export { CHAPTER_POLICY, chapterManifest, chapterEvidence, chapterRequestSourceHash, requestEvidence } from "./chapter-analysis";
 export { aiRecordFromExportRow } from "./ai-record";
 export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
-export { buildChapterReplay } from "./chapter-replay";
+export { buildChapterReplay, verifiedReplayCandidates } from "./chapter-replay";
 export type { ChapterReplay, ChapterReplayTurn, ChapterReplayPart } from "./chapter-replay";
 export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete } from "./chapter-review";
 export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubric";
