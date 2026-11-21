@@ -176,7 +176,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.12.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.13.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리(`--check-chapters`는 항상 보고만) | 실수로 기록을 바꾸지 않게 |
 | `reconcile`의 blob 보고는 `app.blobs`가 고르는 저장소(DATA_BUCKET이 있으면 S3 버킷)를 `snapshots/`·`blobs/`·`events/`(예전 로컬 키) 접두사로 나열해, 참조 없는 blob과 참조는 있는데 없는 blob을 보여 줌. 목록만 보고 내용은 읽지 않으며(해시 비교 없음) 버킷에 쓰지 않음. `verification/`은 보지 않음. 찾은 것이 있어도 종료 코드는 0 | 배포 환경에서 돌리면 로컬 폴더를 보고 잘못된 결과를 냈음. 해시 비교(GET 전부), `verification/` 사본 쓰기, `incomplete` 플래그는 따로 승인 |
 | export의 프로토콜별 파일은 등록 목록 하나(`scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`: review, keyword-seed, chapter 순서)로 정하고, 출력은 등록 전과 바이트까지 같음(`tests/test_export.py`가 등록 전 코드의 고정 사본 `tests/export_legacy.py`와 비교). 지금의 두 특이점은 그대로 둠: Chapter 세션도 빈 `adoption_reviews.json`(`[]`), 확정 전 Chapter 세션은 `chapter_manifest.json`이 `null` | 새 프로토콜은 한 줄로 더함. 분석과 검증이 읽는 파일 구성을 바꾸려면 따로 승인 |

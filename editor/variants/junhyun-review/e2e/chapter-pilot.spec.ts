@@ -3,25 +3,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
-
-// Only the role draw uses a one-element Uint32Array; preserve other browser crypto.
-async function pinMockRole(page: Page, roleIndex: number) {
-  await page.addInitScript((index) => {
-    window.crypto.getRandomValues = new Proxy(window.crypto.getRandomValues, {
-      apply(target, receiver, args) {
-        const [buffer] = args;
-        if (buffer instanceof Uint32Array && buffer.length === 1) {
-          buffer[0] = index;
-          return buffer;
-        }
-        return Reflect.apply(target, receiver, args);
-      },
-    });
-  }, roleIndex);
-}
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
 for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
@@ -38,7 +22,6 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const live = testInfo.project.name === "live";
   const headers = {Authorization:"Bearer dev-member3"};
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
-  if (!live) await pinMockRole(page, width === 320 ? 1 : 0);
   let freezeBlocked=live;
   if(live){
     await page.route("**/api/v1/sessions/*/chapters",async route=>{
@@ -57,9 +40,11 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
   await startWriting(page);
   if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
-    .toContainText(width === 320 ? "AI 아이디어 지원" : "자유 공동작성");
+    .toContainText("자유 공동작성");
   if(live) {
     const baseline=await (await page.request.get(`${url()}/baseline`,{headers})).json();
+    expect(baseline.role_guidance.text).toBeTruthy();
+    await expect(page.getByRole("region", { name: "처음 준비한 재료" })).toContainText(baseline.role_guidance.text);
     expect(baseline.seed.protocol).toBe("keyword-chapter-v2");
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
   }
@@ -199,7 +184,6 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   await expect(overview).toBeVisible();
   if (!live) {
-    // The assigned study role can vary the Mock candidate and the final source counts.
     const sourceRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "텍스트 출처 비율" }) });
     const residualRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "최종본에 남은 글자" }) });
     const pct = (await sourceRow.getByRole("cell").innerText()).match(/[\d.]+%/)?.[0];
@@ -255,7 +239,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const seed=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"seed.json"),"utf8"));
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
-    expect(JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8")).status).toBe("verified");
+    const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
+    expect(meta.experiment_id).toBe("chapter-v2-2026-11-21");
+    expect(meta.study_role).toBe(seed.study_role);
+    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-v1");
+    const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
+    expect(replay.status).toBe("verified");
+    expect(replay.protocol_audit.status).toBe("verified");
     const audit=execFileSync("pnpm",["exec","tsx","packages/editor-sdk/test/verify-chapter-export.ts",exported],{cwd:join(repo,"editor"),encoding:"utf8"});
     expect(JSON.parse(audit).verified).toBeGreaterThan(0);
     console.log(`CHAPTER_EXPORT=${exported} REPLAY=${verified} ${audit}`);
@@ -294,7 +284,6 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
 for(const chapter of [false,true]){
   test(`model picker integrates with ${chapter?"Chapter":"adoption-v2"} sessions`,async({page},testInfo)=>{
     const live=testInfo.project.name==="live";
-    if (!live && chapter) await pinMockRole(page, 2);
     const sent:Array<Record<string,unknown>>=[];
     page.on("request",request=>{
       if(request.method()==="POST" && /\/sessions\/[^/]+\/ai$/.test(new URL(request.url()).pathname))sent.push(request.postDataJSON());
@@ -305,7 +294,7 @@ for(const chapter of [false,true]){
     if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
     await startWriting(page);
     if (!live && chapter) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
-      .toContainText("인간 아이디어·AI 문장 지원");
+      .toContainText("자유 공동작성");
     const response=await modelResponse;
     if(response)expect(response.ok()).toBe(true);
     const models: {id:string;label:string}[]=response ? (await response.json()).models : [

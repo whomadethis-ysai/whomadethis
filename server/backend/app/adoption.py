@@ -41,8 +41,8 @@ class KeywordSeed(BaseModel):
 
     @model_validator(mode="after")
     def role_is_versioned(self) -> KeywordSeed:
-        if (self.protocol == "keyword-chapter-v2") != (self.study_role is not None):
-            raise ValueError("study_role is required only for keyword-chapter-v2")
+        if self.protocol != "keyword-chapter-v2" and self.study_role is not None:
+            raise ValueError("study_role is allowed only for keyword-chapter-v2")
         return self
 
 

@@ -211,12 +211,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (method === "GET" && path === "/models") return MOCK_MODELS;
 
   if (method === "POST" && path === "/sessions") {
-    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
+    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
     if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
+    const seed = body.keyword_seed as KeywordSeed | undefined;
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      seed: (body.keyword_seed as KeywordSeed | undefined) ?? null,
+      seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
       baseline: null,

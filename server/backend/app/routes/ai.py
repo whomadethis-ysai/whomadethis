@@ -314,7 +314,9 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             + "\n\n"
             + rendered
         )
-    if seed and seed.get("protocol") == "keyword-chapter-v2":
+    if "role_prompt" in meta:
+        rendered = meta["role_prompt"]["S"] + "\n\n" + rendered
+    elif seed and seed.get("protocol") == "keyword-chapter-v2":
         # Prompt emphasis only; mock suggestions do not implement role semantics.
         role_instruction = {
             "free": "충실한 이어쓰기와 새 관점·전개의 후보를 다양하게 제안하세요.",

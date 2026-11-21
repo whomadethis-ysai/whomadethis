@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
+from app.chapter_study import study_meta
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
@@ -113,6 +114,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     raw = load_variant_yaml(body.variant, preview[1] if preview else None)
     parse_buttons(raw)
+    seed = body.keyword_seed.model_dump(exclude_none=True) if body.keyword_seed else None
+    study = {}
+    if seed and seed["protocol"] == "keyword-chapter-v2":
+        study = study_meta(member_id, site)
+        seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
+        seed["study_role"] = study["study_role"]["S"]
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
     doc_sha = json_sha256(INITIAL_DOC)
@@ -127,6 +134,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "Item": {
                         **key(member_id, meta_sk(sid)),
                         "channel": s(site),
+                        **study,
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}
@@ -142,12 +150,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                             {
                                 "keyword_seed": s(
                                     json.dumps(
-                                        body.keyword_seed.model_dump(exclude_none=True),
+                                        seed,
                                         ensure_ascii=False,
                                     )
                                 )
                             }
-                            if body.keyword_seed
+                            if seed
                             else {}
                         ),
                         "variant": s(body.variant),

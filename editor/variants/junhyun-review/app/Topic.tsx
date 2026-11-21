@@ -8,15 +8,13 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, SEED_QUESTION, type KeywordSeed } from "@whomade/editor-sdk";
+import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
 
 const READY_STATUS = { type: "success" } as const;
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
-
-const STUDY_ROLES: NonNullable<KeywordSeed["study_role"]>[] = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 
 export default function Topic({
   memberId,
@@ -52,11 +50,9 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      // Opt-in study arm is assigned without participant self-selection.
-      const role=chapterPilot ? STUDY_ROLES[window.crypto.getRandomValues(new Uint32Array(1))[0] % STUDY_ROLES.length] : null;
       const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
   ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const} : {submitMinChars:180 as const}),
-  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim(), ...(role ? {study_role:role} : {})} });
+  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");

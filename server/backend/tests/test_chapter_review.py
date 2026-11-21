@@ -293,7 +293,7 @@ def test_chapter_v2_author_claim_required_and_recorded(client, post_claim):
     }
     sess, manifest = chapter_setup(client, seed=seed, pre_claim="yes")
     stored_seed = client.get(f"{sess.url}/baseline").json()["seed"]
-    assert stored_seed["study_role"] == "ai_ideas_human_writes"
+    assert stored_seed["study_role"] == get_item("member1", f"S#{sess.sid}#META")["study_role"]["S"]
     missing = client.post(
         f"{sess.url}/survey/post",
         json={"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""},
@@ -344,9 +344,8 @@ def test_chapter_v2_author_claim_required_and_recorded(client, post_claim):
     assert post["author_claim_changed_computed"] is (post_claim != "yes")
 
 
-def test_chapter_v2_role_assignment_is_required_and_versioned(client):
+def test_chapter_v2_role_hint_is_validated(client):
     for seed in (
-        {**SEED, "protocol": "keyword-chapter-v2"},
         {**SEED, "study_role": "free"},
         {**SEED, "protocol": "keyword-chapter-v2", "study_role": "invented"},
     ):
@@ -541,16 +540,14 @@ def test_export_keeps_chapter_metadata_and_omits_files_for_legacy(client, tmp_pa
 
 
 @pytest.mark.parametrize(
-    "protocol,study_role",
+    "protocol",
     [
-        ("keyword-adoption-v2", None),
-        ("keyword-chapter-v1", None),
-        ("keyword-chapter-v2", "free"),
-        ("keyword-chapter-v2", "ai_ideas_human_writes"),
-        ("keyword-chapter-v2", "human_ideas_ai_writes"),
+        "keyword-adoption-v2",
+        "keyword-chapter-v1",
+        "keyword-chapter-v2",
     ],
 )
-def test_model_picker_preserves_both_review_protocols(client, monkeypatch, protocol, study_role):
+def test_model_picker_preserves_both_review_protocols(client, monkeypatch, protocol):
     from app.config import get_settings
     from app.store import ai_req_sk, get_item, load_ai_item
     from tests.helpers import resolution
@@ -559,8 +556,6 @@ def test_model_picker_preserves_both_review_protocols(client, monkeypatch, proto
     monkeypatch.setattr(get_settings(), "bedrock_model_choices", chosen)
     chapter = protocol.startswith("keyword-chapter-")
     seed = {**SEED, "protocol": protocol}
-    if protocol == "keyword-chapter-v2":
-        seed["study_role"] = study_role
     policy = (
         {"submit_min_chars": 400, "submit_max_chars": 700} if chapter else {"submit_min_chars": 180}
     )
@@ -575,7 +570,6 @@ def test_model_picker_preserves_both_review_protocols(client, monkeypatch, proto
     )
     assert response.status_code == 200, response.text
     sess = Session(client, response.json()["session_id"], str(uuid.uuid4()))
-    assert client.get(f"{sess.url}/baseline").json()["seed"].get("study_role") == study_role
     assert sess.lease().status_code == 200
     text = "가" * (400 if chapter else 180)
     document = doc_of([(text, prov())])
@@ -601,14 +595,7 @@ def test_model_picker_preserves_both_review_protocols(client, monkeypatch, proto
     assert item["model_choice"]["S"] == chosen
     assert item["model_id"]["S"] == "mock"
     prompt = load_ai_item(item)["rendered_prompt"]
-    role_phrases = {
-        "free": "충실한 이어쓰기와 새 관점·전개의 후보",
-        "ai_ideas_human_writes": "새로운 아이디어, 관점, 전개를 적극 탐색",
-        "human_ideas_ai_writes": "사람이 제공한 키워드와 의도를 우선 고려",
-    }
-    assert ("연구용 AI 역할 강조" in prompt) is (study_role is not None)
-    for role, phrase in role_phrases.items():
-        assert (phrase in prompt) is (study_role == role)
+    assert ("연구용 AI 역할 강조" in prompt) is (protocol == "keyword-chapter-v2")
     assert client.get(sess.url).json()["submit_min_chars"] == (400 if chapter else 180)
     sess.send("ai_reject", resolution("ai_reject", answer.json()))
     assert sess.submit(document, text=text).status_code == 200

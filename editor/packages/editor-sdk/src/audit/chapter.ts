@@ -7,7 +7,7 @@
 import { chapterEvidence, type ChapterEvidence, type ChapterEvidenceSchema } from "../chapter-analysis";
 import { STUDY_ROLES } from "../adoption";
 import { aiRecordFromExportRow } from "../ai-record";
-import { sha256Json } from "../hash";
+import { sha256Json, sha256Text } from "../hash";
 import type { CowriteEvent } from "../types";
 import type { ExportMeta, ProtocolAudit, ReadSessionFile } from "./types";
 
@@ -87,6 +87,19 @@ function checkAuthorship(read: ReadSessionFile, meta: ExportMeta): string | null
   try {
     const seed = json(read("seed.json") ?? "null");
     if (!STUDY_ROLES.some((role) => role === seed?.study_role)) return "invalid study role";
+    if (meta.experiment_id !== undefined || meta.contract_version === "2.13.0") {
+      const fields = [
+        "experiment_id", "role_assignment_id", "role_assignment_policy_version",
+        "role_guidance_version", "role_guidance", "role_guidance_footer",
+        "role_prompt_version", "role_prompt", "results_ui_version",
+      ];
+      if (fields.some((field) => typeof meta[field] !== "string" || !meta[field])
+        || meta.study_role !== seed.study_role
+        || sha256Text(`${meta.role_guidance}\n${meta.role_guidance_footer}`) !== meta.role_guidance_sha256
+        || sha256Text(meta.role_prompt as string) !== meta.role_prompt_sha256) {
+        return "inconsistent Chapter v2 study metadata";
+      }
+    }
     if (!["pre_done", ...PAST_GATE].includes(meta.status ?? "")) return null;
     const surveys = json(read("surveys.json") ?? "null");
     const valid = (claim: unknown) => ["yes", "no", "unsure"].some((value) => value === claim);

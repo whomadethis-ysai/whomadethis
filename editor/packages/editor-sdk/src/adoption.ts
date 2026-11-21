@@ -59,12 +59,13 @@ export function validAdoption(value: unknown): value is AdoptionResponse {
     && validRubricAnswer(v);
 }
 
-export function validKeywordSeed(value: unknown): value is KeywordSeed {
+export function validKeywordSeed(value: unknown, forCreation = false): value is KeywordSeed {
   if (!value || typeof value !== "object") return false;
   const v = value as KeywordSeed;
   return isProtocolId(v.protocol)
     && (v.protocol === "keyword-chapter-v2"
-      ? Object.keys(v).length === 5 && STUDY_ROLES.some((role) => role === v.study_role)
+      ? (Object.keys(v).length === 5 && STUDY_ROLES.some((role) => role === v.study_role))
+        || (forCreation && Object.keys(v).length === 4 && !("study_role" in v))
       : Object.keys(v).length === 4)
     && [v.question,v.intent].every((s) => typeof s === "string" && !!s.trim() && s.length <= 1000)
     && Array.isArray(v.keywords) && v.keywords.length >= 1 && v.keywords.length <= 8
