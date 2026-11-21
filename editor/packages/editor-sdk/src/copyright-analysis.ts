@@ -1,5 +1,5 @@
 /**
- * Copyright-rubric analysis of a submitted session (variant rubric-copyright, contract 2.14.0).
+ * Copyright-rubric analysis of a submitted session (variant rubric-copyright, contract 2.15.0).
  *
  * Splits the final text into sentences (the same rules as `splitAnswerParts`, and a paragraph
  * or line break also ends a sentence) and sorts each sentence by the recorded provenance of
@@ -68,9 +68,9 @@ export type CopyrightCode = "K1" | "K1-p" | "K2" | "K3" | "K4" | "K5" | "K6" | "
  * Rubric codes with the guide's pages (생성형 인공지능 활용 저작물의 저작권 등록 안내서, 2025.6),
  * written as participants read them ("18쪽"). `pages` null: no page for that code (K1-p follows K1).
  *
- * The pages are NOT yet checked against the published PDF. Until the lead checks every entry
- * and fills `COPYRIGHT_GUIDE_PAGES_CHECKED`, the results screen hides the page column and the
- * coder sheet marks the pages unchecked, so participants never see an unverified page.
+ * The lead checked every page against the published PDF (`COPYRIGHT_GUIDE_PAGES_CHECKED`), so
+ * the results screen shows the page column and the coder sheet names who checked them. Set it
+ * back to null after changing a page: the column hides again and the sheet marks them unchecked.
  */
 export const COPYRIGHT_GUIDE: readonly { code: CopyrightCode; protected: string; summary_ko: string; pages: string | null }[] = [
   { code: "K1", protected: "no", summary_ko: "프롬프트만 넣어 AI가 만든 글", pages: "18쪽" },

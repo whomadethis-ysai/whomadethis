@@ -27,7 +27,7 @@ PUBLIC_FIELDS = ("id", "label", "stage", "input", "output")
 # whitespace up to INSTRUCTION_RAW_MAX characters, so 500 characters plus padding still pass.
 INSTRUCTION_MAX = 500
 INSTRUCTION_RAW_MAX = 2000
-# `phase: review` buttons (contract 2.14.0) answer only after PRE is saved (session status
+# `phase: review` buttons (contract 2.15.0) answer only after PRE is saved (session status
 # pre_done or revealed), never while writing. Topic in, panel out, no document, no
 # instruction: e.g. an AI solo draft on the participant's topic for the results screen.
 PHASES = {"writing", "review"}

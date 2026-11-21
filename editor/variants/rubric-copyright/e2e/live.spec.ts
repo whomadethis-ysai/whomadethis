@@ -70,7 +70,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   expect(result.status).toBe("verified");
   const dir = join(exportDir, "member3", sid);
 
-  // The free prompt is stored with each request (contract 2.14.0), with the server guard version.
+  // The free prompt is stored with each request (contract 2.15.0), with the server guard version.
   const ai = readJsonl(join(dir, "ai.jsonl"));
   const reqs = ai.filter((r) => r.SK?.endsWith("#REQ"));
   const chat = reqs.find((r) => r.button_id === "chat");

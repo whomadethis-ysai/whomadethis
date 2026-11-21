@@ -198,7 +198,7 @@ function instructionOf(button: Button, body: Record<string, unknown>): string | 
   return text;
 }
 
-/** Server surveys PreSurvey/PostSurvey optional items (contract 2.14.0). */
+/** Server surveys PreSurvey/PostSurvey optional items (contract 2.15.0). */
 function validateSurveyItems(body: Record<string, unknown>) {
   const guess = body.registration_guess;
   if (guess != null && guess !== "full" && guess !== "partial" && guess !== "none") throw new MockError(400, "invalid_request");
@@ -307,7 +307,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      ...(seed?.protocol === "keyword-chapter-v2" && typeof version === "string" ? { resultsUiVersion: version } : {}),
+      // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
+      ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],

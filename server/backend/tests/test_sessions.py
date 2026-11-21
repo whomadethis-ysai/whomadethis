@@ -9,8 +9,8 @@ from tests.helpers import Session, doc_of, prov, session_body
 def test_health_needs_no_auth(anon):
     resp = anon.get("/api/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.14.0"}
-    assert resp.headers["X-Contract-Version"] == "2.14.0"
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.15.0"}
+    assert resp.headers["X-Contract-Version"] == "2.15.0"
 
 
 def test_auth_required(anon):

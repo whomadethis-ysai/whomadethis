@@ -322,11 +322,11 @@ function checkButtons(raw) {
     if (typeof t !== "number" || t < 0 || t > 1) out.push(`${at}.temperature는 0~1이에요`);
     const m = b?.max_tokens ?? 600;
     if (!Number.isInteger(m) || m < 1 || m > 2000) out.push(`${at}.max_tokens는 1~2000 정수예요`);
-    // instruction: the participant writes the request (contract 2.14.0, server buttons.py).
+    // instruction: the participant writes the request (contract 2.15.0, server buttons.py).
     if (b?.instruction !== undefined && typeof b.instruction !== "boolean") out.push(`${at}.instruction은 true 또는 false예요`);
     if (b?.instruction === true && !((b?.output === "panel" && ["topic", "document"].includes(b?.input)) || (b?.output === "replace" && b?.input === "selection")))
       out.push(`${at}.instruction은 output panel(input topic·document)이나 output replace(input selection)에서만 써요`);
-    // phase: review answers only after PRE, from the topic only (contract 2.14.0, server buttons.py).
+    // phase: review answers only after PRE, from the topic only (contract 2.15.0, server buttons.py).
     if (b?.phase !== undefined && !["writing", "review"].includes(b.phase)) out.push(`${at}.phase는 writing 또는 review예요`);
     const review = b?.phase === "review";
     if (review && !(b?.input === "topic" && b?.output === "panel" && b?.instruction !== true))

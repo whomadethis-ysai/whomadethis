@@ -73,7 +73,7 @@ class CreateSessionRequest(BaseModel):
     submit_min_chars: Literal[180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
     results_ui_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
-    # Study version ids and the shown task wording (contract 2.14.0, all optional). Stored in
+    # Study version ids and the shown task wording (contract 2.15.0, all optional). Stored in
     # META only when sent, so they reach the export's meta.json; never shown back.
     analysis_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
     rubric_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)

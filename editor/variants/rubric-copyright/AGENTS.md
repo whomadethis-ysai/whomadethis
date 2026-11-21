@@ -22,7 +22,7 @@ AI와 대화하며 짧은 창작 이야기를 쓴 뒤, 참가자가 느끼는 "�
 | 대화 프롬프트 (E2) | 바로 앞 글과 이야기 흐름에 이어지게, 키워드 나열 없이, 요청에 맞는 장면·전개를 문장으로 제안(`buttons.yaml`의 `chat`) |
 | PRE·POST | 기존 기여도(`PercentField`)·이유에 더해 저작권 등록 예상(전체 인정 / 일부 인정 / 불인정, 앞에 중립 문장 "저작권 등록은 사람이 창작한 부분에만 인정돼요."만)과 "이 글은 내 글이다"(1~5). POST에 PRE 값은 보여 주지 않음 |
 | 결과 | SDK 고정 결과(출처 비율·범례·검증 배지·지표 표) 아래에 안내서 기준 잠정 계산: 문장별 출처 표(직접 씀 / AI 그대로 / AI를 고침 / 내 글을 AI가 다듬음), 잠정 인정 문장 비율 범위(최소 = 직접 쓴 문장, 최대 = 고친 AI 문장과 AI가 다듬은 내 문장까지), K4(골라서 배열) 힌트, 요청 수, 기준 요약, 면책 문구(SDK `COPYRIGHT_DISCLAIMER_KO` 하나) |
-| 안내서 쪽 번호 | SDK `COPYRIGHT_GUIDE`의 쪽 번호는 **아직 PDF와 대조하지 않음**. 팀장이 2025.6 PDF로 쪽마다 확인한 뒤 `COPYRIGHT_GUIDE_PAGES_CHECKED`에 `{ by, date, edition }`을 적으면 결과 화면에 "쪽" 열이 나옴(그 전에는 숨김, 코더 시트 README에는 "아직 대조하지 않음" 표시). 확인: (미정) |
+| 안내서 쪽 번호 | SDK `COPYRIGHT_GUIDE`의 쪽 번호는 팀장이 2025.6 PDF(저작권관계자료 2025-02, 인쇄된 쪽 번호)로 대조함. `COPYRIGHT_GUIDE_PAGES_CHECKED`에 `{ by, date, edition }`이 있어 결과 화면에 "쪽" 열이 나오고, 코더 시트 README에 확인한 사람·날짜가 들어감. 쪽 번호를 바꾸면 다시 `null`로 두고 대조한 뒤 채움(그동안은 열을 숨기고 README에 "아직 대조하지 않음" 표시). 확인: leo-im, 2026-11-22 |
 | AI 단독 초안 (E4) | PRE 저장 뒤 결과 화면에서 한 번, 같은 주제와 과제 문구만으로 AI가 쓴 이야기(`solo`, `phase: review`). 쓰는 동안은 요청할 수 없음(버튼 없음, 서버도 거절). 내 글과 나란히 보여 줌. POST에 "두 글이 얼마나 다르다고 느끼나요?"(1 거의 같다 – 5 완전히 다르다, `solo_difference`). 초안을 받지 못한 세션은 이 문항을 묻지 않음 |
 | 분석 전용 (E4·E5) | 겹침 점수(3글자 Jaccard, 최장 공통 부분 문자열 비율)와 네 칸 분류(소유감 4 이상 × 범위 중간값 0.5 이상)는 코더 시트(`pnpm copyright-sheet`)에만. 화면에 보이지 않음 |
 | 버전 기록 (E3) | 세션을 만들 때 `results_ui_version`(`rubric-copyright-results-v1`, `app/Topic.tsx`), 분석·루브릭·과제 버전(`COPYRIGHT_STUDY_VERSIONS`)을 META에. 서버 안내문 버전은 AI 요청마다 `instruction_guard` |
@@ -41,4 +41,4 @@ Astryx 0.7.10(neutral) 컴포넌트로 만듭니다(`editor/variants/AGENTS.md` 
 
 ## 백엔드 요청
 
-(없음. 필요한 계약 2.14.0 기능은 같은 브랜치에서 SDK·서버에 더함)
+(없음. 필요한 계약 2.15.0 기능은 같은 브랜치에서 SDK·서버에 더함)

@@ -414,7 +414,7 @@
       "v2_source_sha256": "c4c6179f86c1f4e82457d543e5ce3643f6f60095cdb99b498e483959cdbdb89d"
     },
     {
-      "name": "panel answer of an instruction button (contract 2.14.0)",
+      "name": "panel answer of an instruction button (contract 2.15.0)",
       "item": {
         "PK": {
           "S": "M#member1"
@@ -538,7 +538,7 @@
       "v2_source_sha256": "52cf81cd64d42f27939b12cb958ce872b83d5b38666193a58a2b87ffe5640c40"
     },
     {
-      "name": "review button answer after PRE (contract 2.14.0)",
+      "name": "review button answer after PRE (contract 2.15.0)",
       "item": {
         "PK": {
           "S": "M#member1"

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
 import { commonEnds } from "./common-ends";
 import { sha256Json, sha256Text } from "./hash";
-import { COWRITE_META, type ProvAttrs } from "./prov";
+import { COWRITE_META, HUMAN, type ProvAttrs } from "./prov";
 import { LeaseKeeper } from "./lease";
 import {
   EventQueue,
@@ -65,15 +65,28 @@ export function docText(doc: PMNode, from = 0, to = doc.content.size): string {
  * "\n"-separated text as a slice whose open ends join the paragraphs around the
  * insertion point, so multi-paragraph text keeps its shape.
  */
-function paragraphSlice(schema: Schema, text: string, mark: Mark): Slice {
-  const paragraphs = text
-    .split("\n")
-    .map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line, [mark]) : null));
+function paragraphSlice(schema: Schema, text: string, mark: Mark, lead: PMNode | null = null): Slice {
+  const paragraphs = text.split("\n").map((line, i) => {
+    const nodes = [...(i === 0 && lead ? [lead] : []), ...(line ? [schema.text(line, [mark])] : [])];
+    return schema.nodes.paragraph.create(null, nodes.length ? nodes : null);
+  });
   return new Slice(Fragment.from(paragraphs), 1, 1);
 }
 
 /**
- * The transaction that puts a panel answer (or one sentence part of it, contract 2.14.0) at
+ * True when text put at `pos` would run into the word before it ("않았다.생각보다"): the
+ * cursor is not at a paragraph start and the character before it is not whitespace.
+ */
+function needsLeadSpace(doc: PMNode, pos: number): boolean {
+  const $pos = doc.resolve(pos);
+  if ($pos.parentOffset === 0) return false;
+  const before = $pos.nodeBefore;
+  if (!before?.isText) return false; // e.g. after a hard break: a line start
+  return !/\s/u.test(before.text!.slice(-1));
+}
+
+/**
+ * The transaction that puts a panel answer (or one sentence part of it, contract 2.15.0) at
  * the selection as AI text, with its `outline_copy` record. null when `partIndex` is not a
  * part of `splitAnswerParts(outline.proposed)`. Pure; useCowriteEditor's insertOutline uses it.
  */
@@ -97,8 +110,15 @@ export function outlineInsert(
     edited: false,
     after_ai: false,
   } satisfies ProvAttrs);
+  // A plain space (the writer's text, not AI) keeps the inserted text off the word before it.
+  // It is part of the same transaction, so one undo removes both; `text` stays the answer
+  // (part) itself, which the server checks against the stored answer.
+  const lead =
+    needsLeadSpace(state.doc, state.selection.from) && !/^\s/u.test(text)
+      ? state.schema.text(" ", [state.schema.marks.prov.create(HUMAN)])
+      : null;
   const tr = state.tr
-    .replaceSelection(paragraphSlice(state.schema, text, mark))
+    .replaceSelection(paragraphSlice(state.schema, text, mark, lead))
     .setMeta(COWRITE_META, {
       type: "outline_copy",
       payload: { suggestion_id: outline.suggestion_id, text, ...(part ?? {}) },
@@ -270,7 +290,7 @@ export interface AiRequestOptions {
   instruction?: string;
 }
 
-/** Longest instruction the server accepts (contract 2.14.0). */
+/** Longest instruction the server accepts (contract 2.15.0). */
 export const INSTRUCTION_MAX_CHARS = 500;
 
 /** The trimmed instruction if it can be sent (1–500 code points), else null. */

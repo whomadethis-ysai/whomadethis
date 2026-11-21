@@ -46,7 +46,8 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   await editor(page).click();
   await page.keyboard.press(DOC_END);
   await insertCard(page, 1);
-  await expect(editor(page)).toContainText(cards[1]);
+  // The card does not run into the sentence before it ("바라보았다.생각보다"): the SDK puts a space.
+  await expect(editor(page)).toContainText(`바라보았다. ${cards[1]}`);
   await expect(editor(page)).not.toContainText(cards[0]);
   await expect(editor(page)).not.toContainText(cards[2]);
 
@@ -88,9 +89,9 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   await expect(page.getByText(/모두 2번 \(대화 요청 1번, 다듬기 요청 1번\)/)).toBeVisible();
   const guide = page.getByRole("table", { name: SCREEN.guideTable });
   await expect(guide.getByRole("row")).toHaveCount(9); // header + K1, K1-p, K2–K7
-  // Guide pages stay hidden until the lead checks them against the PDF (COPYRIGHT_GUIDE_PAGES_CHECKED).
-  await expect(guide.getByRole("columnheader", { name: "쪽" })).toHaveCount(0);
-  await expect(guide).not.toContainText("40–42");
+  // Guide pages show once the lead has checked them against the PDF (COPYRIGHT_GUIDE_PAGES_CHECKED).
+  await expect(guide.getByRole("columnheader", { name: "쪽" })).toBeVisible();
+  await expect(guide.getByRole("row").filter({ hasText: "AI 글을 골라 배열함" })).toContainText("23쪽, 40–42쪽");
 
   // E4: the AI solo draft on the same topic, next to the final text. The overlap score and the
   // four-cell classification (E5) are analysis-only and never shown.

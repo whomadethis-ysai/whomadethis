@@ -1,5 +1,5 @@
 /**
- * Sentence parts of a panel answer (contract 2.14.0). A writer may insert one part of an
+ * Sentence parts of a panel answer (contract 2.15.0). A writer may insert one part of an
  * answer instead of the whole answer; the `outline_copy` event then carries the part's
  * text with `part_index` / `part_count`, and the server checks the text is exactly that part
  * of the stored answer (server `app/answer_parts.py` is a line-by-line port of these rules).

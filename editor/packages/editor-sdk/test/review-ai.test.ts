@@ -1,5 +1,5 @@
 /**
- * reviewAI (contract 2.14.0): a review button after PRE, one answer per session and button,
+ * reviewAI (contract 2.15.0): a review button after PRE, one answer per session and button,
  * the same request_id after a lost response, a new one after a settled failure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,5 +1,5 @@
 """Sentence parts of a panel answer: a line-by-line port of SDK `src/answer-parts.ts`
-(`splitAnswerParts`, contract 2.14.0). The server uses it to check that an `outline_copy` of
+(`splitAnswerParts`, contract 2.15.0). The server uses it to check that an `outline_copy` of
 one part carries exactly that part (`part_index`) of an answer of `part_count` parts.
 
 Kept identical to JS on purpose: the regex is the same (Python str indexes code points, like

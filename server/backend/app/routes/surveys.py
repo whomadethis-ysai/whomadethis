@@ -30,12 +30,12 @@ from app.store import (
 
 router = APIRouter()
 
-# Optional items (contract 2.14.0, rubric-copyright): the writer's guess of copyright
+# Optional items (contract 2.15.0, rubric-copyright): the writer's guess of copyright
 # registration and felt ownership ("이 글은 내 글이다", 1-5). Stored only when sent, so the
 # survey JSON of every other variant stays as it was.
 RegistrationGuess = Literal["full", "partial", "none"]
 OPTIONAL_ITEMS = ("registration_guess", "ownership")
-# POST only (contract 2.14.0, rubric-copyright): how different the participant's text and
+# POST only (contract 2.15.0, rubric-copyright): how different the participant's text and
 # the AI solo draft feel ("두 글이 얼마나 다르다고 느끼나요?", 1 거의 같다 - 5 완전히 다르다).
 POST_ONLY_ITEMS = ("solo_difference",)
 

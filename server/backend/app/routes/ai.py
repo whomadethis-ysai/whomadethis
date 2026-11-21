@@ -946,11 +946,11 @@ def ai_record(item: dict) -> dict:
         "context": selection["text"] if selection else "",
         "suggestion": response,
     }
-    # Instruction buttons only (contract 2.14.0). Absent otherwise, so older records and the
+    # Instruction buttons only (contract 2.15.0). Absent otherwise, so older records and the
     # Chapter evidence v1 hash of every other request stay byte for byte the same.
     if "instruction" in item:
         record["instruction"] = item["instruction"]["S"]
-    # Review buttons only (contract 2.14.0), same rule: absent on every writing request.
+    # Review buttons only (contract 2.15.0), same rule: absent on every writing request.
     if is_review_req(item):
         record["phase"] = "review"
     return record

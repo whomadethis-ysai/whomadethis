@@ -333,7 +333,7 @@ describe("coder sheet", () => {
     const p = record("p1", "panel", "바다, \"넓다\". 끝.", { instruction: "바다를, 묘사" });
     const s = new Session().ask(p).insert(p, 0).type(" 내가 씀.");
     const rows = copyrightSheetRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
-    expect(rows[0]).toMatch(/^"README: .*K1 .*\(18쪽\).*K4 .*\(23쪽, 40–42쪽\).*K7 .*\(23쪽, 42쪽\) \(쪽 번호는 아직 PDF와 대조하지 않았어요\).*최종 판단은 법원이 해요/);
+    expect(rows[0]).toMatch(/^"README: .*K1 .*\(18쪽\).*K4 .*\(23쪽, 40–42쪽\).*K7 .*\(23쪽, 42쪽\) \(쪽 번호 확인: leo-im, 2026-11-22, 저작권관계자료 2025-02\(2025\.6\), 인쇄된 쪽 번호\).*최종 판단은 법원이 해요/);
     expect(rows[1]).toBe(COPYRIGHT_SHEET_COLUMNS.join(","));
     expect(rows.slice(2)).toEqual([
       'member1,s1,0,0,"바다, ""넓다"".",ai_verbatim,AI 그대로,p1,"바다를, 묘사",,',

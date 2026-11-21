@@ -1,5 +1,5 @@
 """Instruction buttons (free prompt + "이 부분 다듬기"), partial panel inserts and the
-copyright-rubric survey items (contract 2.14.0, rubric-copyright)."""
+copyright-rubric survey items (contract 2.15.0, rubric-copyright)."""
 
 import json
 import uuid
@@ -239,6 +239,45 @@ def test_outline_copy_of_a_part(ins):
     _copy(ins, answer, text=parts[2], part_index=2, part_count=3)
     _copy(ins, answer, text=answer["proposed"])  # whole answer, unchanged rule
     assert flags(ins) == []
+
+
+def test_outline_copy_with_a_lead_space_keeps_the_part_text(ins):
+    # The SDK puts a plain (human) space before a card that would run into the word before
+    # it ("않았다. 생각보다"). The space is in the steps and chars, never in `text`, so the
+    # part check still holds; a `text` that carries the space is not the part.
+    answer = ask(ins, "요청").json()
+    parts = split_answer_parts(answer["proposed"])
+    space = {"type": "text", "text": " ", "marks": [{"type": "prov", "attrs": {"origin": "human"}}]}
+    card = {
+        "type": "text",
+        "text": parts[1],
+        "marks": [{"type": "prov", "attrs": {"origin": "ai"}}],
+    }
+    step = {
+        "stepType": "replace",
+        "from": 5,
+        "to": 5,
+        "slice": {
+            "content": [{"type": "paragraph", "content": [space, card]}],
+            "openStart": 1,
+            "openEnd": 1,
+        },
+    }
+    chars = {"inserted": len(parts[1]) + 1, "deleted": 0}
+    ins.send(
+        "outline_copy",
+        {
+            "suggestion_id": answer["suggestion_id"],
+            "text": parts[1],
+            "part_index": 1,
+            "part_count": 3,
+            "steps": [step],
+            "chars": chars,
+        },
+    )
+    assert flags(ins) == []
+    _copy(ins, answer, text=" " + parts[1], part_index=1, part_count=3)
+    assert flags(ins) == ["ai_conflict"]
 
 
 def test_split_answer_parts_matches_the_sdk_rules():

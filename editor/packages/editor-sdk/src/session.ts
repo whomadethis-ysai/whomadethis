@@ -6,7 +6,7 @@ export const SDK_VERSION = "0.1.0";
 
 /**
  * Study version ids and the shown task wording, recorded once in the session META at creation
- * (contract 2.14.0; ids are lowercase letters/digits with hyphens, ≤64; task text 1–500).
+ * (contract 2.15.0; ids are lowercase letters/digits with hyphens, ≤64; task text 1–500).
  * The results UI version is `resultsUiVersion` of `createSession`.
  */
 export interface StudyVersions {
@@ -199,7 +199,7 @@ export const survey = {
     }),
 };
 
-/** Optional copyright-rubric items (contract 2.14.0): sent only when given. */
+/** Optional copyright-rubric items (contract 2.15.0): sent only when given. */
 function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: number }) {
   return {
     ...(v.registrationGuess ? { registration_guess: v.registrationGuess } : {}),
@@ -208,7 +208,7 @@ function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: num
 }
 
 /**
- * Ask a review button (`phase: "review"`, contract 2.14.0) after PRE: the AI answers from the
+ * Ask a review button (`phase: "review"`, contract 2.15.0) after PRE: the AI answers from the
  * topic only (e.g. an AI solo draft for the results screen). The server refuses it while
  * writing (409 conflict) and after POST.
  *

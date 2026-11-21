@@ -152,7 +152,7 @@ export function buildBlindChapterPackets(source: PacketSource, trustDigest: stri
     if (DOC_CHANGING.has(event.type)) payload.steps = steps;
     // All other event metadata is private. Keep only objective AI decision identities.
     if (event.type.startsWith("ai_") || event.type === "outline_copy") {
-      // part_index/part_count: which sentence of a panel answer an outline_copy inserted (2.14.0).
+      // part_index/part_count: which sentence of a panel answer an outline_copy inserted (2.15.0).
       for (const key of ["suggestion_id", "candidate_index", "candidate_sha256", "proposed_sha256", "part_index", "part_count"]) {
         if (key in event.payload) payload[key] = event.payload[key];
       }

@@ -1,5 +1,5 @@
 /**
- * Mock review buttons (contract 2.14.0): the same answer as the server mock
+ * Mock review buttons (contract 2.15.0): the same answer as the server mock
  * (server tests/test_review_phase.py SOLO_TEXT), the phase on GET /ai, and review requests
  * left out of the metrics. Status codes are in contract/cases.json.
  */

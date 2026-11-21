@@ -42,7 +42,7 @@ buttons:
     prompt: |
       다음 문장에서 단어만 바꾸세요. 문장 구조와 의미는 유지합니다.
       {{selection}}
-  # Instruction buttons (contract 2.14.0): the participant writes the request.
+  # Instruction buttons (contract 2.15.0): the participant writes the request.
   - id: ask
     label: AI에게 묻기
     stage: idea
@@ -63,7 +63,7 @@ buttons:
     prompt: |
       다음 글을 참가자 요청에 맞게 다듬으세요. 다듬은 글만 답하세요.
       {{selection}}
-  # Review button (contract 2.14.0): answers only after PRE, topic only (AI solo draft).
+  # Review button (contract 2.15.0): answers only after PRE, topic only (AI solo draft).
   - id: solo
     label: AI 혼자 쓴 글
     stage: idea

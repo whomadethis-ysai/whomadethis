@@ -1,5 +1,5 @@
 /**
- * Contract 2.14.0: sentence parts of a panel answer, inserting one part (outline_copy with
+ * Contract 2.15.0: sentence parts of a panel answer, inserting one part (outline_copy with
  * part_index/part_count), instruction buttons and the copyright-rubric survey items in mock.
  */
 import { EditorState, TextSelection } from "@tiptap/pm/state";
@@ -72,6 +72,27 @@ describe("outlineInsert", () => {
     const r = outlineInsert(stateWith(""), outline)!;
     expect(r.part).toBeNull();
     expect(r.tr.getMeta(COWRITE_META).payload).toEqual({ suggestion_id: "s1", text: outline.proposed });
+  });
+  it("puts a plain space before a card that would run into the word before it", () => {
+    const r = outlineInsert(stateWith("않았다."), outline, 1)!;
+    expect(r.tr.doc.textContent).toBe("않았다. 둘째 문장이에요.");
+    // The record is the part itself (the server and mock compare it with the answer).
+    expect(r.tr.getMeta(COWRITE_META).payload).toEqual({ suggestion_id: "s1", text: "둘째 문장이에요.", part_index: 1, part_count: 2 });
+    const spans: [string, string | undefined][] = [];
+    r.tr.doc.descendants((node) => {
+      if (node.isText) spans.push([node.text!, node.marks.find((m) => m.type.name === "prov")?.attrs.origin]);
+    });
+    // The space is the writer's text (human mark, no AI mark); the card stays AI.
+    expect(spans.slice(1)).toEqual([[" ", "human"], ["둘째 문장이에요.", "ai"]]);
+  });
+  it("adds no space at a paragraph start, after whitespace, or for the whole answer at the start", () => {
+    expect(outlineInsert(stateWith(""), outline, 0)!.tr.doc.textContent).toBe("첫 문장이에요.");
+    expect(outlineInsert(stateWith("내 글 "), outline, 0)!.tr.doc.textContent).toBe("내 글 첫 문장이에요.");
+    expect(outlineInsert(stateWith(""), outline)!.tr.doc.textContent).toBe(outline.proposed);
+    // Inside a word the space goes before the card only (nothing is added after it).
+    const mid = stateWith("가나");
+    const before = mid.apply(mid.tr.setSelection(TextSelection.create(mid.doc, 2)));
+    expect(outlineInsert(before, outline, 0)!.tr.doc.textContent).toBe("가 첫 문장이에요.나");
   });
   it("ignores an index that is not a part", () => {
     for (const i of [-1, 2, 0.5, Number.NaN]) expect(outlineInsert(stateWith(""), outline, i)).toBeNull();

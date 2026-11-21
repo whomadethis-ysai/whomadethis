@@ -1,5 +1,5 @@
 version: 1
-# rubric-copyright (contract 2.14.0)
+# rubric-copyright (contract 2.15.0)
 # - chat / refine: instruction buttons. The participant writes every request; the server puts its
 #   fixed guard (instruction-guard-v1) before both prompts.
 # - solo: review button. Answers only after PRE (results screen), from the topic and the task

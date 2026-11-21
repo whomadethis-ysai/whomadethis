@@ -205,7 +205,7 @@ def _is_int(value: Any) -> bool:
 
 
 def _valid_part(payload: dict, req: dict) -> bool:
-    """outline_copy of one part (sentence) of a panel answer (contract 2.14.0): the stored
+    """outline_copy of one part (sentence) of a panel answer (contract 2.15.0): the stored
     answer has `part_count` parts (`split_answer_parts`, the SDK's rule) and the inserted text
     is exactly the part at `part_index`."""
     index, count, text = payload.get("part_index"), payload.get("part_count"), payload.get("text")

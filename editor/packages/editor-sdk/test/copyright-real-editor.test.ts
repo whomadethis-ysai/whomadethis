@@ -65,6 +65,7 @@ function setup() {
       expect(a.replay_error).toBeNull();
       return a.sentences.map((s) => [s.text, s.category]);
     },
+    text: () => editor.state.doc.textContent,
     edited: () => {
       let any = false;
       editor.state.doc.descendants((n) => {
@@ -94,5 +95,12 @@ describe("copyright categories with the real prov plugin", () => {
     const e = setup().insert(r, 0).type("x 내 글이다.").remove("x");
     expect(e.edited()).toBe(true);
     expect(e.cats([r])).toEqual([["바다는 넓다.", "ai_verbatim"], ["내 글이다.", "human"]]);
+  });
+
+  it("two cards in a row get a space between them and both stay AI 그대로", () => {
+    const e = setup().insert(r, 0).insert(r, 1);
+    expect(e.text()).toBe("바다는 넓다. 하늘은 높다.");
+    expect(e.edited()).toBe(false);
+    expect(e.cats([r])).toEqual([["바다는 넓다.", "ai_verbatim"], ["하늘은 높다.", "ai_verbatim"]]);
   });
 });

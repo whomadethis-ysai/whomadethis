@@ -1,5 +1,5 @@
 """Review-phase buttons (AI solo draft after PRE), the POST solo_difference item and the
-study version fields at session creation (contract 2.14.0, rubric-copyright)."""
+study version fields at session creation (contract 2.15.0, rubric-copyright)."""
 
 import json
 import uuid
