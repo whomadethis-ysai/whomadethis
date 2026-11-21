@@ -813,3 +813,12 @@ body {
   .mt-bar-inner:has(.jr-writing-meter) .mt-submit { justify-items: start; }
   .jr-saved-answers > div { grid-template-columns: 1fr; }
 }
+
+/* Post-writing Chapter review only; the writing editor remains provenance-blind. */
+.jr-replay-card { display: grid; gap: 12px; padding: clamp(12px, 4vw, 22px); border: 1px solid var(--color-border, #d7dce0); border-radius: 12px; min-width: 0; }
+.jr-replay-card p { margin: 0; }
+.jr-replay-text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 5rem; padding: 16px; line-height: 1.8; background: var(--color-background-secondary, #f5f7fa); border-radius: 8px; }
+.jr-replay-ai { color: #185dcc; }
+.jr-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jr-review-details > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+.jr-review-details details { margin: 8px 0; }

@@ -7,7 +7,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json,
+  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
@@ -36,6 +36,10 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [state,setState]=useState<ChapterState|null>(null);
   const [report,setReport]=useState<ChapterEvidence|null>(null);
   const [requests,setRequests]=useState<AiRecord[]>([]);
+  const [timelines,setTimelines]=useState<ReturnType<typeof buildChapterReplay>|null>(null);
+  const [timelineIssue,setTimelineIssue]=useState(false);
+  const [replayStep,setReplayStep]=useState(0);
+  const [replayPlaying,setReplayPlaying]=useState(false);
   const [index,setIndex]=useState(0);
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [busy,setBusy]=useState(false);
@@ -72,7 +76,12 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       }
       if(frozen.manifest_sha256!==result.manifest_sha256 || frozen.evidence_sha256!==digest)
         throw Error("확정한 글뭉치 분석과 재현 결과가 달라요. 기존 기록을 바꾸지 않고 평가를 멈췄어요.");
-      if(live){setState(frozen);setReport(result);setRequests(ai);setLoading(false);}
+      // Display-only projection: keep verified evidence and rating available if
+      // a historical Chapter boundary cannot be mapped without guessing.
+      let timelines:ReturnType<typeof buildChapterReplay>|null=null;
+      try{timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
+      catch{/* full immutable evidence remains accessible below */}
+      if(live){setState(frozen);setReport(result);setRequests(ai);setTimelines(timelines);setTimelineIssue(!timelines);setLoading(false);}
     }
     void load().catch(e=>{if(live){setError(errorMessage(e));setRetryAction("load");setLoading(false);}});
     return ()=>{live=false;};
@@ -84,7 +93,16 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       focusChapter.current=false;
     }
   },[index]);
+  const activeChapterId=state?.manifest?.chapters[index]?.chapter_id??"";
+  const activeTurns=timelines?.[activeChapterId]??[];
+  useEffect(()=>{
+    if(!replayPlaying)return;
+    if(replayStep>=activeTurns.length-1){setReplayPlaying(false);return;}
+    const id=window.setTimeout(()=>setReplayStep(n=>Math.min(n+1,activeTurns.length-1)),1250);
+    return ()=>window.clearTimeout(id);
+  },[replayPlaying,replayStep,activeTurns.length]);
   const chapter=state?.manifest?.chapters[index];
+  const replayFrame=activeTurns[Math.min(replayStep,Math.max(0,activeTurns.length-1))];
   const draftKey=chapter && state?.manifest_sha256
     ? `${sessionId}/${state.manifest_sha256}/${chapter.chapter_id}` : "";
   const {ratings,ownership,reason}=drafts[draftKey]??emptyDraft;
@@ -122,6 +140,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const next=remaining.find(ch=>ch.chapter_id!==chapter?.chapter_id);
 
   function openChapter(i:number){
+    setReplayPlaying(false);setReplayStep(0);
     setIndex(i);
     setError(null);
   }
@@ -177,9 +196,8 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const possible=related.filter(x=>x.level==="candidate").length;
   return <section className="jr-review jr-chapter-review" aria-label="글뭉치별 기여 평가">
     <Heading level={2}>글뭉치별 기여 평가</Heading>
-    <p>전체 작성 기록과 완성된 글을 보고 평가해 주세요. 글자의 출처가 곧 창작 기여도라는 뜻은 아니에요.</p>
-    <p>모든 기록: {report.coverage.events_accounted}개 편집·동작 사건, {report.coverage.ai_requests_accounted}개 AI 요청.
-      그중 최종 글뭉치에 직접 연결되지 않은 기록 {unlinked}건도 분석에 그대로 남겨 두었어요.</p>
+    <p>선택한 글뭉치가 완성되는 과정을 재생해 평가해 주세요. 파란색은 수정 없이 남은 AI 제안 단어이며, 창작 기여도 판단은 아닙니다.</p>
+    <p>현재 글뭉치의 누적 작성 과정을 먼저 보여드립니다. 전체 사건과 연결 불확실성은 접힌 상세 로그에 보존합니다.</p>
     <div className="jr-chapter-progress">
       <p role="status">현재 글뭉치 {index+1} / {total} · {state.responses.length}개 저장 · {remaining.length}개 남음</p>
       {!state.revealed && <>
@@ -202,23 +220,44 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         {!state.revealed && <p className="mt-hint">완성한 글을 몇 부분으로 나누어 하나씩 살펴봐요.</p>}
         <blockquote><p>{chapter.text}</p></blockquote>
       </div>
+      <section className="jr-replay-card" aria-label="글뭉치 작성 과정 재생">
+        <Heading level={3}>글뭉치 작성 과정 Replay</Heading>
+        {replayFrame ? <>
+          <p role="status">턴 {Math.min(replayStep+1,activeTurns.length)} / {activeTurns.length} · {replayFrame.kind==="ai"?"AI 제안 선택":"사람 연속 작성"} · 기록 {replayFrame.start_seq}-{replayFrame.end_seq}</p>
+          <p className="jr-replay-text" aria-label="이 턴까지 작성된 글뭉치">
+            {replayFrame.parts.map((part,i)=><span key={i} className={part.ai?"jr-replay-ai":undefined}>{part.text}</span>)}
+          </p>
+          <p className="mt-hint">파란색: AI 제안에서 원문 그대로 남은 단어 · 일반 글자색: 직접 작성하거나 수정한 단어</p>
+          <div className="jr-replay-controls">
+            <Button label="처음" size="sm" variant="secondary" isDisabled={replayStep===0}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(0);}} />
+            <Button label="이전 턴" size="sm" variant="secondary" isDisabled={replayStep===0}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.max(0,x-1));}} />
+            <Button label={replayPlaying?"일시정지":"자동 재생"} size="sm" variant="secondary" isDisabled={activeTurns.length<=1}
+              onClick={()=>{if(!replayPlaying&&replayStep>=activeTurns.length-1)setReplayStep(0);setReplayPlaying(v=>!v);}} />
+            <Button label="다음 턴" size="sm" variant="secondary" isDisabled={replayStep>=activeTurns.length-1}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.min(activeTurns.length-1,x+1));}} />
+          </div>
+        </> : <p role="status">{timelineIssue?"글뭉치별 재생 경계를 확인하지 못했습니다. 아래 원본 근거를 확인해 주세요.":"재생할 턴이 없습니다."}</p>}
+      </section>
       <section className="jr-evidence" aria-label="작성 기록">
-      <p>이 부분과 관련된 추적 기록: 직접 {direct}건, 연결 후보 {possible}건.
-        연결을 확인할 수 없는 기록은 임의로 연결하지 않았어요.</p>
-      <p className="mt-hint">연결 후보는 이 글뭉치와 관련 있어 보이지만 연결이 확인되지 않은 기록이에요.</p>
-      <details><summary>작성 과정의 근거 보기 ({related.length}건)</summary>
-        <ol>{related.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
-      </details>
-      <details><summary aria-describedby="chapter-unlinked-help">전역·미귀속·운영 기록 전체 보기 ({unlinked}건)</summary>
-        <p>전역은 요청의 문맥 범위이며, 모든 글뭉치에 영향을 주었다는 뜻은 아니에요. 연관 후보도 의미적 영향을 증명하지 않아요.</p>
-        <ol>{unlinkedEntries.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
-      </details>
-      <p id="chapter-unlinked-help" className="mt-hint">글 전체를 참고한 요청, 어느 부분에 속하는지 확인하기 어려운 기록, 편집창에 들어오거나 나가는 등의 기록을 볼 수 있어요.</p>
-      <details><summary>연결이 확정되지 않은 AI 요청·거절 후보 보기 ({unlinkedRequests.length}건)</summary>
-        <ol>{unlinkedRequests.map(r=><li key={r.suggestion_id}>{requestStatusLabel(r.status)} · {r.suggestion_id}
-          <pre style={{whiteSpace:"pre-wrap"}}>{r.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??r.suggestion?.proposed??"제안 본문 없음"}</pre>
-        </li>)}</ol>
-      </details>
+        <details className="jr-review-details">
+          <summary>상세 로그 보기 · 현재 글뭉치 {related.length}건</summary>
+          <p>원본 사건은 모두 보존됩니다. 직접 연결 {direct}건, 연결 후보 {possible}건이며 불확실한 사건을 임의로 귀속하지 않습니다.</p>
+          <details><summary>현재 글뭉치 관련 기록 ({related.length}건)</summary>
+            <ol>{related.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
+          </details>
+          <details><summary>전역·미귀속·운영 기록 ({unlinked}건)</summary>
+            <p>해당 글뭉치에 대한 기여로 단정할 수 없는 사건입니다.</p>
+            <ol>{unlinkedEntries.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
+          </details>
+          <details><summary>연결이 확정되지 않은 AI 요청·거절 후보 ({unlinkedRequests.length}건)</summary>
+            <ol>{unlinkedRequests.map(r=><li key={r.suggestion_id}>{requestStatusLabel(r.status)} · {r.suggestion_id}
+              <pre style={{whiteSpace:"pre-wrap"}}>{r.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??r.suggestion?.proposed??"제안 본문 없음"}</pre>
+            </li>)}</ol>
+          </details>
+          <p>전체 검증 기록: 편집·동작 {report.coverage.events_accounted}건, AI 요청 {report.coverage.ai_requests_accounted}건.</p>
+        </details>
       </section>
       {saved?<FieldState label="저장된 평가" ready saved><div className="jr-saved"><h4>저장된 평가</h4>
         <dl className="jr-saved-answers">

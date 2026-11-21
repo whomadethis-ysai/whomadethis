@@ -283,7 +283,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 }
 
 // Update this version when the results shown before POST change.
-export const RESULTS_UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-v1";
+export const RESULTS_UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2";
 
 export default function Results(props: {sessionId:string; onReassess:()=>void}) {
   // The server says which review still locks the results (SDK useRevealGate, results_locked_by).

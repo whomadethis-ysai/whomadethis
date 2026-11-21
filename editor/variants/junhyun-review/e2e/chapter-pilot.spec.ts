@@ -101,6 +101,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(accepted).toBeTruthy();
     await expect(unlinked).not.toContainText(accepted.suggestion_id);
   }
+  const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  await expect(chapterReplay).toBeVisible();
+  await expect(chapterReplay.getByRole("button",{name:"다음 턴"})).toBeVisible();
+  await expect(review.locator(".jr-review-details")).not.toHaveAttribute("open");
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
   const countChapters=await nav.getByRole("button").count();
   expect(countChapters).toBeGreaterThanOrEqual(3);
@@ -242,7 +246,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
-    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-v1");
+    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2");
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");
     expect(replay.protocol_audit.status).toBe("verified");
