@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
-from app.chapter_study import study_meta
+from app.chapter_study import PILOT_REPLAY_UI_VERSION, study_meta
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
@@ -115,14 +115,29 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         raise ApiError(
             400, "invalid_request", "a preview page can only start sessions of its own variant"
         )
+    env = get_settings().app_env
+    pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
+    replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
+    if replay_requested and not pilot_allowed:
+        raise ApiError(400, "invalid_request", "Chapter Replay is only available in pilot Preview")
     raw = load_variant_yaml(body.variant, preview[1] if preview else None)
-    parse_buttons(raw)
+    buttons = parse_buttons(raw)
     seed = body.keyword_seed.model_dump(exclude_none=True) if body.keyword_seed else None
+    pilot_context = (
+        pilot_allowed
+        and seed is not None
+        and (replay_requested or seed["protocol"] == "keyword-chapter-v1")
+        and any("pilot_prompt" in button for button in buttons)
+    )
+    if replay_requested and not pilot_context:
+        raise ApiError(
+            400, "invalid_request", "Chapter Replay requires the pilot button configuration"
+        )
     study = {}
     if seed and seed["protocol"] == "keyword-chapter-v2":
         if body.results_ui_version is None:
             raise ApiError(400, "invalid_request", "results_ui_version is required for Chapter v2")
-        study = study_meta(member_id, site, body.results_ui_version)
+        study = study_meta(member_id, site, body.results_ui_version, pilot_context=pilot_context)
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
     sid = str(uuid.uuid4())
@@ -140,6 +155,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         **key(member_id, meta_sk(sid)),
                         "channel": s(site),
                         **study,
+                        **({"pilot_button_prompts": {"BOOL": True}} if pilot_context else {}),
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}

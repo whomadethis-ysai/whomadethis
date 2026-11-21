@@ -197,6 +197,9 @@ def test_contract_case(client, case):
     assert (resp.status_code, error and error["code"]) == (expect["status"], expect["code"]), (
         resp.text
     )
+    if "body_subset" in expect:
+        assert is_subset(expect["body_subset"], data), data
+    assert all(field not in data for field in expect.get("body_absent", [])), data
     if expect.get("details_subset"):
         assert is_subset(expect["details_subset"], error["details"]), error
 
@@ -224,7 +227,13 @@ def test_contract_table_is_well_formed():
         assert set(c["targets"]) <= {"mock", "server"} and c["targets"], c["id"]
         if len(c["targets"]) == 1:
             assert c.get("reason", "").strip(), f"{c['id']}: a one-sided case needs a reason"
-        assert set(c["expect"]) <= {"status", "code", "details_subset"}, c["id"]
+        assert set(c["expect"]) <= {
+            "status",
+            "code",
+            "details_subset",
+            "body_subset",
+            "body_absent",
+        }, c["id"]
         for s in _strings(c["request"].get("body")):
             if s.startswith("$"):
                 assert PLACEHOLDER.match(s), (c["id"], s)
