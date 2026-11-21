@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
@@ -8,7 +9,7 @@ import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptC
 import { FIXED, SCREEN } from "./labels";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
+for(const width of [null,320,...(process.env.PR32_UI_CAPTURE || process.env.JUDGE_E2E==="1" ? [390] : [])]){
 test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
   // The complete flow saves up to five chapters; Live also exports and replays the session.
   test.setTimeout(120_000);
@@ -20,7 +21,11 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     }
   };
   const live = testInfo.project.name === "live";
-  const headers = {Authorization:"Bearer dev-member3"};
+  const judgeE2E = live && process.env.JUDGE_E2E==="1";
+  const arm = width === 320 ? "A" : "B";
+  const participant = judgeE2E && arm === "B" ? "member4" : "member3";
+  const headers = {Authorization:`Bearer dev-${participant}`};
+  const repo=join(__dirname,"../../../..");
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
   let freezeBlocked=live;
   if(live){
@@ -35,9 +40,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await expect(page.getByRole("button",{name:SCREEN.loginButton})).toBeVisible();
     await capture("01-login");
   }
-  await login(page);
+  await login(page,`dev-${participant}`);
   await capture("02-topic");
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  if(judgeE2E) await page.getByLabel("기계 평가 공개 연구에 참여합니다").check();
   await startWriting(page);
   if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
     .toContainText("자유 공동작성");
@@ -107,6 +113,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   expect(countChapters).toBeLessThanOrEqual(5);
   const reveal=review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"});
   await expect(reveal).toBeDisabled();
+  if(judgeE2E) expect((await page.request.get(`${url()}/judge-results`,{headers})).status()).toBe(409);
   const overview = page.getByRole("region", { name: "한눈에 보는 결과" });
   await expect(overview).toHaveCount(0);
   await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow","0");
@@ -215,6 +222,50 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(state.responses).toHaveLength(countChapters);
     expect((await page.request.post(`${url()}/chapter-reviews`,{headers,data:state.responses[0]})).status()).toBe(409);
   }
+  if(judgeE2E){
+    const resultUrl=`${url()}/judge-results`;
+    const before = await (await page.request.get(resultUrl,{headers})).json();
+    expect(before.arm).toBe(arm);
+    const judgePanel=page.getByRole("region",{name:"독립 기계 평가"});
+    if (arm === "B") {
+      await expect(judgePanel.getByText("공개할 수 있는 평가 기록이 아직 없습니다.")).toBeVisible();
+      await expect(page.getByRole("button",{name:SCREEN.reassessButton})).toBeDisabled();
+    }
+    const dir=mkdtempSync(join(tmpdir(),"pr53-publication-"));
+    const input=join(dir,"export"), out=join(dir,"run"), select=join(dir,"selected.json");
+    execFileSync("uv",["run","python","-m","scripts.export","--out",input],{cwd:join(repo,"server/backend")});
+    const sha=(path:string)=>createHash("sha256").update(readFileSync(path)).digest("hex");
+    const frozen=JSON.parse(readFileSync(join(input,participant,sessionId(page),"chapter_manifest.json"),"utf8"));
+    const selection=frozen.manifest.chapters[0].chapter_id;
+    const sidHash=createHash("sha256").update(sessionId(page)).digest("hex");
+    writeFileSync(select,JSON.stringify([`U:${sidHash}:${selection}`]));
+    const tool=width===390 ? "test/judge-partial-publication.ts" : "tools/chapter-judge-runner.ts";
+    execFileSync("node",["--import","tsx",`packages/editor-sdk/${tool}`,
+      input,sha(join(input,"manifest.json")),select,out],{cwd:join(repo,"editor")});
+    const projection=join(out,"judge/participant-import.json");
+    execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
+    await page.reload();
+    await expect(overview).toBeVisible();
+    if(arm==="A"){
+      await expect(judgePanel).toHaveCount(0);
+      const result=await (await page.request.get(resultUrl,{headers})).json();
+      expect(result.status).toBe("facts_only");
+      expect(result.chapters).toBeUndefined();
+    }else{
+      await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
+      await expect(judgePanel.getByText("Nova 2 Lite 1",{exact:true}).first()).toBeVisible();
+      await expect(judgePanel.getByText(/판단 불가/).first()).toBeVisible();
+      await expect(judgePanel.getByText("미완료",{exact:true}).first()).toBeVisible();
+      if(width===390){
+        await expect(judgePanel.getByText("호출 실패",{exact:true}).first()).toBeVisible();
+        await expect(judgePanel.getByText(/합성 근거 구문 확인/).first()).toBeVisible();
+      }
+    }
+    const second=await page.context().newPage();
+    expect((await (await second.request.get(resultUrl,{headers})).json()).arm).toBe(arm);
+    await second.close();
+    await capture("08-judge");
+  }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
   await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
@@ -228,21 +279,25 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
   await capture("10-done");
   if(live){
-    const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
     const verified=mkdtempSync(join(tmpdir(),"pr16-chapter-replay-"));
     execFileSync("uv",["run","python","-m","scripts.export","--out",exported],{cwd:join(repo,"server/backend")});
-    const surveys=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"surveys.json"),"utf8"));
+    const surveys=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"surveys.json"),"utf8"));
     expect(surveys.pre.author_claim).toBe("yes");
     expect(surveys.post.author_claim).toBe("unsure");
     expect(surveys.post.author_claim_changed_computed).toBe(true);
-    const seed=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"seed.json"),"utf8"));
+    const seed=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"seed.json"),"utf8"));
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
-    const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
+    const meta=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
-    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-v1");
+    expect(meta.results_ui_version).toBe(`junhyun-review-results-kpi-bars-acceptance-v1${judgeE2E ? "-judge-v1" : ""}`);
+    if(judgeE2E) {
+      const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));
+      expect(record.EXPOSURE.arm).toBe(arm);
+      expect(meta.judge_arm).toBe(arm);
+    }
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");
     expect(replay.protocol_audit.status).toBe("verified");

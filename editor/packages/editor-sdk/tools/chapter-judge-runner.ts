@@ -1,4 +1,4 @@
-/** Node-only local CLI. Only mock is wired; original packets/private lineage/judge output stay separate. */
+/** Node-only local CLI. Mock is the default; original packets/private lineage/judge output stay separate. */
 import {readFileSync, writeFileSync, appendFileSync, mkdirSync, realpathSync, existsSync} from "node:fs";
 import {join, resolve, relative, sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -7,8 +7,10 @@ import {randomUUID, createHash} from "node:crypto";
 import {packetsFromExport} from "./chapter-packet-export";
 import {packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import {approvedInstructions, type JudgeModel, type InferenceSettings} from "../src/offline/judge-contract";
-import {PROVISIONAL_PRICES, type PriceCard} from "../src/offline/judge-cost";
-import {MockJudgeProvider, MOCK_USAGE} from "../src/offline/judge-providers";
+import {estimateCost, sumUsd, PROVISIONAL_PRICES, type PriceCard} from "../src/offline/judge-cost";
+import {BedrockJudgeProvider, MockJudgeProvider, MOCK_USAGE} from "../src/offline/judge-providers";
+import {pythonBedrockTransport} from "./judge-bedrock";
+import {judgePublication} from "./judge-publication";
 import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type AuditRecord, type JudgeUnit, type RunPlan} from "../src/offline/judge-runner";
 
 /** 32-A verifies the export; reread source bytes against the SAME trusted manifest before handing off. */
@@ -44,7 +46,11 @@ export function verifiedJudgeExport(root: string, manifestHash: string, selected
     }
   }
   if (selectedIds.some(id => !found.has(id))) throw Error("selected unit missing from verified export");
-  return {units: selectedIds.map(id => found.get(id)!), source_audits: batches.filter(b => b.packets.some(p => selectedIds.includes(p.unit_id))).map(b => b.audit)};
+  const scope = batches.flatMap(b => b.packets.filter(p => found.has(p.unit_id)).map(p => {
+    const [member, session] = b.audit.source_directory.split("/");
+    return {unit_id: p.unit_id, member, session};
+  }));
+  return {scope, units: selectedIds.map(id => found.get(id)!), source_audits: batches.filter(b => b.packets.some(p => selectedIds.includes(p.unit_id))).map(b => b.audit)};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -52,14 +58,30 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!root || !anchor || !selection || !destination) throw Error("usage: node --import tsx chapter-judge-runner.ts EXPORT MANIFEST_SHA UNIT_IDS_JSON NEW_OUTPUT [CONFIG_JSON]");
   const out = privateOutputPath(destination);
   const config: {run_id?: string; models?: JudgeModel[]; settings?: InferenceSettings; prices?: PriceCard[]; max_retries?: number;
+    bedrock?: {authorization: string; max_estimated_usd: string; input_token_upper_bound: number};
     mock_tokens?: {input: number; output: number}} = configFile ? JSON.parse(readFileSync(configFile, "utf8")) : {};
-  if (Object.keys(config).some(k => !["run_id", "models", "settings", "prices", "max_retries", "mock_tokens"].includes(k))) throw Error("unknown runner configuration");
+  if (Object.keys(config).some(k => !["run_id", "models", "settings", "prices", "max_retries", "mock_tokens", "bedrock"].includes(k))) throw Error("unknown runner configuration");
   const prompt = readFileSync(new URL("../../../scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8");
   const loaded = verifiedJudgeExport(root, anchor, JSON.parse(readFileSync(selection, "utf8")));
   const options = {...config, run_id: config.run_id ?? randomUUID(), prompt_source: prompt};
   const plan = planJudges(loaded.units, options);
   if (config.mock_tokens && (!Number.isSafeInteger(config.mock_tokens.input) || config.mock_tokens.input < 0
     || !Number.isSafeInteger(config.mock_tokens.output) || config.mock_tokens.output < 0)) throw Error("invalid assumed mock token counts");
+  const mode = config.bedrock ? "bedrock" : "mock";
+  if (config.bedrock) {
+    const {authorization, max_estimated_usd, input_token_upper_bound} = config.bedrock;
+    if (process.env.COWRITE_JUDGE_BILLABLE_TRANSPORT !== "explicitly-approved" || !authorization?.trim()
+      || !/^\d+(?:\.\d{1,12})?$/.test(max_estimated_usd) || Number(max_estimated_usd) <= 0
+      || !Number.isSafeInteger(input_token_upper_bound) || input_token_upper_bound < 1
+      || config.mock_tokens || (config.max_retries ?? 0) !== 0) throw Error("explicit authorization, budget and zero retries required");
+    const reserved = plan.calls.map(call => estimateCost(call.model, {
+      ...MOCK_USAGE, input_tokens: input_token_upper_bound, output_tokens: plan.settings.max_tokens,
+    }, config.prices));
+    if (reserved.some(row => row.provisional || row.estimated_usd === null)
+      || Number(sumUsd(reserved.map(row => row.estimated_usd!))) > Number(max_estimated_usd)) {
+      throw Error("verified pricing and sufficient estimated budget required");
+    }
+  }
   const input = realpathSync(root);
   if (existsSync(out) || out === input || out.startsWith(input + sep)) throw Error("output must be new and outside source export");
   mkdirSync(out, {mode: 0o700});
@@ -74,14 +96,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     documents: Object.fromEntries(loaded.units.filter((u, i, a) => a.findIndex(x => x.packet.unit_id.split(":").slice(0, -1).join(":") === u.packet.unit_id.split(":").slice(0, -1).join(":")) === i)
       .map(u => [u.packet.unit_id.split(":").slice(0, -1).join(":"), estimateManifestJudgeCost(u.source.manifest, usage, config.models, config.prices)]))});
   const journal: AuditRecord[] = []; let finishedPlan: RunPlan | null = null;
-  const provider = new MockJudgeProvider(undefined, usage);
+  const provider = mode === "bedrock" ? new BedrockJudgeProvider(pythonBedrockTransport) : new MockJudgeProvider(undefined, usage);
+  if (config.bedrock) save("judge/authorization.json", config.bedrock);
   const result = await runJudges(loaded.units, {...options, provider, on_record: record => {
     appendFileSync(join(out, "judge/attempts.jsonl"), JSON.stringify(record) + "\n", {mode: 0o600}); journal.push(record);
     if (finishedPlan) save("judge/costs.json", summarizeJudgeCosts(journal, finishedPlan));
   }});
   finishedPlan = result.plan;
+  save("judge/participant-import.json", judgePublication(result, loaded.units, loaded.scope, mode));
   save("judge/final.json", result.final); save("judge/costs.json", summarizeJudgeCosts(journal, result.plan));
-  console.log(JSON.stringify({run_id: result.plan.run_id, execution_mode: "mock", planned: plan.calls.length,
+  console.log(JSON.stringify({run_id: result.plan.run_id, execution_mode: mode, planned: plan.calls.length,
     attempts: result.records.filter(r => r.event === "attempt_finished").length, succeeded: result.final.filter(r => r.status === "succeeded").length,
     costs: result.costs.total, scientific_validity: "NOT_TESTED"}));
 }

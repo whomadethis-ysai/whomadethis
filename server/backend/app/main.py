@@ -111,5 +111,7 @@ def health():
     return {"status": "ok", "git_sha": s.git_sha, "contract_version": CONTRACT_VERSION}
 
 
-for module in (sessions, events, ai, surveys, review, chapters, models):
+from app import judge_disclosure  # noqa: E402
+
+for module in (sessions, events, ai, surveys, review, chapters, models, judge_disclosure):
     app.include_router(module.router, prefix="/api/v1")

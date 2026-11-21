@@ -1,10 +1,10 @@
-# 32-B1: 독립 Multi-LLM Judge Runner (Mock 실행 전용)
+# 독립 2×2 Chapter Judge Runner
 
-새 코드는 SDK의 `src/offline/`, `tools/`, `test/` 안에만 있다. 일반 SDK 진입점과 참가자 화면에서는 import하지 않는다. 32-A Packet 계약·원본 이벤트/해시·연구 프로토콜·기존 팀장 관리 스크립트는 변경하지 않는다. 실제 Bedrock 연결·유료 호출은 없다.
+새 코드는 SDK의 `src/offline/`, `tools/`, `test/` 안에만 있다. 일반 SDK 진입점과 참가자 화면에서는 import하지 않는다. 32-A Packet 계약·원본 이벤트/해시·연구 프로토콜·기존 팀장 관리 스크립트는 변경하지 않는다. CLI 기본값은 Mock이며, 이번 PR의 Bedrock 전송은 Stub으로만 검증한다.
 
 ## 실행 조건과 독립성
 
-- 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 리전을 바꾸면 그 리전의 요금표가 없을 때 비용은 unknown이다. 실제 지원 여부는 B2에서 확인한다.
+- 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 두 모델의 리전을 고정한다. 실제 모델 권한과 요금은 승인 이후 별도 검증한다.
 - 각 Chapter × 두 모델 × 각각 두 번 = 네 개의 독립 호출이다. 12 Chapter는 48개 호출이다. 과거 보호 문서의 단일 모델·3회 계획과 구분되며 이번 사용자 지시가 실행 설정의 기준이다. 모델별 생성 응답이나 이전 반복을 다음 입력에 넣지 않는다. 호출마다 system 하나와 user Packet 하나만 구성한다.
 - `JUDGE_PROMPT_V1.md`의 승인된 바이트 SHA를 고정했다. 지시/루브릭 부분을 그대로 추출해 두 모델에 똑같이 제공하고 원본·추출 Prompt·루브릭 해시를 기록한다. 프롬프트가 바뀌면 실행을 거절한다.
 - Runner는 32-A `verifyBlindChapterPacket`으로 모든 선택 Packet과 원본을 먼저 검증한다. 검증 실패가 하나라도 있으면 모델 호출 전 중단한다. 검증한 입력을 복사해 고정하고 외부 콜백이 원본을 바꿔도 평가 payload는 바뀌지 않는다.
@@ -28,7 +28,7 @@ Mock 실행에서 `provider=scripted-mock`, `actual_model_id=null`, `execution_m
 
 ## Bedrock 어댑터 설계
 
-`bedrockConverseRequest`가 모델 ID/리전을 그대로 사용해 동일한 단일 대화와 inferenceConfig를 만든다. `decodeBedrockConverse`는 원본 영수증 전체, 토큰, reasoning/cache 사용량 및 추가 반환 필드, request ID·stopReason·성능/청구 관련 메타데이터를 보존한다. 잘린 응답·도구 호출·필터링을 성공으로 처리하지 않는다. `UnconnectedBedrockProvider`는 네트워크 코드가 없으며 항상 연결 미구현을 기록한다. CLI에는 Mock Provider만 연결했다. 새 AWS 의존성이나 인증 코드도 없다.
+`bedrockConverseRequest`가 승인된 모델 ID와 리전으로 단일 대화와 추론 설정을 만든다. Node CLI는 승인된 실행에서만 기존 Python boto3를 호출하며, 자동 재시도를 끈다. 원본 영수증, 오류, 토큰과 누락된 과금 정보는 감사에 남긴다. 연결 어댑터는 로컬 Stub으로 확인했고 실제 계정 호출은 승인 이후 검증한다.
 
 공식 구조 참고: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html . 이 참고는 두 ID의 실제 계정/리전 지원을 확인했다는 뜻이 아니다.
 
@@ -63,6 +63,14 @@ pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
 
 선택 파일은 검증된 unit_id 문자열 배열이다. 연구 표본을 자동 선정하지 않으며 연구 파일럿에는 명시적으로 승인된 12개 ID를 제공한다. config는 run_id, 정확한 두 models, settings, prices, max_retries, mock_tokens(input/output)를 선택 설정한다. 출력은 Git 작업 트리 밖의 새 폴더에 쓰고, `packets/`, `private-source-audit/`, `judge/`로 분리한다. private-source-audit는 모델 입력 금지다. 실행 기록의 시각·실행 ID는 실제 실행을 구분한다. 동일 ID/입력/Mock 응답/주입 시계를 쓰는 테스트에서는 전체 결과가 재현된다. temperature=0 자체는 실제 모델 결정론의 증거가 아니다.
 
-## 32-B2에 남긴 작업
+## 참가자 공개용 산출물과 분석
 
-명시적 호출 승인·예산 이후 계정별 모델/리전/추론 프로필 지원과 IAM 확인, 공식 가격 재확인 및 요금 버전 갱신, AWS SDK 전송/인증·서비스 자체 자동 재시도 비활성화·deadline/취소/늦은 청구 영수증 대사, 실제 usage/추론 토큰·캐시·추가 청구 의미 확인, 실제 모델 버전/설정/오류 기록, 모델별 반복·견고성·의미적 인용 관련성·인간 코더 검증이 필요하다. 참가자 공개 UI나 새로운 연구 조건은 이번 단계에서 구현하지 않았다.
+Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. 권한이 있는 실험 담당자가 Runner에서 신뢰한 파일 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 같은 해시의 재전송은 멱등이며 다른 결과로 덮어쓸 수 없다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
+
+Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개를 따로 센다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
+
+## 유료 실행 전 확인
+
+별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`, `input_token_upper_bound`를 넣고, `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. 승인된 모델별 검증 요금표와 확인된 입력 상한, 설정된 출력 상한, 자동 재시도 0이 필요하다. 상한과 요금으로 계산한 예상 총액이 예산을 넘으면 호출 전에 중단한다. 계산값은 실제 청구 보장이 아니다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
+
+계정 승인 이후에는 실제 usage·캐시·추론 토큰, 모델 버전과 오류 영수증을 대사한다. 반복 견고성과 근거의 의미적 관련성은 인간 코더를 포함한 별도 품질 검증 대상이다.

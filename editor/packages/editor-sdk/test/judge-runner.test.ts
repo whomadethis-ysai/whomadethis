@@ -11,7 +11,7 @@ import type {CowriteEvent} from "../src/types";
 import {buildBlindChapterPackets, packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import {approvedInstructions, DEFAULT_SETTINGS, DIMENSIONS, MODEL_DEFAULTS, validateJudgment, type Judgment} from "../src/offline/judge-contract";
 import {aggregateCosts, estimateCost, PROVISIONAL_PRICES, UNKNOWN_USAGE, sumUsd, type Usage} from "../src/offline/judge-cost";
-import {MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
+import {BedrockJudgeProvider, MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
 import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type JudgeUnit, type ProviderReply, type ProviderRequest, type AttemptRecord, type AuditRecord} from "../src/offline/judge-runner";
 import {verifiedJudgeExport} from "../tools/chapter-judge-runner";
 
@@ -286,6 +286,21 @@ describe("Bedrock adapter design, no network", () => {
     const offline = await runJudges([documentUnits()[0]], {...options(), provider: new UnconnectedBedrockProvider()});
     expect(attempts(offline.records).every(r => r.error?.type === "bedrock_not_connected")).toBe(true);
     expect(attempts(offline.records).every(r => r.provider_metadata.network_calls === 0)).toBe(true);
+  });
+
+  it("runs four independent Stub transports and retains invalid percentage output", async () => {
+    const unit = documentUnits()[0];
+    const transport = vi.fn(async () => {
+      const result = scored(unit.packet);
+      if (transport.mock.calls.length === 2) result.rationale.word.explanation = "50%";
+      return {output: {message: {content: [{text: JSON.stringify(result)}]}}, stopReason: "end_turn",
+        usage: {inputTokens: 20, outputTokens: 30, totalTokens: 50}};
+    });
+    const run = await runJudges([unit], {...options(), provider: new BedrockJudgeProvider(transport)});
+    expect(transport).toHaveBeenCalledTimes(4);
+    expect(run.final.map(row => row.status)).toEqual(["succeeded","invalid_response","succeeded","succeeded"]);
+    expect(new Set(run.final.map(row => row.attempt_id)).size).toBe(4);
+    expect(attempts(run.records)[1].validation.errors).toContain("word:percentage_output");
   });
 
   it("preserves full receipts, token/reasoning/billing metadata and rejects incomplete responses", () => {

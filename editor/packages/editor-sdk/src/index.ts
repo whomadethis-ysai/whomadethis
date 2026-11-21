@@ -77,3 +77,6 @@ export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete } from "./chapter-revi
 export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubric";
 export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";
+
+export { judgeScoreDifference } from "./judge-results";
+export type { JudgeResults, JudgeCallView } from "./judge-results";

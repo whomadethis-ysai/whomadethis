@@ -1,5 +1,7 @@
 "use client";
 
+import { JudgeResultsPanel } from "./JudgeResults";
+import type { JudgeResults, ChapterResponse } from "@whomade/editor-sdk";
 import Review from "./Review";
 import AdoptionReview from "./AdoptionReview";
 import ChapterReview from "./ChapterReview";
@@ -138,6 +140,43 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 
   useEffect(load, [load]);
 
+  const [judge, setJudge] = useState<JudgeResults | null>(null);
+  const [judgeRatings, setJudgeRatings] = useState<ChapterResponse[]>([]);
+  const [judgeError, setJudgeError] = useState(false);
+  const [judgeAttempt, setJudgeAttempt] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const retryJudge = () => setJudgeAttempt(n => n + 1);
+  useEffect(() => {
+    if (!chapter || !m) return;
+    let current = true;
+    setJudgeError(false);
+    async function loadJudge() {
+      const result = await api.getJudgeResults(sessionId);
+      const ratings = result.arm === "B" && result.status === "available"
+        ? (await api.getChapters(sessionId)).responses : [];
+      if (current) { setJudge(result); setJudgeRatings(ratings); }
+    }
+    void loadJudge().catch(() => { if (current) setJudgeError(true); });
+    return () => { current = false; };
+  }, [chapter, m, sessionId, judgeAttempt]);
+
+  async function openPost() {
+    if (chapter && !judge) return;
+    setConfirming(true);
+    try {
+      if (judge?.arm) {
+        if (judge.status === "unavailable") return;
+        await api.confirmJudgeExposure(sessionId, { display_sha256: judge.display_sha256, status: judge.status });
+      }
+      markOnce(`cowrite:post_opened:${sessionId}`);
+      onReassess();
+    } catch {
+      setJudgeError(true);
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   // The variant's own metrics (hooks.ts), from the final document and every recorded event.
   useEffect(() => {
     const compute = variantHooks.computeMetrics;
@@ -264,16 +303,17 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 
         {chapter ? <ChapterReview sessionId={sessionId} /> : seeded ? <AdoptionReview sessionId={sessionId} /> : <Review sessionId={sessionId} />}
 
+        {judge?.arm === "B" && <JudgeResultsPanel result={judge} ratings={judgeRatings} onRetry={retryJudge} />}
+        {judgeError && <Banner status="error" title="공개 결과를 확인하지 못했어요."
+          endContent={<Button label="다시 확인" onClick={retryJudge} />} />}
         <div className="jr-results-next">
           <Button
             label="재평가하기"
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            onClick={() => {
-              markOnce(`cowrite:post_opened:${sessionId}`);
-              onReassess();
-            }}
+            isDisabled={confirming || judgeError || (chapter && (!judge || judge.arm === "B" && judge.status === "unavailable"))}
+            onClick={() => void openPost()}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>
         </div>

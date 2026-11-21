@@ -92,3 +92,12 @@ Required test matrix:
 - [ ] Existing protocol, factual history, PRE/POST, privacy and export protections pass regression.
 - [ ] Relevant SDK/server/UI Mock and Live tests pass, and actual billable smoke uses separately approved budget.
 - [ ] Team lead approves the intended participant exposure condition and final rollout.
+
+
+## PR #53 구현 결정과 통합 조건
+
+- RQ1의 배정은 참가자 단위 균등 난수 A/B, **글쓰기 역할로 층화하지 않음**이다. 환경과 Preview 채널을 범위로 삼고 최초 할당을 다시 사용한다. 서버와 변형 모두 활성화하고, Chapter v2 참가자가 별도 동의한 경우에만 배정한다. 실제 연구용 고지 및 동의 문구는 팀장 확인이 필요하다.
+- A와 B의 PRE, 사람 글뭉치 평가, 사실적 Results 및 POST 공통 문항은 동일하다. A의 참가자 API는 Judge 산출물을 읽지 않는다. B는 기존 공개 관문 뒤에만 결과를 볼 수 있다. B에 산출물이 없으면 POST를 대기시키고, 확정된 부분 산출물은 미완료·실패 슬롯을 명시한다. 서버 영수증은 표시 데이터의 해시와 확인 시각을 기록한다. 실제 주시 여부를 증명하는 값은 아니다.
+- #52는 별도 PR의 Replay 구현을 소유한다. #53은 이를 복제하지 않는다. #52가 main에 들어오면 승인된 공개용 UI 버전에서 양 그룹에 동일한 Replay가 붙는지 통합 검증한다. 현재 분리된 기준에서는 Draft를 유지한다.
+- 관련 API는 2.14.0으로 추가했다. 이전 세션 및 이전 클라이언트는 기존 Results/POST를 이어 간다.
+- 독립 분석은 개인별 PRE·POST와 결측/노출 상태를 보존한다. RQ1의 집단 평균은 범위별 참가자 첫 등록 세션을 기준으로 한 완전쌍 비교이며 근사 불확실성 구간을 계산한다. 누락 또는 공개되지 않은 사례를 삭제한 효과를 인과 효과로 단정하지 않는다. RQ2는 차원별 점수 차이와 숫자 쌍의 분모, 일치·불일치 및 특수 응답 상태를 보존한다.

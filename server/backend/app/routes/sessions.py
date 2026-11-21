@@ -17,6 +17,7 @@ from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256
+from app.judge_disclosure import disclosure_meta
 from app.protocols import baseline_missing, check_create, protocol_of, submit_range
 from app.reveal import session_results_locked_by
 from app.store import (
@@ -68,6 +69,7 @@ class CreateSessionRequest(BaseModel):
     # Explicit per-session experiment policy; an absent field preserves the old 120-200 contract.
     submit_min_chars: Literal[180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
+    judge_disclosure_consent: bool = Field(default=False, strict=True)
     results_ui_version: str | None = Field(
         default=None, max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"
     )
@@ -109,6 +111,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         body.submit_min_chars,
         body.submit_max_chars,
     )
+    if body.judge_disclosure_consent and (
+        body.keyword_seed is None
+        or body.keyword_seed.protocol != "keyword-chapter-v2"
+        or not get_settings().judge_disclosure_enabled
+    ):
+        raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
     site = channel.request_channel() or channel.MAIN
     preview = channel.preview_of(site)
     if preview and preview[0] != body.variant:
@@ -125,6 +133,8 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         study = study_meta(member_id, site, body.results_ui_version)
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
+    if body.judge_disclosure_consent:
+        study.update(disclosure_meta(member_id, site))
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
     doc_sha = json_sha256(INITIAL_DOC)

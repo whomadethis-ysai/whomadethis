@@ -219,6 +219,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
       throw new MockError(400, "invalid_request");
     }
+    if (body.judge_disclosure_consent) throw new MockError(400, "invalid_request");
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
@@ -260,6 +261,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   const st = s.state;
 
   switch (`${method} ${action}`) {
+    case "GET judge-results":
+      return { arm: null };
     case "GET baseline":
       return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
     case "POST baseline": {

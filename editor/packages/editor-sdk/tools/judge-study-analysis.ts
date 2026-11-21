@@ -1,0 +1,178 @@
+/** Research-only analysis of a previously verified export. Output contains participant reasons. */
+import { realpathSync, writeFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { DIMENSIONS } from "../src/offline/judge-contract";
+import { judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import type { ChapterResponse } from "../src/chapter-review";
+import { sha256Json } from "../src/hash";
+import { readVerifiedExport } from "./chapter-packet-export";
+import { privateOutputPath } from "./private-output";
+
+type Score = ChapterResponse["ratings"][keyof ChapterResponse["ratings"]];
+const mean = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+function group(deltas: number[], total: number, exposed: number) {
+  const average = mean(deltas);
+  const variance = deltas.length > 1
+    ? deltas.reduce((sum, value) => sum + (value - average!) ** 2, 0) / (deltas.length - 1) : null;
+  return { total, paired: deltas.length, missing: total - deltas.length, exposed, mean_delta: average, variance };
+}
+
+export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
+  const read = (folder: string, name: string) => JSON.parse(files.get(folder + name) ?? "null");
+  const participants = [];
+  const chapters = [];
+  const comparisons = new Map<string, {differences: number[]; total: number}>();
+  const statuses = new Map<string, number>();
+  function count(key: string) { statuses.set(key, (statuses.get(key) ?? 0) + 1); }
+  function compare(key: string, a: Score | undefined, b: Score | undefined) {
+    const row = comparisons.get(key) ?? {differences: [], total: 0};
+    row.total++;
+    const delta = judgeScoreDifference(a, b);
+    if (delta !== null) row.differences.push(delta);
+    comparisons.set(key, row);
+  }
+  for (const [path, text] of files) {
+    if (!path.endsWith("/meta.json")) continue;
+    const meta = JSON.parse(text);
+    if (!meta.judge_disclosure_version) continue;
+    if (meta.judge_arm !== "A" && meta.judge_arm !== "B") throw Error("invalid disclosure assignment");
+    const folder = path.slice(0, -"meta.json".length);
+    const surveys = read(folder, "surveys.json") ?? {};
+    const disclosure = read(folder, "judge_disclosure.json");
+    if (!disclosure) throw Error("opted-in session missing disclosure export");
+    const identity = { participant_id: meta.member_id, session_id: meta.session_id, arm: meta.judge_arm,
+      scope: meta.judge_disclosure_scope, study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
+      started_at: meta.created_at };
+    const core = (value: Record<string, unknown> | undefined, key: string) => value
+      ? { contribution: Number(value[key]), author_claim: value.author_claim, reason: value.reason } : null;
+    const pre = core(surveys.pre, "self_pct"), post = core(surveys.post, "new_pct");
+    const projection = disclosure.RESULT ? JSON.parse(disclosure.RESULT.projection) : null;
+    const receipt = disclosure.EXPOSURE ?? null;
+    const offeredCalls: JudgeCallView[] = receipt?.arm === "B"
+      ? projection?.chapters.flatMap((chapter: { calls: JudgeCallView[] }) => chapter.calls) ?? [] : [];
+    const exposure = receipt ? { ...receipt, mode: receipt.arm === "B" ? projection?.mode : "facts_only",
+      judged_slots: offeredCalls.filter(call => call.status === "succeeded" && call.judgment).length,
+      planned_slots: offeredCalls.length,
+    } : null;
+    if (receipt && (receipt.arm !== identity.arm || (receipt.arm === "B" && !projection))) {
+      throw Error("inconsistent exposure receipt");
+    }
+    const claimYesDelta = pre?.author_claim != null && post?.author_claim != null
+      ? Number(post.author_claim === "yes") - Number(pre.author_claim === "yes") : null;
+    participants.push({...identity, pre, post, delta: pre && post ? post.contribution - pre.contribution : null,
+      author_claim_yes_delta: claimYesDelta, exposure});
+    if (projection && sha256Json(projection) !== disclosure.RESULT.projection_sha256) throw Error("Judge projection hash mismatch");
+    const chapterManifest = read(folder, "chapter_manifest.json");
+    if (projection && (projection.manifest_sha256 !== chapterManifest?.manifest_sha256
+      || projection.evidence_sha256 !== chapterManifest?.evidence_sha256
+      || projection.final_doc_sha256 !== meta.final_doc_sha256)) throw Error("Judge projection does not match export");
+    if (receipt) {
+      const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"} : {
+        arm: "B", status: "available", mode: projection.mode,
+        chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
+          chapter_id: ch.chapter_id, calls: ch.calls.map(({model_key, repeat_index, status, judgment}) => ({
+            model_key, repeat_index, status,
+            judgment: judgment ? {ratings: judgment.ratings, rationale: judgment.rationale} : null,
+          })),
+        })),
+      };
+      const facts_sha256 = sha256Json({
+        metrics: read(folder, "metrics.json"),
+        manifest_sha256: chapterManifest.manifest_sha256,
+        evidence_sha256: chapterManifest.evidence_sha256,
+        results_ui_version: meta.results_ui_version,
+      });
+      if (receipt.display_sha256 !== sha256Json({...shown, facts_sha256}) || receipt.status !== shown.status) {
+        throw Error("exposure display hash mismatch");
+      }
+    }
+    const answers = (read(folder, "chapter_reviews.json") ?? []).map((row: { response: string; response_sha256: string }) => {
+      const response: ChapterResponse = JSON.parse(row.response);
+      if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
+      return response;
+    }) as ChapterResponse[];
+    for (const { chapter_id } of chapterManifest?.manifest.chapters ?? []) {
+      const human = answers.find(answer => answer.chapter_id === chapter_id)?.ratings ?? null;
+      const calls: JudgeCallView[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls
+        ?? (["nova", "deepseek"] as const).flatMap(model_key => ([1, 2] as const).map(repeat_index =>
+          ({model_key, repeat_index, status: "missing", judgment: null})));
+      const score = (key: JudgeCallView["model_key"], repeat: 1 | 2, axis: keyof NonNullable<typeof human>) =>
+        calls.find(call => call.model_key === key && call.repeat_index === repeat)?.judgment?.ratings[axis];
+      const differences = Object.fromEntries(DIMENSIONS.map(axis => {
+        const stratum = `${identity.scope}/${projection?.mode ?? "no_run"}/${axis}`;
+        const first = score("nova", 1, axis), second = score("nova", 2, axis);
+        const third = score("deepseek", 1, axis), fourth = score("deepseek", 2, axis);
+        compare(stratum + "/nova_repeat", first, second);
+        compare(stratum + "/deepseek_repeat", third, fourth);
+        if (human) count(`${stratum}/human/${human[axis]}`);
+        for (const a of [first, second]) for (const b of [third, fourth]) compare(stratum + "/between_models", a, b);
+        for (const call of calls) {
+          const value = call.judgment?.ratings[axis];
+          count(`${stratum}/${call.model_key}/${value ?? call.status}`);
+          compare(`${stratum}/human_${call.model_key}`, human?.[axis], value);
+        }
+        return [axis, calls.map(call => ({
+          model: call.model_key, repeat: call.repeat_index,
+          human_minus_model: judgeScoreDifference(human?.[axis], call.judgment?.ratings[axis]),
+        }))];
+      }));
+      chapters.push({...identity, chapter_id, human, calls, differences, execution_mode: projection?.mode ?? null});
+    }
+  }
+  // First enrolled session per participant and scope, regardless of response completeness.
+  participants.sort((a, b) => a.started_at.localeCompare(b.started_at) || a.session_id.localeCompare(b.session_id));
+  const first = new Map<string, typeof participants[number]>();
+  for (const row of participants) {
+    const key = JSON.stringify([row.scope, row.participant_id]);
+    if (!first.has(key)) first.set(key, row);
+    else if (first.get(key)!.arm !== row.arm) throw Error("participant assignment changed");
+  }
+  const rq1 = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
+    const arm = (label: string) => {
+      const rows = [...first.values()].filter(row => row.scope === scope && row.arm === label);
+      const realPanels = rows.filter(row => row.exposure?.mode === "bedrock");
+      const exposed = realPanels.filter(row => row.exposure.judged_slots > 0).length;
+      return {...group(rows.flatMap(row => row.delta === null ? [] : [row.delta]), rows.length, exposed),
+        claim_yes: group(rows.flatMap(row => row.author_claim_yes_delta === null ? [] : [row.author_claim_yes_delta]),
+          rows.length, exposed),
+        real_panels_confirmed: realPanels.length,
+        real_complete_panels: realPanels.filter(row => row.exposure.planned_slots > 0
+          && row.exposure.judged_slots === row.exposure.planned_slots).length,
+        mock_exposed: rows.filter(row => row.exposure?.mode === "mock").length,
+        author_claim_pairs: rows.filter(row => row.pre?.author_claim != null && row.post?.author_claim != null).length,
+        author_claim_transitions: rows.flatMap(row => row.pre?.author_claim != null && row.post?.author_claim != null
+          ? [{ from: row.pre.author_claim, to: row.post.author_claim }] : []),
+      };
+    };
+    const A = arm("A"), B = arm("B");
+    const compareArms = (left: ReturnType<typeof group>, right: ReturnType<typeof group>) => {
+      const estimate = left.mean_delta === null || right.mean_delta === null ? null : right.mean_delta - left.mean_delta;
+      const margin = left.variance === null || right.variance === null ? null
+        : 1.96 * Math.sqrt(left.variance / left.paired + right.variance / right.paired);
+      return { difference_of_mean_deltas: estimate,
+        approximate_95_interval: estimate === null || margin === null ? null : [estimate - margin, estimate + margin] };
+    };
+    return [scope, { A, B, ...compareArms(A, B), claim_yes: compareArms(A.claim_yes, B.claim_yes) }];
+  }));
+  return {
+    schema: "chapter-judge-disclosure-analysis-v1",
+    interpretation: "Assigned-arm complete pairs; first enrolled session per participant and scope. Approximate normal interval. Missingness and exposure require separate interpretation.",
+    participant_sessions: participants, rq1, rq2: { chapters, score_status_counts: Object.fromEntries(statuses),
+      agreement: Object.fromEntries([...comparisons].map(([key, value]) => [key, {
+        total_pairs: value.total, numeric_pairs: value.differences.length,
+        exact_matches: value.differences.filter(n => n === 0).length,
+        mean_absolute_difference: mean(value.differences.map(Math.abs)),
+      }])),
+    },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const [root, anchor, destination] = process.argv.slice(2);
+  if (!root || !anchor || !destination) throw Error("usage: judge-study-analysis EXPORT MANIFEST_SHA NEW_OUTPUT");
+  const output = privateOutputPath(destination), input = realpathSync(root);
+  if (output === input || output.startsWith(input + sep)) throw Error("output must be outside the source export");
+  writeFileSync(output, JSON.stringify(analyzeJudgeStudy(readVerifiedExport(root, anchor)), null, 2),
+    { flag: "wx", mode: 0o600 });
+}

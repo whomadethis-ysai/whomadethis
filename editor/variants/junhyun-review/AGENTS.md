@@ -15,7 +15,7 @@
 
 ## 호환성과 저장
 
-- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.13.0. 신규 Chapter v2는 인증 참가자별 서버 배정과 실험·안내·프롬프트·결과 UI 버전을 META에 기록합니다. 실험 ID가 없는 기존 v2는 파일럿입니다. Preview 배정은 채널별로 격리합니다.
+- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.14.0. 신규 Chapter v2는 인증 참가자별 서버 배정과 실험·안내·프롬프트·결과 UI 버전을 META에 기록합니다. 실험 ID가 없는 기존 v2는 파일럿입니다. Preview 배정은 채널별로 격리합니다.
 - 기존 keyword-adoption-v1 세션은 수락 직후 비교를 유지합니다. 새 v2 응답은 end_seq를 서버 선정 구간과 일치시켜 저장합니다.
 - 기존 인간 초안/change-v1 세션은 LegacyWriter·Review로 기존 의미를 유지합니다. 이전 세션의 공식 출처 공개 후 리뷰 순서도 그대로입니다.
 - 새 응답은 `/adoption-review`와 별도 ADOPTION 레코드로 저장합니다. export에 seed.json·adoption_reviews.json을 추가하며 원본 사건은 기존 재생 검증을 따릅니다.
@@ -71,3 +71,9 @@
 ## Live 모델 선택 테스트
 
 로컬 API는 `BEDROCK_MODEL_CHOICES='*'`만 주고 켭니다(`server/backend`에서 `BEDROCK_MODEL_CHOICES='*' uv run uvicorn app.main:app --port 8010`). 로컬에서는 이 값만으로 모델 선택 목록이 켜지고, 답과 저장되는 실행 모델은 `mock`입니다. `BEDROCK_MODEL_ID`는 넣지 않습니다. 로컬에서 이 값이 있으면 모든 AI 요청이 `502 llm_error`가 됩니다. 목록에 두 모델 이상이 없으면 모델 선택 테스트는 건너뜁니다.
+
+
+## Judge 공개 연구 조건 제안 (PR #53)
+
+- 별도 동의와 설정으로 켠 Chapter v2에서만 기존 글쓰기 역할과 독립적으로 참가자 A/B를 배정합니다. 층화 없이 균등 난수를 쓰며 환경·채널별로 분리합니다. B의 기계 평가는 사람 평가 저장과 공식 Results 공개 이후에 조회하고, 공개 확인 영수증을 POST 전에 저장합니다.
+- 실제 연구 적용에는 팀장 승인과 #52 Replay 통합 검증이 필요합니다. 사용 가능한 평가 산출물이 없으면 B는 Results에서 대기합니다. 부분 결과는 빈 슬롯과 실패 상태를 공개하므로 노출 불완전성을 분석에서 구분합니다.
