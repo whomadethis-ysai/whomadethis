@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.13.0";
+export const CONTRACT_VERSION = "2.14.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -120,7 +120,8 @@ export const api = {
       "/sessions",
       body,
     ),
-  getSession: (sid: string) => request<SessionState>("GET", `/sessions/${sid}`),
+  getSession: (sid: string, options?: { includeResultsUiVersion?: boolean }) =>
+    request<SessionState>("GET", `/sessions/${sid}${options?.includeResultsUiVersion ? "?include_results_ui_version=true" : ""}`),
   /** Latest snapshot + later events; `fromStart` returns the initial document and every event. */
   getDoc: (sid: string, fromStart = false) =>
     request<{ snapshot_seq: number; doc: unknown; doc_sha256: string; events: CowriteEvent[] }>(

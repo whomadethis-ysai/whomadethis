@@ -9,8 +9,8 @@ from tests.helpers import Session, doc_of, prov, session_body
 def test_health_needs_no_auth(anon):
     resp = anon.get("/api/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.13.0"}
-    assert resp.headers["X-Contract-Version"] == "2.13.0"
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.14.0"}
+    assert resp.headers["X-Contract-Version"] == "2.14.0"
 
 
 def test_auth_required(anon):
@@ -63,6 +63,17 @@ def test_create_session_and_state(client):
         "doc_sha256": json_sha256(INITIAL_DOC),
         "events": [],
     }
+
+
+def test_replay_ui_version_cannot_opt_a_plain_session_into_pilot_prompts(client):
+    from app.chapter_study import PILOT_REPLAY_UI_VERSION
+
+    response = client.post(
+        "/api/v1/sessions",
+        json=session_body(results_ui_version=PILOT_REPLAY_UI_VERSION),
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
 
 
 def test_topic_rules(client):

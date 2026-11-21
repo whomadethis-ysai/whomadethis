@@ -120,6 +120,8 @@ export interface SessionState {
   /** Optional persisted writing policy; absent means the original 120-200 range. */
   submit_min_chars?: 180 | 400;
   submit_max_chars?: 700;
+  /** Persisted results display version, when explicitly requested. */
+  results_ui_version?: string;
   final_seq?: number;
   final_doc_sha256?: string;
   status: SessionStatus;
