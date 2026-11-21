@@ -18,6 +18,10 @@ function group(deltas: number[], total: number, exposed: number) {
   return { total, paired: deltas.length, missing: total - deltas.length, exposed, mean_delta: average, variance };
 }
 
+function anonymousOrder({status, judgment}: JudgeCallView) {
+  return [status, ...DIMENSIONS.map(axis => judgment?.ratings[axis] ?? "")].join("\0");
+}
+
 export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   const read = (folder: string, name: string) => JSON.parse(files.get(folder + name) ?? "null");
   const participants = [];
@@ -67,8 +71,25 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     if (projection && (projection.manifest_sha256 !== chapterManifest?.manifest_sha256
       || projection.evidence_sha256 !== chapterManifest?.evidence_sha256
       || projection.final_doc_sha256 !== meta.final_doc_sha256)) throw Error("Judge projection does not match export");
+    const answers = (read(folder, "chapter_reviews.json") ?? []).map((row: { response: string; response_sha256: string }) => {
+      const response: ChapterResponse = JSON.parse(row.response);
+      if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
+      return response;
+    }) as ChapterResponse[];
+    const ordinal = meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1";
     if (receipt) {
-      const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"} : {
+      const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
+        : ordinal ? {
+          arm: "B", status: "available", presentation: "ordinal-v1", is_demo: projection.mode === "mock",
+          chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
+            chapter_id: ch.chapter_id, calls: [...ch.calls].sort((a,b) => {
+              const left = anonymousOrder(a), right = anonymousOrder(b);
+              return left < right ? -1 : left > right ? 1 : 0;
+            }).map(({status, judgment}) => ({
+              status, ratings: judgment?.ratings ?? null,
+            })),
+          })),
+        } : {
         arm: "B", status: "available", mode: projection.mode,
         chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
           chapter_id: ch.chapter_id, calls: ch.calls.map(({model_key, repeat_index, status, judgment}) => ({
@@ -82,16 +103,13 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
         manifest_sha256: chapterManifest.manifest_sha256,
         evidence_sha256: chapterManifest.evidence_sha256,
         results_ui_version: meta.results_ui_version,
+        ...(ordinal ? { chapter_responses: [...answers].sort((a,b) =>
+          a.chapter_id < b.chapter_id ? -1 : a.chapter_id > b.chapter_id ? 1 : 0) } : {}),
       });
       if (receipt.display_sha256 !== sha256Json({...shown, facts_sha256}) || receipt.status !== shown.status) {
         throw Error("exposure display hash mismatch");
       }
     }
-    const answers = (read(folder, "chapter_reviews.json") ?? []).map((row: { response: string; response_sha256: string }) => {
-      const response: ChapterResponse = JSON.parse(row.response);
-      if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
-      return response;
-    }) as ChapterResponse[];
     for (const { chapter_id } of chapterManifest?.manifest.chapters ?? []) {
       const human = answers.find(answer => answer.chapter_id === chapter_id)?.ratings ?? null;
       const calls: JudgeCallView[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls

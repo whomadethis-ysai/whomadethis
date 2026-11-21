@@ -144,7 +144,10 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
   const [judgeRatings, setJudgeRatings] = useState<ChapterResponse[]>([]);
   const [judgeError, setJudgeError] = useState(false);
   const [judgeAttempt, setJudgeAttempt] = useState(0);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmedDisplay, setConfirmedDisplay] = useState<{ session: string; hash: string }>();
+  const exposure = judge?.arm && judge.status !== "unavailable" ? judge : null;
+  const displayConfirmed = !exposure
+    || (confirmedDisplay?.session === sessionId && confirmedDisplay.hash === exposure.display_sha256);
   const retryJudge = () => setJudgeAttempt(n => n + 1);
   useEffect(() => {
     if (!chapter || !m) return;
@@ -160,21 +163,21 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
     return () => { current = false; };
   }, [chapter, m, sessionId, judgeAttempt]);
 
-  async function openPost() {
-    if (chapter && !judge) return;
-    setConfirming(true);
-    try {
-      if (judge?.arm) {
-        if (judge.status === "unavailable") return;
-        await api.confirmJudgeExposure(sessionId, { display_sha256: judge.display_sha256, status: judge.status });
-      }
-      markOnce(`cowrite:post_opened:${sessionId}`);
-      onReassess();
-    } catch {
-      setJudgeError(true);
-    } finally {
-      setConfirming(false);
-    }
+  // Record the committed view even when the participant leaves before POST.
+  useEffect(() => {
+    if (!m || !exposure || displayConfirmed) return;
+    let current = true;
+    api.confirmJudgeExposure(sessionId, { display_sha256: exposure.display_sha256, status: exposure.status })
+      .then(() => {
+        if (current) setConfirmedDisplay({ session: sessionId, hash: exposure.display_sha256 });
+      })
+      .catch(() => { if (current) setJudgeError(true); });
+    return () => { current = false; };
+  }, [m, exposure, displayConfirmed, sessionId]);
+
+  function openPost() {
+    markOnce(`cowrite:post_opened:${sessionId}`);
+    onReassess();
   }
 
   // The variant's own metrics (hooks.ts), from the final document and every recorded event.
@@ -312,8 +315,8 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            isDisabled={confirming || judgeError || (chapter && (!judge || judge.arm === "B" && judge.status === "unavailable"))}
-            onClick={() => void openPost()}
+            isDisabled={!displayConfirmed || judgeError || (chapter && (!judge || judge.arm === "B" && judge.status === "unavailable"))}
+            onClick={openPost}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>
         </div>

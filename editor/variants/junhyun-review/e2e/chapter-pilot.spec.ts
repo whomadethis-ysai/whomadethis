@@ -7,22 +7,40 @@ import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/
 import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
+import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const width of [null,320,...(process.env.PR32_UI_CAPTURE || process.env.JUDGE_E2E==="1" ? [390] : [])]){
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
+const cases = [
+  {width: null, arm:"B"}, {width: 320, arm:"A"},
+  ...(process.env.PR32_UI_CAPTURE || process.env.JUDGE_E2E==="1" ? [{width:390, arm:"B"}] : []),
+  ...(process.env.JUDGE_E2E==="1" ? [{width:320, arm:"B", liveOnly:true}] : []),
+];
+for (const {width, arm, liveOnly} of cases) {
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?" in arm B":""}`,async({page}, testInfo)=>{
   // The complete flow saves up to five chapters; Live also exports and replays the session.
+  test.skip(liveOnly === true && testInfo.project.name !== "live", "Judge arm B uses the local Backend");
   test.setTimeout(120_000);
   if(width)await page.setViewportSize({width,height:844});
   const capture=async(stage:string)=>{
     if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    if(process.env.JUDGE_UI_CAPTURE && testInfo.project.name==="live" && ["06-chapter","08-judge"].includes(stage)){
+      await page.screenshot({path:join(process.env.JUDGE_UI_CAPTURE,`${width??"desktop"}-${arm}`,stage+".png"),fullPage:true});
+    }
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
+  const consoleErrors: string[] = [];
+  const exposures: string[] = [];
+  page.on("response", response => {
+    if (response.ok() && response.url().endsWith("/judge-exposure")) exposures.push(response.url());
+  });
+  page.on("pageerror", error => consoleErrors.push(error.message));
+  page.on("console", msg => {
+    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource:")) consoleErrors.push(msg.text());
+  });
   const live = testInfo.project.name === "live";
   const judgeE2E = live && process.env.JUDGE_E2E==="1";
-  const arm = width === 320 ? "A" : "B";
   const participant = judgeE2E && arm === "B" ? "member4" : "member3";
   const headers = {Authorization:`Bearer dev-${participant}`};
   const repo=join(__dirname,"../../../..");
@@ -98,6 +116,17 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});
   await expect(review).toBeVisible();
+  if (judgeE2E) {
+    const replay = review.getByRole("region", {name:"글뭉치 작성 과정 재생"});
+    await expect(replay.getByRole("button", {name:"다음 턴"})).toBeEnabled();
+    await replay.getByRole("button", {name:"다음 턴"}).click();
+    await expect(replay.getByRole("status").filter({hasText:/^턴 /})).toContainText("턴 2");
+    const anchors = review.getByRole("button", {name:"점수별 판단 기준 보기"});
+    await anchors.focus();
+    await anchors.press("Enter");
+    await expect(review.locator(".jr-rating-anchors").getByText("4 · 큰 영향", {exact:true})).toBeVisible();
+    await expect(review.getByText(/사람도 중요한 선택/)).toBeVisible();
+  }
   await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
   if(live){
@@ -105,7 +134,17 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const accepted=records.requests.find((request:{status:string})=>request.status==="accepted");
     const unlinked=review.locator("details").filter({has:page.locator("summary").filter({hasText:"연결이 확정되지 않은 AI 요청·거절 후보 보기"})});
     expect(accepted).toBeTruthy();
-    await expect(unlinked).not.toContainText(accepted.suggestion_id);
+    if (judgeE2E) {
+      await review.getByRole("button", {name:/상세 로그 보기/}).click();
+      await review.getByRole("button", {name:/선택되지 않은 AI 요청과 거절 기록/}).click();
+      const declined = records.requests.find((record: {status:string}) => record.status === "dismissed");
+      expect(declined).toBeTruthy();
+      await expect(review.getByText(declined.suggestion_id, {exact:false})).toBeVisible();
+      await expect(review.getByText(accepted.suggestion_id, {exact:false})).toHaveCount(0);
+      await review.getByRole("button", {name:/상세 로그 보기/}).click();
+    } else {
+      await expect(unlinked).not.toContainText(accepted.suggestion_id);
+    }
   }
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
   const countChapters=await nav.getByRole("button").count();
@@ -239,9 +278,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const selection=frozen.manifest.chapters[0].chapter_id;
     const sidHash=createHash("sha256").update(sessionId(page)).digest("hex");
     writeFileSync(select,JSON.stringify([`U:${sidHash}:${selection}`]));
-    const tool=width===390 ? "test/judge-partial-publication.ts" : "tools/chapter-judge-runner.ts";
+    const tool="test/judge-partial-publication.ts";
     execFileSync("node",["--import","tsx",`packages/editor-sdk/${tool}`,
-      input,sha(join(input,"manifest.json")),select,out],{cwd:join(repo,"editor")});
+      input,sha(join(input,"manifest.json")),select,out,width===390?"partial":"complete"],{cwd:join(repo,"editor")});
     const projection=join(out,"judge/participant-import.json");
     execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
     await page.reload();
@@ -253,17 +292,41 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       expect(result.chapters).toBeUndefined();
     }else{
       await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
-      await expect(judgePanel.getByText("Nova 2 Lite 1",{exact:true}).first()).toBeVisible();
-      await expect(judgePanel.getByText(/판단 불가/).first()).toBeVisible();
-      await expect(judgePanel.getByText("미완료",{exact:true}).first()).toBeVisible();
+      await expect(judgePanel).not.toContainText(/Nova|DeepSeek|Bedrock/);
+      const received = await (await page.request.get(resultUrl,{headers})).json();
+      expect(received.presentation).toBe("ordinal-v1");
+      expect(JSON.stringify(received)).not.toMatch(/nova|deepseek|bedrock|model_key|repeat_index|rationale/i);
+      const firstChapter = judgePanel.getByRole("region",{name:"글뭉치 1 평가 비교"});
+      const structure = firstChapter.getByRole("img",{name:/전개·구성, AI의 영향/});
+      const sameScore = structure.locator('[data-score="3"]');
+      await expect(sameScore.locator(".jr-judge-self")).toHaveCount(1);
+      await expect(sameScore.locator(".jr-judge-machine")).toHaveCount(width===390?1:4);
+      await expect(structure).toHaveAccessibleName(/나의 평가 3점/);
+      await expect(firstChapter.getByRole("img",{name:/핵심 내용, AI의 영향/})).toHaveAccessibleName(/나의 평가 판단 불가/);
+      await expect(firstChapter.getByRole("img",{name:/단어 선택, AI의 영향/})).toHaveAccessibleName(/나의 평가 해당 없음/);
+      await expect(judgePanel.getByText(/미실행/).first()).toBeVisible();
       if(width===390){
-        await expect(judgePanel.getByText("호출 실패",{exact:true}).first()).toBeVisible();
-        await expect(judgePanel.getByText(/합성 근거 구문 확인/).first()).toBeVisible();
+        await expect(firstChapter.getByText(/평가 실패/).first()).toBeVisible();
+        await expect(firstChapter.getByText(/검증 실패/).first()).toBeVisible();
       }
+      const used = sameScore.locator(".jr-judge-self, .jr-judge-machine");
+      const geometry = () => used.evaluateAll(marks => marks.map(mark => {
+        const box = mark.getBoundingClientRect();
+        const axis = mark.closest(".jr-judge-axis")!.getBoundingClientRect();
+        return { x: box.x + box.width / 2 - axis.x, y: box.y - axis.y, width: box.width };
+      }));
+      const marks = await geometry();
+      expect(new Set(marks.map(mark => Math.round(mark.x))).size).toBe(1);
+      expect(new Set(marks.map(mark => mark.y)).size).toBe(marks.length);
+      expect(marks.slice(1).every(mark => mark.width < marks[0].width)).toBe(true);
+      await page.reload();
+      await expect(sameScore.locator(".jr-judge-machine")).toHaveCount(width===390?1:4);
+      expect(await geometry()).toEqual(marks);
     }
     const second=await page.context().newPage();
     expect((await (await second.request.get(resultUrl,{headers})).json()).arm).toBe(arm);
     await second.close();
+    await expect.poll(() => exposures).toContain(`${url()}/judge-exposure`);
     await capture("08-judge");
   }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
@@ -292,11 +355,15 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const meta=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
-    expect(meta.results_ui_version).toBe(`junhyun-review-results-kpi-bars-acceptance-v1${judgeE2E ? "-judge-v1" : ""}`);
+    expect(meta.results_ui_version).toBe(judgeE2E ? JUDGE_RESULTS_UI_VERSION : "junhyun-review-results-kpi-bars-acceptance-v1");
     if(judgeE2E) {
       const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));
       expect(record.EXPOSURE.arm).toBe(arm);
       expect(meta.judge_arm).toBe(arm);
+      expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-v2");
+      const stored = JSON.parse(record.RESULT.projection).chapters[0].calls;
+      expect(stored[0].model_key).toBe("nova");
+      expect(JSON.stringify(stored[0].judgment)).toContain("Bedrock");
     }
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");

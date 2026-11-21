@@ -17,10 +17,13 @@ from app.store import get_client, get_item, key, metrics_sk, now_iso, opt_s, s, 
 
 router = APIRouter()
 VERSION = "chapter-judge-disclosure-v1"
+ORDINAL_DISCLOSURE_VERSION = "chapter-judge-disclosure-v2"
+ORDINAL_UI_VERSION = "junhyun-review-replay-judge-ordinal-v1"
 
 
-def disclosure_meta(member_id: str, channel: str) -> dict:
-    scope = f"{VERSION}#{get_settings().app_env}#{channel}"
+def disclosure_meta(member_id: str, channel: str, ui_version: str | None = None) -> dict:
+    version = ORDINAL_DISCLOSURE_VERSION if ui_version == ORDINAL_UI_VERSION else VERSION
+    scope = f"{version}#{get_settings().app_env}#{channel}"
     sk = f"JUDGE-ASSIGNMENT#{scope}"
     record = get_item(member_id, sk)
     if not record:
@@ -37,7 +40,7 @@ def disclosure_meta(member_id: str, channel: str) -> dict:
     if not record:
         raise ApiError(503, "retry_later", "disclosure assignment unavailable")
     return {
-        "judge_disclosure_version": s(VERSION),
+        "judge_disclosure_version": s(version),
         "judge_disclosure_scope": s(scope),
         "judge_consent_at": s(now_iso()),
         "judge_assigned_at": record["at"],
@@ -58,6 +61,15 @@ def exposure_required(member_id: str, sid: str, meta: dict) -> None:
         raise ApiError(409, "judge_exposure_required", "confirm the assigned results before POST")
 
 
+def _anonymous_order(slot: dict) -> tuple:
+    judgment = slot["judgment"]
+    ratings = judgment["ratings"] if judgment else {}
+    return (
+        slot["status"],
+        *(ratings.get(axis, "") for axis in ("content", "structure", "expression", "word")),
+    )
+
+
 def participant_results(member_id: str, sid: str, meta: dict) -> dict:
     arm = opt_s(meta, "judge_arm")
     if arm is None:
@@ -71,14 +83,16 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
     metrics = get_item(member_id, metrics_sk(sid))
     if not metrics:
         raise ApiError(409, "review_required", "facts are unavailable")
-    facts_hash = json_sha256(
-        {
-            "metrics": json.loads(metrics["metrics"]["S"]),
-            "manifest_sha256": state["manifest_sha256"],
-            "evidence_sha256": state["evidence_sha256"],
-            "results_ui_version": opt_s(meta, "results_ui_version"),
-        }
-    )
+    ui_version = opt_s(meta, "results_ui_version")
+    facts = {
+        "metrics": json.loads(metrics["metrics"]["S"]),
+        "manifest_sha256": state["manifest_sha256"],
+        "evidence_sha256": state["evidence_sha256"],
+        "results_ui_version": ui_version,
+    }
+    if ui_version == ORDINAL_UI_VERSION:
+        facts["chapter_responses"] = sorted(state["responses"], key=lambda row: row["chapter_id"])
+    facts_hash = json_sha256(facts)
     if arm == "A":
         # Never read or serialize the Judge artifact on the A path.
         shown = {"arm": arm, "status": "facts_only"}
@@ -98,28 +112,51 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
             )
         if artifact["mode"] != "bedrock" and not get_settings().is_local:
             return {"arm": arm, "status": "unavailable"}
-        shown = {
-            "arm": arm,
-            "status": "available",
-            "mode": artifact["mode"],
-            "chapters": [
-                {
-                    "chapter_id": chapter["chapter_id"],
-                    "calls": [
-                        {key: slot[key] for key in ("model_key", "repeat_index", "status")}
-                        | {
-                            "judgment": {
-                                key: slot["judgment"][key] for key in ("ratings", "rationale")
+        if ui_version == ORDINAL_UI_VERSION:
+            shown = {
+                "arm": "B",
+                "status": "available",
+                "presentation": "ordinal-v1",
+                "is_demo": artifact["mode"] == "mock",
+                "chapters": [
+                    {
+                        "chapter_id": chapter["chapter_id"],
+                        "calls": [
+                            {
+                                "status": slot["status"],
+                                "ratings": slot["judgment"]["ratings"]
+                                if slot["judgment"]
+                                else None,
                             }
-                            if slot["judgment"]
-                            else None
-                        }
-                        for slot in chapter["calls"]
-                    ],
-                }
-                for chapter in artifact["chapters"]
-            ],
-        }
+                            for slot in sorted(chapter["calls"], key=_anonymous_order)
+                        ],
+                    }
+                    for chapter in artifact["chapters"]
+                ],
+            }
+        else:
+            shown = {
+                "arm": arm,
+                "status": "available",
+                "mode": artifact["mode"],
+                "chapters": [
+                    {
+                        "chapter_id": chapter["chapter_id"],
+                        "calls": [
+                            {key: slot[key] for key in ("model_key", "repeat_index", "status")}
+                            | {
+                                "judgment": {
+                                    key: slot["judgment"][key] for key in ("ratings", "rationale")
+                                }
+                                if slot["judgment"]
+                                else None
+                            }
+                            for slot in chapter["calls"]
+                        ],
+                    }
+                    for chapter in artifact["chapters"]
+                ],
+            }
     return {**shown, "display_sha256": json_sha256({**shown, "facts_sha256": facts_hash})}
 
 

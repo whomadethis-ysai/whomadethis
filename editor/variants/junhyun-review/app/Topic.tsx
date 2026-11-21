@@ -13,6 +13,7 @@ import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
 import { RESULTS_UI_VERSION } from "./Results";
+import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
@@ -53,7 +54,7 @@ export default function Topic({
     setError(null);
     try {
       const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
-  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:judgeConsent ? `${RESULTS_UI_VERSION}-judge-v1` : RESULTS_UI_VERSION,
+  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:judgeConsent ? JUDGE_RESULTS_UI_VERSION : RESULTS_UI_VERSION,
     ...(judgeConsent ? {judgeDisclosureConsent:true as const} : {})} : {submitMinChars:180 as const}),
   keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);

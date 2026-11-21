@@ -125,7 +125,8 @@ export const api = {
       "/sessions",
       body,
     ),
-  getSession: (sid: string) => request<SessionState>("GET", `/sessions/${sid}`),
+  getSession: (sid: string, options?: { includeResultsUiVersion?: boolean }) =>
+    request<SessionState>("GET", `/sessions/${sid}${options?.includeResultsUiVersion ? "?include_results_ui_version=true" : ""}`),
   /** Latest snapshot + later events; `fromStart` returns the initial document and every event. */
   getDoc: (sid: string, fromStart = false) =>
     request<{ snapshot_seq: number; doc: unknown; doc_sha256: string; events: CowriteEvent[] }>(

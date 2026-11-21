@@ -92,6 +92,7 @@ interface MockReq {
 
 interface MockSession {
   reviewEnabled: boolean;
+  resultsUiVersion?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
   chapterManifest?:ChapterManifest;
@@ -205,7 +206,8 @@ function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
 }
 
 function route(method: string, path: string, body: Record<string, unknown>): unknown {
-  path = path.split("?")[0];
+  const [pathname, query] = path.split("?", 2);
+  path = pathname;
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
@@ -223,6 +225,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
+      ...(seed?.protocol === "keyword-chapter-v2" && typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
@@ -355,7 +358,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { ok: true, response: body };
     }
     case "GET ":
-      return { ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted", results_locked_by: sessionLockedBy(s) };
+      return {
+        ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted", results_locked_by: sessionLockedBy(s),
+        ...(new URLSearchParams(query).get("include_results_ui_version") === "true" && s.resultsUiVersion
+          ? { results_ui_version: s.resultsUiVersion } : {}),
+      };
     case "POST reopen":
       if (st.status === "writing" && st.reopen_count > 0) return { status: "writing" };
       if (st.status !== "submitted") throw new MockError(409, "conflict");

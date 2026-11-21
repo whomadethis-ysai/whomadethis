@@ -813,3 +813,43 @@ body {
   .mt-bar-inner:has(.jr-writing-meter) .mt-submit { justify-items: start; }
   .jr-saved-answers > div { grid-template-columns: 1fr; }
 }
+
+/* Post-writing Chapter review only; the writing editor remains provenance-blind. */
+.jr-replay-card { display: grid; gap: 12px; padding: clamp(12px, 4vw, 22px); border: 1px solid var(--color-border, #d7dce0); border-radius: 12px; min-width: 0; }
+.jr-replay-card p { margin: 0; }
+.jr-replay-text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 5rem; padding: 16px; line-height: 1.8; background: var(--color-background-secondary, #f5f7fa); border-radius: 8px; }
+.jr-replay-ai { color: #185dcc; text-decoration: underline dotted; text-underline-offset: 0.2em; }
+.jr-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jr-review-details { min-width: 0; overflow-wrap: anywhere; }
+.jr-review-details pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 0.5rem; }
+
+.jr-rating-anchors { display: grid; gap: .75rem; margin-block: .75rem; }
+.jr-rating-anchors dt { font-weight: 650; }
+.jr-rating-anchors dd { margin-inline-start: 0; }
+
+.jr-judge-panel, .jr-judge-chapter { display: grid; gap: .75rem; min-width: 0; }
+.jr-judge-chapter { padding-block: .75rem; border-block-start: 1px solid var(--cw-border, #b4bdc9); }
+.jr-judge-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; list-style: none; padding: 0; }
+.jr-judge-legend li { display: flex; align-items: center; gap: .5rem; }
+.jr-judge-scale { display: flex; justify-content: space-between; gap: .25rem; }
+.jr-judge-axis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.jr-judge-column {
+  display: grid;
+  grid-template-rows: 1.5rem 1.25rem repeat(4, .75rem);
+  position: relative;
+  justify-items: center;
+  align-items: center;
+  isolation: isolate;
+}
+.jr-judge-column::before {
+  content: "";
+  position: absolute;
+  inset-block: 1.5rem 0;
+  inset-inline-start: 50%;
+  border-inline-start: 1px solid var(--cw-border, #b4bdc9);
+  z-index: -1;
+}
+.jr-judge-tick { grid-row: 1; }
+.jr-judge-self, .jr-judge-machine { display: inline-block; grid-column: 1; }
+.jr-judge-self { grid-row: 2; width: 1rem; height: 1rem; border-radius: 50%; background: #b42332; }
+.jr-judge-machine { width: .5rem; height: .5rem; background: #1756a9; transform: rotate(45deg); }

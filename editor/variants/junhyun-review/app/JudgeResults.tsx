@@ -3,54 +3,76 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
-import { Collapsible } from "@astryxdesign/core/Collapsible";
-import { CHAPTER_RUBRIC, judgeScoreDifference, type ChapterResponse, type JudgeResults } from "@whomade/editor-sdk";
+import {
+  CHAPTER_RUBRIC, type ChapterRatingValue, type ChapterResponse, type JudgeResults, type JudgeScoreView,
+} from "@whomade/editor-sdk";
 
-const model = { nova: "Nova 2 Lite", deepseek: "DeepSeek V3.2" };
-const status = { missing: "미완료", timeout: "시간 초과", failed: "호출 실패", invalid_response: "검증 오류", succeeded: "완료" };
-const rating = (value: string) => value === "uncertain" ? "판단 불가" : value === "not_applicable" ? "해당 없음" : value;
+const ticks = ["1", "2", "3", "4", "5"] as const;
+const status: Record<JudgeScoreView["status"], string> = {
+  missing: "미실행", timeout: "평가 실패 (시간 초과)", failed: "평가 실패",
+  invalid_response: "검증 실패", succeeded: "평가 확인 불가",
+};
+
+function ratingLabel(value: ChapterRatingValue | undefined) {
+  if (value === "uncertain") return "판단 불가";
+  if (value === "not_applicable") return "해당 없음";
+  return value ? `${value}점` : "미기록";
+}
+
+function ScoreAxis({ label, self, calls }: {
+  label: string;
+  self: ChapterRatingValue | undefined;
+  calls: { score?: ChapterRatingValue; status: JudgeScoreView["status"] }[];
+}) {
+  const machineLabels = calls.map(call => call.score ? ratingLabel(call.score) : status[call.status]);
+  const exceptions = calls.flatMap((call, i) => (!call.score || !ticks.some(tick => tick === call.score)) ? [machineLabels[i]] : []);
+  return <div className="jr-judge-dimension">
+    <Heading level={4}>{label}</Heading>
+    <div className="jr-judge-axis" role="img"
+      aria-label={`${label}, AI의 영향. 나의 평가 ${ratingLabel(self)}. 기계 평가 ${machineLabels.join(", ")}.`}>
+      {ticks.map(tick => <div key={tick} className="jr-judge-column" aria-hidden="true" data-score={tick}>
+        <span className="jr-judge-tick">{tick}</span>
+        {self === tick && <span className="jr-judge-self" />}
+        {calls.filter(call => call.score === tick).map((_, i) => <span className="jr-judge-machine" key={i}
+          style={{ gridRow: i + 3 }} />)}
+      </div>)}
+    </div>
+    {self && !ticks.some(tick => tick === self) && <p className="mt-hint">나의 평가 · {ratingLabel(self)}</p>}
+    {exceptions.length > 0 && <p className="mt-hint">기계 평가 · {exceptions.join(" · ")}</p>}
+  </div>;
+}
 
 export function JudgeResultsPanel({ result, ratings, onRetry }: {
   result: Extract<JudgeResults, { arm: "B" }>;
   ratings: ChapterResponse[];
   onRetry(): void;
 }) {
-  return <Card padding={6} elevation="low">
-    <section aria-label="독립 기계 평가">
+  return <Card padding={4} elevation="low">
+    <section className="jr-judge-panel" aria-label="독립 기계 평가">
       <Heading level={2}>독립 기계 평가</Heading>
-      <p>AI 영향에 대한 모델의 판단입니다. 점수는 객관적 저자성을 뜻하지 않습니다.</p>
+      <p>각 글뭉치에 대한 나의 평가와 기계가 독립적으로 네 번 판단한 결과입니다.</p>
       {result.status === "unavailable" ? <>
         <p role="status">공개할 수 있는 평가 기록이 아직 없습니다.</p>
         <Button label="평가 다시 확인" onClick={onRetry} />
       </> : <>
-        {result.mode === "mock" && <p role="status">로컬 테스트용 응답입니다.</p>}
-        {result.chapters.map(chapter => {
+        {("is_demo" in result ? result.is_demo : result.mode === "mock") && <p role="status">로컬 테스트용 응답입니다.</p>}
+        <ul className="jr-judge-legend" aria-label="점수 표시 범례">
+          <li><span className="jr-judge-self" aria-hidden="true" />빨간 원 · 나의 평가</li>
+          <li><span className="jr-judge-machine" aria-hidden="true" />파란 마름모 · 기계의 독립 평가 4회</li>
+        </ul>
+        {result.chapters.map((chapter, i) => {
           const self = ratings.find(answer => answer.chapter_id === chapter.chapter_id);
-          return <Collapsible key={chapter.chapter_id} trigger={`글뭉치 ${chapter.chapter_id} 평가`}>
-            {CHAPTER_RUBRIC.map(axis => {
-              const scores = chapter.calls.map(call => call.judgment?.ratings[axis.id]);
-              const differences = [judgeScoreDifference(scores[0], scores[1]), judgeScoreDifference(scores[2], scores[3])];
-              const between = scores.slice(0, 2).flatMap(a => scores.slice(2).map(b => judgeScoreDifference(a, b)))
-                .filter((n): n is number => n !== null);
-              return <section key={axis.id}>
-                <Heading level={3}>{axis.label}</Heading>
-                <p>내 평가 {self ? rating(self.ratings[axis.id]) : "미기록"}</p>
-                <ul>{chapter.calls.map(call => {
-                  const why = call.judgment?.rationale[axis.id];
-                  return <li key={`${call.model_key}-${call.repeat_index}`}>
-                    <strong>{model[call.model_key]} {call.repeat_index}</strong>
-                    {call.judgment ? <>
-                      <p>{rating(call.judgment.ratings[axis.id])} · {why?.explanation}</p>
-                      {why?.quote && <blockquote style={{overflowWrap:"anywhere"}}>{why.quote} ({why.evidence_id})</blockquote>}
-                    </> : <p>{status[call.status]}</p>}
-                  </li>;
-                })}</ul>
-                <p>반복 점수 차이(1회 − 2회) Nova {differences[0] ?? "비교 불가"}, DeepSeek {differences[1] ?? "비교 불가"}</p>
-                <p>모델 간 점수 차이(Nova − DeepSeek) {between.length ? between.join(", ") : "비교 불가"}</p>
-              </section>;
-            })}
-          </Collapsible>;
+          return <section className="jr-judge-chapter" key={chapter.chapter_id} aria-label={`글뭉치 ${i + 1} 평가 비교`}>
+            <Heading level={3}>글뭉치 {i + 1}</Heading>
+            <div className="jr-judge-scale"><span>낮음</span><strong>AI의 영향</strong><span>높음</span></div>
+            {CHAPTER_RUBRIC.map(axis => <ScoreAxis key={axis.id} label={axis.label} self={self?.ratings[axis.id]}
+              calls={chapter.calls.map(call => ({
+                score: ("ratings" in call ? call.ratings : call.judgment?.ratings)?.[axis.id],
+                status: call.status,
+              }))} />)}
+          </section>;
         })}
+        <p>기계의 판단은 작성 기록에 대한 독립적인 해석입니다. 객관적인 정답이나 최종 저자성 판정을 뜻하지 않습니다.</p>
       </>}
     </section>
   </Card>;

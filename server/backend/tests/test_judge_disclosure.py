@@ -7,7 +7,7 @@ import pytest
 
 from app.config import get_settings
 from app.hashing import json_sha256
-from app.judge_disclosure import disclosure_meta
+from app.judge_disclosure import ORDINAL_DISCLOSURE_VERSION, ORDINAL_UI_VERSION, disclosure_meta
 from app.store import get_item, meta_sk, opt_s
 from scripts.export import export
 from scripts.judge_converse import converse
@@ -53,13 +53,22 @@ def test_default_off_and_legacy_read(client):
     assert client.get(f"/api/v1/sessions/{sid}/judge-results").json() == {"arm": None}
 
 
-@pytest.mark.parametrize("arm", ["A", "B"])
-def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm):
+@pytest.mark.parametrize(
+    ("arm", "ui_version"),
+    [
+        ("A", ORDINAL_UI_VERSION),
+        ("B", ORDINAL_UI_VERSION),
+        ("B", "results-test-v1"),
+    ],
+)
+def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui_version):
     participant = "member3" if arm == "A" else "member4"
     client.headers["Authorization"] = f"Bearer dev-{participant}"
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
     monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
-    session, manifest = chapter_setup(client, seed=V2, pre_claim="yes", judge_consent=True)
+    session, manifest = chapter_setup(
+        client, seed=V2, pre_claim="yes", judge_consent=True, ui_version=ui_version
+    )
     results = f"{session.url}/judge-results"
     exposure = f"{session.url}/judge-exposure"
     assert client.get(results).status_code == 409
@@ -133,12 +142,25 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm):
     else:
         assert shown["status"] == "available"
         assert shown["chapters"][0]["calls"][0]["status"] == "missing"
+        if ui_version == ORDINAL_UI_VERSION:
+            assert shown["presentation"] == "ordinal-v1"
+            assert shown["is_demo"] is True
+            assert shown["chapters"][0]["calls"] == [{"status": "missing", "ratings": None}] * 4
+        else:
+            assert shown["chapters"][0]["calls"][0]["model_key"] == "nova"
     ack = {key: shown[key] for key in ("display_sha256", "status")}
     assert client.post(exposure, json={**ack, "display_sha256": "0" * 64}).status_code == 409
     receipt = client.post(exposure, json=ack).json()
     assert client.post(exposure, json=ack).json() == receipt
     assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
-    assert opt_s(get_item(participant, meta_sk(session.sid)), "judge_arm") == arm
+    meta = get_item(participant, meta_sk(session.sid))
+    assert opt_s(meta, "judge_arm") == arm
+    assert (
+        client.get(f"{session.url}?include_results_ui_version=true").json()["results_ui_version"]
+        == ui_version
+    )
+    if ui_version == ORDINAL_UI_VERSION:
+        assert opt_s(meta, "judge_disclosure_version") == ORDINAL_DISCLOSURE_VERSION
     export(tmp_path)
     data = json.loads((tmp_path / participant / session.sid / "judge_disclosure.json").read_text())
     assert data["EXPOSURE"]["confirmed_at"] == receipt["confirmed_at"]
