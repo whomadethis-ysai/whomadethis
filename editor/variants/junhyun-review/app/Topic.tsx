@@ -12,7 +12,7 @@ import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
-import { RESULTS_UI_VERSION } from "./Results";
+import { RESULTS_UI_VERSION } from "./results-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
 const INTENT_LABEL = "글에서 전하고 싶은 내용";

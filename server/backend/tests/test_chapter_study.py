@@ -97,6 +97,12 @@ def test_concurrent_sessions_share_one_assignment_and_fill_one_block(create):
 def test_legacy_requests_and_export_use_authoritative_metadata(create, tmp_path):
     session = create()
     first = get_item("member1", meta_sk(session.sid))
+    baseline_state = session.client.get(session.url).json()
+    assert "results_ui_version" not in baseline_state
+    with_version = session.client.get(
+        session.url, params={"include_results_ui_version": "true"}
+    ).json()
+    assert with_version == {**baseline_state, "results_ui_version": TEST_UI_VERSION}
     role = first["study_role"]["S"]
     other = next(option for option in GUIDANCE if option != role)
     for version in ("2.10.0", "2.11.0", "2.12.0"):
@@ -185,6 +191,10 @@ def test_saved_v2_pilot_uses_its_original_role_and_prompt(create, tmp_path):
     baseline = session.client.get(f"{session.url}/baseline").json()
     assert baseline["seed"]["study_role"] == "human_ideas_ai_writes"
     assert "role_guidance" not in baseline
+    historical = session.client.get(
+        session.url, params={"include_results_ui_version": "true"}
+    ).json()
+    assert "results_ui_version" not in historical
     export(tmp_path)
     meta = json.loads((tmp_path / "member1" / session.sid / "meta.json").read_text())
     assert "experiment_id" not in meta

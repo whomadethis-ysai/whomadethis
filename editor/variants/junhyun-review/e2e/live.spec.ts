@@ -113,6 +113,7 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
   await expect(page.getByRole("radio",{name:"예",exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:SCREEN.preDone}).click();
   const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});await expect(review).toBeVisible();
+  await expect(review.getByRole("region",{name:"글뭉치 작성 과정 재생"})).toHaveCount(0);
   expect((await page.request.get(`${API}/sessions/${sid}/metrics`,{headers})).status()).toBe(409);
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
   const count=await nav.getByRole("button").count();expect(count).toBeGreaterThan(0);

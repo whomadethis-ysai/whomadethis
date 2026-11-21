@@ -8,11 +8,23 @@ import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptC
 import { FIXED, SCREEN } from "./labels";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
+for(const width of [null,320,390]){
 test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
   // The complete flow saves up to five chapters; Live also exports and replays the session.
   test.setTimeout(120_000);
   if(width)await page.setViewportSize({width,height:844});
+  const browserErrors: string[] = [];
+  page.on("pageerror", error => browserErrors.push(error.message));
+  page.on("console", message => {
+    // Ignore the development favicon probe and the deliberately injected Live API errors.
+    const url=message.location().url;
+    const text=message.text();
+    const favicon=url.endsWith("/favicon.ico") && /404/.test(text);
+    const injected=testInfo.project.name==="live"
+      && ((url.endsWith("/chapters") && /409/.test(text))
+        || (url.endsWith("/chapter-reviews") && /503/.test(text)));
+    if(message.type()==="error" && !favicon && !injected) browserErrors.push(`${url} ${text}`);
+  });
   const capture=async(stage:string)=>{
     if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
@@ -79,6 +91,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.preRating))).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.preRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await capture("05-pre");
+  await expect(page.getByRole("region",{name:"글뭉치 작성 과정 재생"})).toHaveCount(0);
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
   await page.getByText("예",{exact:true}).click();
@@ -94,18 +107,49 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(review).toBeVisible();
   await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
+  const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  const turnText=chapterReplay.getByLabel("이 턴까지 작성된 글뭉치");
+  await expect(turnText).toBeEmpty();
+  const nextTurn=chapterReplay.getByRole("button",{name:"다음 턴"});
+  await nextTurn.click();
+  await expect(turnText).not.toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"이전 턴"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await chapterReplay.getByRole("button",{name:"일시정지"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await expect(turnText).not.toBeEmpty();
+  const details=review.getByRole("button",{name:/상세 로그 보기 · 현재 글뭉치/});
+  await expect(details).toHaveAttribute("aria-expanded","false");
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded","true");
+  const declined=review.getByRole("button",{name:/선택되지 않은 AI 요청과 거절 기록/});
+  await declined.click();
+  await expect(declined).toHaveAttribute("aria-expanded","true");
   if(live){
     const records=await (await page.request.get(`${url()}/ai`,{headers})).json();
     const accepted=records.requests.find((request:{status:string})=>request.status==="accepted");
-    const unlinked=review.locator("details").filter({has:page.locator("summary").filter({hasText:"연결이 확정되지 않은 AI 요청·거절 후보 보기"})});
+    const dismissed=records.requests.find((request:{status:string})=>request.status==="dismissed");
     expect(accepted).toBeTruthy();
-    await expect(unlinked).not.toContainText(accepted.suggestion_id);
+    expect(dismissed).toBeTruthy();
+    const declinedPanel=page.locator(`[id="${await declined.getAttribute("aria-controls")}"]`);
+    await expect(declinedPanel).toContainText(dismissed.suggestion_id);
+    await expect(declinedPanel).not.toContainText(accepted.suggestion_id);
   }
-  const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
-  await expect(chapterReplay).toBeVisible();
-  await expect(chapterReplay.getByRole("button",{name:"다음 턴"})).toBeVisible();
-  await expect(review.locator(".jr-review-details")).not.toHaveAttribute("open");
+  await capture("06-chapter-logs");
+  await details.click();
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
+  await nav.getByRole("button").last().click();
+  await expect(turnText).toBeEmpty();
+  for(let n=0;n<5 && await nextTurn.isEnabled();n++) await nextTurn.click();
+  await expect(turnText.locator(".jr-replay-ai").first()).toBeVisible();
+  await expect(turnText.locator(".jr-replay-ai").first()).toHaveCSS("color","rgb(24, 93, 204)");
+  await capture("06-chapter-replay");
+  await chapterReplay.getByRole("button",{name:"처음"}).click();
+  await expect(turnText).toBeEmpty();
+  await nav.getByRole("button").first().click();
+  await expect(turnText).toBeEmpty();
   const countChapters=await nav.getByRole("button").count();
   expect(countChapters).toBeGreaterThanOrEqual(3);
   expect(countChapters).toBeLessThanOrEqual(5);
@@ -231,6 +275,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
   await capture("10-done");
+  expect(browserErrors).toEqual([]);
   if(live){
     const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));

@@ -216,10 +216,19 @@ def active_suggestion(member_id: str, sid: str) -> dict | None:
 
 
 @router.get("/sessions/{sid}")
-def get_session(sid: str, member_id: str = Depends(current_member)):
+def get_session(
+    sid: str,
+    include_results_ui_version: bool = False,
+    member_id: str = Depends(current_member),
+):
     meta = load_session_meta(member_id, sid)
     return {
         "session_id": sid,
+        **(
+            {"results_ui_version": meta["results_ui_version"]["S"]}
+            if include_results_ui_version and "results_ui_version" in meta
+            else {}
+        ),
         "variant": meta["variant"]["S"],
         "channel": channel.session_channel(meta),
         "topic": meta["topic"]["S"],
