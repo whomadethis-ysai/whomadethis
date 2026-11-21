@@ -1,7 +1,8 @@
 /**
  * Tree hash of packages/editor-sdk (SPEC 5.1, 8.5): sha256 over "path\0sha256(file)\n" lines
  * of every source file, sorted by path. Prints the hash; `--env` prints it as
- * NEXT_PUBLIC_SDK_TREE_SHA256=<hash> for builds.
+ * NEXT_PUBLIC_SDK_TREE_SHA256=<hash> for builds. Only packages/editor-sdk is hashed: changes to
+ * editor/scripts, docs or variants never change it.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
