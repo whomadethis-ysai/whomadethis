@@ -40,4 +40,4 @@ node --import tsx ../research-dashboard/test/browser.mts ../research-dashboard/d
 pnpm check
 ```
 
-Chrome 브라우저 테스트의 Fixture A는 완료·이탈·반복과 Judge 검증 실패·미실행이 포함된 합성 A/B 데이터입니다. Fixture B는 서명된 빈 Export이며, 해시를 통과했지만 Replay가 실패한 세션과 신뢰 앵커가 깨진 Export를 별도의 합성 변형으로 검사합니다. [브라우저 PNG 목록](docs/screenshots/README.md)을 참조하세요.
+Chrome 브라우저 테스트의 Fixture A는 완료·이탈·반복과 Judge 검증 실패·미실행이 포함된 합성 A/B 데이터입니다. Fixture B는 신뢰된 SHA-256으로 검증한 빈 Export이며, 해시를 통과했지만 Replay가 실패한 세션과 신뢰 앵커가 깨진 Export를 별도의 합성 변형으로 검사합니다. [브라우저 PNG 목록](docs/screenshots/README.md)을 참조하세요.
