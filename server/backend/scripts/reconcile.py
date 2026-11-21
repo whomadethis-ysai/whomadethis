@@ -28,6 +28,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from app import blobs
+from app.buttons import REVIEW_STATUSES, is_review_req
 from app.chapter_segment import SegmentationError, chapter_manifest
 from app.routes.ai import close_expired
 from app.store import get_client, iso, key, meta_sk, now_dt, s, table
@@ -69,7 +70,9 @@ def report(apply: bool = False) -> int:
     print(f"expired processing AI requests: {len(expired)}")
     closed = 0
     for member, sid, req_id, req in expired:
-        final = "failed" if statuses.get((member, sid)) == "writing" else "abandoned"
+        # Review-button requests stay open after PRE (pre_done, revealed).
+        open_statuses = REVIEW_STATUSES if is_review_req(req) else ("writing",)
+        final = "failed" if statuses.get((member, sid)) in open_statuses else "abandoned"
         if not apply:
             print(f"  {member} {sid} {req_id} (would become {final})")
             continue

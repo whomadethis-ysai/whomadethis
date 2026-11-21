@@ -10,6 +10,21 @@ import { chapterManifest } from "../src/chapter-analysis";
 import { sha256Json, sha256Text } from "../src/hash";
 import { mockRequest } from "../src/mock";
 
+// The mock's buttons come from NEXT_PUBLIC_BUTTONS at import time: the template's five plus the
+// instruction buttons of server tests/fixtures/buttons_instruction.yaml (scenario writing_instruction).
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_BUTTONS = JSON.stringify([
+    { id: "outline", label: "개요 제안", stage: "idea", input: "topic", output: "panel" },
+    { id: "storyline", label: "스토리라인 변경", stage: "structure", input: "selection", output: "replace" },
+    { id: "expand", label: "문장으로 풀어쓰기", stage: "sentence", input: "selection", output: "replace" },
+    { id: "logic", label: "논리 검토", stage: "revision", input: "selection", output: "replace" },
+    { id: "vocab", label: "어휘 변경", stage: "revision", input: "selection", output: "replace" },
+    { id: "ask", label: "AI에게 묻기", stage: "idea", input: "document", output: "panel", instruction: true },
+    { id: "polish", label: "이 부분 다듬기", stage: "revision", input: "selection", output: "replace", instruction: true },
+    { id: "solo", label: "AI 혼자 쓴 글", stage: "idea", input: "topic", output: "panel", phase: "review" },
+  ]);
+});
+
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 interface Case {
   id: string;
@@ -106,6 +121,16 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     s = await start({});
     if (scenario !== "writing") await submit(s, finalDoc);
     if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+  } else if (scenario === "writing_instruction") {
+    s = await start({ variant: "contract-instruction" });
+  } else if (scenario.endsWith("_instruction")) {
+    s = await start({ variant: "contract-instruction" });
+    await submit(s, finalDoc);
+    if (scenario !== "submitted_instruction") await pre(s);
+    if (scenario === "revealed_instruction" || scenario === "post_done_instruction") await ok("GET", `${s.url}/metrics`);
+    if (scenario === "post_done_instruction") {
+      await ok("POST", `${s.url}/survey/post`, { changed: false, new_pct: 50, reason: "", liked: "", disliked: "" });
+    }
   } else if (scenario === "writing_review_no_baseline") {
     s = await start({ review_enabled: true });
   } else if (scenario === "pre_done_adoption") {

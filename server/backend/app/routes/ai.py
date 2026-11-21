@@ -7,19 +7,40 @@ suggestion. At most one suggestion per session is in progress (AIACTIVE item).
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs, llm
-from app.buttons import find_button, parse_buttons, render_prompt
+from app.answer_parts import js_trim
+from app.buttons import (
+    INSTRUCTION_GUARD_VERSION,
+    INSTRUCTION_MAX,
+    INSTRUCTION_RAW_MAX,
+    REVIEW_STATUSES,
+    find_button,
+    has_instruction,
+    is_review,
+    is_review_req,
+    parse_buttons,
+    render_prompt,
+    with_instruction_guard,
+)
 from app.config import BACKEND_VERSION, get_settings
 from app.continuation import build_candidates, candidates_sha256
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import str_sha256
-from app.mock_ai import mock_continuations, mock_panel, mock_suggestion
+from app.mock_ai import (
+    mock_continuations,
+    mock_instruction_panel,
+    mock_instruction_rewrite,
+    mock_panel,
+    mock_review_panel,
+    mock_suggestion,
+)
 from app.model_catalog import BY_ID, ModelSpec
 from app.protocols import baseline_missing, seed_of
 from app.store import (
@@ -80,6 +101,9 @@ class AiRequest(BaseModel):
     document: str | None = Field(default=None, max_length=8000)
     # Pilot-only model picker: one of GET /models. Omitted -> BEDROCK_MODEL_ID (or mock).
     model: str | None = Field(default=None, max_length=200)
+    # Buttons with `instruction: true` only (required there): the participant's own request.
+    # The 1-500 limit applies after trimming (below); this cap only bounds the raw value.
+    instruction: str | None = Field(default=None, max_length=INSTRUCTION_RAW_MAX)
 
     @field_validator("request_id", "client_id")
     @classmethod
@@ -199,7 +223,9 @@ def _recover(member_id: str, sid: str, meta: dict, body: AiRequest, req: dict) -
     if until > now_iso():
         raise ApiError(409, "ai_in_progress", "this request is still being processed")
     attempt = int(req["attempt"]["N"])
-    if meta["status"]["S"] != "writing":
+    status = meta["status"]["S"]
+    still_open = status in REVIEW_STATUSES if is_review_req(req) else status == "writing"
+    if not still_open:
         close_expired(member_id, sid, body.request_id, attempt, until, "abandoned")
     elif attempt == 1:
         if _take_over(member_id, sid, body.request_id, until) == 2:
@@ -261,7 +287,10 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             return _recover(member_id, sid, meta, body, existing)
         return _stored_result(existing)
 
-    # New request: validate before recording anything.
+    # New request: validate before recording anything. Review buttons answer only after
+    # PRE; every other request needs a writing session (409 session_closed as before).
+    if meta["status"]["S"] != "writing":
+        return _request_review(member_id, sid, meta, body)
     require_writing(meta)
     if baseline_missing(meta):
         raise ApiError(409, "baseline_required", "freeze the human draft before using AI")
@@ -270,6 +299,22 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
     button = find_button(buttons, body.button_id)
     if button is None:
         raise ApiError(400, "invalid_request", f"unknown button: {body.button_id}")
+    if is_review(button):
+        raise ApiError(
+            409,
+            "conflict",
+            "this button answers only after the PRE survey",
+            {"status": "writing"},
+        )
+    instruction = None
+    if has_instruction(button):
+        instruction = js_trim(body.instruction or "")
+        if not 1 <= len(instruction) <= INSTRUCTION_MAX:
+            raise ApiError(
+                400, "invalid_request", f"this button needs an instruction (1-{INSTRUCTION_MAX})"
+            )
+    elif body.instruction is not None:
+        raise ApiError(400, "invalid_request", "this button does not take an instruction")
     topic = meta["topic"]["S"]
     document = body.document or ""
     selection_text = ""
@@ -285,7 +330,12 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             selection_text
         ):
             raise ApiError(400, "invalid_request", "selection_sha256 does not match selection")
-    elif button["input"] == "document" and not document and button["output"] != "continue":
+    elif (
+        button["input"] == "document"
+        and not document
+        and button["output"] != "continue"
+        and instruction is None  # the participant's request is the input then
+    ):
         raise ApiError(400, "invalid_request", "this button needs the document text")
     last = int(meta["last_seq"]["N"])
     if not last <= body.base_seq <= last + MAX_UNSENT_EVENTS:
@@ -311,7 +361,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
         "pilot",
     ):
         prompt = button.get("pilot_prompt", prompt)
-    rendered = render_prompt(prompt, selection_text, topic, document)
+    rendered = render_prompt(prompt, selection_text, topic, document, instruction)
     seed = seed_of(meta)
     if seed:
         rendered = (
@@ -341,6 +391,8 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             + "\n\n"
             + rendered
         )
+    if instruction is not None:
+        rendered = with_instruction_guard(rendered)
     started = now_dt()
     until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
     selection = (
@@ -370,6 +422,11 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
     }
     if body.selection_sha256:
         req_item["selection_sha256"] = s(body.selection_sha256)
+    if instruction is not None:
+        # At most 500 characters, so always inline (never a blob).
+        req_item["instruction"] = s(instruction)
+        req_item["instruction_sha256"] = s(str_sha256(instruction))
+        req_item["instruction_guard"] = s(INSTRUCTION_GUARD_VERSION)
     if button["output"] == "continue":
         req_item["candidates"] = n(button.get("candidates", 1))
     if spec is not None:
@@ -381,7 +438,130 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             req_item["temperature_sent"] = {"BOOL": temperature_sent}
             req_item["max_tokens_sent"] = n(max_tokens_sent)
 
-    # Claim the session's single active slot together with the REQ item.
+    def writing_check() -> dict:
+        return {
+            "ConditionExpression": "#st = :w AND lease_client = :c AND lease_until > :now",
+            "ExpressionAttributeNames": {"#st": "status"},
+            "ExpressionAttributeValues": {
+                ":w": s("writing"),
+                ":c": s(body.client_id),
+                ":now": s(now_iso()),
+            },
+        }
+
+    def writing_recheck(latest: dict) -> None:
+        require_writing(latest)
+        require_lease(latest, body.client_id, now_iso())
+
+    stored = _claim(member_id, sid, body.request_id, req_item, writing_check, writing_recheck)
+    if stored is not None:
+        return stored
+    return _run(member_id, sid, body.request_id, req_item, document, 1)
+
+
+def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> dict:
+    """A new request while the session is not writing: only `phase: review` buttons, and
+    only after PRE (pre_done or revealed). The text is frozen, so the request carries no
+    document, selection or instruction, and the prompt gets the topic only (no seed, no
+    role prompt). Anything else keeps the writing rules' 409 session_closed."""
+    status = meta["status"]["S"]
+    buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
+    button = find_button(buttons, body.button_id)
+    if button is None or not is_review(button):
+        require_writing(meta)
+    if status not in REVIEW_STATUSES:
+        raise ApiError(409, "conflict", f"not allowed in status {status}", {"status": status})
+    if (
+        body.document is not None
+        or body.selection is not None
+        or body.selection_sha256 is not None
+        or body.instruction is not None
+    ):
+        raise ApiError(400, "invalid_request", "a review button takes the topic only")
+    last = int(meta["last_seq"]["N"])
+    if body.base_seq != last:
+        raise ApiError(
+            400,
+            "invalid_request",
+            "base_seq must be the final last_seq",
+            {"last_seq": last, "base_seq": body.base_seq},
+        )
+    spec = None
+    if body.model is not None:
+        spec = next((m for m in llm.choices() if m.id == body.model), None)
+        if spec is None:
+            raise ApiError(400, "invalid_request", f"unknown model: {body.model}")
+    if get_settings().bedrock_model_id and get_settings().is_local:
+        raise ApiError(502, "llm_error", "Bedrock is not configured locally")
+
+    _rate_limit(member_id)
+
+    topic = meta["topic"]["S"]
+    rendered = render_prompt(button["prompt"], "", topic, "")
+    started = now_dt()
+    until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
+    req_item = {
+        **key(member_id, ai_req_sk(sid, body.request_id)),
+        "status": s("processing"),
+        "attempt": n(1),
+        "started_at": s(iso(started)),
+        "processing_until": s(until),
+        "button_id": s(button["id"]),
+        "stage": s(button["stage"]),
+        "output": s(button["output"]),
+        "phase": s("review"),
+        "base_seq": n(body.base_seq),
+        "selection": s("null"),
+        **blobs.text_attr(member_id, sid, body.request_id, "req", "rendered_prompt", rendered),
+        "topic": s(topic),
+        "model_id": s(_invoked_model_id(spec)),
+        "temperature": {"N": str(button.get("temperature", llm.DEFAULT_TEMPERATURE))},
+        "max_tokens": n(button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)),
+        "backend_version": s(BACKEND_VERSION),
+        "buttons_sha256": s(meta["buttons_sha256"]["S"]),
+        "client_id": s(body.client_id),
+    }
+    if spec is not None:
+        req_item["model_choice"] = s(spec.id)
+        if llm.enabled():
+            temperature_sent, max_tokens_sent = llm.sent_params(
+                spec, button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)
+            )
+            req_item["temperature_sent"] = {"BOOL": temperature_sent}
+            req_item["max_tokens_sent"] = n(max_tokens_sent)
+
+    def review_check() -> dict:
+        return {
+            "ConditionExpression": "#st IN (:pd, :rv)",
+            "ExpressionAttributeNames": {"#st": "status"},
+            "ExpressionAttributeValues": {":pd": s("pre_done"), ":rv": s("revealed")},
+        }
+
+    def review_recheck(latest: dict) -> None:
+        now_status = latest["status"]["S"]
+        if now_status not in REVIEW_STATUSES:
+            raise ApiError(
+                409, "conflict", f"not allowed in status {now_status}", {"status": now_status}
+            )
+
+    stored = _claim(member_id, sid, body.request_id, req_item, review_check, review_recheck)
+    if stored is not None:
+        return stored
+    return _run(member_id, sid, body.request_id, req_item, "", 1)
+
+
+def _claim(
+    member_id: str,
+    sid: str,
+    req_id: str,
+    req_item: dict,
+    meta_check: Callable[[], dict],
+    recheck: Callable[[dict], None],
+) -> dict | None:
+    """Claim the session's single active slot together with the REQ item. `meta_check` is
+    the META condition (fresh values per try); `recheck` raises the right error when META
+    changed meanwhile. Returns the stored result when the same request_id arrived twice at
+    once, else None (claimed)."""
     for attempt in range(3):
         try:
             get_client().transact_write_items(
@@ -391,7 +571,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
                             "TableName": table(),
                             "Item": {
                                 **key(member_id, aiactive_sk(sid)),
-                                "suggestion_id": s(body.request_id),
+                                "suggestion_id": s(req_id),
                             },
                             "ConditionExpression": "attribute_not_exists(SK)",
                         }
@@ -410,14 +590,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
                         "ConditionCheck": {
                             "TableName": table(),
                             "Key": key(member_id, meta_sk(sid)),
-                            "ConditionExpression": "#st = :w AND lease_client = :c "
-                            "AND lease_until > :now",
-                            "ExpressionAttributeNames": {"#st": "status"},
-                            "ExpressionAttributeValues": {
-                                ":w": s("writing"),
-                                ":c": s(body.client_id),
-                                ":now": s(now_iso()),
-                            },
+                            **meta_check(),
                         }
                     },
                 ]
@@ -429,11 +602,9 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             codes = cancel_codes(e)
             if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
                 # Same request_id arrived twice at once.
-                return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+                return _stored_result(get_item(member_id, ai_req_sk(sid, req_id)))
             if len(codes) > 2 and codes[2] == "ConditionalCheckFailed":
-                latest = load_session_meta(member_id, sid)
-                require_writing(latest)
-                require_lease(latest, body.client_id, now_iso())
+                recheck(load_session_meta(member_id, sid))
                 if attempt == 2:
                     raise ApiError(503, "retry_later", "concurrent update, retry") from e
                 continue
@@ -471,7 +642,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
                 {"active_suggestion_id": other_id},
             ) from e
 
-    return _run(member_id, sid, body.request_id, req_item, document, 1)
+    return None
 
 
 def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attempt: int) -> dict:
@@ -490,8 +661,17 @@ def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attemp
         raw = replies[0].original
         model_id = _invoked_model_id(_spec_of(req))
     else:
-        mock = mock_panel if output == "panel" else mock_suggestion
-        proposed = mock(stage, selection_text or document, req["topic"]["S"])
+        if is_review_req(req):
+            proposed = mock_review_panel(req["topic"]["S"])
+        elif "instruction" in req:
+            instruction = req["instruction"]["S"]
+            if output == "panel":
+                proposed = mock_instruction_panel(instruction)
+            else:
+                proposed = mock_instruction_rewrite(selection_text, instruction)
+        else:
+            mock = mock_panel if output == "panel" else mock_suggestion
+            proposed = mock(stage, selection_text or document, req["topic"]["S"])
         raw, model_id, latency_ms = proposed, "mock", 0
     response = {
         "suggestion_id": req_id,
@@ -504,7 +684,18 @@ def _run(member_id: str, sid: str, req_id: str, req: dict, document: str, attemp
         "proposed_sha256": str_sha256(proposed),
         "base_seq": int(req["base_seq"]["N"]),
     }
-    return finalize(member_id, sid, req_id, output, response, raw, attempt, model_id, latency_ms)
+    return finalize(
+        member_id,
+        sid,
+        req_id,
+        output,
+        response,
+        raw,
+        attempt,
+        model_id,
+        latency_ms,
+        review=is_review_req(req),
+    )
 
 
 def _run_continue(
@@ -633,8 +824,13 @@ def finalize(
     attempt: int,
     model_id: str = "mock",
     latency_ms: int = 0,
+    review: bool = False,
 ) -> dict:
     now = now_iso()
+    # The session must still accept this request: writing, or (review buttons) pre_done or
+    # revealed. Otherwise the result is stored as abandoned (409 session_closed).
+    open_statuses = REVIEW_STATUSES if review else ("writing",)
+    open_values = {f":o{i}": s(v) for i, v in enumerate(open_statuses)}
     res_put = {
         "Put": {
             "TableName": table(),
@@ -662,9 +858,9 @@ def finalize(
             "ConditionCheck": {
                 "TableName": table(),
                 "Key": key(member_id, meta_sk(sid)),
-                "ConditionExpression": "#st = :w",
+                "ConditionExpression": f"#st IN ({', '.join(open_values)})",
                 "ExpressionAttributeNames": {"#st": "status"},
-                "ExpressionAttributeValues": {":w": s("writing")},
+                "ExpressionAttributeValues": open_values,
             }
         },
         {
@@ -724,7 +920,7 @@ def finalize(
             raise
         return _stored_result(get_item(member_id, ai_req_sk(sid, req_id)))
     if final == "abandoned":
-        raise ApiError(409, "session_closed", "session was submitted before the result")
+        raise ApiError(409, "session_closed", "session status changed before the result")
     return response
 
 
@@ -737,7 +933,7 @@ def ai_record(item: dict) -> dict:
     """
     selection = json.loads(item["selection"]["S"]) if "selection" in item else None
     response = json.loads(item["response"]["S"]) if "response" in item else None
-    return {
+    record = {
         "suggestion_id": item["SK"]["S"].split("#")[3],
         "model_id": opt_s(item, "model_id"),
         "button_id": item["button_id"]["S"],
@@ -750,6 +946,14 @@ def ai_record(item: dict) -> dict:
         "context": selection["text"] if selection else "",
         "suggestion": response,
     }
+    # Instruction buttons only (contract 2.15.0). Absent otherwise, so older records and the
+    # Chapter evidence v1 hash of every other request stay byte for byte the same.
+    if "instruction" in item:
+        record["instruction"] = item["instruction"]["S"]
+    # Review buttons only (contract 2.15.0), same rule: absent on every writing request.
+    if is_review_req(item):
+        record["phase"] = "review"
+    return record
 
 
 @router.get("/sessions/{sid}/ai")
