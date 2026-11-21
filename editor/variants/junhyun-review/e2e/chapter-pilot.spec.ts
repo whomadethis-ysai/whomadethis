@@ -240,7 +240,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
     const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
-    expect(meta.experiment_id).toBe("chapter-v2-2026-11-21");
+    expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
     expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-v1");
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));

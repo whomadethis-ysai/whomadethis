@@ -30,6 +30,9 @@ def chapter_setup(client, seed=SEED, pre_claim=None):
             variant="junhyun-review",
             review_enabled=True,
             keyword_seed=seed,
+            results_ui_version="results-test-v1"
+            if seed["protocol"] == "keyword-chapter-v2"
+            else None,
             submit_min_chars=400,
             submit_max_chars=700,
         ),
@@ -355,6 +358,7 @@ def test_chapter_v2_role_hint_is_validated(client):
                 variant="junhyun-review",
                 review_enabled=True,
                 keyword_seed=seed,
+                results_ui_version="results-test-v1",
                 submit_min_chars=400,
                 submit_max_chars=700,
             ),
@@ -565,6 +569,7 @@ def test_model_picker_preserves_both_review_protocols(client, monkeypatch, proto
             variant="junhyun-review",
             review_enabled=True,
             keyword_seed=seed,
+            results_ui_version="results-test-v1" if protocol == "keyword-chapter-v2" else None,
             **policy,
         ),
     )

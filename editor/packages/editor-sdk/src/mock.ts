@@ -214,6 +214,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
     if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
     const seed = body.keyword_seed as KeywordSeed | undefined;
+    const version = body.results_ui_version;
+    if (version == null ? seed?.protocol === "keyword-chapter-v2"
+      : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
+      throw new MockError(400, "invalid_request");
+    }
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,

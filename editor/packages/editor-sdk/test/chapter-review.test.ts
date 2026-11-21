@@ -27,6 +27,7 @@ it.each(["keyword-chapter-v1","keyword-chapter-v2"])("mock %s freeze rejects pro
   expect(chapterModule.hasProcessingChapterRequests([{status:"abandoned"}])).toBe(false);
   const created=await mockRequest("POST","/sessions",{
     variant:"junhyun-review",review_enabled:true,submit_min_chars:400,submit_max_chars:700,
+    ...(protocol==="keyword-chapter-v2"?{results_ui_version:"results-test-v1"}:{}),
     keyword_seed:{protocol,question:"질문",keywords:["키워드"],intent:"의도",...(protocol==="keyword-chapter-v2"?{study_role:"free"}:{})},topic:"주제",
   }) as {session_id:string};
   const url=`/sessions/${created.session_id}`;

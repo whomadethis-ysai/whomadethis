@@ -63,6 +63,8 @@ def create_body(variant, protocol, review, low, high) -> dict:
         body["review_enabled"] = True
     if protocol:
         body["keyword_seed"] = seed(protocol)
+    if protocol == "keyword-chapter-v2":
+        body["results_ui_version"] = "results-test-v1"
     if low is not None:
         body["submit_min_chars"] = low
     if high is not None:

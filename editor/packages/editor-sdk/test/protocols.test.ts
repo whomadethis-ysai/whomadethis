@@ -25,6 +25,7 @@ function body(variant: string, protocol: string | undefined, review: boolean, lo
     variant, topic: "주제",
     ...(review ? { review_enabled: true } : {}),
     ...(protocol ? { keyword_seed: seed(protocol) } : {}),
+    ...(protocol === "keyword-chapter-v2" ? { results_ui_version: "results-test-v1" } : {}),
     ...(low !== undefined ? { submit_min_chars: low } : {}),
     ...(high !== undefined ? { submit_max_chars: high } : {}),
   };

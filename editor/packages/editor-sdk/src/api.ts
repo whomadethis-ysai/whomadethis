@@ -110,6 +110,7 @@ export const api = {
     keyword_seed?: import("./adoption").KeywordSeed;
     submit_min_chars?: 180 | 400;
     submit_max_chars?: 700;
+    results_ui_version?: string;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;

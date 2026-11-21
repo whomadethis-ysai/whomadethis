@@ -119,7 +119,7 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     await pre(s);
   } else if (scenario.endsWith("_chapter_v2")) {
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
-      keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
+      results_ui_version: "results-test-v1", keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
     finalDoc = textDoc(CHAPTER_TEXT);
     await submit(s, finalDoc);
     if (scenario !== "submitted_chapter_v2") {

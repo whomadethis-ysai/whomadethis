@@ -8,14 +8,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.chapter_study import EXPERIMENT_ID, GUIDANCE, assignment
+from app.chapter_study import GUIDANCE, assignment, study_meta
+from app.config import get_settings
 from app.hashing import str_sha256
 from app.main import app
-from app.store import ai_req_sk, get_item, load_ai_item, meta_sk
+from app.store import ai_req_sk, get_client, get_item, load_ai_item, meta_sk, s, table
 from scripts.export import export
 from tests.helpers import Session, session_body
 
 BUTTONS = Path(__file__).resolve().parents[3] / "editor/variants/junhyun-review/buttons.yaml"
+TEST_UI_VERSION = "variant-results-v42"
 SEED = {
     "protocol": "keyword-chapter-v2",
     "question": "질문",
@@ -43,6 +45,9 @@ def create(buttons_dir):
                 variant="junhyun-review",
                 review_enabled=True,
                 keyword_seed=seed,
+                results_ui_version=TEST_UI_VERSION
+                if seed["protocol"] == "keyword-chapter-v2"
+                else None,
                 submit_min_chars=400,
                 submit_max_chars=700,
             ),
@@ -95,7 +100,21 @@ def test_legacy_requests_and_export_use_authoritative_metadata(create, tmp_path)
     role = first["study_role"]["S"]
     other = next(option for option in GUIDANCE if option != role)
     for version in ("2.10.0", "2.11.0", "2.12.0"):
-        legacy = create(version=version, seed={**SEED, "study_role": other})
+        legacy_seed = {**SEED, "study_role": other}
+        missing = session.client.post(
+            "/api/v1/sessions",
+            headers={"X-Contract-Version": version},
+            json=session_body(
+                variant="junhyun-review",
+                review_enabled=True,
+                keyword_seed=legacy_seed,
+                submit_min_chars=400,
+                submit_max_chars=700,
+            ),
+        )
+        assert missing.status_code == 400
+        assert missing.json()["error"]["code"] == "invalid_request"
+        legacy = create(version=version, seed=legacy_seed)
         baseline = legacy.client.get(f"{legacy.url}/baseline").json()
         assert baseline["seed"]["study_role"] == role
         assert baseline["role_guidance"]["text"] == GUIDANCE[role]
@@ -106,7 +125,8 @@ def test_legacy_requests_and_export_use_authoritative_metadata(create, tmp_path)
 
     export(tmp_path)
     meta = json.loads((tmp_path / "member1" / session.sid / "meta.json").read_text())
-    assert meta["experiment_id"] == EXPERIMENT_ID
+    assert meta["experiment_id"] == "chapter-v2-local-v1"
+    assert first["results_ui_version"]["S"] == meta["results_ui_version"] == TEST_UI_VERSION
     for field in (
         "role_assignment_id",
         "role_assignment_policy_version",
@@ -142,7 +162,7 @@ def test_rendered_prompt_snapshots(create):
 
 
 def test_saved_v2_pilot_uses_its_original_role_and_prompt(create, tmp_path):
-    from app.store import get_client, key, s, table
+    from app.store import key
 
     session = create()
     get_client().update_item(
@@ -179,4 +199,26 @@ def test_saved_v2_pilot_uses_its_original_role_and_prompt(create, tmp_path):
         "연구용 AI 역할 강조 (선택과 수정의 자유는 참가자에게 있음):\n"
         "사람이 제공한 키워드와 의도를 우선 고려하되 "
         "그 내용을 표현하는 서로 다른 문장 후보를 제안하세요.\n\n"
+    )
+
+
+def test_experiment_and_block_cursor_are_scoped_to_environment(monkeypatch):
+    site = f"preview:junhyun-review/{uuid.uuid4().hex[:12]}"
+    settings = get_settings()
+    for env in ("local", "pilot", "study"):
+        monkeypatch.setattr(settings, "app_env", env)
+        expected = f"chapter-v2-{env}-v1"
+        first = study_meta("member1", site, TEST_UI_VERSION)
+        assert first["experiment_id"]["S"] == expected
+        assert first["role_assignment_id"]["S"] == f"{expected}#{site}#0#0"
+        cursor = get_client().get_item(
+            TableName=table(),
+            Key={"PK": s(f"CHAPTER-BLOCK#{expected}#{site}"), "SK": s("CURSOR")},
+            ConsistentRead=True,
+        )["Item"]
+        assert cursor["position"]["N"] == "1"
+        assert study_meta("member1", site, TEST_UI_VERSION) == first
+    monkeypatch.setattr(settings, "app_env", "local")
+    assert study_meta("member1", site, TEST_UI_VERSION)["role_assignment_id"]["S"] == (
+        f"chapter-v2-local-v1#{site}#0#0"
     )

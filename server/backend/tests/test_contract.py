@@ -110,6 +110,7 @@ def build(scenario: str, client) -> dict:
                 variant=JR,
                 review_enabled=True,
                 keyword_seed=seed,
+                results_ui_version="results-test-v1",
                 submit_min_chars=400,
                 submit_max_chars=700,
             )

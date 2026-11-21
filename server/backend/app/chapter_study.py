@@ -4,13 +4,12 @@ import json
 import secrets
 import time
 
+from app.config import get_settings
 from app.errors import ApiError
 from app.hashing import str_sha256
 from app.store import cancel_codes, get_client, get_item, is_cancelled, key, n, s, table
 
-EXPERIMENT_ID = "chapter-v2-2026-11-21"
 POLICY = "participant-permuted-block-3-v1"
-UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-v1"
 GUIDANCE = {
     "free": "자유 공동작성 — 내용·전개·표현을 사람과 AI가 자유롭게 제안합니다.",
     "ai_ideas_human_writes": (
@@ -41,8 +40,12 @@ ONE_SENTENCE = (
 )
 
 
+def experiment_id() -> str:
+    return f"chapter-v2-{get_settings().app_env}-v1"
+
+
 def assignment(member_id: str, site: str) -> dict:
-    scope = f"{EXPERIMENT_ID}#{site}"
+    scope = f"{experiment_id()}#{site}"
     participant_sk = f"CHAPTER-ASSIGNMENT#{scope}"
     block_key = {"PK": s(f"CHAPTER-BLOCK#{scope}"), "SK": s("CURSOR")}
     db = get_client()
@@ -101,13 +104,13 @@ def assignment(member_id: str, site: str) -> dict:
     raise ApiError(503, "retry_later", "participant assignment is busy")
 
 
-def study_meta(member_id: str, site: str) -> dict:
+def study_meta(member_id: str, site: str, results_ui_version: str) -> dict:
     assigned = assignment(member_id, site)
     role = assigned["study_role"]["S"]
     guidance = GUIDANCE[role]
     prompt = f"{PROMPT_PREFIX}{ROLE_PROMPTS[role]}\n{ONE_SENTENCE}"
     return {
-        "experiment_id": s(EXPERIMENT_ID),
+        "experiment_id": s(experiment_id()),
         **{name: value for name, value in assigned.items() if name not in {"PK", "SK"}},
         "role_guidance": s(guidance),
         "role_guidance_footer": s(GUIDANCE_FOOTER),
@@ -116,5 +119,5 @@ def study_meta(member_id: str, site: str) -> dict:
         "role_prompt": s(prompt),
         "role_prompt_version": s("chapter-v2-prompt-v1"),
         "role_prompt_sha256": s(str_sha256(prompt)),
-        "results_ui_version": s(UI_VERSION),
+        "results_ui_version": s(results_ui_version),
     }
