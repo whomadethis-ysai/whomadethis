@@ -110,11 +110,12 @@ export function outlineInsert(
     edited: false,
     after_ai: false,
   } satisfies ProvAttrs);
-  // A plain space (the writer's text, not AI) keeps the inserted text off the word before it.
-  // It is part of the same transaction, so one undo removes both; `text` stays the answer
-  // (part) itself, which the server checks against the stored answer.
+  // Sentence parts only (contract 2.15.0): a plain space (the writer's text, not AI) keeps the
+  // inserted sentence off the word before it. Whole-answer inserts keep their earlier behaviour
+  // for existing variants. Same transaction, so one undo removes both; `text` stays the part
+  // itself, which the server checks against the stored answer.
   const lead =
-    needsLeadSpace(state.doc, state.selection.from) && !/^\s/u.test(text)
+    part !== null && needsLeadSpace(state.doc, state.selection.from) && !/^\s/u.test(text)
       ? state.schema.text(" ", [state.schema.marks.prov.create(HUMAN)])
       : null;
   const tr = state.tr
