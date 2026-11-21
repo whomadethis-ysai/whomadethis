@@ -4,7 +4,9 @@
     "r-panel",
     "r-legacy",
     "r-accepted",
-    "r-continue"
+    "r-continue",
+    "r-instruction",
+    "r-review"
   ],
   "cases": [
     {
@@ -410,6 +412,246 @@
       },
       "v1_source_sha256": "852a0bdaa999b963f7d8c33147ec635f793626922fa1cde7d6d4b218f47c3736",
       "v2_source_sha256": "c4c6179f86c1f4e82457d543e5ce3643f6f60095cdb99b498e483959cdbdb89d"
+    },
+    {
+      "name": "panel answer of an instruction button (contract 2.14.0)",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-instruction#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:50.000Z"
+        },
+        "topic": {
+          "S": "주말"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.2"
+        },
+        "max_tokens": {
+          "N": "600"
+        },
+        "backend_version": {
+          "S": "0.2.0"
+        },
+        "status": {
+          "S": "panel"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:00:30.000Z"
+        },
+        "completed_at": {
+          "S": "2026-11-08T01:00:31.000Z"
+        },
+        "button_id": {
+          "S": "ask"
+        },
+        "stage": {
+          "S": "idea"
+        },
+        "output": {
+          "S": "panel"
+        },
+        "base_seq": {
+          "N": "3"
+        },
+        "model_id": {
+          "S": "mock"
+        },
+        "selection": {
+          "S": "null"
+        },
+        "instruction": {
+          "S": "첫 문장을 제안해 줘"
+        },
+        "instruction_sha256": {
+          "S": "6684a38920d7a80d4fd78c44527c028ae7cc2750a00e456f697b097365b9eb1b"
+        },
+        "instruction_guard": {
+          "S": "instruction-guard-v1"
+        },
+        "proposed_sha256": {
+          "S": "43a3c9b1ec5e56a1f18689fec42bddf271c38eea66cf774b9e574e3b3b4c2806"
+        },
+        "response": {
+          "S": "{\"suggestion_id\": \"r-instruction\", \"button_id\": \"ask\", \"stage\": \"idea\", \"output\": \"panel\", \"original\": \"\", \"proposed\": \"첫 문장이에요. 둘째 문장이에요.\", \"proposed_sha256\": \"43a3c9b1ec5e56a1f18689fec42bddf271c38eea66cf774b9e574e3b3b4c2806\", \"base_seq\": 3}"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-instruction",
+        "model_id": "mock",
+        "button_id": "ask",
+        "stage": "idea",
+        "output": "panel",
+        "status": "panel",
+        "base_seq": 3,
+        "started_at": "2026-11-08T01:00:30.000Z",
+        "resolved_seq": null,
+        "context": "",
+        "suggestion": {
+          "suggestion_id": "r-instruction",
+          "button_id": "ask",
+          "stage": "idea",
+          "output": "panel",
+          "original": "",
+          "proposed": "첫 문장이에요. 둘째 문장이에요.",
+          "proposed_sha256": "43a3c9b1ec5e56a1f18689fec42bddf271c38eea66cf774b9e574e3b3b4c2806",
+          "base_seq": 3
+        },
+        "instruction": "첫 문장을 제안해 줘"
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-instruction#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:50.000Z",
+        "topic": "주말",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.2,
+        "max_tokens": 600,
+        "backend_version": "0.2.0",
+        "status": "panel",
+        "started_at": "2026-11-08T01:00:30.000Z",
+        "completed_at": "2026-11-08T01:00:31.000Z",
+        "button_id": "ask",
+        "stage": "idea",
+        "output": "panel",
+        "base_seq": 3,
+        "model_id": "mock",
+        "selection": "null",
+        "instruction": "첫 문장을 제안해 줘",
+        "instruction_sha256": "6684a38920d7a80d4fd78c44527c028ae7cc2750a00e456f697b097365b9eb1b",
+        "instruction_guard": "instruction-guard-v1",
+        "proposed_sha256": "43a3c9b1ec5e56a1f18689fec42bddf271c38eea66cf774b9e574e3b3b4c2806",
+        "response": "{\"suggestion_id\": \"r-instruction\", \"button_id\": \"ask\", \"stage\": \"idea\", \"output\": \"panel\", \"original\": \"\", \"proposed\": \"첫 문장이에요. 둘째 문장이에요.\", \"proposed_sha256\": \"43a3c9b1ec5e56a1f18689fec42bddf271c38eea66cf774b9e574e3b3b4c2806\", \"base_seq\": 3}"
+      },
+      "v1_source_sha256": "561c537b3d1debad912977c4a5c2d357ed8e5828720dd3ca8a014d72c8baf289",
+      "v2_source_sha256": "52cf81cd64d42f27939b12cb958ce872b83d5b38666193a58a2b87ffe5640c40"
+    },
+    {
+      "name": "review button answer after PRE (contract 2.14.0)",
+      "item": {
+        "PK": {
+          "S": "M#member1"
+        },
+        "SK": {
+          "S": "S#SID#AI#r-review#REQ"
+        },
+        "attempt": {
+          "N": "1"
+        },
+        "processing_until": {
+          "S": "2026-11-08T01:00:50.000Z"
+        },
+        "topic": {
+          "S": "비 오는 날"
+        },
+        "rendered_prompt": {
+          "S": "PROMPT"
+        },
+        "temperature": {
+          "N": "0.2"
+        },
+        "max_tokens": {
+          "N": "600"
+        },
+        "backend_version": {
+          "S": "0.2.0"
+        },
+        "status": {
+          "S": "panel"
+        },
+        "started_at": {
+          "S": "2026-11-08T01:05:00.000Z"
+        },
+        "completed_at": {
+          "S": "2026-11-08T01:00:31.000Z"
+        },
+        "button_id": {
+          "S": "solo"
+        },
+        "stage": {
+          "S": "idea"
+        },
+        "output": {
+          "S": "panel"
+        },
+        "base_seq": {
+          "N": "5"
+        },
+        "model_id": {
+          "S": "mock"
+        },
+        "selection": {
+          "S": "null"
+        },
+        "proposed_sha256": {
+          "S": "dfce1b5807d5d99e7000988973c32d32538bb0957633ad8146f23563a4bdc8b1"
+        },
+        "response": {
+          "S": "{\"suggestion_id\": \"r-review\", \"button_id\": \"solo\", \"stage\": \"idea\", \"output\": \"panel\", \"original\": \"\", \"proposed\": \"[mock] 비 오는 날에 대한 짧은 이야기. 하나. 둘.\", \"proposed_sha256\": \"dfce1b5807d5d99e7000988973c32d32538bb0957633ad8146f23563a4bdc8b1\", \"base_seq\": 5}"
+        },
+        "phase": {
+          "S": "review"
+        }
+      },
+      "expected": {
+        "suggestion_id": "r-review",
+        "model_id": "mock",
+        "button_id": "solo",
+        "stage": "idea",
+        "output": "panel",
+        "status": "panel",
+        "base_seq": 5,
+        "started_at": "2026-11-08T01:05:00.000Z",
+        "resolved_seq": null,
+        "context": "",
+        "suggestion": {
+          "suggestion_id": "r-review",
+          "button_id": "solo",
+          "stage": "idea",
+          "output": "panel",
+          "original": "",
+          "proposed": "[mock] 비 오는 날에 대한 짧은 이야기. 하나. 둘.",
+          "proposed_sha256": "dfce1b5807d5d99e7000988973c32d32538bb0957633ad8146f23563a4bdc8b1",
+          "base_seq": 5
+        },
+        "phase": "review"
+      },
+      "export_row": {
+        "PK": "M#member1",
+        "SK": "S#SID#AI#r-review#REQ",
+        "attempt": 1,
+        "processing_until": "2026-11-08T01:00:50.000Z",
+        "topic": "비 오는 날",
+        "rendered_prompt": "PROMPT",
+        "temperature": 0.2,
+        "max_tokens": 600,
+        "backend_version": "0.2.0",
+        "status": "panel",
+        "started_at": "2026-11-08T01:05:00.000Z",
+        "completed_at": "2026-11-08T01:00:31.000Z",
+        "button_id": "solo",
+        "stage": "idea",
+        "output": "panel",
+        "base_seq": 5,
+        "model_id": "mock",
+        "selection": "null",
+        "proposed_sha256": "dfce1b5807d5d99e7000988973c32d32538bb0957633ad8146f23563a4bdc8b1",
+        "response": "{\"suggestion_id\": \"r-review\", \"button_id\": \"solo\", \"stage\": \"idea\", \"output\": \"panel\", \"original\": \"\", \"proposed\": \"[mock] 비 오는 날에 대한 짧은 이야기. 하나. 둘.\", \"proposed_sha256\": \"dfce1b5807d5d99e7000988973c32d32538bb0957633ad8146f23563a4bdc8b1\", \"base_seq\": 5}",
+        "phase": "review"
+      },
+      "v1_source_sha256": "818e4988e0f7c92927f0e485ef1e5c52a6bbd0533496e5ee563114c9725db218",
+      "v2_source_sha256": "677be61afe2d4cdfa359d417e914e265291ea5dec88ed85712c16974979af2d9"
     }
   ],
   "selection_without_text": {

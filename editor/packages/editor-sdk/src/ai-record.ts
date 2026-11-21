@@ -24,5 +24,9 @@ export function aiRecordFromExportRow(row: Record<string, unknown>): AiRecord {
     // fails (KeyError) while the audit keeps "" (pinned as it is by the fixture).
     context: selection ? selection.text ?? "" : "",
     suggestion: row.response ? JSON.parse(text("response")) : null,
+    // Instruction buttons only (contract 2.14.0); absent otherwise, like the server.
+    ...(row.instruction != null ? { instruction: text("instruction") } : {}),
+    // Review buttons only (contract 2.14.0): requests made after PRE (AI solo draft).
+    ...(row.phase === "review" ? { phase: "review" as const } : {}),
   };
 }

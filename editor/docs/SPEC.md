@@ -33,7 +33,7 @@
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
 - 변형은 Next.js 정적 파일로 빌드합니다. 모든 API 호출은 공용 백엔드(`/api/v1`)로 가고, Next.js용 서버는 두지 않습니다. 빌드 결과를 S3에 올려 CloudFront로 제공하는 것은 배포 단계입니다.
 - 팀원끼리 변형을 써 보고 같은 형식의 기록을 비교해 최종 실험 에디터를 고릅니다.
-- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1).
+- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안).
 
 **범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
 
@@ -181,13 +181,14 @@ useResearchFlow(): {
 
 // 세션 (session.ts)
 VARIANT: string                                       // NEXT_PUBLIC_VARIANT (폴더 이름)
-createSession(opts: { variant: string; topic: string }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사)
+createSession(opts: { variant: string; topic: string; resultsUiVersion?; studyVersions?: { analysisVersion?, rubricVersion?, task?: { version, text } } }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사). 연구 버전은 META에만(2.14.0, server 5.6)
+reviewAI(sid, button): Promise<Suggestion>            // phase: review 버튼(2.14.0): PRE 뒤 주제만으로 답. 세션에 이미 답이 있으면 그것을, 응답을 잃으면 같은 request_id로. useCowriteEditor().requestAI는 review 버튼을 무시
 getCurrentSessionId() / setCurrentSessionId(sid | null)  // localStorage cowrite:current_sid:<변형>
 cleanupOldQueues(keepSid): void
 markOnce(key: string): string                         // sessionStorage에 처음 시각만 기록 (cowrite:shown:<sid>, cowrite:post_opened:<sid>)
-survey.submitPre(sid, { selfPct, reason })
+survey.submitPre(sid, { selfPct, reason, registrationGuess?, ownership? })   // 선택 항목(2.14.0): "full"|"partial"|"none", 1~5 정수. 보낸 것만 전송
 survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
-survey.submitPost(sid, { changed, newPct, reason, liked, disliked })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임
+survey.submitPost(sid, { changed, newPct, reason, liked, disliked, registrationGuess?, ownership?, soloDifference? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임
 api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
                                                       //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, metrics, surveyPost
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
@@ -203,11 +204,11 @@ useCowriteEditor(opts: { sessionId: string; hooks?: VariantHooks; continueButton
   selectionText: string | null;  // AI 버튼에 보낼 수 있는 선택 글
   aiBlocked: string | null;    // AI 버튼을 막는 이유 (충돌, 읽기 전용, 서버 확인 중, 미확인 50개 초과, rate limit 카운트다운)
   ai: AiState;                 // idle | requesting(continuing?) | reviewing | choosing (5.6)
-  requestAI(button: Button): Promise<void>;
+  requestAI(button: Button, options?: { instruction?: string }): Promise<void>;  // instruction: true 버튼은 instruction(1~500자, validInstruction) 없이는 보내지 않음
   acceptSuggestion(): void; rejectSuggestion(): void;       // replace 검토 중인 제안
   chooseCandidate(i?), moveCandidate(±1), dismissCandidates(reason), reopenCandidates(), canReopen  // continue (5.6.1)
   outlines: Suggestion[];      // panel 답 카드 (최신이 앞), 새로고침 뒤 listAI로 복원
-  insertOutline(suggestionId): void;                        // 카드 → 커서 위치(선택이 있으면 그 자리)에 AI 글로
+  insertOutline(suggestionId, partIndex?): void;            // 카드 → 커서 위치(선택이 있으면 그 자리)에 AI 글로. partIndex(2.14.0): splitAnswerParts(답)의 그 문장만
   markInfluence(suggestionId?): boolean; clearInfluence(): boolean;  // AI 영향 표시 (influence mark, 7.5.1)
   selectText(text): boolean;   // 문서에서 처음 나오는 text를 선택 (같은 맥락으로 다시 묻기 등)
   docVersion: number;          // 문서(글·표시)가 바뀔 때마다 증가 (실시간 표시용)
@@ -398,8 +399,9 @@ continue:  idle ──Tab──> requesting(continuing, 편집 가능) ──응
   - `pending`: 그 응답의 `suggestion_id`·`base_seq`·`proposed_sha256`으로 `ai_stale(reason: "resumed")`를 보냅니다.
   - `processing`: 건너뜁니다. 서버가 만료 후 `failed`로 정리하거나, 다음 요청에서 `ai_busy`가 날 수 있습니다. **아직 없음:** 그 `suggestion_id`를 `request_id`로 `POST /ai`를 다시 보내 결과를 받은 뒤 `ai_stale(reason: "resumed")`로 정리하는 것.
   - 없음: 할 일 없음.
-7. `output: panel`(답 카드)은 **모든 단계(stage)에서** 쓸 수 있습니다. diff 없이 `outlines` 목록 맨 앞에 카드로 쌓고 바로 `idle`로 돌아갑니다(본문을 바꾸지 않으므로 잠금 해제). 응답의 `original`에는 보낸 선택 글(맥락)이 들어 있어 카드에 함께 보일 수 있습니다. 카드의 "커서 위치에 넣기"(`insertOutline`)는 커서 위치(선택한 글이 있으면 그 자리)에 넣고 `outline_copy {suggestion_id, text, steps, chars}` 기록 + AI mark(`stage`는 그 버튼의 단계). 하나의 되돌리기 단위입니다.
-8. **카드 복원:** 새로고침 뒤 에디터가 `api.listAI(sid)`(`GET /sessions/{sid}/ai`: 세션의 AI 요청 기록. 버튼, 단계, 상태, 맥락, 답; 프롬프트 원문 제외)에서 상태가 `panel`인 답을 다시 카드로 채웁니다(최신이 앞). 같은 기록으로 변형이 프롬프트 기록·타임라인을 그릴 수 있습니다.
+7. `output: panel`(답 카드)은 **모든 단계(stage)에서** 쓸 수 있습니다. diff 없이 `outlines` 목록 맨 앞에 카드로 쌓고 바로 `idle`로 돌아갑니다(본문을 바꾸지 않으므로 잠금 해제). 응답의 `original`에는 보낸 선택 글(맥락)이 들어 있어 카드에 함께 보일 수 있습니다. 카드의 "커서 위치에 넣기"(`insertOutline`)는 커서 위치(선택한 글이 있으면 그 자리)에 넣고 `outline_copy {suggestion_id, text, steps, chars}` 기록 + AI mark(`stage`는 그 버튼의 단계). 하나의 되돌리기 단위입니다. 계약 2.14.0부터 `insertOutline(id, partIndex)`는 답을 문장으로 나눈 것(`splitAnswerParts`: `. ! ? …`(와 전각형)·줄바꿈에서 나누고 끝 기호는 문장에 붙이며, 앞뒤 공백을 지우고 빈 것은 버림. 같은 답이면 항상 같은 결과) 중 그 문장만 같은 `suggestion_id`의 AI mark로 넣고 `part_index`·`part_count`를 함께 기록합니다(범위 밖 번호는 아무것도 하지 않음).
+8. `instruction: true` 버튼(7.3, 계약 2.14.0): `requestAI(button, { instruction })`. 앞뒤 공백을 지운 1~500자(코드 포인트)가 아니면 요청하지 않습니다(`validInstruction`, `INSTRUCTION_MAX_CHARS`). panel이면 7번처럼 카드로, replace(`input: selection`, "이 부분 다듬기")면 1~6번의 인라인 검토로 이어집니다. `AiRecord.instruction`(`listAI`)으로 새로고침 뒤에도 요청 글을 보여 줄 수 있습니다. 쓰는 동안 출처를 보이지 않는 규칙(7.5)은 그대로입니다.
+9. **카드 복원:** 새로고침 뒤 에디터가 `api.listAI(sid)`(`GET /sessions/{sid}/ai`: 세션의 AI 요청 기록. 버튼, 단계, 상태, 맥락, 답; 프롬프트 원문 제외)에서 상태가 `panel`인 답을 다시 카드로 채웁니다(최신이 앞). 같은 기록으로 변형이 프롬프트 기록·타임라인을 그릴 수 있습니다.
 
 ### 5.6.1 이어쓰기 후보 (`output: continue`, CoAuthor식)
 
@@ -573,7 +575,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | `ai_reopen` | `{"suggestion_id", "base_seq", "proposed_sha256"}` | 닫았던 continue 후보를 다시 열기(Shift+Tab). 상태는 바꾸지 않음 |
 | `ai_stale` | `{"suggestion_id", "base_seq", "proposed_sha256", "reason": "doc_changed" \| "selection_changed" \| "resumed"}` | 적용 불가로 자동 폐기. `resumed`: 새로고침 후 남은 제안 정리 |
 | `ai_error` | `{"request_id", "http_status", "code"}` | 응답을 받지 못함. 네트워크 오류는 `http_status: 0`, `code: "network"`, 타임아웃은 `code: "timeout"` |
-| `outline_copy` | `{"suggestion_id", "text", "steps": [...]}` | 패널 카드(`output: panel`, 모든 단계) → 본문. 커서 위치에, 선택한 글이 있으면 그 자리에 넣음. `suggestion_id`가 이 세션의 panel 답이 아니면 서버가 `ai_conflict` 플래그 |
+| `outline_copy` | `{"suggestion_id", "text", "steps": [...]}`, 답의 한 부분만 넣으면 `"part_index"`, `"part_count"`도(계약 2.14.0) | 패널 카드(`output: panel`, 모든 단계) → 본문. 커서 위치에, 선택한 글이 있으면 그 자리에 넣음. `suggestion_id`가 이 세션의 panel 답이 아니면 서버가 `ai_conflict` 플래그. 일부 넣기는 `text`가 SDK `splitAnswerParts(답)`의 `part_index`번째 문장이고, 서버는 정수 `0 ≤ part_index < part_count`, 답의 문장 수가 `part_count`이고 `text`가 그 `part_index`번째 문장과 같은지 확인(서버 `app/answer_parts.py`는 `splitAnswerParts`를 그대로 옮김. 아니면 `ai_conflict`) |
 | `label_mark` | `{"action": "add" \| "remove", "label": "ai_influenced", "suggestion_id": "uuid" \| null, "steps": [...]}` | 작가가 직접 정하는 "AI 영향" 표시(`influence` mark, 7.5.1)를 붙이거나 지움. `suggestion_id`는 연결한 AI 요청(선택, `remove`면 `null`). 이 세션에 없는 요청이면 서버가 `label_conflict` 플래그. ⌘Z로 되돌릴 수 있음 |
 | `client_recovery` | `{"reason": "queue_lost" \| "queue_corrupt" \| "storage_full", "detail": "..."}` | 브라우저 보관 실패·손상으로 미전송 기록을 잃었음을 알림. 서버는 `client_recovery` 플래그를 남김 |
 | `x_<name>` | 자유(정규화 JSON 8 KB 이하) | 변형 정의 이벤트. `name`은 `^[a-z0-9_]{1,40}$`. SDK가 만드는 것: `x_postprocess {suggestion_id, proposed, processed}`, `x_ai_navigate {suggestion_id, index}`(continue 후보 이동) |
@@ -608,15 +610,29 @@ buttons:
     prompt: |
       아래는 "{{topic}}"에 대한 짧은 한국어 글의 앞부분입니다. 이 글 바로 뒤에 이어질 문장 하나만 쓰세요.
       {{document}}
+
+  - id: ask                  # 참가자가 직접 쓴 요청(계약 2.14.0)
+    label: AI에게 묻기
+    stage: idea
+    input: document
+    output: panel
+    instruction: true        # 선택, 기본 false. 요청마다 instruction(1~500자)이 필수
+    prompt: |
+      주제: {{topic}}
+      지금까지 쓴 글: {{document}}
+      아래 요청에 맞게 2~4문장으로 답하세요.
+      {{instruction}}
 ```
 
 - `version: 1` 필수. 버튼 1~10개, 파일 32 KB 이하. `prompt`는 비어 있으면 안 됨.
-- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용.
+- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용. `instruction: true` 버튼만 `{{instruction}}`도 허용.
+- `instruction`(선택, 불리언, 기본 `false`, 계약 2.14.0): 참가자가 요청을 직접 씁니다. `output: panel`(`input: topic`·`document`)이나 `output: replace`(`input: selection`)에서만 허용. 이 버튼의 AI 요청은 `instruction`(앞뒤 공백을 지운 뒤 1~500자)이 필수이고, 다른 버튼에 보내면 `400 invalid_request`. 서버가 요청을 구분된 자료 칸으로 넣고 고정 안내문을 앞에 붙입니다(server 5.7 6단계).
+- `phase`(선택, `writing`(기본) 또는 `review`, 계약 2.14.0): `review` 버튼은 PRE 저장 뒤(`pre_done`·`revealed`)에만 답하고 쓰는 동안은 `409 conflict`(server 5.7). `input: topic`, `output: panel`, `instruction` 없음에서만 허용하고, 프롬프트 변수는 `{{topic}}`만. 공개 목록에 `"phase": "review"`가 붙습니다.
 - `output: panel`은 모든 `stage`에서 허용(답은 카드로 쌓이고, "커서 위치에 넣기"로 AI 글이 됨 → `outline_copy`, 단계는 그 버튼의 단계).
 - `output: replace`는 `input: selection`에서만 허용(바꿀 범위가 선택 범위로 정해짐).
 - `output: continue`는 `input: document`에서만 허용. Tab으로 요청하고, 후보 1~`candidates`개 중 하나를 골라 커서 위치에 넣음(server 5.7.1). `candidates`를 다른 `output`에 쓰면 오류.
 - 검사 위치: 서버는 세션 생성 시(`422 invalid_buttons_config`), 에디터는 `pnpm check`.
-- 변형 화면에 공개되는 필드는 `id`, `label`, `stage`, `input`, `output`(+`candidates`)뿐이고 프롬프트는 서버만 읽습니다.
+- 변형 화면에 공개되는 필드는 `id`, `label`, `stage`, `input`, `output`(+`candidates`, `instruction: true`, `phase: "review"`)뿐이고 프롬프트는 서버만 읽습니다.
 
 **기본 버튼 5개(`_template`)**
 

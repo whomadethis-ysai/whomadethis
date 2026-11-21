@@ -1,0 +1,54 @@
+"use client";
+
+import { Button } from "@astryxdesign/core/Button";
+import { VStack } from "@astryxdesign/core/VStack";
+import { useResearchFlow } from "@whomade/editor-sdk";
+import Login from "./Login";
+import Results from "./Results";
+import { PostSurvey, PreSurvey } from "./Surveys";
+import Topic from "./Topic";
+import { CardPage, Header, Loading, PageTitle } from "./ui";
+import Writer from "./Writer";
+
+export default function Page() {
+  const f = useResearchFlow();
+  const s = f.screen;
+
+  switch (s.name) {
+    case "booting":
+      return <Loading label="잠시만요." />;
+    case "login":
+      return <Login onLogin={f.signedIn} />;
+    case "topic":
+      return <Topic memberId={f.memberId!} onStart={f.started} onLogout={f.signOut} />;
+    case "write":
+      return (
+        <Writer
+          key={s.sid}
+          sessionId={s.sid}
+          memberId={f.memberId!}
+          onSubmitted={f.submitted}
+          onClosed={f.closedTo}
+          onLogout={f.signOut}
+        />
+      );
+    case "pre":
+      return <PreSurvey sessionId={s.sid} onDone={f.preDone} onBack={f.back ?? undefined} />;
+    case "results":
+      return <Results sessionId={s.sid} onReassess={f.reassess} />;
+    case "post":
+      return <PostSurvey sessionId={s.sid} onDone={() => void f.postDone()} onBack={f.back ?? undefined} />;
+    case "done":
+      return (
+        <>
+          <Header />
+          <CardPage>
+            <VStack gap={5} align="start">
+              <PageTitle title="모두 저장했어요. 고마워요" lead="쓴 글과 답변은 연구 기록으로 남아요." />
+              <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
+            </VStack>
+          </CardPage>
+        </>
+      );
+  }
+}
