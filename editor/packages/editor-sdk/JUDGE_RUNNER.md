@@ -61,7 +61,7 @@ node --import tsx packages/editor-sdk/tools/chapter-judge-runner.ts \
 pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
 ```
 
-선택 파일은 검증된 unit_id 문자열 배열이다. 연구 표본을 자동 선정하지 않으며 연구 파일럿에는 명시적으로 승인된 12개 ID를 제공한다. config는 run_id, 정확한 두 models, settings, prices, max_retries, mock_tokens(input/output)를 선택 설정한다. 출력은 새 폴더의 `packets/`, `private-source-audit/`, `judge/`로 분리한다. private-source-audit는 모델 입력 금지다. 실행 기록의 시각·실행 ID는 실제 실행을 구분한다. 동일 ID/입력/Mock 응답/주입 시계를 쓰는 테스트에서는 전체 결과가 재현된다. temperature=0 자체는 실제 모델 결정론의 증거가 아니다.
+선택 파일은 검증된 unit_id 문자열 배열이다. 연구 표본을 자동 선정하지 않으며 연구 파일럿에는 명시적으로 승인된 12개 ID를 제공한다. config는 run_id, 정확한 두 models, settings, prices, max_retries, mock_tokens(input/output)를 선택 설정한다. 출력은 Git 작업 트리 밖의 새 폴더에 쓰고, `packets/`, `private-source-audit/`, `judge/`로 분리한다. private-source-audit는 모델 입력 금지다. 실행 기록의 시각·실행 ID는 실제 실행을 구분한다. 동일 ID/입력/Mock 응답/주입 시계를 쓰는 테스트에서는 전체 결과가 재현된다. temperature=0 자체는 실제 모델 결정론의 증거가 아니다.
 
 ## 32-B2에 남긴 작업
 

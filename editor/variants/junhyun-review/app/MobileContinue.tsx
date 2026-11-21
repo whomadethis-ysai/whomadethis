@@ -1,7 +1,7 @@
 "use client";
 
 import { Button as AstryxButton } from "@astryxdesign/core/Button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Button, useCowriteEditor } from "@whomade/editor-sdk";
 
 type EditorFlow = ReturnType<typeof useCowriteEditor>;
@@ -50,6 +50,8 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
         top: Math.max(viewport.top + 8, Math.min(top, bottom - height - 8)) });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
+    // Keyboard and responsive layout changes can settle on different frames.
+    const layout = new ResizeObserver(schedule);
     const start = () => { composing.current = true; setPosition(null); };
     const end = () => { composing.current = false; schedule(); endTimer = setTimeout(schedule, 80); };
     editor.on("selectionUpdate", schedule); editor.on("transaction", schedule);
@@ -60,6 +62,8 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
       if (!editor.isInitialized) { mountFrame = requestAnimationFrame(attach); return; }
       if (editor.isDestroyed) return;
       dom = editor.view.dom;
+      layout.observe(dom);
+      layout.observe(document.documentElement);
       composing.current = editor.view.composing;
       dom.addEventListener("compositionstart", start); dom.addEventListener("compositionend", end);
       schedule();
@@ -70,6 +74,7 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
     schedule();
     return () => {
       cancelAnimationFrame(frame); cancelAnimationFrame(mountFrame); clearTimeout(endTimer);
+      layout.disconnect();
       editor.off("selectionUpdate", schedule); editor.off("transaction", schedule);
       editor.off("focus", schedule); editor.off("blur", schedule);
       dom?.removeEventListener("compositionstart", start); dom?.removeEventListener("compositionend", end);
@@ -87,6 +92,6 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
     void cw.requestAI(button).finally(() => { inFlight.current = false; });
   }
   if (!allowed || !position) return null;
-  return <AstryxButton ref={ref} type="button" label="AI 이어쓰기" className="jr-mobile-continue" aria-label="커서 위치에서 AI 이어쓰기"
-    style={position} onPointerDown={e => e.preventDefault()} onClick={request} />;
+  return <AstryxButton ref={ref} type="button" label="AI 이어쓰기" variant="primary" className="jr-mobile-continue" aria-label="커서 위치에서 AI 이어쓰기"
+    style={{ "--jr-cursor-left": `${position.left}px`, top: position.top } as CSSProperties} onPointerDown={e => e.preventDefault()} onClick={request} />;
 }

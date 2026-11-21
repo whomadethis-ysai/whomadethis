@@ -10,7 +10,7 @@ node --import tsx packages/editor-sdk/tools/chapter-research-report.ts \
   --output /tmp/new-research-report
 ```
 
-출력은 새 디렉터리여야 한다. 도구는 로컬 파일만 읽으며 원본 아래에 쓰지 않는다. 생성 결과에는 참가자 이유와 Judge 인용이 들어 있으므로 비공개 연구 자료로 취급한다. 폴더명은 `document-001`처럼 번호를 부여한다. 생성 시각은 `report-manifest.json`에만 들어가며 나머지 산출물의 바이트 SHA-256을 같은 매니페스트에서 확인할 수 있다.
+출력은 Git 작업 트리 밖에 있는 새 디렉터리여야 한다. 도구는 로컬 파일만 읽으며 원본 아래에 쓰지 않는다. 생성 결과에는 참가자 이유와 Judge 인용이 들어 있으므로 비공개 연구 자료로 취급한다. 폴더명은 `document-001`처럼 번호를 부여한다. 생성 시각은 `report-manifest.json`에만 들어가며 나머지 산출물의 바이트 SHA-256을 같은 매니페스트에서 확인할 수 있다.
 
 - Export의 외부 앵커 및 파일 바이트를 검사한 뒤 Chapter를 재생하고 기존 Packet·Private Audit을 다시 만들어 대조한다. 상위 파일·실행·모델·Prompt·Rubric 연결에 모순이 있으면 리포트 생성을 중단한다.
 - Judge 로그와 최종 선택의 내부 일관성은 검증할 수 있다. 현재 Runner는 공급자 원본의 외부 서명이나 별도 Judge 실행 앵커를 제공하지 않는다. 리포트는 수집자가 보관한 Judge Run 디렉터리를 사용해야 한다. 성공한 Mock 평정은 감사 가능한 wire text(`raw_response.text` 또는 문자열 원문)를 요구한다. 현재 계약의 `mock`과 `bedrock-unconnected`만 지원하며 실제 호출은 0건으로 표시한다.

@@ -1,0 +1,2 @@
+# Python 3.11+ standard library only for all *.py in this package.
+# For optional TypeScript SDK parity, follow the pinned upstream editor/pnpm-lock.yaml.

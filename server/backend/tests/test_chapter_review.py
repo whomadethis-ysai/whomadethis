@@ -280,7 +280,12 @@ def test_unsupported_chapter_structure_rejected_before_submission(client):
     assert sess.submit(doc_of([("가" * 400, prov())])).status_code == 200
 
 
-def test_chapter_v2_author_claim_required_and_recorded(client):
+@pytest.mark.parametrize("post_claim", ["yes", "no"])
+def test_chapter_v2_author_claim_required_and_recorded(client, post_claim):
+    import json
+
+    from app.store import get_item, survey_sk
+
     seed = {
         **SEED,
         "protocol": "keyword-chapter-v2",
@@ -325,9 +330,18 @@ def test_chapter_v2_author_claim_required_and_recorded(client):
     }
     assert client.post(f"{sess.url}/survey/post", json=body).status_code == 400
     assert (
-        client.post(f"{sess.url}/survey/post", json={**body, "author_claim": "no"}).status_code
+        client.post(
+            f"{sess.url}/survey/post", json={**body, "author_claim": post_claim}
+        ).status_code
         == 200
     )
+
+    pre = json.loads(get_item("member1", survey_sk(sess.sid, "PRE"))["survey"]["S"])
+    post = json.loads(get_item("member1", survey_sk(sess.sid, "POST"))["survey"]["S"])
+    assert pre["author_claim"] == "yes"
+    assert "author_claim_changed_computed" not in pre
+    assert post["author_claim"] == post_claim
+    assert post["author_claim_changed_computed"] is (post_claim != "yes")
 
 
 def test_chapter_v2_role_assignment_is_required_and_versioned(client):
@@ -538,7 +552,7 @@ def test_export_keeps_chapter_metadata_and_omits_files_for_legacy(client, tmp_pa
 )
 def test_model_picker_preserves_both_review_protocols(client, monkeypatch, protocol, study_role):
     from app.config import get_settings
-    from app.store import ai_req_sk, get_item
+    from app.store import ai_req_sk, get_item, load_ai_item
     from tests.helpers import resolution
 
     chosen = "qwen.qwen3-32b-v1:0"
@@ -586,6 +600,15 @@ def test_model_picker_preserves_both_review_protocols(client, monkeypatch, proto
     item = get_item("member1", ai_req_sk(sess.sid, rid))
     assert item["model_choice"]["S"] == chosen
     assert item["model_id"]["S"] == "mock"
+    prompt = load_ai_item(item)["rendered_prompt"]
+    role_phrases = {
+        "free": "충실한 이어쓰기와 새 관점·전개의 후보",
+        "ai_ideas_human_writes": "새로운 아이디어, 관점, 전개를 적극 탐색",
+        "human_ideas_ai_writes": "사람이 제공한 키워드와 의도를 우선 고려",
+    }
+    assert ("연구용 AI 역할 강조" in prompt) is (study_role is not None)
+    for role, phrase in role_phrases.items():
+        assert (phrase in prompt) is (study_role == role)
     assert client.get(sess.url).json()["submit_min_chars"] == (400 if chapter else 180)
     sess.send("ai_reject", resolution("ai_reject", answer.json()))
     assert sess.submit(document, text=text).status_code == 200

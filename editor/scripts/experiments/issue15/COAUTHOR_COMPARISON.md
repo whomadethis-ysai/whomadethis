@@ -49,7 +49,7 @@ CoAuthor는 모델이 작성자의 새 아이디어에 영향을 미치는지, �
 
 ## 3. 60세션 모의 평가: 어디까지 결과인가
 
-**실행물:** `ROLE_SIMULATION_RESULTS.md`, SHA256 고정 `role_sim_source_bundle.b64`, 압축 해제 `unpack_role_sim.py`, CI `issue15-synthetic-replay.yml`. 난수 시드 **20261115**, 60개 고유 시뮬레이션 이력, 272개 가상 요청, 684개 해시 이벤트. A/B는 동일한 30개 이력을 공유한다.
+**실행물:** `ROLE_SIMULATION_RESULTS.md`, 공개 소스 `role_sim/`, 고정 SHA-256을 검사하는 로컬 `replay.sh`. 난수 시드 **20261115**, 60개 고유 시뮬레이션 이력, 272개 가상 요청, 684개 해시 이벤트. A/B는 동일한 30개 이력을 공유한다.
 
 | 평가 지표 | A: 현행 | B: 전체 이력 | C: 확대 |
 |---|---:|---:|---:|
@@ -88,5 +88,5 @@ CoAuthor는 모델이 작성자의 새 아이디어에 영향을 미치는지, �
 
 1. Lee, M., Liang, P., & Yang, Q. (2022). [CoAuthor, CHI 2022, DOI:10.1145/3491102.3502030](https://doi.org/10.1145/3491102.3502030). 수치: §4.4 Table 3; 지시사항: §4.3.2; 인터뷰·설문: §4.3.3; 아이디어 확산: §5.1.2.
 2. [Stanford CoAuthor official dataset](https://coauthor.stanford.edu/). 문서·세션 통계와 실제 로그 재생 제공.
-3. [PR #16: role-separated behavioral simulation](https://github.com/whomadethis-ysai/whomadethis/pull/16): `ROLE_SIMULATION_RESULTS.md`, `EVALUATOR_PROTOCOL.md`, pinned source & Actions.
+3. [PR #16: role-separated behavioral simulation](https://github.com/whomadethis-ysai/whomadethis/pull/16): `ROLE_SIMULATION_RESULTS.md`, `EVALUATOR_PROTOCOL.md`, pinned source and local replay.
 4. [Issue #15 연구 방향](https://github.com/whomadethis-ysai/whomadethis/issues/15): 루브릭, 작업 길이, 실제 모델 연결, 인간 파일럿은 아직 RFC 단계.

@@ -1,7 +1,8 @@
 /** Node-only local CLI. Only mock is wired; original packets/private lineage/judge output stay separate. */
 import {readFileSync, writeFileSync, appendFileSync, mkdirSync, realpathSync, existsSync} from "node:fs";
-import {join, resolve, relative, sep, dirname, basename} from "node:path";
+import {join, resolve, relative, sep} from "node:path";
 import {pathToFileURL} from "node:url";
+import {privateOutputPath} from "./private-output";
 import {randomUUID, createHash} from "node:crypto";
 import {packetsFromExport} from "./chapter-packet-export";
 import {packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
@@ -49,6 +50,7 @@ export function verifiedJudgeExport(root: string, manifestHash: string, selected
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [root, anchor, selection, destination, configFile] = process.argv.slice(2);
   if (!root || !anchor || !selection || !destination) throw Error("usage: node --import tsx chapter-judge-runner.ts EXPORT MANIFEST_SHA UNIT_IDS_JSON NEW_OUTPUT [CONFIG_JSON]");
+  const out = privateOutputPath(destination);
   const config: {run_id?: string; models?: JudgeModel[]; settings?: InferenceSettings; prices?: PriceCard[]; max_retries?: number;
     mock_tokens?: {input: number; output: number}} = configFile ? JSON.parse(readFileSync(configFile, "utf8")) : {};
   if (Object.keys(config).some(k => !["run_id", "models", "settings", "prices", "max_retries", "mock_tokens"].includes(k))) throw Error("unknown runner configuration");
@@ -58,7 +60,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const plan = planJudges(loaded.units, options);
   if (config.mock_tokens && (!Number.isSafeInteger(config.mock_tokens.input) || config.mock_tokens.input < 0
     || !Number.isSafeInteger(config.mock_tokens.output) || config.mock_tokens.output < 0)) throw Error("invalid assumed mock token counts");
-  const out = join(realpathSync(dirname(resolve(destination))), basename(resolve(destination)));
   const input = realpathSync(root);
   if (existsSync(out) || out === input || out.startsWith(input + sep)) throw Error("output must be new and outside source export");
   mkdirSync(out, {mode: 0o700});

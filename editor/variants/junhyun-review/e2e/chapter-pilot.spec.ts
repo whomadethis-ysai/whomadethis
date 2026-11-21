@@ -3,9 +3,25 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
+
+// Only the role draw uses a one-element Uint32Array; preserve other browser crypto.
+async function pinMockRole(page: Page, roleIndex: number) {
+  await page.addInitScript((index) => {
+    window.crypto.getRandomValues = new Proxy(window.crypto.getRandomValues, {
+      apply(target, receiver, args) {
+        const [buffer] = args;
+        if (buffer instanceof Uint32Array && buffer.length === 1) {
+          buffer[0] = index;
+          return buffer;
+        }
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+  }, roleIndex);
+}
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
 for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
@@ -22,6 +38,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const live = testInfo.project.name === "live";
   const headers = {Authorization:"Bearer dev-member3"};
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
+  if (!live) await pinMockRole(page, width === 320 ? 1 : 0);
   let freezeBlocked=live;
   if(live){
     await page.route("**/api/v1/sessions/*/chapters",async route=>{
@@ -39,6 +56,8 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await capture("02-topic");
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
   await startWriting(page);
+  if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
+    .toContainText(width === 320 ? "AI 아이디어 지원" : "자유 공동작성");
   if(live) {
     const baseline=await (await page.request.get(`${url()}/baseline`,{headers})).json();
     expect(baseline.seed.protocol).toBe("keyword-chapter-v2");
@@ -275,6 +294,7 @@ test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",as
 for(const chapter of [false,true]){
   test(`model picker integrates with ${chapter?"Chapter":"adoption-v2"} sessions`,async({page},testInfo)=>{
     const live=testInfo.project.name==="live";
+    if (!live && chapter) await pinMockRole(page, 2);
     const sent:Array<Record<string,unknown>>=[];
     page.on("request",request=>{
       if(request.method()==="POST" && /\/sessions\/[^/]+\/ai$/.test(new URL(request.url()).pathname))sent.push(request.postDataJSON());
@@ -284,6 +304,8 @@ for(const chapter of [false,true]){
     await login(page);
     if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
     await startWriting(page);
+    if (!live && chapter) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
+      .toContainText("인간 아이디어·AI 문장 지원");
     const response=await modelResponse;
     if(response)expect(response.ok()).toBe(true);
     const models: {id:string;label:string}[]=response ? (await response.json()).models : [
@@ -390,7 +412,7 @@ test.describe("mobile input and cursor controls",()=>{
     await expect(topic).toHaveAttribute("data-field-state","empty");
     const control=topic.locator(".jr-topic-control");
     const neutral=await control.evaluate(e=>getComputedStyle(e).borderColor);
-    for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
+    for(const width of [320,390,320]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
     await page.getByLabel(SCREEN.topicLabel).fill(" ");
     await expect(topic).toHaveAttribute("data-field-state","error");
     await expect(topic.getByRole("alert")).toContainText("공백");
@@ -421,7 +443,7 @@ test.describe("mobile input and cursor controls",()=>{
     await expect(intentControl).toHaveCSS("border-top-color",neutral);
     await expect(intentControl).toHaveCSS("outline-style","solid");
     await page.getByLabel(SCREEN.intentLabel).fill("여행의 기억을 정리합니다");
-    await page.screenshot({path:`/tmp/pr32-ux-fields-topic-${test.info().project.name}.png`});
+    await page.screenshot({path:test.info().outputPath("topic-fields.png")});
     await startWriting(page);
     await write(page,TEXT);await waitSaved(page);
     await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
@@ -484,13 +506,14 @@ test.describe("mobile input and cursor controls",()=>{
       await page.setViewportSize({width,height:620});await expect(floating).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       const b=await floating.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width);
+      expect(await selection()).toEqual(before);
     }
     await page.setViewportSize({width:768,height:844});
     await expect(floating).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     await page.setViewportSize({width:390,height:620});
     await expect(floating).toBeVisible();
-    await page.screenshot({path:`/tmp/pr32-ux-mobile-${info.project.name}.png`});
+    await page.screenshot({path:info.outputPath("mobile-cursor.png")});
     await floating.tap();
     await expect(floating).toHaveCount(0);
     if(live){await expect(page.locator(".mt-notice")).toContainText("AI 제안을 받는 중");releaseAI();}

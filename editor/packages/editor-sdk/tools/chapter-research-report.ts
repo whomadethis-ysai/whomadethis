@@ -1,6 +1,7 @@
 import {mkdirSync, realpathSync, writeFileSync} from "node:fs";
-import {basename, dirname, join, resolve, sep} from "node:path";
+import {dirname, join, resolve, sep} from "node:path";
 import {pathToFileURL} from "node:url";
+import {privateOutputPath} from "./private-output";
 import {parseArgs} from "node:util";
 import {chapterEvidence} from "../src/chapter-analysis";
 import {sha256Json, sha256Text} from "../src/hash";
@@ -36,7 +37,7 @@ const table = (headers: string[], rows: unknown[][]) => [headers, headers.map(()
   .map(row => "| " + row.map(md).join(" | ") + " |").join("\n");
 
 export function buildResearchReport(config: {exportDir: string; exportHash: string; judgeRun: string; output: string; now?: () => string}) {
-  const out = join(realpathSync(dirname(resolve(config.output))), basename(resolve(config.output)));
+  const out = privateOutputPath(config.output);
   if ([config.exportDir, config.judgeRun].map(p => realpathSync(p)).some(p => out === p || out.startsWith(p + sep))) {
     throw Error("output must be outside the source directories");
   }

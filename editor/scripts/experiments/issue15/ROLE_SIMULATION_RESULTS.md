@@ -5,17 +5,9 @@
 ## Inputs and reproducibility
 
 - Pinned real source: `main@6e681cf08dbd810872dc1cf646932f1b28b52a63`, existing PR #13; issue #15, PR #16 (draft).
-- The exact role agent, rater scripts, README, and 15 manual-judge input cases are stored in **`role_sim_source_bundle.b64`**. To inspect readable source: `python3 editor/scripts/experiments/issue15/unpack_role_sim.py` (SHA256 checked, safe member whitelist, extracts to `role_sim/`).
-- Seed `20261115`; Python 3.11+ standard library; no network or paid model credentials.
-- Run:
-  ```bash
-  python3 editor/scripts/experiments/issue15/unpack_role_sim.py
-  python3 editor/scripts/experiments/issue15/role_sim/simulate_roles.py
-  python3 editor/scripts/experiments/issue15/role_sim/score_evidence.py
-  python3 editor/scripts/experiments/issue15/role_sim/manual_judge.py
-  python3 editor/scripts/experiments/issue15/role_sim/integrity_audit.py
-  ```
-- The accompanying `.github/workflows/issue15-synthetic-replay.yml` regenerates all data, checks exact UTF-8 SHA256 hashes, validates the original editor SDK's ProseMirror `replay()`, `adoptionTargets()`, and the server's `select_targets()`, and exports the generated JSONL artifacts. **Do not claim CI PASS for this new simulation until the workflow for the new commit has finished successfully.**
+- Readable role-agent and rater sources and the 15 synthetic input cases are under [`role_sim/`](role_sim/).
+- Seed `20261115`; Python 3.11+ standard library.
+- Run `bash editor/scripts/experiments/issue15/replay.sh` from the repository root. It regenerates the fixture locally and checks exact file hashes, the SDK's ProseMirror replay and target selection, and Backend target selection.
 - Archival SHA256: packed source tar.gz `77b5cd2a286f30d7230cd4c8301cdf61196427b83ff7193b221cdfdc4c018c2b`.
 - Expected generated `sessions.jsonl` sha256 `22b0a17a036b478ef7b8169085f7fe428bba9e8ae10332e43036cf82a3f32eb9`.
 

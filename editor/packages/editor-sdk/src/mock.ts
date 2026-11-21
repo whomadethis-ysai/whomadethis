@@ -191,9 +191,15 @@ function requireChapter(s: MockSession) {
 }
 
 const now = () => new Date().toISOString();
-function validateAuthorClaim(s: MockSession, claim: unknown) {
+function validateAuthorClaimValue(claim: unknown) {
+  if (claim != null && claim !== "yes" && claim !== "no" && claim !== "unsure") {
+    throw new MockError(400, "invalid_request");
+  }
+}
+
+function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
   const required = s.seed?.protocol === "keyword-chapter-v2";
-  if (required ? !["yes", "no", "unsure"].some((option) => option === claim) : claim != null) {
+  if (required !== (claim != null)) {
     throw new MockError(400, "invalid_request");
   }
 }
@@ -490,8 +496,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { status: "submitted" };
     }
     case "POST survey/pre":
+      validateAuthorClaimValue(body.author_claim);
       requireStatus(s, "submitted");
-      validateAuthorClaim(s, body.author_claim);
+      requireVersionedAuthorClaim(s, body.author_claim);
       st.status = "pre_done";
       st.pre_submitted_at = now();
       return { status: "pre_done" };
@@ -509,8 +516,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       }
       return s.metrics;
     case "POST survey/post":
+      validateAuthorClaimValue(body.author_claim);
       requireStatus(s, "revealed");
-      validateAuthorClaim(s, body.author_claim);
+      requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
       st.status = "post_done";
       st.post_submitted_at = now();

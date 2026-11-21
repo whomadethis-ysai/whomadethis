@@ -1,7 +1,8 @@
 /** Local read-only export adapter. Judge packets and private audit receipts are separate outputs. */
 import {readFileSync, realpathSync, mkdirSync, writeFileSync, existsSync} from "node:fs";
-import {resolve, relative, sep, join, dirname, basename} from "node:path";
+import {resolve, relative, sep, join} from "node:path";
 import {pathToFileURL} from "node:url";
+import {privateOutputPath} from "./private-output";
 import {createHash} from "node:crypto";
 import {buildBlindChapterPackets, packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import type {AiRecord} from "../src/types";
@@ -69,8 +70,7 @@ export function packetsFromExport(root: string, expectedManifestHash: string) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [root, hash, packetDir, privateDir] = process.argv.slice(2);
   if (!root || !hash || !packetDir || !privateDir) throw Error("usage: tsx chapter-packet-export.ts EXPORT MANIFEST_SHA PACKET_DIR PRIVATE_AUDIT_DIR");
-  const canonicalOutput = (path: string) => join(realpathSync(dirname(resolve(path))), basename(resolve(path)));
-  const p = canonicalOutput(packetDir), a = canonicalOutput(privateDir);
+  const p = privateOutputPath(packetDir), a = privateOutputPath(privateDir);
   if (p === a || p.startsWith(a + sep) || a.startsWith(p + sep)) throw Error("packet and audit output directories must be separate");
   const input = realpathSync(root);
   if ([p, a].some(dir => dir === input || dir.startsWith(input + sep) || existsSync(dir))) throw Error("output must be new and outside the source export");

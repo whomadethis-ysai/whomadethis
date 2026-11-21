@@ -57,7 +57,7 @@ Report group assignment compliance, missing data, baseline balance, sample size,
 
 ## Offline mock implementation
 
-The standard-library-only portable bundle `judge_sim_source_bundle.b64` expands into three readable Python files:
+The standard-library-only harness lives in [`judge_sim/`](judge_sim/):
 - `judge_protocol.py`: sealed packet/rating schemas, exact provenance quote checks, per-dimension agreement, quadratic weighted kappa, two-arm descriptive contrast; CLI accepts packet and rating JSONL.
 - `mock_judge_pilot.py`: eight hand-scripted edge cases, two **scripted** score policies, three repeats, evidence-order checks and outputs.
 - `test_judge_protocol.py`: 14 deterministic contract and negative tests.
@@ -65,14 +65,13 @@ The standard-library-only portable bundle `judge_sim_source_bundle.b64` expands 
 Run from repository root:
 
 ```bash
-python3 editor/scripts/experiments/issue15/unpack_judge_sim.py
 cd editor/scripts/experiments/issue15/judge_sim
 python3 -m unittest -v test_judge_protocol.py
 python3 mock_judge_pilot.py ./out
 python3 judge_protocol.py --packets out/judge_packets.jsonl --ratings out/judge_ratings.jsonl
 ```
 
-Use `python3 -m unittest` to run. Bundle source is deterministic and integrity-verified. Outputs are synthetic, should not be committed as participant data and include an explicit `SCRIPTED_MOCK_NOT_LLM` flag.
+Use `python3 -m unittest` to run. The local `replay.sh` also runs this harness. Outputs are synthetic, should not be committed as participant data and include an explicit `SCRIPTED_MOCK_NOT_LLM` flag.
 
 **Local run (2026-11-17):** 14/14 tests passed, 8 mock units, 2 scripted policies, 3 repeats each, 48 mocked records, 16 evidence-order checks. All within-policy repeat matches were 100% *by construction*. For `content` two policies agreed on 6/8 (75%), numeric-pair quadratic weighted kappa 0.909091. These say nothing about actual LLM repeat reliability. Deliberately made-up exposure contrast: log-only mean Δ0 points vs log+judge mean Δ−5 points; **not observed humans, not an estimated treatment effect**.
 

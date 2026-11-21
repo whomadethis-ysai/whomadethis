@@ -1,0 +1,92 @@
+[
+  {
+    "blind_id": "T01",
+    "arm": "A",
+    "session_id": "7b4f41bc-8c82-4b66-8ffe-bd76ad9b9db7",
+    "packet_index": 2
+  },
+  {
+    "blind_id": "T02",
+    "arm": "B",
+    "session_id": "458cb6e8-17d4-4bf0-84d4-79539172a683",
+    "packet_index": 0
+  },
+  {
+    "blind_id": "T03",
+    "arm": "A",
+    "session_id": "afcb9f5d-4ce2-406a-8389-2e0a1d84a08a",
+    "packet_index": 0
+  },
+  {
+    "blind_id": "T04",
+    "arm": "A",
+    "session_id": "93cdc231-0f22-49f5-8a8d-e4a5f7641d4f",
+    "packet_index": 0
+  },
+  {
+    "blind_id": "T05",
+    "arm": "C",
+    "session_id": "fa49a04d-52b9-4d7e-85f4-1e0867237ad6",
+    "packet_index": 4
+  },
+  {
+    "blind_id": "T06",
+    "arm": "B",
+    "session_id": "7b4f41bc-8c82-4b66-8ffe-bd76ad9b9db7",
+    "packet_index": 2
+  },
+  {
+    "blind_id": "T07",
+    "arm": "C",
+    "session_id": "dddeffdc-9ef2-4f2b-8094-b6f14374661a",
+    "packet_index": 2
+  },
+  {
+    "blind_id": "T08",
+    "arm": "B",
+    "session_id": "493d1e9b-c921-4396-82d3-37587c22f2d0",
+    "packet_index": 1
+  },
+  {
+    "blind_id": "T09",
+    "arm": "C",
+    "session_id": "8dc5d187-47b7-415d-887f-3abe9e0da627",
+    "packet_index": 4
+  },
+  {
+    "blind_id": "T10",
+    "arm": "B",
+    "session_id": "93cdc231-0f22-49f5-8a8d-e4a5f7641d4f",
+    "packet_index": 1
+  },
+  {
+    "blind_id": "T11",
+    "arm": "A",
+    "session_id": "458cb6e8-17d4-4bf0-84d4-79539172a683",
+    "packet_index": 0
+  },
+  {
+    "blind_id": "T12",
+    "arm": "C",
+    "session_id": "5621ae5f-50b3-48e6-8088-985045d60fea",
+    "packet_index": 3
+  },
+  {
+    "blind_id": "T13",
+    "arm": "A",
+    "session_id": "493d1e9b-c921-4396-82d3-37587c22f2d0",
+    "packet_index": 0
+  },
+  {
+    "blind_id": "T14",
+    "arm": "B",
+    "session_id": "afcb9f5d-4ce2-406a-8389-2e0a1d84a08a",
+    "packet_index": 1
+  },
+  {
+    "blind_id": "T15",
+    "arm": "C",
+    "session_id": "7727e240-4a9f-4c79-83a7-e284134a9dbc",
+    "packet_index": 0
+  }
+]

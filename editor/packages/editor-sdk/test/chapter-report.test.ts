@@ -1,7 +1,8 @@
 import {beforeAll, afterAll, expect, it} from "vitest";
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, relative} from "node:path";
+import {fileURLToPath} from "node:url";
 import {sha256Text} from "../src/hash";
 import {agreement as calculateAgreement, scoreSvg, sumRatings} from "../src/offline/chapter-report";
 import {writeReportFixture} from "./chapter-report-fixture";
@@ -153,3 +154,18 @@ it.each(["prompt", "rubric", "model", "packet", "audit", "cross-session", "late"
     expect(() => buildResearchReport({...fixture, judgeRun, output: path("bad-" + kind)})).toThrow();
   },
 );
+
+
+it("rejects direct and symlinked output into the checkout", () => {
+  const editor = fileURLToPath(new URL("../../../", import.meta.url));
+  const alias = path("checkout-link");
+  symlinkSync(editor, alias);
+  const linkedCheckout = path("other-worktree");
+  mkdirSync(linkedCheckout);
+  writeFileSync(join(linkedCheckout, ".git"), "gitdir: /unused/test-marker\n");
+  for (const output of [join(editor, "research-output"), relative(process.cwd(), join(editor, "research-output")),
+    join(alias, "research-output"), join(linkedCheckout, "research-output")]) {
+    expect(() => buildResearchReport({...fixture, output}))
+      .toThrow(/outside the Git checkout/);
+  }
+});

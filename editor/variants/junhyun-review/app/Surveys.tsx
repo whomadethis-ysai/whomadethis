@@ -174,7 +174,7 @@ export function PreSurvey({ sessionId, onDone, onBack }: SurveyProps) {
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
           <FieldState label="내 기여도" help="이 글에 자신이 얼마나 기여했다고 느끼는지 표시해 주세요. 정해진 답은 없어요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
-          <FieldState label="왜 그렇게 생각했나요?" help="방금 선택한 값을 고른 이유를 적어 주세요." ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired /></FieldState>
+          <FieldState label="왜 그렇게 생각했나요?" help={claimEnabled ? "위에서 선택한 기여도 비율을 고른 이유를 적어 주세요." : "내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired /></FieldState>
           </fieldset>
           <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
         </VStack>
@@ -278,7 +278,7 @@ export function PostSurvey({ sessionId, onDone, onBack }: SurveyProps) {
           </RadioList></FieldState>
           <FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
-          <FieldState label="그렇게 생각한 이유" help="결과를 본 뒤 이 값을 고른 이유를 적어 주세요." ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
+          <FieldState label="그렇게 생각한 이유" help={claimEnabled ? "결과를 본 뒤 선택한 기여도 비율을 고른 이유를 적어 주세요." : "결과를 본 뒤 내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
           <Heading level={2}>사용 의견</Heading>
           <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
           <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
