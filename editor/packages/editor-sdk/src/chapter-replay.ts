@@ -18,6 +18,7 @@ export interface ChapterReplayTurn {
 export type ChapterReplay = Record<string, {
   turns: ChapterReplayTurn[];
   ambiguousSeq: number | null;
+  failure?: "final_text_mismatch";
 }>;
 type Range = { from: number; to: number };
 type Word = { text: string; suggestionId: string };
@@ -72,6 +73,24 @@ function selectedText(event: CowriteEvent, request: AiRecord | undefined): strin
   if (request.output === "replace" && event.payload.applied_sha256 === sha256Text(suggestion.proposed)) {
     return suggestion.proposed;
   }
+}
+
+/** Label only candidates proven by an intact acceptance and the saved candidate bytes. */
+export function verifiedReplayCandidates(events: readonly CowriteEvent[], requests: readonly AiRecord[]) {
+  const continuations = new Map(requests.filter(request => request.output === "continue")
+    .map(request => [request.suggestion_id, request]));
+  const selected = new Map<string, number>();
+  const conflicting = new Set<string>();
+  for (const event of events) {
+    if (event.type !== "ai_accept") continue;
+    const id = String(event.payload.suggestion_id);
+    const {content_sha256, ...recorded} = event;
+    if (eventContentHash(recorded) !== content_sha256 || !selectedText(event, continuations.get(id))) continue;
+    if (selected.has(id)) conflicting.add(id);
+    else selected.set(id, event.payload.candidate_index as number);
+  }
+  for (const id of conflicting) selected.delete(id);
+  return selected;
 }
 
 function markAccepted(frame: Frame, request: AiRecord | undefined) {
@@ -205,8 +224,11 @@ export function buildChapterReplay(
 ): ChapterReplay {
   const schema = editorSchema();
   const verified = replay(events, schema, initialDoc);
+  const withoutText = (value: ChapterManifest) => ({
+    ...value, chapters: value.chapters.map(chapter => ({...chapter, text: ""})),
+  });
   if (verified.error || events.length !== manifest.final_seq
-    || sha256Json(chapterManifest(verified.doc.toJSON(), manifest.final_seq)) !== sha256Json(manifest)) {
+    || sha256Json(withoutText(chapterManifest(verified.doc.toJSON(), manifest.final_seq))) !== sha256Json(withoutText(manifest))) {
     throw Error("Chapter replay differs from frozen document or manifest");
   }
   const initial = schema.nodeFromJSON(initialDoc);
@@ -284,7 +306,9 @@ export function buildChapterReplay(
       }
       turns.push(next);
     }
-    if (turns.at(-1)?.text !== chapter.text) throw Error("Chapter replay final text mismatch");
+    if (turns.at(-1)?.text !== chapter.text) return [chapter.chapter_id, {
+      turns: [], ambiguousSeq: manifest.final_seq || null, failure: "final_text_mismatch",
+    }];
     return [chapter.chapter_id, { turns, ambiguousSeq: null }];
   }));
 }

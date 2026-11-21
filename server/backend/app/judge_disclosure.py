@@ -19,10 +19,18 @@ router = APIRouter()
 VERSION = "chapter-judge-disclosure-v1"
 ORDINAL_DISCLOSURE_VERSION = "chapter-judge-disclosure-v2"
 ORDINAL_UI_VERSION = "junhyun-review-replay-judge-ordinal-v1"
+SLOT_DISCLOSURE_VERSION = "chapter-judge-disclosure-v3"
+SLOT_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2"
+ORDINAL_PRESENTATIONS = {ORDINAL_UI_VERSION: "ordinal-v1", SLOT_UI_VERSION: "ordinal-v2"}
+DISCLOSURE_VERSIONS = {
+    ORDINAL_UI_VERSION: ORDINAL_DISCLOSURE_VERSION,
+    SLOT_UI_VERSION: SLOT_DISCLOSURE_VERSION,
+}
+MODEL_SLOT = {"nova": 0, "deepseek": 2}
 
 
 def disclosure_meta(member_id: str, channel: str, ui_version: str | None = None) -> dict:
-    version = ORDINAL_DISCLOSURE_VERSION if ui_version == ORDINAL_UI_VERSION else VERSION
+    version = DISCLOSURE_VERSIONS.get(ui_version, VERSION)
     scope = f"{version}#{get_settings().app_env}#{channel}"
     sk = f"JUDGE-ASSIGNMENT#{scope}"
     record = get_item(member_id, sk)
@@ -90,7 +98,8 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
         "evidence_sha256": state["evidence_sha256"],
         "results_ui_version": ui_version,
     }
-    if ui_version == ORDINAL_UI_VERSION:
+    presentation = ORDINAL_PRESENTATIONS.get(ui_version)
+    if presentation:
         facts["chapter_responses"] = sorted(state["responses"], key=lambda row: row["chapter_id"])
     facts_hash = json_sha256(facts)
     if arm == "A":
@@ -112,11 +121,17 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
             )
         if artifact["mode"] != "bedrock" and not get_settings().is_local:
             return {"arm": arm, "status": "unavailable"}
-        if ui_version == ORDINAL_UI_VERSION:
+        if presentation:
+            # Ordinal v1 keeps the exact order used in existing exposure digests.
+            order = (
+                _anonymous_order
+                if presentation == "ordinal-v1"
+                else lambda slot: MODEL_SLOT[slot["model_key"]] + slot["repeat_index"]
+            )
             shown = {
                 "arm": "B",
                 "status": "available",
-                "presentation": "ordinal-v1",
+                "presentation": presentation,
                 "is_demo": artifact["mode"] == "mock",
                 "chapters": [
                     {
@@ -128,7 +143,7 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
                                 if slot["judgment"]
                                 else None,
                             }
-                            for slot in sorted(chapter["calls"], key=_anonymous_order)
+                            for slot in sorted(chapter["calls"], key=order)
                         ],
                     }
                     for chapter in artifact["chapters"]

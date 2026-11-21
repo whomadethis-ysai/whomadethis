@@ -7,7 +7,13 @@ import pytest
 
 from app.config import get_settings
 from app.hashing import json_sha256
-from app.judge_disclosure import ORDINAL_DISCLOSURE_VERSION, ORDINAL_UI_VERSION, disclosure_meta
+from app.judge_disclosure import (
+    ORDINAL_DISCLOSURE_VERSION,
+    ORDINAL_UI_VERSION,
+    SLOT_DISCLOSURE_VERSION,
+    SLOT_UI_VERSION,
+    disclosure_meta,
+)
 from app.store import get_item, meta_sk, opt_s
 from scripts.export import export
 from scripts.judge_converse import converse
@@ -53,12 +59,35 @@ def test_default_off_and_legacy_read(client):
     assert client.get(f"/api/v1/sessions/{sid}/judge-results").json() == {"arm": None}
 
 
+def test_study_cannot_start_pilot_judge_even_when_switch_is_enabled(monkeypatch):
+    from app.errors import ApiError
+    from app.routes.sessions import CreateSessionRequest, create_session
+
+    monkeypatch.setattr(get_settings(), "app_env", "study")
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    body = CreateSessionRequest(
+        **session_body(
+            variant="junhyun-review",
+            review_enabled=True,
+            keyword_seed=V2,
+            results_ui_version=SLOT_UI_VERSION,
+            judge_disclosure_consent=True,
+            submit_min_chars=400,
+            submit_max_chars=700,
+        )
+    )
+    with pytest.raises(ApiError, match="Judge disclosure is disabled"):
+        create_session(body, "member1")
+
+
 @pytest.mark.parametrize(
     ("arm", "ui_version"),
     [
         ("A", ORDINAL_UI_VERSION),
         ("B", ORDINAL_UI_VERSION),
         ("B", "results-test-v1"),
+        ("A", SLOT_UI_VERSION),
+        ("B", SLOT_UI_VERSION),
     ],
 )
 def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui_version):
@@ -142,8 +171,10 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui
     else:
         assert shown["status"] == "available"
         assert shown["chapters"][0]["calls"][0]["status"] == "missing"
-        if ui_version == ORDINAL_UI_VERSION:
-            assert shown["presentation"] == "ordinal-v1"
+        if ui_version in (ORDINAL_UI_VERSION, SLOT_UI_VERSION):
+            assert shown["presentation"] == (
+                "ordinal-v2" if ui_version == SLOT_UI_VERSION else "ordinal-v1"
+            )
             assert shown["is_demo"] is True
             assert shown["chapters"][0]["calls"] == [{"status": "missing", "ratings": None}] * 4
         else:
@@ -161,6 +192,8 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui
     )
     if ui_version == ORDINAL_UI_VERSION:
         assert opt_s(meta, "judge_disclosure_version") == ORDINAL_DISCLOSURE_VERSION
+    if ui_version == SLOT_UI_VERSION:
+        assert opt_s(meta, "judge_disclosure_version") == SLOT_DISCLOSURE_VERSION
     export(tmp_path)
     data = json.loads((tmp_path / participant / session.sid / "judge_disclosure.json").read_text())
     assert data["EXPOSURE"]["confirmed_at"] == receipt["confirmed_at"]

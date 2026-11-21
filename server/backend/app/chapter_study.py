@@ -9,6 +9,10 @@ from app.errors import ApiError
 from app.hashing import str_sha256
 from app.store import cancel_codes, get_client, get_item, is_cancelled, key, n, s, table
 
+PILOT_REPLAY_UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2"
+PILOT_IDEA_PRIORITY = (
+    "이 역할의 새 아이디어·관점·전개 탐색은 공통 이어쓰기의 문맥 유지 지시보다 우선합니다."
+)
 POLICY = "participant-permuted-block-3-v1"
 GUIDANCE = {
     "free": "자유 공동작성 — 내용·전개·표현을 사람과 AI가 자유롭게 제안합니다.",
@@ -104,11 +108,17 @@ def assignment(member_id: str, site: str) -> dict:
     raise ApiError(503, "retry_later", "participant assignment is busy")
 
 
-def study_meta(member_id: str, site: str, results_ui_version: str) -> dict:
+def study_meta(
+    member_id: str, site: str, results_ui_version: str, *, pilot_context: bool = False
+) -> dict:
     assigned = assignment(member_id, site)
     role = assigned["study_role"]["S"]
     guidance = GUIDANCE[role]
-    prompt = f"{PROMPT_PREFIX}{ROLE_PROMPTS[role]}\n{ONE_SENTENCE}"
+    pilot_ideas = pilot_context and role == "ai_ideas_human_writes"
+    instruction = ROLE_PROMPTS[role]
+    if pilot_ideas:
+        instruction = f"{instruction} {PILOT_IDEA_PRIORITY}"
+    prompt = f"{PROMPT_PREFIX}{instruction}\n{ONE_SENTENCE}"
     return {
         "experiment_id": s(experiment_id()),
         **{name: value for name, value in assigned.items() if name not in {"PK", "SK"}},
@@ -117,7 +127,9 @@ def study_meta(member_id: str, site: str, results_ui_version: str) -> dict:
         "role_guidance_version": s("chapter-v2-guidance-v1"),
         "role_guidance_sha256": s(str_sha256(f"{guidance}\n{GUIDANCE_FOOTER}")),
         "role_prompt": s(prompt),
-        "role_prompt_version": s("chapter-v2-prompt-v1"),
+        "role_prompt_version": s(
+            "chapter-v2-pilot-ideas-prompt-v1" if pilot_ideas else "chapter-v2-prompt-v1"
+        ),
         "role_prompt_sha256": s(str_sha256(prompt)),
         "results_ui_version": s(results_ui_version),
     }

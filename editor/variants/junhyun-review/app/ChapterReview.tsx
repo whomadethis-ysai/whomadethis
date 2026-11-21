@@ -5,11 +5,12 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
+import { hasJudgeRatingGuide } from "./judge-ui-version";
+import { PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay,
+  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
@@ -93,27 +94,14 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       // Display-only projection: keep verified evidence and rating available if
       // a historical Chapter boundary cannot be mapped without guessing.
       let timelines:ReturnType<typeof buildChapterReplay>|null=null;
-      const enabled = session.results_ui_version === JUDGE_RESULTS_UI_VERSION
-        || session.results_ui_version === "junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2";
+      const enabled = PILOT_REPLAY_AVAILABLE && (
+        hasJudgeRatingGuide(session.results_ui_version) || session.results_ui_version === RESULTS_UI_VERSION
+      );
       try{if(enabled)timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
       catch{/* full immutable evidence remains accessible below */}
       if(live){
-        const selected=new Map<string,number>();
-        if(enabled){
-          for(const request of ai){
-            if(request.status!=="accepted" || request.output!=="continue")continue;
-            const accept=raw.events.find(event=>event.type==="ai_accept" &&
-              event.payload.suggestion_id===request.suggestion_id &&
-              (request.resolved_seq==null || event.seq===request.resolved_seq));
-            const index=accept?.payload.candidate_index;
-            const candidate=typeof index==="number"?request.suggestion?.candidates?.[index]:undefined;
-            if(typeof index==="number" && candidate && candidate.sha256===accept?.payload.candidate_sha256){
-              selected.set(request.suggestion_id,index);
-            }
-          }
-        }
-        setSelectedCandidates(selected);
-        setShowRatingAnchors(session.results_ui_version === JUDGE_RESULTS_UI_VERSION);
+        setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
+        setShowRatingAnchors(enabled && hasJudgeRatingGuide(session.results_ui_version));
         setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
       }
     }
@@ -290,7 +278,9 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
             <Button label="다음 턴" size="sm" variant="secondary" isDisabled={replayStep>=activeTurns.length-1}
               onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.min(activeTurns.length-1,x+1));}} />
           </div>
-        </> : <p role="status">{timeline?.ambiguousSeq
+        </> : <p role="status">{timeline?.failure === "final_text_mismatch"
+          ? `최종 글뭉치의 텍스트를 검증하지 못했어요. 마지막 기록 ${timeline.ambiguousSeq ?? 0}과 상세 로그에서 근거를 확인할 수 있어요.`
+          : timeline?.ambiguousSeq
           ? `기록 ${timeline.ambiguousSeq}에서 이 글뭉치의 이전 경계를 확인할 수 없어요. 상세 로그에서 근거를 볼 수 있어요.`
           : "재생을 검증할 수 없어요. 상세 로그에서 근거를 볼 수 있어요."}</p>}
       </section>

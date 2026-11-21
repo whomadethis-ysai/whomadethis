@@ -18,6 +18,8 @@ function group(deltas: number[], total: number, exposed: number) {
   return { total, paired: deltas.length, missing: total - deltas.length, exposed, mean_delta: average, variance };
 }
 
+const slotOrder = (call: JudgeCallView) => (call.model_key === "nova" ? 0 : 2) + call.repeat_index;
+
 function anonymousOrder({status, judgment}: JudgeCallView) {
   return [status, ...DIMENSIONS.map(axis => judgment?.ratings[axis] ?? "")].join("\0");
 }
@@ -76,13 +78,15 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const ordinal = meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1";
+    const presentation = meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v2" ? "ordinal-v2"
+      : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
       const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
-        : ordinal ? {
-          arm: "B", status: "available", presentation: "ordinal-v1", is_demo: projection.mode === "mock",
+        : presentation ? {
+          arm: "B", status: "available", presentation, is_demo: projection.mode === "mock",
           chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
             chapter_id: ch.chapter_id, calls: [...ch.calls].sort((a,b) => {
+              if (presentation === "ordinal-v2") return slotOrder(a) - slotOrder(b);
               const left = anonymousOrder(a), right = anonymousOrder(b);
               return left < right ? -1 : left > right ? 1 : 0;
             }).map(({status, judgment}) => ({
@@ -103,7 +107,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
         manifest_sha256: chapterManifest.manifest_sha256,
         evidence_sha256: chapterManifest.evidence_sha256,
         results_ui_version: meta.results_ui_version,
-        ...(ordinal ? { chapter_responses: [...answers].sort((a,b) =>
+        ...(presentation ? { chapter_responses: [...answers].sort((a,b) =>
           a.chapter_id < b.chapter_id ? -1 : a.chapter_id > b.chapter_id ? 1 : 0) } : {}),
       });
       if (receipt.display_sha256 !== sha256Json({...shown, facts_sha256}) || receipt.status !== shown.status) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Node as PMNode } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
-import { buildChapterReplay, type ChapterReplayTurn } from "../src/chapter-replay";
+import { buildChapterReplay, verifiedReplayCandidates, type ChapterReplayTurn } from "../src/chapter-replay";
 import { chapterManifest } from "../src/chapter-analysis";
 import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
 import { editorSchema, INITIAL_DOC } from "../src/schema";
@@ -63,6 +63,32 @@ function position(doc: PMNode, value: string) {
 }
 
 describe("cumulative Chapter replay", () => {
+  it("labels only byte-verified accepted candidates, independently of later edits", () => {
+    const known = trace();
+    known.accept("두 단어.", 1);
+    known.change("human_input", tr => tr.delete(1, 2).insert(1, text("새")));
+    expect([...verifiedReplayCandidates(known.events, known.requests)]).toEqual([["ai-1", 1]]);
+    expect(verifiedReplayCandidates(known.events, []).size).toBe(0);
+    const wrong = trace();
+    wrong.accept("두 단어.", 1, true);
+    expect(verifiedReplayCandidates(wrong.events, wrong.requests).size).toBe(0);
+    const [event] = known.events;
+    expect(verifiedReplayCandidates([{...event, content_sha256:"wrong"}],known.requests).size).toBe(0);
+  });
+
+  it("keeps verified neighbours playable after a Chapter final-text mismatch", () => {
+    const initial = multi("가".repeat(136), "나".repeat(136), "다".repeat(136));
+    const run = trace(initial);
+    run.change("human_input", tr => tr.insert(3,text("추가")));
+    const manifest = run.manifest;
+    expect(manifest.chapters).toHaveLength(3);
+    const [left, wrong, right] = manifest.chapters;
+    wrong.text = "확인하지 못한 텍스트";
+    const playback = buildChapterReplay(run.events, initial, run.requests, manifest);
+    expect(playback[wrong.chapter_id]).toEqual({ turns:[], ambiguousSeq:1, failure:"final_text_mismatch" });
+    for (const chapter of [left,right]) expect(playback[chapter.chapter_id].turns.at(-1)?.text).toBe(chapter.text);
+  });
+
   it("starts blank and groups consecutive human edits around each AI turn", () => {
     const run = trace();
     run.change("human_input", tr => tr.insert(1, text("사람 ")));

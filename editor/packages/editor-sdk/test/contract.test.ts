@@ -17,7 +17,7 @@ interface Case {
   targets: ("mock" | "server")[];
   reason?: string;
   request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
-  expect: { status: number; code: string | null; details_subset?: Record<string, Json> };
+  expect: { status: number; code: string | null; details_subset?: Record<string, Json>; body_subset?: Record<string, Json>; body_absent?: string[] };
 }
 interface Table { version: number; scenarios: Record<string, string>; placeholders: Record<string, string>; cases: Case[] }
 
@@ -179,6 +179,8 @@ describe("contract table (mock)", () => {
     const path = c.request.path.replace("$sid", String(values.$sid));
     const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values));
     expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
+    if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
+    for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);
     if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
   });
 });
@@ -195,7 +197,7 @@ describe("contract table is well formed", () => {
       expect(c.targets.length, c.id).toBeGreaterThan(0);
       for (const t of c.targets) expect(["mock", "server"], c.id).toContain(t);
       if (c.targets.length === 1) expect(c.reason?.trim(), c.id).toBeTruthy();
-      for (const k of Object.keys(c.expect)) expect(["status", "code", "details_subset"], c.id).toContain(k);
+      for (const k of Object.keys(c.expect)) expect(["status", "code", "details_subset", "body_subset", "body_absent"], c.id).toContain(k);
       for (const s of strings(c.request.body).filter((x) => x.startsWith("$"))) {
         expect(s, c.id).toMatch(/^\$[a-z_0-9]+(:\d+)?$/);
         expect(known.has(s.split(":")[0]), `${c.id}: ${s}`).toBe(true);

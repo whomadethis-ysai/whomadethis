@@ -109,12 +109,17 @@ def parse_buttons(raw: bytes) -> list[dict]:
             raise _invalid(f"{where}.max_tokens must be an integer")
         if not 1 <= max_tokens <= 2000:
             raise _invalid(f"{where}.max_tokens must be between 1 and 2000")
-        prompt = b.get("prompt")
-        if not isinstance(prompt, str) or not prompt.strip():
-            raise _invalid(f"{where}.prompt is required")
-        for var in VAR_RE.findall(prompt):
-            if var not in VARIABLES:
-                raise _invalid(f"{where}.prompt uses unknown variable {{{{{var}}}}}")
+        for field in ("prompt", "pilot_prompt"):
+            if field == "pilot_prompt" and field not in b:
+                continue
+            prompt = b.get(field)
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise _invalid(f"{where}.{field} is required")
+            if field == "pilot_prompt" and b["output"] != "continue":
+                raise _invalid(f"{where}.pilot_prompt is only allowed with output continue")
+            for var in VAR_RE.findall(prompt):
+                if var not in VARIABLES:
+                    raise _invalid(f"{where}.{field} uses unknown variable {{{{{var}}}}}")
     return buttons
 
 

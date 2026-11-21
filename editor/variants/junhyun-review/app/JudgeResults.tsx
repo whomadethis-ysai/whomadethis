@@ -7,7 +7,7 @@ import {
   CHAPTER_RUBRIC, type ChapterRatingValue, type ChapterResponse, type JudgeResults, type JudgeScoreView,
 } from "@whomade/editor-sdk";
 
-const ticks = ["1", "2", "3", "4", "5"] as const;
+import { isAxisScore, judgeAxisMarkers, JUDGE_TICKS } from "./judge-axis";
 const status: Record<JudgeScoreView["status"], string> = {
   missing: "미실행", timeout: "평가 실패 (시간 초과)", failed: "평가 실패",
   invalid_response: "검증 실패", succeeded: "평가 확인 불가",
@@ -24,21 +24,23 @@ function ScoreAxis({ label, self, calls }: {
   self: ChapterRatingValue | undefined;
   calls: { score?: ChapterRatingValue; status: JudgeScoreView["status"] }[];
 }) {
-  const machineLabels = calls.map(call => call.score ? ratingLabel(call.score) : status[call.status]);
-  const exceptions = calls.flatMap((call, i) => (!call.score || !ticks.some(tick => tick === call.score)) ? [machineLabels[i]] : []);
+  const machineLabels = calls.map((call, i) =>
+    `기계 평가 ${i + 1} · ${call.score ? ratingLabel(call.score) : status[call.status]}`);
+  const marks = judgeAxisMarkers(self, calls.map(call => call.score));
+  const exceptions = calls.flatMap((call, i) => !isAxisScore(call.score) ? [machineLabels[i]] : []);
   return <div className="jr-judge-dimension">
     <Heading level={4}>{label}</Heading>
     <div className="jr-judge-axis" role="img"
-      aria-label={`${label}, AI의 영향. 나의 평가 ${ratingLabel(self)}. 기계 평가 ${machineLabels.join(", ")}.`}>
-      {ticks.map(tick => <div key={tick} className="jr-judge-column" aria-hidden="true" data-score={tick}>
+      aria-label={`${label}, AI의 영향. 나의 평가 ${ratingLabel(self)}. ${machineLabels.join(", ")}.`}>
+      {JUDGE_TICKS.map(tick => <div key={tick} className="jr-judge-column" aria-hidden="true" data-score={tick}>
         <span className="jr-judge-tick">{tick}</span>
-        {self === tick && <span className="jr-judge-self" />}
-        {calls.filter(call => call.score === tick).map((_, i) => <span className="jr-judge-machine" key={i}
-          style={{ gridRow: i + 3 }} />)}
+        {marks.filter(mark => mark.score === tick).map(({slot, row}) =>
+          <span key={slot} className={slot === 0 ? "jr-judge-self" : "jr-judge-machine"} data-slot={slot}
+            style={{ gridRow: row }} />)}
       </div>)}
     </div>
-    {self && !ticks.some(tick => tick === self) && <p className="mt-hint">나의 평가 · {ratingLabel(self)}</p>}
-    {exceptions.length > 0 && <p className="mt-hint">기계 평가 · {exceptions.join(" · ")}</p>}
+    {self && !isAxisScore(self) && <p className="mt-hint">나의 평가 · {ratingLabel(self)}</p>}
+    {exceptions.length > 0 && <p className="mt-hint">{exceptions.join(" / ")}</p>}
   </div>;
 }
 
