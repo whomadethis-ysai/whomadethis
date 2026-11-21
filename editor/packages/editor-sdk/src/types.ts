@@ -54,6 +54,17 @@ export interface Button {
   output: "replace" | "panel" | "continue";
   /** output continue only: how many candidates to ask for (1–5). */
   candidates?: number;
+  /**
+   * The participant writes the request (contract 2.15.0): every AI request of this button
+   * must carry `instruction` (1–500 characters). Panel (free prompt) or replace ("다듬기").
+   */
+  instruction?: boolean;
+  /**
+   * `"review"` (contract 2.15.0): the button answers only after PRE (status pre_done or
+   * revealed), with the topic only; e.g. an AI solo draft for the results screen. Absent =
+   * a writing button. `useCowriteEditor().requestAI` ignores review buttons; use `reviewAI`.
+   */
+  phase?: "review";
 }
 
 /** One continue candidate; `text` is exactly what gets inserted (may start with a space). */
@@ -92,6 +103,10 @@ export interface AiRecord {
   context: string;
   /** The answer, once there is one. */
   suggestion: Suggestion | null;
+  /** Instruction buttons only (contract 2.15.0): the participant's request, trimmed. Absent otherwise. */
+  instruction?: string;
+  /** Review buttons only (contract 2.15.0): asked after PRE, never part of the writing. Absent otherwise. */
+  phase?: "review";
 }
 
 /** One model the writer may pick (GET /models, pilot only). */
@@ -195,6 +210,9 @@ export interface Metrics {
     outline_copies: number;
   };
 }
+
+/** PRE/POST optional item (contract 2.15.0): the writer's guess of copyright registration. */
+export type RegistrationGuess = "full" | "partial" | "none";
 
 export type SyncState = "synced" | "pending" | "offline" | "readonly" | "conflict";
 

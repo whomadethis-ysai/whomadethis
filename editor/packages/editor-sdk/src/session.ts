@@ -1,7 +1,20 @@
 import { ApiError, api, getToken, setToken } from "./api";
 import { schemaVersion } from "./schema";
+import type { Button, RegistrationGuess, Suggestion } from "./types";
 
 export const SDK_VERSION = "0.1.0";
+
+/**
+ * Study version ids and the shown task wording, recorded once in the session META at creation
+ * (contract 2.15.0; ids are lowercase letters/digits with hyphens, ≤64; task text 1–500).
+ * The results UI version is `resultsUiVersion` of `createSession`.
+ */
+export interface StudyVersions {
+  analysisVersion?: string;
+  rubricVersion?: string;
+  /** The task id and the exact wording shown to the participant (both or neither). */
+  task?: { version: string; text: string };
+}
 /** Tree hash of packages/editor-sdk, injected at build time later; "dev" locally. */
 export const SDK_TREE_SHA256 = process.env.NEXT_PUBLIC_SDK_TREE_SHA256 ?? "dev";
 
@@ -43,7 +56,8 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
+  const v = opts.studyVersions;
   const created = await api.createSession({
     variant: opts.variant,
     topic: opts.topic,
@@ -52,6 +66,9 @@ export async function createSession(opts: { variant: string; topic: string; revi
     ...(opts.submitMinChars !== undefined ? { submit_min_chars: opts.submitMinChars } : {}),
     ...(opts.resultsUiVersion !== undefined ? { results_ui_version: opts.resultsUiVersion } : {}),
     ...(opts.submitMaxChars !== undefined ? { submit_max_chars: opts.submitMaxChars } : {}),
+    ...(v?.analysisVersion !== undefined ? { analysis_version: v.analysisVersion } : {}),
+    ...(v?.rubricVersion !== undefined ? { rubric_version: v.rubricVersion } : {}),
+    ...(v?.task ? { task_version: v.task.version, task_text: v.task.text } : {}),
     sdk_version: SDK_VERSION,
     sdk_tree_sha256: SDK_TREE_SHA256,
     schema_version: schemaVersion(),
@@ -142,12 +159,31 @@ export function readMark(key: string): string | undefined {
 }
 
 export const survey = {
-  submitPre: (sid: string, v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure" }) =>
-    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason, ...(v.authorClaim ? {author_claim:v.authorClaim}: {}) }),
+  submitPre: (
+    sid: string,
+    v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure"; registrationGuess?: RegistrationGuess; ownership?: number },
+  ) =>
+    api.surveyPre(sid, {
+      self_pct: v.selfPct,
+      reason: v.reason,
+      ...(v.authorClaim ? { author_claim: v.authorClaim } : {}),
+      ...surveyItems(v),
+    }),
   getMetrics: (sid: string) => api.metrics(sid),
   submitPost: (
     sid: string,
-    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string; authorClaim?: "yes" | "no" | "unsure" },
+    v: {
+      changed: boolean;
+      newPct: number;
+      reason: string;
+      liked: string;
+      disliked: string;
+      authorClaim?: "yes" | "no" | "unsure";
+      registrationGuess?: RegistrationGuess;
+      ownership?: number;
+      /** 1–5, "두 글이 얼마나 다르다고 느끼나요?" (1 거의 같다 – 5 완전히 다르다). */
+      soloDifference?: number;
+    },
   ) =>
     api.surveyPost(sid, {
       changed: v.changed,
@@ -158,5 +194,60 @@ export const survey = {
       disliked: v.disliked,
       results_shown_at: readMark(`cowrite:shown:${sid}`),
       post_opened_at: readMark(`cowrite:post_opened:${sid}`),
+      ...surveyItems(v),
+      ...(v.soloDifference != null ? { solo_difference: v.soloDifference } : {}),
     }),
 };
+
+/** Optional copyright-rubric items (contract 2.15.0): sent only when given. */
+function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: number }) {
+  return {
+    ...(v.registrationGuess ? { registration_guess: v.registrationGuess } : {}),
+    ...(v.ownership != null ? { ownership: v.ownership } : {}),
+  };
+}
+
+/**
+ * Ask a review button (`phase: "review"`, contract 2.15.0) after PRE: the AI answers from the
+ * topic only (e.g. an AI solo draft for the results screen). The server refuses it while
+ * writing (409 conflict) and after POST.
+ *
+ * One answer per session and button: an answer the session already has (GET /ai) is returned
+ * instead of asking again, and a retry after a lost response reuses the same request_id
+ * (kept in this tab), so the server never stores two.
+ */
+export async function reviewAI(sid: string, button: Pick<Button, "id" | "phase">): Promise<Suggestion> {
+  if (button.phase !== "review") throw new Error(`button ${button.id} is not a review button`);
+  const done = (await api.listAI(sid)).find((r) => r.phase === "review" && r.button_id === button.id && r.status === "panel" && r.suggestion);
+  if (done?.suggestion) return done.suggestion;
+  const key = `cowrite:review_req:${sid}:${button.id}`;
+  let requestId: string | null = null;
+  try {
+    requestId = sessionStorage.getItem(key);
+  } catch {
+    /* storage unavailable: a new id */
+  }
+  if (!requestId) {
+    requestId = crypto.randomUUID();
+    try {
+      sessionStorage.setItem(key, requestId);
+    } catch {
+      /* kept in memory for this call only */
+    }
+  }
+  const { last_seq } = await api.getSession(sid);
+  try {
+    return await api.requestReviewAI(sid, { request_id: requestId, client_id: tabClientId(sid), button_id: button.id, base_seq: last_seq });
+  } catch (e) {
+    // A settled failure (e.g. 502 llm_error) repeats for the same id: the next try gets a new
+    // one. A lost response (NetworkError) or a request still running keeps it.
+    if (e instanceof ApiError && e.code !== "ai_in_progress") {
+      try {
+        sessionStorage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+    }
+    throw e;
+  }
+}

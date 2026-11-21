@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import blobs
+from app.buttons import is_review_req
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.metrics import compute_metrics
@@ -29,6 +30,15 @@ from app.store import (
 
 router = APIRouter()
 
+# Optional items (contract 2.15.0, rubric-copyright): the writer's guess of copyright
+# registration and felt ownership ("이 글은 내 글이다", 1-5). Stored only when sent, so the
+# survey JSON of every other variant stays as it was.
+RegistrationGuess = Literal["full", "partial", "none"]
+OPTIONAL_ITEMS = ("registration_guess", "ownership")
+# POST only (contract 2.15.0, rubric-copyright): how different the participant's text and
+# the AI solo draft feel ("두 글이 얼마나 다르다고 느끼나요?", 1 거의 같다 - 5 완전히 다르다).
+POST_ONLY_ITEMS = ("solo_difference",)
+
 
 class PreSurvey(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -36,6 +46,8 @@ class PreSurvey(BaseModel):
     self_pct: int = Field(ge=0, le=100, strict=True)
     reason: str = Field(min_length=1, max_length=1000)
     author_claim: Literal["yes", "no", "unsure"] | None = None
+    registration_guess: RegistrationGuess | None = None
+    ownership: int | None = Field(default=None, ge=1, le=5, strict=True)
 
 
 class PostSurvey(BaseModel):
@@ -49,6 +61,16 @@ class PostSurvey(BaseModel):
     disliked: str = Field(max_length=1000)
     results_shown_at: str | None = Field(default=None, max_length=64)
     post_opened_at: str | None = Field(default=None, max_length=64)
+    registration_guess: RegistrationGuess | None = None
+    ownership: int | None = Field(default=None, ge=1, le=5, strict=True)
+    solo_difference: int | None = Field(default=None, ge=1, le=5, strict=True)
+
+
+def _drop_unsent(payload: dict) -> dict:
+    for name in OPTIONAL_ITEMS + POST_ONLY_ITEMS:
+        if payload.get(name) is None:
+            payload.pop(name, None)
+    return payload
 
 
 def _author_claim_v2(meta: dict, claim: str | None) -> bool:
@@ -101,7 +123,7 @@ def survey_pre(sid: str, body: PreSurvey, member_id: str = Depends(current_membe
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "submitted")
     v2 = _author_claim_v2(meta, body.author_claim)
-    payload = body.model_dump()
+    payload = _drop_unsent(body.model_dump())
     if not v2:
         payload.pop("author_claim", None)
     item = {
@@ -117,7 +139,13 @@ def survey_pre(sid: str, body: PreSurvey, member_id: str = Depends(current_membe
 def build_metrics(member_id: str, sid: str, meta: dict) -> dict:
     doc = blobs.get_json(meta["final_doc_s3_key"]["S"])
     events = committed_events(member_id, sid, 0, int(meta["last_seq"]["N"]))
-    reqs = [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+    # Review-button requests (after PRE) are not part of writing: left out, so the metrics do
+    # not depend on whether a solo draft was asked before the first GET /metrics.
+    reqs = [
+        i
+        for i in query_prefix(member_id, f"S#{sid}#AI#")
+        if i["SK"]["S"].endswith("#REQ") and not is_review_req(i)
+    ]
     return compute_metrics(doc, events, [r["status"]["S"] for r in reqs])
 
 
@@ -170,13 +198,18 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     v2 = _author_claim_v2(meta, body.author_claim)
     pre = get_item(member_id, survey_sk(sid, "PRE"))
     self_pct = int(pre["self_pct"]["N"]) if pre else None
-    data = body.model_dump()
+    data = _drop_unsent(body.model_dump())
     if v2:
         original = json.loads(pre["survey"]["S"]).get("author_claim") if pre else None
         data["author_claim_changed_computed"] = original != body.author_claim
     else:
         data.pop("author_claim", None)
     data["changed_computed"] = self_pct is not None and body.new_pct != self_pct
+    # Like changed_computed, but only when both PRE and POST have the item.
+    pre_items = json.loads(pre["survey"]["S"]) if pre else {}
+    for name in OPTIONAL_ITEMS:
+        if name in data and pre_items.get(name) is not None:
+            data[f"{name}_changed_computed"] = data[name] != pre_items[name]
     item = {
         **key(member_id, survey_sk(sid, "POST")),
         "survey": s(json.dumps(data, ensure_ascii=False)),

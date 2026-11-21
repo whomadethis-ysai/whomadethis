@@ -23,6 +23,10 @@ CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
 TABLE = json.loads(CASES_FILE.read_text(encoding="utf-8"))
 SERVER_CASES = [c for c in TABLE["cases"] if "server" in c["targets"]]
 JR = "junhyun-review"
+# Template buttons + instruction buttons (ask: panel, polish: replace). The mock side sets the
+# same public buttons (contract.test.ts INSTRUCTION_BUTTONS).
+INSTRUCTION_VARIANT = "contract-instruction"
+INSTRUCTION_YAML = Path(__file__).parent / "fixtures" / "buttons_instruction.yaml"
 ADOPTION_SEED = {**CHAPTER_SEED, "protocol": "keyword-adoption-v1"}
 
 # Every case uses the real 120-200 submit range, like the mock (conftest otherwise widens it).
@@ -34,6 +38,9 @@ def junhyun_buttons(buttons_dir):
     folder = buttons_dir / JR
     folder.mkdir(exist_ok=True)
     (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    folder = buttons_dir / INSTRUCTION_VARIANT
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes(INSTRUCTION_YAML.read_bytes())
 
 
 def text_doc(n: int) -> dict:
@@ -86,6 +93,18 @@ def build(scenario: str, client) -> dict:
         if scenario == "revealed":
             _pre(client, s)
             assert client.get(f"{s.url}/metrics").status_code == 200
+    elif scenario == "writing_instruction":
+        s = _start(client, variant=INSTRUCTION_VARIANT)
+    elif scenario.endswith("_instruction"):
+        s = _start(client, variant=INSTRUCTION_VARIANT)
+        _submit(s, final_doc)
+        if scenario != "submitted_instruction":
+            _pre(client, s)
+        if scenario in ("revealed_instruction", "post_done_instruction"):
+            assert client.get(f"{s.url}/metrics").status_code == 200
+        if scenario == "post_done_instruction":
+            post = {"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""}
+            assert client.post(f"{s.url}/survey/post", json=post).status_code == 200
     elif scenario == "writing_review_no_baseline":
         s = _start(client, review_enabled=True)
     elif scenario == "pre_done_adoption":

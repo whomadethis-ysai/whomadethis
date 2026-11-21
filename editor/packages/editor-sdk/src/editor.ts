@@ -3,14 +3,15 @@
 import { Extension } from "@tiptap/core";
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
-import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError, api } from "./api";
+import { commonEnds } from "./common-ends";
 import { sha256Json, sha256Text } from "./hash";
-import { COWRITE_META, type ProvAttrs } from "./prov";
+import { COWRITE_META, HUMAN, type ProvAttrs } from "./prov";
 import { LeaseKeeper } from "./lease";
 import {
   EventQueue,
@@ -43,6 +44,7 @@ import {
 } from "./submit-checks";
 import type { Button, CowriteEvent, ModelList, ModelOption, SessionState, Suggestion, VariantHooks } from "./types";
 import { initialModel, loadModels, nextModelId, storeModel, storedModel, withModel } from "./models";
+import { splitAnswerParts } from "./answer-parts";
 
 export const MAX_CHARS = 2000;
 const DRAIN_BEFORE_AI_MS = 5000;
@@ -63,11 +65,66 @@ export function docText(doc: PMNode, from = 0, to = doc.content.size): string {
  * "\n"-separated text as a slice whose open ends join the paragraphs around the
  * insertion point, so multi-paragraph text keeps its shape.
  */
-function paragraphSlice(schema: Schema, text: string, mark: Mark): Slice {
-  const paragraphs = text
-    .split("\n")
-    .map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line, [mark]) : null));
+function paragraphSlice(schema: Schema, text: string, mark: Mark, lead: PMNode | null = null): Slice {
+  const paragraphs = text.split("\n").map((line, i) => {
+    const nodes = [...(i === 0 && lead ? [lead] : []), ...(line ? [schema.text(line, [mark])] : [])];
+    return schema.nodes.paragraph.create(null, nodes.length ? nodes : null);
+  });
   return new Slice(Fragment.from(paragraphs), 1, 1);
+}
+
+/**
+ * True when text put at `pos` would run into the word before it ("않았다.생각보다"): the
+ * cursor is not at a paragraph start and the character before it is not whitespace.
+ */
+function needsLeadSpace(doc: PMNode, pos: number): boolean {
+  const $pos = doc.resolve(pos);
+  if ($pos.parentOffset === 0) return false;
+  const before = $pos.nodeBefore;
+  if (!before?.isText) return false; // e.g. after a hard break: a line start
+  return !/\s/u.test(before.text!.slice(-1));
+}
+
+/**
+ * The transaction that puts a panel answer (or one sentence part of it, contract 2.15.0) at
+ * the selection as AI text, with its `outline_copy` record. null when `partIndex` is not a
+ * part of `splitAnswerParts(outline.proposed)`. Pure; useCowriteEditor's insertOutline uses it.
+ */
+export function outlineInsert(
+  state: EditorState,
+  outline: Pick<Suggestion, "suggestion_id" | "stage" | "proposed">,
+  partIndex?: number,
+): { tr: Transaction; text: string; part: { part_index: number; part_count: number } | null } | null {
+  let text = outline.proposed;
+  let part: { part_index: number; part_count: number } | null = null;
+  if (partIndex !== undefined) {
+    const parts = splitAnswerParts(outline.proposed);
+    if (!Number.isInteger(partIndex) || partIndex < 0 || partIndex >= parts.length) return null;
+    text = parts[partIndex];
+    part = { part_index: partIndex, part_count: parts.length };
+  }
+  const mark = state.schema.marks.prov.create({
+    origin: "ai",
+    suggestion_id: outline.suggestion_id,
+    stage: outline.stage,
+    edited: false,
+    after_ai: false,
+  } satisfies ProvAttrs);
+  // Sentence parts only (contract 2.15.0): a plain space (the writer's text, not AI) keeps the
+  // inserted sentence off the word before it. Whole-answer inserts keep their earlier behaviour
+  // for existing variants. Same transaction, so one undo removes both; `text` stays the part
+  // itself, which the server checks against the stored answer.
+  const lead =
+    part !== null && needsLeadSpace(state.doc, state.selection.from) && !/^\s/u.test(text)
+      ? state.schema.text(" ", [state.schema.marks.prov.create(HUMAN)])
+      : null;
+  const tr = state.tr
+    .replaceSelection(paragraphSlice(state.schema, text, mark, lead))
+    .setMeta(COWRITE_META, {
+      type: "outline_copy",
+      payload: { suggestion_id: outline.suggestion_id, text, ...(part ?? {}) },
+    });
+  return { tr, text, part };
 }
 
 /** Document position at a string offset of docText(doc, from, to). */
@@ -80,22 +137,6 @@ function posAtOffset(doc: PMNode, from: number, to: number, offset: number): num
     else hi = mid;
   }
   return lo;
-}
-
-/** Common prefix/suffix lengths, never splitting a surrogate pair. */
-function commonEnds(a: string, b: string): { pre: number; suf: number } {
-  let pre = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
-  if (pre > 0 && /[\uD800-\uDBFF]/.test(a[pre - 1])) pre--;
-  let suf = 0;
-  while (
-    suf < a.length - pre &&
-    suf < b.length - pre &&
-    a[a.length - 1 - suf] === b[b.length - 1 - suf]
-  )
-    suf++;
-  if (suf > 0 && /[\uDC00-\uDFFF]/.test(a[a.length - suf])) suf--;
-  return { pre, suf };
 }
 
 /** What this session last put on the clipboard (copy/cut), kept as ProseMirror saw it. */
@@ -177,7 +218,13 @@ export interface CowriteEditor {
   aiBlocked: string | null;
   outlines: Suggestion[];
   submitting: boolean;
-  requestAI(button: Button): Promise<void>;
+  /**
+   * Ask a button. A button with `instruction: true` needs `options.instruction` (the
+   * participant's own request, 1–500 characters after trimming; otherwise nothing is sent);
+   * other buttons ignore it. Panel answers land in `outlines`, replace answers in the
+   * inline review, as for every button.
+   */
+  requestAI(button: Button, options?: AiRequestOptions): Promise<void>;
   acceptSuggestion(): void;
   rejectSuggestion(): void;
   /** Continue: insert a candidate at the cursor (default: the highlighted one). */
@@ -190,8 +237,12 @@ export interface CowriteEditor {
   reopenCandidates(): void;
   /** True when there is a dismissed candidate set that can be reopened. */
   canReopen: boolean;
-  /** Insert a panel answer (card) at the cursor as AI text. */
-  insertOutline(suggestionId: string): void;
+  /**
+   * Insert a panel answer (card) at the cursor as AI text. With `partIndex`, only that part
+   * of `splitAnswerParts(answer.proposed)` goes in (recorded with part_index/part_count);
+   * an index outside the parts does nothing.
+   */
+  insertOutline(suggestionId: string, partIndex?: number): void;
   /**
    * Label the selected human-written text "AI-influenced" (the writer's own judgement,
    * HaLLMark). Optionally links an AI request. AI-written text is left as it is. Recorded as
@@ -233,6 +284,21 @@ export interface CowriteEditor {
   setModel(id: string): void;
   /** Choose the next model in `models`, wrapping around after the last. */
   nextModel(): void;
+}
+
+export interface AiRequestOptions {
+  /** Instruction buttons only: the participant's request (1–500 characters after trimming). */
+  instruction?: string;
+}
+
+/** Longest instruction the server accepts (contract 2.15.0). */
+export const INSTRUCTION_MAX_CHARS = 500;
+
+/** The trimmed instruction if it can be sent (1–500 code points), else null. */
+export function validInstruction(text: string | null | undefined): string | null {
+  const trimmed = (text ?? "").trim();
+  const n = Array.from(trimmed).length;
+  return n >= 1 && n <= INSTRUCTION_MAX_CHARS ? trimmed : null;
 }
 
 interface Boot {
@@ -775,8 +841,13 @@ export function useCowriteEditor({
   }, [sessionId, recorder, queue]);
 
   const requestAI = useCallback(
-    async (button: Button) => {
+    async (button: Button, options?: AiRequestOptions) => {
+      // Review buttons answer only after PRE (server 409 while writing): never from the editor.
+      if (button.phase === "review") return;
       const continuing = button.output === "continue";
+      // Instruction buttons never go out without the participant's request (the server would 400).
+      const instruction = button.instruction ? validInstruction(options?.instruction) : null;
+      if (button.instruction && instruction === null) return;
       // Without the lease nothing is recorded, so AI text must not reach the document either.
       if (!editor || !recorder.recording || freezeInFlight.current || baselineMissing({ reviewEnabled, seed, baseline })) return;
       if (continuing && aiRef.current.status === "choosing") dismissRef.current("new_request");
@@ -804,6 +875,7 @@ export function useCowriteEditor({
         ...(needsSelection
           ? { selection: { from, to, text }, selection_sha256: sha256Text(text) }
           : {}),
+        ...(instruction !== null ? { instruction } : {}),
       };
       let body = withModel({ request_id: crypto.randomUUID(), ...plain }, pick.current.models, pick.current.model);
       let modelRechecked = false;
@@ -1190,29 +1262,22 @@ export function useCowriteEditor({
   }, [ai.status, acceptSuggestion, rejectSuggestion]);
 
   const insertOutline = useCallback(
-    (suggestionId: string) => {
+    (suggestionId: string, partIndex?: number) => {
       if (!editor || !canEdit) return;
       const outline = outlines.find((o) => o.suggestion_id === suggestionId);
       if (!outline) return;
-      const { state } = editor;
-      const mark = state.schema.marks.prov.create({
-        origin: "ai",
-        suggestion_id: outline.suggestion_id,
-        stage: outline.stage,
-        edited: false,
-        after_ai: false,
-      } satisfies ProvAttrs);
-      const tr = state.tr
-        .replaceSelection(paragraphSlice(state.schema, outline.proposed, mark))
-        .setMeta(COWRITE_META, {
-          type: "outline_copy",
-          payload: { suggestion_id: outline.suggestion_id, text: outline.proposed },
-        });
+      const insert = outlineInsert(editor.state, outline, partIndex);
+      if (!insert) return;
+      const { tr, part } = insert;
       editor.view.dispatch(closeHistory(tr).scrollIntoView());
       recorder.close();
       editor.commands.focus();
       announce(
-        outline.stage === "idea" ? "개요를 넣었어요. ⌘Z로 되돌릴 수 있어요." : "AI 답을 넣었어요. ⌘Z로 되돌릴 수 있어요.",
+        part
+          ? "AI 답의 문장을 넣었어요. ⌘Z로 되돌릴 수 있어요."
+          : outline.stage === "idea"
+            ? "개요를 넣었어요. ⌘Z로 되돌릴 수 있어요."
+            : "AI 답을 넣었어요. ⌘Z로 되돌릴 수 있어요.",
       );
     },
     [editor, canEdit, outlines, recorder, announce],

@@ -83,11 +83,19 @@ export function auditChapterSession(
   return result("verified", null);
 }
 
+/** Sessions created at contract 2.13.0 or later always carry the Chapter v2 study metadata. */
+function contractAtLeast(version: unknown, min: string): boolean {
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return false;
+  const a = version.split(".").map(Number), b = min.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+}
+
 function checkAuthorship(read: ReadSessionFile, meta: ExportMeta): string | null {
   try {
     const seed = json(read("seed.json") ?? "null");
     if (!STUDY_ROLES.some((role) => role === seed?.study_role)) return "invalid study role";
-    if (meta.experiment_id !== undefined || meta.contract_version === "2.13.0") {
+    if (meta.experiment_id !== undefined || contractAtLeast(meta.contract_version, "2.13.0")) {
       const fields = [
         "experiment_id", "role_assignment_id", "role_assignment_policy_version",
         "role_guidance_version", "role_guidance", "role_guidance_footer",

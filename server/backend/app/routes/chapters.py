@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import blobs
+from app.buttons import is_review_req
 from app.chapter_segment import POLICY, SegmentationError, chapter_manifest
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
@@ -268,7 +269,12 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
     events = int(meta["final_seq"]["N"])
 
     def ai_requests():
-        return [i for i in query_prefix(member_id, f"S#{sid}#AI#") if i["SK"]["S"].endswith("#REQ")]
+        # Review-button requests (after PRE) are not part of the writing record.
+        return [
+            i
+            for i in query_prefix(member_id, f"S#{sid}#AI#")
+            if i["SK"]["S"].endswith("#REQ") and not is_review_req(i)
+        ]
 
     requests = ai_requests()
     now = now_iso()
