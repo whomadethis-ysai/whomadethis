@@ -65,6 +65,6 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 pnpm verify-sessions --input <export 폴더> --output <결과 폴더>         # 기록 재현 검증 + 프로토콜별 검사(결과의 protocol_audit, 실패하면 종료 코드 1)
 ```
 
-**배포:** `main`에 `editor/` 변경이 합쳐지면 `deploy-variants.yml`이 바뀐 변형만 파일럿에 배포합니다(SDK·스크립트·잠금 파일이 바뀌면 모든 변형). 서버 계약 버전이 SDK보다 낮으면 서버 배포를 기다립니다(루트 AGENTS.md 7.7).
+**배포:** `main`에 `editor/` 변경이 합쳐지면 `deploy-variants.yml`이 바뀐 변형만 파일럿에 배포합니다(SDK·스크립트·잠금 파일이 바뀌면 모든 변형). 문서(`*.md`)만 바뀐 push는 배포하지 않습니다(`.github/scripts/ci-scope.sh`). 서버 계약 버전이 SDK보다 낮으면 서버 배포를 기다립니다(루트 AGENTS.md 7.7).
 
 **기록 재현 검증 전체 순서:** `server/backend`에서 `uv run python -m scripts.export --out <A>` → `editor`에서 `pnpm verify-sessions --input <A> --output <B>` → `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <B>`.
