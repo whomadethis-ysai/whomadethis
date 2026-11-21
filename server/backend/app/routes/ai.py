@@ -305,7 +305,13 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
 
     _rate_limit(member_id)
 
-    rendered = render_prompt(button["prompt"], selection_text, topic, document)
+    prompt = button["prompt"]
+    if meta.get("pilot_button_prompts", {}).get("BOOL") and get_settings().app_env in (
+        "local",
+        "pilot",
+    ):
+        prompt = button.get("pilot_prompt", prompt)
+    rendered = render_prompt(prompt, selection_text, topic, document)
     seed = seed_of(meta)
     if seed:
         rendered = (
