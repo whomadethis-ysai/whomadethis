@@ -191,6 +191,18 @@ function requireChapter(s: MockSession) {
 }
 
 const now = () => new Date().toISOString();
+function validateAuthorClaimValue(claim: unknown) {
+  if (claim != null && claim !== "yes" && claim !== "no" && claim !== "unsure") {
+    throw new MockError(400, "invalid_request");
+  }
+}
+
+function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
+  const required = s.seed?.protocol === "keyword-chapter-v2";
+  if (required !== (claim != null)) {
+    throw new MockError(400, "invalid_request");
+  }
+}
 
 function route(method: string, path: string, body: Record<string, unknown>): unknown {
   path = path.split("?")[0];
@@ -199,12 +211,18 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (method === "GET" && path === "/models") return MOCK_MODELS;
 
   if (method === "POST" && path === "/sessions") {
-    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed))) throw new MockError(400, "invalid_request");
+    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
     if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
+    const seed = body.keyword_seed as KeywordSeed | undefined;
+    const version = body.results_ui_version;
+    if (version == null ? seed?.protocol === "keyword-chapter-v2"
+      : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
+      throw new MockError(400, "invalid_request");
+    }
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      seed: (body.keyword_seed as KeywordSeed | undefined) ?? null,
+      seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
       baseline: null,
@@ -484,7 +502,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { status: "submitted" };
     }
     case "POST survey/pre":
+      validateAuthorClaimValue(body.author_claim);
       requireStatus(s, "submitted");
+      requireVersionedAuthorClaim(s, body.author_claim);
       st.status = "pre_done";
       st.pre_submitted_at = now();
       return { status: "pre_done" };
@@ -502,7 +522,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       }
       return s.metrics;
     case "POST survey/post":
+      validateAuthorClaimValue(body.author_claim);
       requireStatus(s, "revealed");
+      requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
       st.status = "post_done";
       st.post_submitted_at = now();

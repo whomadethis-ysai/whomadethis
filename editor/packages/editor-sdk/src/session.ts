@@ -43,13 +43,14 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 | 400; submitMaxChars?: 700 }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string }): Promise<{ sessionId: string }> {
   const created = await api.createSession({
     variant: opts.variant,
     topic: opts.topic,
     ...(opts.reviewEnabled ? { review_enabled: true } : {}),
     ...(opts.keywordSeed ? {keyword_seed: opts.keywordSeed} : {}),
     ...(opts.submitMinChars !== undefined ? { submit_min_chars: opts.submitMinChars } : {}),
+    ...(opts.resultsUiVersion !== undefined ? { results_ui_version: opts.resultsUiVersion } : {}),
     ...(opts.submitMaxChars !== undefined ? { submit_max_chars: opts.submitMaxChars } : {}),
     sdk_version: SDK_VERSION,
     sdk_tree_sha256: SDK_TREE_SHA256,
@@ -141,15 +142,16 @@ export function readMark(key: string): string | undefined {
 }
 
 export const survey = {
-  submitPre: (sid: string, v: { selfPct: number; reason: string }) =>
-    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason }),
+  submitPre: (sid: string, v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure" }) =>
+    api.surveyPre(sid, { self_pct: v.selfPct, reason: v.reason, ...(v.authorClaim ? {author_claim:v.authorClaim}: {}) }),
   getMetrics: (sid: string) => api.metrics(sid),
   submitPost: (
     sid: string,
-    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string },
+    v: { changed: boolean; newPct: number; reason: string; liked: string; disliked: string; authorClaim?: "yes" | "no" | "unsure" },
   ) =>
     api.surveyPost(sid, {
       changed: v.changed,
+      ...(v.authorClaim ? {author_claim:v.authorClaim}: {}),
       new_pct: v.newPct,
       reason: v.reason,
       liked: v.liked,

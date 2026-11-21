@@ -1,12 +1,13 @@
 /**
- * Chapter (keyword-chapter-v1) audit: recompute the evidence from the exported events, AI
+ * Chapter (keyword-chapter-v1/v2) audit: recompute the evidence from the exported events, AI
  * requests and final snapshot, and compare it with the frozen chapter_manifest.json; then
  * check the stored ratings. Never throws for a bad session: it returns status "failed" with
  * the first failing check as `reason`, so one bad session never hides the others.
  */
 import { chapterEvidence, type ChapterEvidence, type ChapterEvidenceSchema } from "../chapter-analysis";
+import { STUDY_ROLES } from "../adoption";
 import { aiRecordFromExportRow } from "../ai-record";
-import { sha256Json } from "../hash";
+import { sha256Json, sha256Text } from "../hash";
 import type { CowriteEvent } from "../types";
 import type { ExportMeta, ProtocolAudit, ReadSessionFile } from "./types";
 
@@ -26,12 +27,19 @@ type RatingIdentity = { chapter_id: string; manifest_sha256: string };
 const json = (text: string) => JSON.parse(text);
 const rows = (text: string) => text.split(/\r?\n/).filter(Boolean).map(json);
 
-export function auditChapterSession(read: ReadSessionFile, meta: ExportMeta): ProtocolAudit {
+export function auditChapterSession(
+  read: ReadSessionFile, meta: ExportMeta, protocol: typeof CHAPTER_PROTOCOL | "keyword-chapter-v2" = CHAPTER_PROTOCOL,
+): ProtocolAudit {
   const checks: ProtocolAudit["checks"] = { manifest: false, evidence_sha256: false, coverage: false, ratings: false, blob: null };
   let evidenceSchema: string | null = null;
   const result = (status: ProtocolAudit["status"], reason: string | null): ProtocolAudit => ({
-    protocol: CHAPTER_PROTOCOL, status, reason, evidence_schema: evidenceSchema, checks,
+    protocol, status, reason, evidence_schema: evidenceSchema, checks,
   });
+
+  if (protocol === "keyword-chapter-v2") {
+    const issue = checkAuthorship(read, meta);
+    if (issue) return result("failed", issue);
+  }
 
   const manifestText = read("chapter_manifest.json");
   const frozen = manifestText === null ? null : (json(manifestText) as Frozen | null);
@@ -73,6 +81,37 @@ export function auditChapterSession(read: ReadSessionFile, meta: ExportMeta): Pr
   if (!checks.coverage) return result("failed", "coverage mismatch");
   if (ratingsReason) return result("failed", ratingsReason);
   return result("verified", null);
+}
+
+function checkAuthorship(read: ReadSessionFile, meta: ExportMeta): string | null {
+  try {
+    const seed = json(read("seed.json") ?? "null");
+    if (!STUDY_ROLES.some((role) => role === seed?.study_role)) return "invalid study role";
+    if (meta.experiment_id !== undefined || meta.contract_version === "2.13.0") {
+      const fields = [
+        "experiment_id", "role_assignment_id", "role_assignment_policy_version",
+        "role_guidance_version", "role_guidance", "role_guidance_footer",
+        "role_prompt_version", "role_prompt", "results_ui_version",
+      ];
+      if (fields.some((field) => typeof meta[field] !== "string" || !meta[field])
+        || meta.study_role !== seed.study_role
+        || sha256Text(`${meta.role_guidance}\n${meta.role_guidance_footer}`) !== meta.role_guidance_sha256
+        || sha256Text(meta.role_prompt as string) !== meta.role_prompt_sha256) {
+        return "inconsistent Chapter v2 study metadata";
+      }
+    }
+    if (!["pre_done", ...PAST_GATE].includes(meta.status ?? "")) return null;
+    const surveys = json(read("surveys.json") ?? "null");
+    const valid = (claim: unknown) => ["yes", "no", "unsure"].some((value) => value === claim);
+    if (!valid(surveys?.pre?.author_claim)) return "missing v2 PRE claim";
+    if (meta.status === "post_done" && (!valid(surveys?.post?.author_claim)
+      || surveys.post.author_claim_changed_computed !== (surveys.pre.author_claim !== surveys.post.author_claim))) {
+      return "inconsistent v2 POST claim";
+    }
+    return null;
+  } catch {
+    return "invalid v2 authorship export";
+  }
 }
 
 function checkRatings(

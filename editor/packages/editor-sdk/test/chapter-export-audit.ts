@@ -4,7 +4,7 @@
  * code verify-sessions runs), so one failed session never stops the others: every failure is
  * listed in the error. Never updates server records.
  */
-import { auditChapterSession, CHAPTER_PROTOCOL, exportedProtocol, type ProtocolAudit } from "../src/audit";
+import { auditSession, type ProtocolAudit } from "../src/audit";
 import { manifestMismatches, sessionDirs, sessionReader } from "../../../scripts/export-dir.mts";
 
 export function auditChapterSessions(root: string): { sid: string; audit: ProtocolAudit }[] {
@@ -12,8 +12,8 @@ export function auditChapterSessions(root: string): { sid: string; audit: Protoc
   if (bad.length) throw Error(`export checksum mismatch: ${bad.join(", ")}`);
   return sessionDirs(root).flatMap(({ sid, dir }) => {
     const read = sessionReader(dir);
-    if (exportedProtocol(read) !== CHAPTER_PROTOCOL) return [];
-    return [{ sid, audit: auditChapterSession(read, JSON.parse(read("meta.json")!)) }];
+    const audit = auditSession(read, JSON.parse(read("meta.json")!));
+    return audit ? [{ sid, audit }] : [];
   });
 }
 

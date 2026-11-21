@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
+from app.chapter_study import study_meta
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
@@ -67,6 +68,9 @@ class CreateSessionRequest(BaseModel):
     # Explicit per-session experiment policy; an absent field preserves the old 120-200 contract.
     submit_min_chars: Literal[180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
+    results_ui_version: str | None = Field(
+        default=None, max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"
+    )
     variant: str
     topic: str = Field(max_length=100)
     sdk_version: str = Field(max_length=100)
@@ -113,6 +117,14 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     raw = load_variant_yaml(body.variant, preview[1] if preview else None)
     parse_buttons(raw)
+    seed = body.keyword_seed.model_dump(exclude_none=True) if body.keyword_seed else None
+    study = {}
+    if seed and seed["protocol"] == "keyword-chapter-v2":
+        if body.results_ui_version is None:
+            raise ApiError(400, "invalid_request", "results_ui_version is required for Chapter v2")
+        study = study_meta(member_id, site, body.results_ui_version)
+        seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
+        seed["study_role"] = study["study_role"]["S"]
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
     doc_sha = json_sha256(INITIAL_DOC)
@@ -127,6 +139,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                     "Item": {
                         **key(member_id, meta_sk(sid)),
                         "channel": s(site),
+                        **study,
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}
@@ -141,10 +154,13 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         **(
                             {
                                 "keyword_seed": s(
-                                    json.dumps(body.keyword_seed.model_dump(), ensure_ascii=False)
+                                    json.dumps(
+                                        seed,
+                                        ensure_ascii=False,
+                                    )
                                 )
                             }
-                            if body.keyword_seed
+                            if seed
                             else {}
                         ),
                         "variant": s(body.variant),

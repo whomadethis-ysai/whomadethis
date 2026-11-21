@@ -120,6 +120,16 @@ def get_baseline(sid: str, member_id: str = Depends(current_member)):
         **({"seed": seed_of(meta)} if seed_of(meta) else {}),
         "enabled": review_mode(meta) != "none",
         "baseline": baseline_of(meta),
+        **(
+            {
+                "role_guidance": {
+                    "text": meta["role_guidance"]["S"],
+                    "footer": meta["role_guidance_footer"]["S"],
+                }
+            }
+            if "role_guidance" in meta
+            else {}
+        ),
     }
 
 

@@ -11,7 +11,7 @@ test("mock: current length gates have no color-based overflow cue", async ({ pag
   await startWriting(page);
   const area = editor(page);
   const submit = page.getByRole("button", { name: SCREEN.submitButton, exact: true });
-  const meter = page.getByRole("meter", { name: SCREEN.counterMeter });
+  const meter = page.getByRole("progressbar", { name: SCREEN.counterMeter });
   await area.click();
   await page.keyboard.insertText("가".repeat(179));
   await expect(meter).toHaveAttribute("aria-valuetext", "179자");
@@ -129,7 +129,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   await expect(page.getByRole("main", { name: SCREEN.writingMain })).toBeVisible();
   await expect(page.getByRole("complementary", { name: SCREEN.toolsAside })).toBeVisible();
   await expect(page.locator(".cw-sync")).toHaveAttribute("role", "status");
-  await expect(page.getByRole("meter", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
+  await expect(page.getByRole("progressbar", { name: SCREEN.counterMeter })).toHaveAttribute("aria-valuetext", "0자");
   await expect(page.getByRole("button", { name: literal(SCREEN.continueButton) })).toHaveAccessibleDescription(
     SCREEN.continueHint,
   );
@@ -198,4 +198,6 @@ test("mock: every selected stage is saved before any feedback", async ({page}) =
   await stages.nth(1).click(); await saveStage(page);
   await review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
+  const acceptance = page.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
+  await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 2건 / 결정 2건, 100%");
 });

@@ -117,6 +117,26 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
       steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
     await submit(s, finalDoc);
     await pre(s);
+  } else if (scenario.endsWith("_chapter_v2")) {
+    s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
+      results_ui_version: "results-test-v1", keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
+    finalDoc = textDoc(CHAPTER_TEXT);
+    await submit(s, finalDoc);
+    if (scenario !== "submitted_chapter_v2") {
+      await ok("POST", `${s.url}/survey/pre`, { self_pct: 0, reason: "판단", author_claim: "yes" });
+    }
+    const manifest = chapterManifest(finalDoc, s.lastSeq);
+    const values = chapterValues(manifest, s.lastSeq);
+    extra = values;
+    if (scenario === "rated_chapter_v2" || scenario === "revealed_chapter_v2") {
+      await ok("POST", `${s.url}/chapters`, { manifest, evidence_schema: "chapter-evidence-v2", evidence_sha256: "c".repeat(64), coverage: values.$coverage });
+      for (const { chapter_id } of manifest.chapters) {
+        await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
+          rubric_version: "chapter-contribution-v1", ratings: { content: "3", structure: "3", expression: "3", word: "3" },
+          ownership: 3, reason: "판단" });
+      }
+      if (scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
+    }
   } else if (scenario === "pre_done_chapter" || scenario === "pre_done_chapter_frozen") {
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700, keyword_seed: { ...SEED, protocol: "keyword-chapter-v1" } });
     finalDoc = textDoc(CHAPTER_TEXT);

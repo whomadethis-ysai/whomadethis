@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, SessionState, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.11.0";
+export const CONTRACT_VERSION = "2.13.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -110,6 +110,7 @@ export const api = {
     keyword_seed?: import("./adoption").KeywordSeed;
     submit_min_chars?: 180 | 400;
     submit_max_chars?: 700;
+    results_ui_version?: string;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;
@@ -164,13 +165,14 @@ export const api = {
   /** Self-assessment back to writing (`submitted` → `writing`), before PRE is saved. */
   reopen: (sid: string, via: "button" | "browser") =>
     request<{ status: string }>("POST", `/sessions/${sid}/reopen`, { via }),
-  surveyPre: (sid: string, body: { self_pct: number; reason: string }) =>
+  surveyPre: (sid: string, body: { self_pct: number; reason: string; author_claim?: "yes" | "no" | "unsure" }) =>
     request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
   metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),
   surveyPost: (
     sid: string,
     body: {
       changed: boolean;
+      author_claim?: "yes" | "no" | "unsure";
       new_pct: number;
       reason: string;
       liked: string;

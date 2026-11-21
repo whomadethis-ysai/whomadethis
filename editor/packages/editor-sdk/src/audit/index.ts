@@ -11,6 +11,7 @@ export { auditChapterSession, CHAPTER_PROTOCOL } from "./chapter";
 
 export const PROTOCOL_AUDITS: Record<string, ProtocolAuditor> = {
   [CHAPTER_PROTOCOL]: auditChapterSession,
+  "keyword-chapter-v2": (read, meta) => auditChapterSession(read, meta, "keyword-chapter-v2"),
 };
 
 /** The session's keyword protocol from seed.json (as the export writes it), or null. */

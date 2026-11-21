@@ -15,7 +15,7 @@
 
 ## 호환성과 저장
 
-- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.8.0.
+- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.13.0. 신규 Chapter v2는 인증 참가자별 서버 배정과 실험·안내·프롬프트·결과 UI 버전을 META에 기록합니다. 실험 ID가 없는 기존 v2는 파일럿입니다. Preview 배정은 채널별로 격리합니다.
 - 기존 keyword-adoption-v1 세션은 수락 직후 비교를 유지합니다. 새 v2 응답은 end_seq를 서버 선정 구간과 일치시켜 저장합니다.
 - 기존 인간 초안/change-v1 세션은 LegacyWriter·Review로 기존 의미를 유지합니다. 이전 세션의 공식 출처 공개 후 리뷰 순서도 그대로입니다.
 - 새 응답은 `/adoption-review`와 별도 ADOPTION 레코드로 저장합니다. export에 seed.json·adoption_reviews.json을 추가하며 원본 사건은 기존 재생 검증을 따릅니다.
@@ -36,7 +36,7 @@
 
 ## Chapter 파일럿 MVP
 
-- 체크박스를 켠 신규 세션만 `keyword-chapter-v1` 및 400–700자 제출 정책을 함께 저장합니다. 기존 adoption-v1/v2 세션의 정책과 응답은 변경하지 않습니다.
+- 체크박스를 켠 신규 세션은 PR #32의 기존 `keyword-chapter-v2` 및 400–700자 제출 정책을 함께 저장합니다. 기존 `keyword-chapter-v1`과 adoption-v1/v2 세션의 정책과 응답은 변경하지 않습니다.
 - 글자 수는 Unicode 코드 포인트로 세고 문단 구분자는 제외합니다. SDK·화면·서버가 같은 범위를 사용합니다. 수동 줄바꿈과 inline atom은 제출 전에 거부하며 자동으로 고치지 않습니다.
 - PRE 뒤 최종 문서의 문장·문단 경계로 최대 5개 Chapter를 정합니다. 모든 이벤트·AI 요청을 Ledger에 보존하고 직접 연결·연관 후보·전역 문맥·미귀속·운영 사건을 구분합니다. 의미적 영향의 인과 증거는 아닙니다.
 - Manifest·Evidence 지문과 Chapter 응답은 불변이며, 모든 Chapter 평가를 저장하기 전에는 공식 결과를 공개하지 않습니다. 독립 Export 감사까지 필요하고 `evidence_verified:false`를 유지합니다.
@@ -51,6 +51,22 @@
 - 어떤 프로토콜에 어떤 글자 수 정책(180–200, 400–700)을 쓸 수 있는지는 서버 `app/protocols.py`와 SDK `src/protocols.ts`의 표 하나에 있습니다. 화면에서는 `protocolOf(seed)?.review_kind`로 평가 종류를 보고, 결과를 막고 있는 평가는 SDK `useRevealGate(sid)`의 `lockedBy`(서버 `results_locked_by`)로 봅니다. 평가 화면의 "결과 보기"는 `api.metrics` 대신 관문을 다시 읽고, 열리면 결과 화면이 공개합니다. 두 평가의 답 검사(점수 값, 1~5 주인의식, 이유)는 SDK `src/rubric.ts`와 서버 `app/rubric.py`가 함께 쓰고, 문항·선택지 문구는 각 프로토콜 파일에 그대로 둡니다. 글뭉치 근거에 보이는 AI 제안 본문은 SDK `requestEvidence(entry, requests)`로 찾습니다. 키워드 글쓰기(`Writer.tsx`)의 글자 수 범위와 제출 비활성 이유는 SDK `cw.submitRange`·`cw.submitBlockReason`에서 오므로, 글뭉치 세션의 수동 줄바꿈 문제도 누르기 전에 보입니다. 평가 화면의 오류 문장은 SDK `errorMessage`(이 화면의 기본 문장 두 개만 넘김)입니다.
 - 과거 120자 하한 v2와 신규 180자 하한 v2가 공존합니다. 분석에서는 프로토콜 이름이나 생성 날짜만으로 구분하지 않고 META의 `submit_min_chars`를 사용합니다. 필드가 없으면 120자로 해석합니다. 글뭉치 세션은 별도 400–700자 정책을 유지합니다.
 - 증거 지문은 신규 `chapter-evidence-v2`에서 불변 필드 목록만 해시합니다. `processing` 요청이 남으면 확정을 거부하고 다시 시도하도록 안내합니다. 기존 v1 manifest·receipt·원본 이벤트는 자동 변환하거나 덮어쓰지 않으며, 조회 시 v1 계산을 유지합니다. 이미 v1에 존재하는 지문 불일치의 별도 처리 정책은 팀장 후속 작업입니다.
+
+## PR #32 동기화 범위
+
+- main의 뒤로가기 정책을 사용합니다. 저장 전 PRE에서는 설정이 허용할 때만 글쓰기 재진입, POST에서는 결과 재확인이 가능하며 기존 글뭉치 공개 게이트를 유지합니다.
+
+- 신규 체크박스 흐름은 기존 PR #32의 `keyword-chapter-v2`와 세 역할 조건·PRE/POST 저자성 응답을 유지합니다. 기존 `keyword-chapter-v1` 세션에는 역할이나 저자성 필드를 소급 추가하지 않습니다. 두 프로토콜 모두 400–700자 제출 정책을 사용합니다.
+- `keyword-chapter-v1/v2`는 연구 프로토콜이고 `chapter-evidence-v1/v2`는 증거 지문의 기술 버전입니다. 연구 프로토콜과 지문 버전을 서로 추정하지 않고, 저장된 evidence_schema(없으면 v1)로 검증합니다. 기존 v1 receipt는 자동 변환하지 않습니다.
+- PR #16의 만료 요청 정리·미만료 요청 거절·증거 안정화와 PR #33의 pilot 전용 모델 선택을 함께 유지합니다. 로컬 모델 응답은 mock이며, 모델 선택과 study_role은 별개의 기록입니다.
+- 이번 동기화는 연구 조건을 새로 설계하거나 Judge/실제 모델 호출을 구현하지 않습니다. 기존 연구 스크립트와 workflow는 PR #32의 병합 전 원본을 보존하고 팀장 검토 대상으로 별도 보고합니다.
+
+## 입력 상태와 모바일 호출 UI
+
+- Topic·PRE/POST·글뭉치 평가의 기존 필수 입력 규칙은 유지합니다. 회색 테두리와 미입력, 녹색 테두리·체크와 준비됨, 빨간 테두리와 입력 오류를 함께 표시합니다. 준비됨은 입력 검사 결과이며, API 확인 후 읽기 전용 평가에는 저장됨을 표시합니다.
+- 모바일 커서 AI 버튼은 문서 밖의 Astryx Button입니다. 공개 SDK editor의 좌표만 읽고, 기존 requestAI와 CandidatePopup을 사용합니다. 선택/문서 트랜잭션이나 별도 기록을 만들지 않습니다. IME 조합·요청/후보 선택·편집 불가·오프라인 상태에서는 호출하지 않습니다.
+- 자동 검증은 Chrome 터치 에뮬레이션, 390/320px 및 합성 VisualViewport 이벤트까지입니다. 실제 Android/iOS 소프트 키보드·Safari 동작을 검증했다는 뜻이 아니며 실기기 확인은 별도로 남깁니다.
+- PR #34는 여기서 병합하지 않습니다. 공통 SDK·Provider와 관리 파일 변경을 피하고 기존 Astryx 0.7.10 토큰·컴포넌트를 사용합니다.
 
 ## Live 모델 선택 테스트
 

@@ -3,7 +3,7 @@
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.protocols import ProtocolId, protocol_of, seed_of
 from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
@@ -19,6 +19,7 @@ BEYOND_FINAL_FLAG = "adoption_request_beyond_final_seq"
 class KeywordSeed(BaseModel):
     model_config = ConfigDict(extra="forbid")
     protocol: ProtocolId
+    study_role: Literal["free", "ai_ideas_human_writes", "human_ideas_ai_writes"] | None = None
     question: str = Field(min_length=1, max_length=1000)
     keywords: list[str] = Field(min_length=1, max_length=8)
     intent: str = Field(min_length=1, max_length=1000)
@@ -37,6 +38,12 @@ class KeywordSeed(BaseModel):
         if any(not v or len(v) > 100 for v in values) or len(set(values)) != len(values):
             raise ValueError("keywords must be distinct, nonblank, at most 100 characters")
         return values
+
+    @model_validator(mode="after")
+    def role_is_versioned(self) -> KeywordSeed:
+        if self.protocol != "keyword-chapter-v2" and self.study_role is not None:
+            raise ValueError("study_role is allowed only for keyword-chapter-v2")
+        return self
 
 
 # Kept for existing imports; the shared rubric shape is app/rubric.py.

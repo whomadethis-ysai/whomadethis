@@ -17,7 +17,12 @@ from app.hashing import json_sha256
 from app.store import get_client, key, meta_sk, table
 from tests.helpers import Session, doc_of, prov, session_body
 
-PROTOCOL_IDS = ("keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1")
+PROTOCOL_IDS = (
+    "keyword-adoption-v1",
+    "keyword-adoption-v2",
+    "keyword-chapter-v1",
+    "keyword-chapter-v2",
+)
 JR = "junhyun-review"
 CHAR_PAIRS = [(None, None), (180, None), (400, None), (None, 700), (180, 700), (400, 700)]
 
@@ -34,6 +39,7 @@ ACCEPTED = {
     (JR, "keyword-adoption-v2", True, None, None),
     (JR, "keyword-adoption-v2", True, 180, None),
     (JR, "keyword-chapter-v1", True, 400, 700),
+    (JR, "keyword-chapter-v2", True, 400, 700),
 }
 
 
@@ -45,7 +51,10 @@ def junhyun_buttons(buttons_dir):
 
 
 def seed(protocol: str) -> dict:
-    return {"protocol": protocol, "question": "경험?", "keywords": ["변화"], "intent": "작은 변화"}
+    body = {"protocol": protocol, "question": "경험?", "keywords": ["변화"], "intent": "작은 변화"}
+    if protocol == "keyword-chapter-v2":
+        body["study_role"] = "free"
+    return body
 
 
 def create_body(variant, protocol, review, low, high) -> dict:
@@ -54,6 +63,8 @@ def create_body(variant, protocol, review, low, high) -> dict:
         body["review_enabled"] = True
     if protocol:
         body["keyword_seed"] = seed(protocol)
+    if protocol == "keyword-chapter-v2":
+        body["results_ui_version"] = "results-test-v1"
     if low is not None:
         body["submit_min_chars"] = low
     if high is not None:
@@ -98,11 +109,12 @@ def test_unknown_protocol_message_lists_the_protocols_in_order(client):
         for e in client.post("/api/v1/sessions", json=body).json()["error"]["details"]["errors"]
     ]
     assert msgs == [
-        "Input should be 'keyword-adoption-v1', 'keyword-adoption-v2' or 'keyword-chapter-v1'"
+        "Input should be 'keyword-adoption-v1', 'keyword-adoption-v2', "
+        "'keyword-chapter-v1' or 'keyword-chapter-v2'"
     ]
 
 
-def test_openapi_protocol_enum_is_unchanged(client):
+def test_openapi_protocol_enum_keeps_existing_ids_and_adds_v2(client):
     schema = client.get("/openapi.json").json()["components"]["schemas"]["KeywordSeed"]
     assert schema["properties"]["protocol"]["enum"] == list(PROTOCOL_IDS)
 

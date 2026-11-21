@@ -5,7 +5,7 @@ import { PROTOCOLS, baselineMissing, protocolOf, reviewMode, submitRange } from 
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "../src/types";
 import { mockSubmit } from "./mock-submit";
 
-const IDS = ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1"] as const;
+const IDS = ["keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"] as const;
 const JR = "junhyun-review";
 const PAIRS: Array<[number | undefined, number | undefined]> = [
   [undefined, undefined], [180, undefined], [400, undefined], [undefined, 700], [180, 700], [400, 700],
@@ -15,15 +15,17 @@ const ACCEPTED = new Set([
   "_template|-|false|-|-", "_template|-|true|-|-", `${JR}|-|false|-|-`, `${JR}|-|true|-|-`,
   "_template|keyword-adoption-v1|true|-|-", `${JR}|keyword-adoption-v1|true|-|-`,
   "_template|keyword-adoption-v2|true|-|-", `${JR}|keyword-adoption-v2|true|-|-`,
-  `${JR}|keyword-adoption-v2|true|180|-`, `${JR}|keyword-chapter-v1|true|400|700`,
+  `${JR}|keyword-adoption-v2|true|180|-`, `${JR}|keyword-chapter-v1|true|400|700`, `${JR}|keyword-chapter-v2|true|400|700`,
 ]);
-const seed = (protocol: string) => ({ protocol, question: "경험?", keywords: ["변화"], intent: "작은 변화" });
+const seed = (protocol: string) => ({ protocol, question: "경험?", keywords: ["변화"], intent: "작은 변화",
+  ...(protocol === "keyword-chapter-v2" ? { study_role: "free" } : {}) });
 
 function body(variant: string, protocol: string | undefined, review: boolean, low?: number, high?: number) {
   return {
     variant, topic: "주제",
     ...(review ? { review_enabled: true } : {}),
     ...(protocol ? { keyword_seed: seed(protocol) } : {}),
+    ...(protocol === "keyword-chapter-v2" ? { results_ui_version: "results-test-v1" } : {}),
     ...(low !== undefined ? { submit_min_chars: low } : {}),
     ...(high !== undefined ? { submit_max_chars: high } : {}),
   };

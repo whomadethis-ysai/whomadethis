@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.model_catalog import parse_choices
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.11.0"
+CONTRACT_VERSION = "2.13.0"
 BACKEND_VERSION = "0.2.0"
 
 

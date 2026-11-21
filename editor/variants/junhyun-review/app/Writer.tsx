@@ -4,6 +4,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
@@ -11,6 +12,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import {
   EditorContent,
   ModelPicker,
+  MOCK_MODE,
   SyncStatus,
   api,
   useCowriteEditor,
@@ -21,8 +23,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { Header } from "./ui";
 import LegacyWriter from "./LegacyWriter";
+import { MobileContinue, visibleViewport } from "./MobileContinue";
 
-const SCALE = 220; // meter scale, so 200 is not the very end
 
 /** CoAuthor keys (Lee et al., CHI 2022, Table 1), shown next to the editor as in the paper. */
 const SHORTCUTS: [string[], string][] = [
@@ -47,16 +49,25 @@ function SeedWriter({
   onLogout: () => void;
 }) {
   const [buttons, setButtons] = useState<AIButton[]>([]);
+  const [buttonAttempt,setButtonAttempt]=useState(0);
+  const [buttonStatus,setButtonStatus]=useState<"loading"|"ready"|"error">("loading");
   const continueButton = buttons.find((b) => b.output === "continue") ?? null;
   const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true });
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .getButtons(sessionId)
-      .then(setButtons)
-      .catch(() => setButtons([]));
-  }, [sessionId]);
+    let live=true;
+    setButtonStatus("loading");
+    setButtons([]);
+    api.getButtons(sessionId)
+      .then(result=>{
+        if(!live)return;
+        setButtons(result);
+        setButtonStatus(result.some(button=>button.output==="continue")?"ready":"error");
+      })
+      .catch(()=>{if(live)setButtonStatus("error");});
+    return ()=>{live=false;};
+  }, [sessionId,buttonAttempt]);
 
   useEffect(() => {
     if (cw.load.status === "closed") onClosed(cw.load.session);
@@ -149,10 +160,11 @@ function SeedWriter({
             />
           )}
 
+          <p className="mt-hint jr-writing-guide">커서를 놓고 Tab을 누르면 AI 이어쓰기 제안을 받을 수 있어요. 원하는 제안만 골라 글에 넣으세요.</p>
           <div id="editor" className="mt-editor">
             {count === 0 && cw.ai.status === "idle" && (
               <p className="mt-placeholder" aria-hidden="true">
-                여기에 글을 쓰세요. Tab을 누르면 AI가 이어 쓸 문장을 제안해요.
+                여기에 첫 문장을 써 보세요.
               </p>
             )}
             <EditorContent editor={cw.editor} />
@@ -168,9 +180,20 @@ function SeedWriter({
             <h2>처음 준비한 재료</h2><p>{cw.seed?.question}</p>
             <p><strong>키워드:</strong> {cw.seed?.keywords.join(" · ")}</p>
             <p><strong>의도:</strong> {cw.seed?.intent}</p>
-            <p>처음부터 AI와 함께 쓸 수 있어요. 현재 AI는 고정 예시를 반환하는 mock이에요.</p>
+            {cw.seed?.study_role && <p><strong>이번 작성 조건:</strong> {cw.roleGuidance?.text ?? {
+              free:"자유 공동작성 — 내용·전개·표현을 사람과 AI가 자유롭게 제안합니다.",
+              ai_ideas_human_writes:"AI 아이디어 지원 — AI가 제안한 새 관점과 전개를 참고하되 가능한 한 자신의 문장으로 작성해 보세요.",
+              human_ideas_ai_writes:"인간 아이디어·AI 문장 지원 — 직접 정한 논지와 구성을 유지하며 AI가 제안하는 표현을 활용해 보세요.",
+            }[cw.seed.study_role]}</p>}
+            <p>{cw.roleGuidance?.footer ?? "AI 후보는 자유롭게 선택·거절·수정할 수 있어요."}</p>
           </section>
           <Heading level={2}>AI 도구</Heading>
+          {MOCK_MODE && <p className="mt-hint">화면 테스트 모드에서는 AI가 예시 답변을 보여 줘요.</p>}
+          {!MOCK_MODE && cw.models.length>0 && <p className="mt-hint">선택한 모델은 다음 AI 요청에 사용하도록 지정한 값이에요.</p>}
+          {buttonStatus==="loading" && <p role="status" className="mt-hint">AI 도구를 불러오는 중이에요.</p>}
+          {buttonStatus==="error" && <Banner status="error" title="AI 이어쓰기 도구를 불러오지 못했어요."
+            description="글은 계속 쓸 수 있어요."
+            endContent={<Button label="AI 도구 다시 불러오기" size="sm" onClick={()=>setButtonAttempt(value=>value+1)}/>}/>}
           <ModelPicker cw={cw} />
           <VStack gap={2}>
             <Button
@@ -218,6 +241,8 @@ function SeedWriter({
         </aside>
       </div>
 
+      <MobileContinue cw={cw} button={continueButton} />
+
       {choosing && cw.ai.status === "choosing" && cw.editor && (
         <CandidatePopup
           editor={cw.editor}
@@ -232,6 +257,14 @@ function SeedWriter({
         <div className="mt-bar-inner">
           <Meter count={count} min={min} max={max} />
           <div className="mt-submit">
+            <Button
+              label="제출하기"
+              variant="primary"
+              onClick={submit}
+              isLoading={cw.submitting}
+              isDisabled={!!submitReason}
+              aria-describedby={submitReason ? "submit-reason" : undefined}
+            />
             {submitError ? (
               <span className="mt-error" role="alert">
                 {submitError}
@@ -243,14 +276,6 @@ function SeedWriter({
                 </span>
               )
             )}
-            <Button
-              label="제출하기"
-              variant="primary"
-              onClick={submit}
-              isLoading={cw.submitting}
-              isDisabled={!!submitReason}
-              aria-describedby={submitReason ? "submit-reason" : undefined}
-            />
           </div>
         </div>
       </footer>
@@ -276,22 +301,47 @@ function CandidatePopup({
   onOutside: () => void;
 }) {
   const ref = useRef<HTMLUListElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     const place = () => {
-      const c = editor.view.coordsAtPos(editor.state.selection.head);
-      const width = Math.min(520, window.innerWidth - 32);
-      setPos({ top: c.bottom + 8, left: Math.max(16, Math.min(c.left, window.innerWidth - width - 16)) });
+      const cursor = editor.view.coordsAtPos(editor.state.selection.head);
+      const viewport = visibleViewport();
+      const width = Math.min(520, viewport.width - 32);
+      const minTop = viewport.top + 12;
+      const footerTop = document.querySelector(".mt-bar")?.getBoundingClientRect().top;
+      const viewportBottom = viewport.top + viewport.height;
+      const bottom = Math.min(viewportBottom, footerTop != null && footerTop > minTop + 88 ? footerTop : viewportBottom) - 12;
+      const maxHeight = Math.max(44, bottom - minTop);
+      const height = Math.min(ref.current?.scrollHeight || 280, maxHeight);
+      const preferredTop = cursor.bottom + 8 + height <= bottom ? cursor.bottom + 8 : cursor.top - height - 8;
+      setPos({
+        top: Math.max(minTop, Math.min(preferredTop, bottom - height)),
+        left: Math.max(viewport.left + 16, Math.min(cursor.left, viewport.left + viewport.width - width - 16)),
+        width,
+        maxHeight,
+      });
     };
     place();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", place); viewport?.addEventListener("scroll", place);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      viewport?.removeEventListener("resize", place); viewport?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
   }, [editor]);
+
+  useLayoutEffect(() => {
+    const list=ref.current;
+    const selected=list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if(!list||!selected)return;
+    const outer=list.getBoundingClientRect(), inner=selected.getBoundingClientRect();
+    if(inner.top<outer.top)list.scrollTop-=outer.top-inner.top;
+    else if(inner.bottom>outer.bottom)list.scrollTop+=inner.bottom-outer.bottom;
+  }, [index,pos]);
 
   // The editor announces the highlighted candidate.
   useEffect(() => {
@@ -321,7 +371,7 @@ function CandidatePopup({
       className="co-popup"
       role="listbox"
       aria-label="AI 제안"
-      style={{ top: pos.top, left: pos.left }}
+      style={pos}
     >
       {texts.map((t, i) => (
         <li
@@ -331,7 +381,7 @@ function CandidatePopup({
           aria-selected={i === index}
           className="co-option"
           // Keep the cursor in the editor while clicking a suggestion.
-          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.preventDefault()}
           onClick={() => onChoose(i)}
         >
           {t.trim()}
@@ -345,44 +395,30 @@ function CandidatePopup({
 }
 
 function Meter({ count, min, max }: { count: number; min: number; max: number }) {
-  const ok = count >= min && count <= max;
-  const scale = Math.max(SCALE, max + 20);
   return (
-    <div className="mt-meter" data-ok={ok || undefined} data-over={count > max || undefined}>
-      <Text hasTabularNumbers color="secondary">
-        <Text weight="semibold" color="primary">
-          {count}
-        </Text>{" "}
-        / {min}-{max}자
-      </Text>
-      <div
-        className="mt-meter-bar"
-        role="meter"
-        aria-label="글자 수"
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={Math.min(count, max)}
-        aria-valuetext={`${count}자`}
-      >
-        <span className="mt-meter-fill" style={{ width: `${(Math.min(count, scale) / scale) * 100}%` }} />
-        <span className="mt-meter-mark" style={{ left: `${(min / scale) * 100}%` }} aria-hidden="true" />
-        <span className="mt-meter-mark" style={{ left: `${(max / scale) * 100}%` }} aria-hidden="true" />
-      </div>
+    <div className="jr-writing-meter">
+      <p className="jr-number">현재 {count}자 <span> / 목표 {min}–{max}자</span></p>
+      <ProgressBar label="글자 수" isLabelHidden value={count} max={max}
+        formatValueLabel={()=>`${count}자`}
+        marks={[{value:min,label:`최소 ${min}자`}]}/>
     </div>
   );
 }
 
 /** Existing human-draft sessions retain their original writing protocol. */
 export default function Writer(props: Parameters<typeof SeedWriter>[0]) {
+  const [attempt,setAttempt]=useState(0);
   const [seeded, setSeeded] = useState<boolean | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     let live = true;
+    setError(false);
     api.getBaseline(props.sessionId).then((s) => {if(live) setSeeded(!!s.seed);})
       .catch(() => {if(live) setError(true);});
     return () => {live=false;};
-  }, [props.sessionId]);
-  if(error) return <p role="alert">작성 준비를 불러오지 못했어요. 새로고침해 주세요.</p>;
+  }, [props.sessionId,attempt]);
+  if(error) return <><Header/><main className="mt-page"><Banner status="error" title="작성 준비를 불러오지 못했어요."
+    endContent={<Button label="다시 불러오기" onClick={()=>setAttempt(value=>value+1)}/>}/></main></>;
   if(seeded === null) return <p role="status">작성 준비를 불러오는 중이에요.</p>;
   return seeded ? <SeedWriter {...props}/> : <LegacyWriter {...props}/>;
 }

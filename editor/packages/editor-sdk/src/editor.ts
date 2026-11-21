@@ -161,6 +161,7 @@ export type LoadState =
 export interface CowriteEditor {
   baseline: Baseline | null;
   seed: KeywordSeed | null;
+  roleGuidance: import("./review").BaselineState["role_guidance"];
   freezingBaseline: boolean;
   freezeBaseline(intent: string): Promise<void>;
   load: LoadState;
@@ -257,6 +258,7 @@ export function useCowriteEditor({
   continueButton?: Button | null;
 }): CowriteEditor {
   const [seed, setSeed] = useState<KeywordSeed | null>(null);
+  const [roleGuidance, setRoleGuidance] = useState<import("./review").BaselineState["role_guidance"]>();
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [freezingBaseline, setFreezingBaseline] = useState(false);
   const freezeInFlight = useRef(false);
@@ -450,6 +452,7 @@ export function useCowriteEditor({
           if (!state.enabled) throw new Error("이 세션은 초안 리뷰를 사용하지 않아요. 새 글로 시작해 주세요.");
           setBaseline(state.baseline);
           setSeed(state.seed ?? null);
+          setRoleGuidance(state.role_guidance);
         }
         // Never record a session started in another variant: its events would carry this screen's behaviour.
         if (VARIANT && session.variant !== VARIANT) {
@@ -1405,6 +1408,7 @@ export function useCowriteEditor({
   return {
     baseline,
     seed,
+    roleGuidance,
     freezingBaseline,
     freezeBaseline,
     load,

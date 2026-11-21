@@ -121,10 +121,11 @@ def _review_only(client) -> Session:
     return s
 
 
-def _chapter(client, schema: str | None) -> Session:
-    from tests.test_chapter_review import chapter_setup, freeze_body, rating
+def _chapter(client, schema: str | None, *, v2: bool = False) -> Session:
+    from tests.test_chapter_review import SEED, chapter_setup, freeze_body, rating
 
-    s, manifest = chapter_setup(client)
+    seed = {**SEED, "protocol": "keyword-chapter-v2", "study_role": "free"} if v2 else SEED
+    s, manifest = chapter_setup(client, seed=seed, pre_claim="yes" if v2 else None)
     if schema is not None:
         frozen = client.post(f"{s.url}/chapters", json=freeze_body(manifest, schema=schema))
         assert frozen.status_code == 200, frozen.text
@@ -154,6 +155,7 @@ def protocol_sessions(client, buttons_dir) -> dict[str, Session]:
         "chapter-unfrozen": _chapter(client, None),
         "chapter-v1": _chapter(client, "chapter-evidence-v1"),
         "chapter-v2": _chapter(client, "chapter-evidence-v2"),
+        "chapter-protocol-v2": _chapter(client, "chapter-evidence-v2", v2=True),
     }
 
 
@@ -170,9 +172,20 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
     old, new = tmp_path / "old", tmp_path / "new"
     legacy_files = legacy_export(old)
     files = export(new)
-    assert files == legacy_files  # every session in the table, not only these seven
-    assert (new / "manifest.json").read_bytes() == (old / "manifest.json").read_bytes()
-    for rel in files:
+    added = set(files) - set(legacy_files)
+    v2_dirs = {
+        str(path.parent.relative_to(new))
+        for path in new.glob("*/*/seed.json")
+        if json.loads(path.read_text())["protocol"] == "keyword-chapter-v2"
+    }
+    assert added == {
+        f"{directory}/{name}"
+        for directory in v2_dirs
+        for name in ("chapter_manifest.json", "chapter_reviews.json")
+    }
+    assert {rel: digest for rel, digest in files.items() if rel not in added} == legacy_files
+    assert json.loads((new / "manifest.json").read_text())["files"] == files
+    for rel in legacy_files:
         assert (new / rel).read_bytes() == (old / rel).read_bytes(), rel
 
 
@@ -186,6 +199,7 @@ def test_protocol_file_sets_keep_todays_quirks(protocol_sessions, tmp_path):
         "chapter-unfrozen": COMMON | CHAPTER,
         "chapter-v1": COMMON | CHAPTER,
         "chapter-v2": COMMON | CHAPTER,
+        "chapter-protocol-v2": COMMON | CHAPTER,
     }
     for name, session in protocol_sessions.items():
         assert _session_files(tmp_path, session.sid) == expected[name], name

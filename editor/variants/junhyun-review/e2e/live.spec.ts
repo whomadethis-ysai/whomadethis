@@ -73,3 +73,86 @@ test("live: second tab has no writer lease", async ({page,context}) => {
   await expect(editor(second)).toHaveAttribute("contenteditable","false");
   await expect(second.getByRole("button",{name:/이어쓰기/})).toBeDisabled();
 });
+
+
+// Restore the existing v1 protocol through the public creation API; do not add a new UI condition.
+test("live: existing Chapter v1 keeps model selection, blind review and export compatibility",async({page})=>{
+  test.setTimeout(120_000);
+  await page.route("**/api/v1/sessions",async route=>{
+    if(route.request().method()!=="POST")return route.continue();
+    const body=route.request().postDataJSON();
+    body.keyword_seed.protocol="keyword-chapter-v1";
+    delete body.keyword_seed.study_role;
+    await route.continue({postData:JSON.stringify(body)});
+  });
+  const modelResponse = page.waitForResponse(response => response.request().method() === "GET"
+    && new URL(response.url()).pathname === "/api/v1/models");
+  await login(page);
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await startWriting(page);
+  const sid=sessionId(page),headers={Authorization:"Bearer dev-member3"};
+  const models: {id: string; label: string}[] = (await (await modelResponse).json()).models;
+  test.skip(models.length === 0, "로컬 API가 선택 가능한 모델을 제공해야 합니다.");
+  const selected = models.at(-1)!;
+  const picker = page.getByRole("combobox", {name: "AI 모델"});
+  await picker.click();
+  await page.getByRole("option").filter({hasText: selected.label}).click();
+  await write(page,TEXT.repeat(3));await acceptContinue(page);await waitSaved(page);
+  await page.reload();await expect(editor(page)).toHaveAttribute("contenteditable","true");
+  await expect(picker).toContainText(selected.label);await waitSaved(page);
+  const seed=(await (await page.request.get(`${API}/sessions/${sid}/baseline`,{headers})).json()).seed;
+  expect(seed.protocol).toBe("keyword-chapter-v1");expect(seed.study_role).toBeUndefined();
+  await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+  await page.getByRole("button", {name: "글 다시 고치기"}).click();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  const reopened = (await (await page.request.get(`${API}/sessions/${sid}`, {headers})).json());
+  expect(reopened.status).toBe("writing");
+  await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
+  await page.getByLabel(SCREEN.preReason).fill("기존 글뭉치 세션을 평가합니다");
+  await expect(page.getByRole("radio",{name:"예",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:SCREEN.preDone}).click();
+  const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});await expect(review).toBeVisible();
+  expect((await page.request.get(`${API}/sessions/${sid}/metrics`,{headers})).status()).toBe(409);
+  const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
+  const count=await nav.getByRole("button").count();expect(count).toBeGreaterThan(0);
+  for(let i=0;i<count;i++){
+    await nav.getByRole("button").nth(i).click();
+    const form=review.locator("form");
+    const fields = form.getByRole("combobox");
+    await expect(fields).toHaveCount(5);
+    for (let dimension = 0; dimension < 5; dimension++) {
+      const label = dimension === 4 ? "3" : "3 · 일부 영향";
+      await fields.nth(dimension).click();
+      await page.getByRole("option", {name: label, exact: true}).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(fields.nth(dimension)).toContainText(label);
+    }
+    await form.locator("textarea").fill("작성 기록과 최종 글을 함께 확인했습니다");
+    await expect(form.locator('[data-field-state="ready"]')).toHaveCount(6);
+    await form.getByRole("button",{name:"평가 저장"}).click();
+    await expect(review.getByText("저장된 평가")).toBeVisible();
+  }
+  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
+  await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
+  await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+  const postReason = page.getByLabel(SCREEN.postReason);
+  await postReason.fill("기존 조건을 유지했습니다");
+  await page.getByRole("button", {name: "결과 다시 보기"}).click();
+  await expect(page.getByRole("heading", {name: FIXED.resultsTitle})).toBeVisible();
+  await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+  await expect(postReason).toHaveValue("기존 조건을 유지했습니다");
+  await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
+  await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
+  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  const repo=join(__dirname,"../../../.."),out=mkdtempSync(join(tmpdir(),"pr32-v1-export-")),verified=mkdtempSync(join(tmpdir(),"pr32-v1-replay-"));
+  execFileSync("uv",["run","python","-m","scripts.export","--out",out],{cwd:join(repo,"server/backend")});
+  const folder=join(out,"member3",sid),surveys=JSON.parse(readFileSync(join(folder,"surveys.json"),"utf8"));
+  expect(surveys.pre.author_claim).toBeUndefined();expect(surveys.post.author_claim).toBeUndefined();
+  const request=readFileSync(join(folder,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line)).find(row=>row.SK.endsWith("#REQ"));
+  expect(request.model_choice).toBe(selected.id);expect(request.model_id).toBe("mock");
+  execFileSync("pnpm",["verify-sessions","--input",out,"--output",verified],{cwd:join(repo,"editor")});
+  expect(JSON.parse(readFileSync(join(verified,`${sid}.json`),"utf8")).status).toBe("verified");
+  console.log(`PR32_V1_EXPORT=${out} ${execFileSync("pnpm",["exec","tsx","packages/editor-sdk/test/verify-chapter-export.ts",out],{cwd:join(repo,"editor"),encoding:"utf8"})}`);
+});

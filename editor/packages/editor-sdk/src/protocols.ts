@@ -40,6 +40,10 @@ export const PROTOCOLS = {
     id: "keyword-chapter-v1", review_kind: "chapter", selection_policy: null,
     submit_policies: [{ min_chars: 400, max_chars: 700, variants: JR }], creatable: true, document_check: true,
   },
+  "keyword-chapter-v2": {
+    id: "keyword-chapter-v2", review_kind: "chapter", selection_policy: null,
+    submit_policies: [{ min_chars: 400, max_chars: 700, variants: JR }], creatable: true, document_check: true,
+  },
 } as const satisfies Record<string, Protocol>;
 
 export type ProtocolId = keyof typeof PROTOCOLS;
@@ -99,7 +103,7 @@ export function creationAllowed(body: { variant?: unknown; review_enabled?: unkn
 
 /**
  * A Chapter session (paragraph check before submit): the seed's protocol when known, else the
- * stored 400-700 range, which the server allows only for keyword-chapter-v1.
+ * stored 400-700 range, which the server allows only for Chapter protocols.
  */
 export function isChapterSession(
   session: { submit_min_chars?: number; submit_max_chars?: number },

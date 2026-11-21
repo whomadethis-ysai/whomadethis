@@ -51,17 +51,21 @@ describe("auditChapterExport wrapper (old output shape for chapter-pilot.spec.ts
 });
 
 describe("protocol audit registry (per session)", () => {
-  const ok = (schema: string): ProtocolAudit => ({
-    protocol: "keyword-chapter-v1", status: "verified", reason: null, evidence_schema: schema,
+  const ok = (schema: string, protocol = "keyword-chapter-v1"): ProtocolAudit => ({
+    protocol, status: "verified", reason: null, evidence_schema: schema,
     checks: { manifest: true, evidence_sha256: true, coverage: true, ratings: true, blob: null },
   });
 
-  it("registers only the Chapter protocol", () => {
-    expect(Object.keys(PROTOCOL_AUDITS)).toEqual(["keyword-chapter-v1"]);
+  it("registers both Chapter protocols", () => {
+    expect(Object.keys(PROTOCOL_AUDITS)).toEqual(["keyword-chapter-v1", "keyword-chapter-v2"]);
   });
   it("verifies a good v1 and a good v2 session", () => {
-    expect(audits([{ sid: "v1", schema: "chapter-evidence-v1" }, { sid: "v2" }]))
-      .toEqual({ v1: ok("chapter-evidence-v1"), v2: ok("chapter-evidence-v2") });
+    expect(audits([{ sid: "v1", schema: "chapter-evidence-v1" }, { sid: "v2", protocol: "keyword-chapter-v2" }]))
+      .toEqual({ v1: ok("chapter-evidence-v1"), v2: ok("chapter-evidence-v2", "keyword-chapter-v2") });
+  });
+  it("fails an inconsistent Chapter v2 POST claim", () => {
+    expect(audits([{ sid: "x", protocol: "keyword-chapter-v2", inconsistentClaim: true }]).x)
+      .toMatchObject({ status: "failed", reason: "inconsistent v2 POST claim" });
   });
   it("fails only the tampered middle session, with no early abort", () => {
     const out = audits([{ sid: "a" }, { sid: "b", tamperEvidenceSha: true }, { sid: "c" }]);
@@ -116,7 +120,7 @@ describe("verify-sessions with protocol audits", () => {
   it("writes protocol_audit per session on a mixed export and keeps the replay fields", () => {
     const { code, stdout, results } = run([
       { sid: "plain", protocol: null }, { sid: "adoption", protocol: "keyword-adoption-v2" },
-      { sid: "ch1", schema: "chapter-evidence-v1" }, { sid: "ch2" },
+      { sid: "ch1", schema: "chapter-evidence-v1" }, { sid: "ch2", protocol: "keyword-chapter-v2" },
       { sid: "pre", schema: null, status: "pre_done" },
     ]);
     expect(code).toBe(0);
@@ -128,7 +132,7 @@ describe("verify-sessions with protocol audits", () => {
     expect(results.plain.protocol_audit).toBeNull();
     expect(results.adoption.protocol_audit).toBeNull();
     expect(results.ch1.protocol_audit.status).toBe("verified");
-    expect(results.ch2.protocol_audit.status).toBe("verified");
+    expect(results.ch2.protocol_audit).toMatchObject({ protocol: "keyword-chapter-v2", status: "verified" });
     expect(results.pre.protocol_audit.status).toBe("skipped");
     expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1");
   });

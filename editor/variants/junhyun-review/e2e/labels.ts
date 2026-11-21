@@ -20,6 +20,8 @@ export const SCREEN = {
   loginButton: "들어가기",
   topicHeading: "무엇에 대해 쓸까요?",
   topicLabel: "주제",
+  keywordsLabel: "키워드 (쉼표로 구분, 5개 내외)",
+  intentLabel: "글에서 전하고 싶은 내용",
   startButton: "쓰기 시작",
 
   // writing screen

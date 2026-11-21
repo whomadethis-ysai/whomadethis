@@ -85,7 +85,12 @@ def test_pre_metrics_post_flow(sess, tmp_path):
         "results_shown_at": "2026-11-08T10:00:00.000+09:00",
     }  # fmt: skip
     assert c.post(f"{sess.url}/survey/post", json=post).json() == {"status": "post_done"}
+    pre = json.loads(get_item("member1", survey_sk(sess.sid, "PRE"))["survey"]["S"])
+    assert "author_claim" not in pre
+    assert "author_claim_changed_computed" not in pre
     stored = json.loads(get_item("member1", survey_sk(sess.sid, "POST"))["survey"]["S"])
+    assert "author_claim" not in stored
+    assert "author_claim_changed_computed" not in stored
     assert stored["changed_computed"] is True and stored["changed"] is False
     assert c.get(sess.url).json()["post_submitted_at"]
     assert c.get(f"{sess.url}/metrics").status_code == 200

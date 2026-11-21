@@ -314,6 +314,27 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
             + "\n\n"
             + rendered
         )
+    if "role_prompt" in meta:
+        rendered = meta["role_prompt"]["S"] + "\n\n" + rendered
+    elif seed and seed.get("protocol") == "keyword-chapter-v2":
+        # Prompt emphasis only; mock suggestions do not implement role semantics.
+        role_instruction = {
+            "free": "충실한 이어쓰기와 새 관점·전개의 후보를 다양하게 제안하세요.",
+            "ai_ideas_human_writes": (
+                "새로운 아이디어, 관점, 전개를 적극 탐색하면서 "
+                "작성자가 직접 글로 표현할 수 있도록 여러 방향의 후보를 제안하세요."
+            ),
+            "human_ideas_ai_writes": (
+                "사람이 제공한 키워드와 의도를 우선 고려하되 "
+                "그 내용을 표현하는 서로 다른 문장 후보를 제안하세요."
+            ),
+        }[seed["study_role"]]
+        rendered = (
+            "연구용 AI 역할 강조 (선택과 수정의 자유는 참가자에게 있음):\n"
+            + role_instruction
+            + "\n\n"
+            + rendered
+        )
     started = now_dt()
     until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
     selection = (

@@ -16,7 +16,7 @@ import pytest
 from app.hashing import json_sha256
 from tests.helpers import Session, doc_of, prov, resolution, session_body
 from tests.test_chapter_review import SEED as CHAPTER_SEED
-from tests.test_chapter_review import chapter_setup, freeze_body
+from tests.test_chapter_review import chapter_setup, freeze_body, rating
 from tests.test_chapter_segment import shifted_manifest
 
 CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
@@ -102,6 +102,33 @@ def build(scenario: str, client) -> dict:
         )
         _submit(s, final_doc)
         _pre(client, s)
+    elif scenario.endswith("_chapter_v2"):
+        seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2", "study_role": "free"}
+        if scenario == "submitted_chapter_v2":
+            s = _start(
+                client,
+                variant=JR,
+                review_enabled=True,
+                keyword_seed=seed,
+                results_ui_version="results-test-v1",
+                submit_min_chars=400,
+                submit_max_chars=700,
+            )
+            final_doc = text_doc(420)
+            _submit(s, final_doc)
+        else:
+            s, manifest = chapter_setup(client, seed=seed, pre_claim="yes")
+            extra = _chapter_values(manifest)
+            final_doc = _chapter_final_doc(manifest)
+            if scenario in ("rated_chapter_v2", "revealed_chapter_v2"):
+                frozen = client.post(f"{s.url}/chapters", json=freeze_body(manifest))
+                assert frozen.status_code == 200, frozen.text
+                for chapter in manifest["chapters"]:
+                    response = rating(chapter["chapter_id"], frozen.json()["manifest_sha256"])
+                    r = client.post(f"{s.url}/chapter-reviews", json=response)
+                    assert r.status_code == 200, r.text
+                if scenario == "revealed_chapter_v2":
+                    assert client.get(f"{s.url}/metrics").status_code == 200
     elif scenario in ("pre_done_chapter", "pre_done_chapter_frozen"):
         s, manifest = chapter_setup(client)
         extra = _chapter_values(manifest)

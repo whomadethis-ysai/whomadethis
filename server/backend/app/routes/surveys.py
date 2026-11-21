@@ -1,6 +1,7 @@
 """PRE survey, metrics reveal and POST survey (SPEC 5.12, 5.13, 7.8)."""
 
 import json
+from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +10,7 @@ from app import blobs
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.metrics import compute_metrics
+from app.protocols import seed_of
 from app.reveal import require_results_open
 from app.store import (
     committed_events,
@@ -33,18 +35,29 @@ class PreSurvey(BaseModel):
 
     self_pct: int = Field(ge=0, le=100, strict=True)
     reason: str = Field(min_length=1, max_length=1000)
+    author_claim: Literal["yes", "no", "unsure"] | None = None
 
 
 class PostSurvey(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     changed: bool
+    author_claim: Literal["yes", "no", "unsure"] | None = None
     new_pct: int = Field(ge=0, le=100, strict=True)
     reason: str = Field(max_length=1000)
     liked: str = Field(max_length=1000)
     disliked: str = Field(max_length=1000)
     results_shown_at: str | None = Field(default=None, max_length=64)
     post_opened_at: str | None = Field(default=None, max_length=64)
+
+
+def _author_claim_v2(meta: dict, claim: str | None) -> bool:
+    """A distinct, versioned claim item; no implicit claim for older surveys."""
+    seed = seed_of(meta)
+    enabled = bool(seed and seed.get("protocol") == "keyword-chapter-v2")
+    if enabled != (claim is not None):
+        raise ApiError(400, "invalid_request", "author_claim required only for Chapter v2")
+    return enabled
 
 
 def _require_status(meta: dict, *allowed: str) -> str:
@@ -87,9 +100,13 @@ def _transition(member_id: str, sid: str, old: str, new: str, stamp: str, extra:
 def survey_pre(sid: str, body: PreSurvey, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "submitted")
+    v2 = _author_claim_v2(meta, body.author_claim)
+    payload = body.model_dump()
+    if not v2:
+        payload.pop("author_claim", None)
     item = {
         **key(member_id, survey_sk(sid, "PRE")),
-        "survey": s(json.dumps(body.model_dump(), ensure_ascii=False)),
+        "survey": s(json.dumps(payload, ensure_ascii=False)),
         "self_pct": {"N": str(body.self_pct)},
         "created_at": s(now_iso()),
     }
@@ -150,9 +167,15 @@ def get_metrics(sid: str, member_id: str = Depends(current_member)):
 def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "revealed")
+    v2 = _author_claim_v2(meta, body.author_claim)
     pre = get_item(member_id, survey_sk(sid, "PRE"))
     self_pct = int(pre["self_pct"]["N"]) if pre else None
     data = body.model_dump()
+    if v2:
+        original = json.loads(pre["survey"]["S"]).get("author_claim") if pre else None
+        data["author_claim_changed_computed"] = original != body.author_claim
+    else:
+        data.pop("author_claim", None)
     data["changed_computed"] = self_pct is not None and body.new_pct != self_pct
     item = {
         **key(member_id, survey_sk(sid, "POST")),

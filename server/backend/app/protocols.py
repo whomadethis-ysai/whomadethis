@@ -97,6 +97,13 @@ _TABLE = (
         (SubmitPolicy(400, 700, JR),),
         validate_chapter_document,
     ),
+    Protocol(
+        "keyword-chapter-v2",
+        "chapter",
+        None,
+        (SubmitPolicy(400, 700, JR),),
+        validate_chapter_document,
+    ),
 )
 # Order matters: it is the OpenAPI enum and the validation message of KeywordSeed.protocol.
 PROTOCOLS: dict[str, Protocol] = {p.id: p for p in _TABLE}

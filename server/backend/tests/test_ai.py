@@ -114,6 +114,9 @@ def test_rate_limit(monkeypatch):
 
     client = TestClient(app, headers={"Authorization": "Bearer dev-member3"})
     monkeypatch.setattr(get_settings(), "ai_rate_per_min", 2)
+    # Keep the requests in the same rate bucket even if the wall clock crosses a minute.
+    now = ai_routes.now_dt()
+    monkeypatch.setattr(ai_routes, "now_dt", lambda: now)
     for _ in range(2):
         s = Session.create(client)
         assert s.ai().status_code == 200

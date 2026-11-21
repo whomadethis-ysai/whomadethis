@@ -27,6 +27,7 @@ export interface FixtureSession {
   status?: string;
   ratings?: Ratings;
   tamperEvidenceSha?: boolean;
+  inconsistentClaim?: boolean;
   /** The stored final document hash differs: the replay fails. */
   breakReplay?: boolean;
 }
@@ -75,7 +76,8 @@ export function writeSession(root: string, s: FixtureSession): void {
     final_doc_sha256: s.breakReplay ? "0".repeat(64) : sha256Json(finalDoc),
   };
   if (protocol) {
-    const seed = { protocol, question: "질문", keywords: ["변화"], intent: "의도" };
+    const seed = { protocol, question: "질문", keywords: ["변화"], intent: "의도",
+      ...(protocol === "keyword-chapter-v2" ? { study_role: "free" } : {}) };
     meta.review_enabled = true;
     meta.keyword_seed = JSON.stringify(seed);
     writeJson(join(dir, "seed.json"), seed);
@@ -84,7 +86,12 @@ export function writeSession(root: string, s: FixtureSession): void {
   writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e) + "\n").join(""));
   writeFileSync(join(dir, "ai.jsonl"), JSON.stringify(reqRow) + "\n");
   writeJson(join(dir, "snapshots", `${finalSeq}.json`), finalDoc);
-  if (protocol !== "keyword-chapter-v1") return;
+  if (protocol === "keyword-chapter-v2") {
+    writeJson(join(dir, "surveys.json"), {
+      pre: { author_claim: "yes" },
+      post: { author_claim: "no", author_claim_changed_computed: !s.inconsistentClaim },
+    });
+  } else if (protocol !== "keyword-chapter-v1") return;
 
   const evidenceSchema = s.schema === undefined ? "chapter-evidence-v2" : s.schema;
   if (!evidenceSchema) {

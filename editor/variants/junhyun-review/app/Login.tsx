@@ -45,7 +45,7 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
   return (
     <>
       <Header />
-      <main className="mt-page">
+      <main className="mt-page jr-login">
         <Card padding={8} elevation="low">
           <form onSubmit={submit} noValidate>
             <VStack gap={6}>
@@ -55,30 +55,37 @@ export default function Login({ onLogin }: { onLogin: (memberId: string) => void
                 </Text>
                 <Heading level={1}>토큰으로 들어가기</Heading>
                 <Text as="p" color="secondary">
-                  받은 토큰을 넣으면 이 브라우저가 기억해요.
+                  받은 토큰은 참여자에게 발급된 접속 코드예요.
                 </Text>
               </VStack>
-              <TextInput
-                label="토큰"
-                value={token}
-                onChange={(v) => {
-                  setToken(v);
-                  setError(null);
-                }}
-                description={hint}
-                autoComplete="off"
-                hasAutoFocus
-                hasClear
-                status={error ? { type: "error", message: error } : undefined}
-              />
-              <Button
-                label={busy ? "확인하는 중" : "들어가기"}
-                variant="primary"
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                isDisabled={!token.trim()}
-              />
+              <div>
+                <TextInput
+                  label="토큰"
+                  value={token}
+                  onChange={(v) => {
+                    setToken(v);
+                    setError(null);
+                  }}
+                  aria-describedby="login-token-help"
+                  size="lg"
+                  autoComplete="off"
+                  hasAutoFocus
+                  hasClear
+                  status={error ? { type: "error", message: error } : undefined}
+                />
+                <p id="login-token-help" className="mt-hint jr-field-help">{hint}</p>
+              </div>
+              <div>
+                <Button
+                  label={busy ? "확인하는 중" : "들어가기"}
+                  variant="primary"
+                  type="submit"
+                  size="lg"
+                  isLoading={busy}
+                  isDisabled={!token.trim()}
+                />
+                {!token.trim() && <p className="mt-hint jr-field-help">토큰을 입력하면 들어갈 수 있어요.</p>}
+              </div>
             </VStack>
           </form>
         </Card>

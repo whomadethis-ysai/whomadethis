@@ -54,6 +54,22 @@
       ],
       "creatable": true,
       "document_check": true
+    },
+    {
+      "id": "keyword-chapter-v2",
+      "review_kind": "chapter",
+      "selection_policy": null,
+      "submit_policies": [
+        {
+          "min_chars": 400,
+          "max_chars": 700,
+          "variants": [
+            "junhyun-review"
+          ]
+        }
+      ],
+      "creatable": true,
+      "document_check": true
     }
   ]
 }

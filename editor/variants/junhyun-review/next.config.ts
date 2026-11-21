@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   // Don't let `next dev` write AGENTS.md here; variant folders get their own notes
   // later, and the Next.js docs hint lives in editor/AGENTS.md.
   agentRules: false,
+  // Keep the development badge clear of writing controls at narrow widths.
+  devIndicators: false,
   // Lets the mock-mode dev server (pnpm dev:mock) run next to the normal one.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
 };
