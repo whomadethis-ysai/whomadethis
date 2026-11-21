@@ -65,6 +65,17 @@ def test_create_session_and_state(client):
     }
 
 
+def test_replay_ui_version_cannot_opt_a_plain_session_into_pilot_prompts(client):
+    from app.chapter_study import PILOT_REPLAY_UI_VERSION
+
+    response = client.post(
+        "/api/v1/sessions",
+        json=session_body(results_ui_version=PILOT_REPLAY_UI_VERSION),
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+
+
 def test_topic_rules(client):
     assert client.post("/api/v1/sessions", json=session_body(topic="   ")).status_code == 400
     assert client.post("/api/v1/sessions", json=session_body(topic="가" * 101)).status_code == 400

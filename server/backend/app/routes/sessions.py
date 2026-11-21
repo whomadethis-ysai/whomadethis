@@ -102,10 +102,11 @@ def me(member_id: str = Depends(current_member)):
 
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
+    protocol = body.keyword_seed.protocol if body.keyword_seed else None
     check_create(
         body.variant,
         body.review_enabled,
-        body.keyword_seed.protocol if body.keyword_seed else None,
+        protocol,
         body.submit_min_chars,
         body.submit_max_chars,
     )
@@ -120,13 +121,15 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
     if replay_requested and not pilot_allowed:
         raise ApiError(400, "invalid_request", "Chapter Replay is only available in pilot Preview")
+    if replay_requested and protocol != "keyword-chapter-v2":
+        raise ApiError(400, "invalid_request", "Chapter Replay requires the Chapter v2 protocol")
     raw = load_variant_yaml(body.variant, preview[1] if preview else None)
     buttons = parse_buttons(raw)
     seed = body.keyword_seed.model_dump(exclude_none=True) if body.keyword_seed else None
     pilot_context = (
         pilot_allowed
         and seed is not None
-        and (replay_requested or seed["protocol"] == "keyword-chapter-v1")
+        and (replay_requested or protocol == "keyword-chapter-v1")
         and any("pilot_prompt" in button for button in buttons)
     )
     if replay_requested and not pilot_context:
