@@ -112,7 +112,8 @@ function dataNotice() {
 }
 
 function visibleAreas(query,ids) {
-  return [...report.areas,...(report.teamAreas ?? [])].filter(area=>(!ids || ids.includes(area.id)) && (!query.get("area") || query.get("area") === area.id));
+  const collection = query.get("area")?.startsWith("T") ? (report.teamAreas ?? []) : report.areas;
+  return collection.filter(area=>(!ids || ids.includes(area.id)) && (!query.get("area") || query.get("area") === area.id));
 }
 
 function coverage(query) {
@@ -311,7 +312,7 @@ function exportsFor(kind) {
   const {source,totals,schema,chosen}=report;
   const base={schema,source,totals,cohort:chosen ? JSON.parse(chosen) : null};
   const json=(name,data)=>download(name+".json","application/json",JSON.stringify(data,null,2)+"\n");
-  const filtered=visibleAreas(locationState().query);
+  const filtered=locationState().target === "team" ? (report.teamAreas ?? []) : visibleAreas(locationState().query);
   const aggregates=filtered.flatMap(area=>area.charts.flatMap(chart=>chart.rows.filter(row=>row.value !== null && !row.reference)
     .map(row=>({area:area.id,chart:chart.title,label:row.label,value:row.value,unit:chart.unit}))));
   if(kind === "print") return window.print();

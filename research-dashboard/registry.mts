@@ -1,4 +1,4 @@
-export const REGISTRY_VERSION = "research-registry-v1";
+export const REGISTRY_VERSION = "research-registry-v2";
 export const STATUS_LABELS = {
   AVAILABLE:"분석 가능", PARTIAL:"일부 분석 가능", NOT_COLLECTED:"미수집",
   NOT_INSTRUMENTED:"계측 미구현", DESIGN_PENDING:"설계 대기", APPROVAL_PENDING:"승인 대기",

@@ -243,7 +243,6 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   if (rq1Restricted || modeSet.size > 1) plots.rq1 = [];
   if (rq1Restricted) plots.armAudit = [];
   if (modeSet.size > 1) plots.rq1People = [];
-  const fields = new Set(ready.flatMap(s => s.fields));
   const mixedJudge = ready.some(s => s.judgeError || s.judge?.rq2.chapters.some(ch =>
     ch.calls.some(call => call.status !== "succeeded"))) && (plots.judgeScores?.length ?? 0) > 0;
   const invalid = cohort.some(s => s.integrity === "VALIDATION_FAILED");
