@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DOC_END, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
+import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 import {
   TEXT,
@@ -8,7 +8,9 @@ import {
   answerQuadrant,
   answerSoloDifference,
   expectSoloDraft,
+  expectVerdict,
   askChat,
+  openCriteria,
   editor,
   expectQuadrantResult,
   finishResearchFlow,
@@ -29,6 +31,12 @@ async function expectNoHorizontalOverflow(page: Page, where: string) {
     client: document.documentElement.clientWidth,
   }));
   expect(scroll, `${where}: 가로로 넘쳐요 (${scroll} > ${client})`).toBeLessThanOrEqual(client);
+}
+
+/** The survey's section headings (h2), in order. */
+async function expectSections(page: Page, titles: readonly string[]) {
+  const card = page.getByRole("main");
+  await expect(card.getByRole("heading", { level: 2 })).toHaveText([...titles]);
 }
 
 test("mock: chat insert of one sentence card, refine, PRE with copyright items, results range, solo draft, POST", async ({ page }) => {
@@ -73,8 +81,12 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   // Submit → PRE (with the new items) → results.
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  await expectSections(page, SCREEN.preSections);
+  await expect(page.getByText(SCREEN.sectionDone, { exact: true })).toHaveCount(0);
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
   await page.getByLabel(SCREEN.preReason).fill("문장 하나만 AI가 썼다");
+  // The first section is complete; the copyright one is not yet.
+  await expect(page.getByText(SCREEN.sectionDone, { exact: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
   await answerCopyright(page, "일부 인정", 4);
   await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeEnabled();
@@ -82,32 +94,49 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
 
   await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
   await expect(page.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  // Results v4: the section is named by the registration criteria, with one source line under it.
+  const copyright = page.getByRole("region", { name: SCREEN.copyrightHeading });
+  await expect(copyright.getByRole("heading", { level: 2 })).toHaveText(SCREEN.copyrightHeading);
+  await expect(copyright.getByText(SCREEN.copyrightSource, { exact: true })).toBeVisible();
   // 5 sentences: 3 typed, 1 AI as given, 1 typed then polished by AI → min 3/5, max 4/5.
   await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 60% – 최대 80%/);
+  // Results v4: min 60% ≥ half → 내 글, emphasized; the other two words dim.
+  await expectVerdict(page, "mine", "60–80%");
   const table = page.getByRole("table", { name: SCREEN.sentenceTable });
   await expect(table.getByRole("row")).toHaveCount(6); // header + 5 sentences
-  await expect(table.getByRole("row").filter({ hasText: cards[1] })).toContainText("AI 그대로");
-  await expect(table.getByRole("row").filter({ hasText: "[다듬음]오늘은" })).toContainText("내 글을 AI가 다듬음");
+  const verbatim = table.getByRole("row").filter({ hasText: cards[1] });
+  await expect(verbatim).toContainText("AI 그대로");
+  for (const t of SCREEN.sentenceVerdicts.ai_verbatim) await expect(verbatim).toContainText(t);
+  const polished = table.getByRole("row").filter({ hasText: "[다듬음]오늘은" });
+  await expect(polished).toContainText("내 글을 AI가 다듬음");
+  for (const t of SCREEN.sentenceVerdicts.human_polished) await expect(polished).toContainText(t);
   await expect(table.getByText("직접 씀")).toHaveCount(3);
+  await expect(table.getByText(SCREEN.sentenceVerdicts.human[0], { exact: true })).toHaveCount(3);
+  await expect(table.getByText(SCREEN.sentenceVerdicts.human[1], { exact: true })).toHaveCount(3);
   await expect(page.getByText(/AI가 준 문장 카드 3개 중 1개를 본문에 넣었어요/)).toBeVisible();
   await expect(page.getByText(/모두 2번 \(대화 요청 1번, 다듬기 요청 1번\)/)).toBeVisible();
-  const guide = page.getByRole("table", { name: SCREEN.guideTable });
+  // The guide criteria are folded away at first.
+  const guide = await openCriteria(page);
   await expect(guide.getByRole("row")).toHaveCount(9); // header + K1, K1-p, K2–K7
-  // Guide pages show once the lead has checked them against the PDF (COPYRIGHT_GUIDE_PAGES_CHECKED).
-  await expect(guide.getByRole("columnheader", { name: "쪽" })).toBeVisible();
-  await expect(guide.getByRole("row").filter({ hasText: "AI 글을 골라 배열함" })).toContainText("23쪽, 40–42쪽");
+  // Plain wording first; the code and the guide pages (shown once the lead checked them against the
+  // PDF, COPYRIGHT_GUIDE_PAGES_CHECKED) in a small line under it; the source stays.
+  await expect(guide.getByRole("row").filter({ hasText: "AI 글을 골라 배열함" })).toContainText("K4, 안내서 23쪽, 40–42쪽");
+  await expect(page.getByText(/출처: 문화체육관광부·한국저작권위원회, 「생성형 인공지능 활용 저작물의 저작권 등록 안내서」\(2025\.6\)/)).toBeVisible();
 
   // E4: the AI solo draft on the same topic, next to the final text. The overlap score and the
   // four-cell classification (E5) are analysis-only and never shown.
   await expectSoloDraft(page, "바닷가 여행");
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloMine })).toContainText(cards[1]);
+  await expect(solo).toContainText(SCREEN.soloNote);
+  await expect(solo).not.toContainText(SCREEN.soloNoteOld);
   await expect(page.getByText(/Jaccard|겹침|aligned|over_attribution|under_attribution/)).toHaveCount(0);
   // The solo request is not a writing request: the prompt count stays the same.
   await expect(page.getByText(/모두 2번 \(대화 요청 1번, 다듬기 요청 1번\)/)).toBeVisible();
 
   // POST asks the same three items again, plus how different the two texts feel.
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await expectSections(page, SCREEN.postSections);
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("65");
   await page.getByLabel(SCREEN.postReason).fill("결과를 보고 조금 낮췄다");
@@ -122,7 +151,14 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   await expect(quadrant.getByRole("radio")).toHaveCount(4);
   for (const r of await quadrant.getByRole("radio").all()) await expect(r).not.toBeChecked();
   await expect(page.getByText(SCREEN.computedMark)).toHaveCount(0);
-  await expect(page.getByText(/과대|과소|귀속/)).toHaveCount(0);
+  await expect(page.getByText(/과대|과소|귀속|안내서/)).toHaveCount(0);
+  // One hint line under the question; the axes (titles and ticks) are drawn around the grid.
+  await expect(quadrant).toHaveAccessibleDescription(SCREEN.quadrantHint);
+  for (const t of SCREEN.quadrantAxes) await expect(quadrant.getByText(t, { exact: true })).toBeVisible();
+  for (const [cell, name] of Object.entries(SCREEN.quadrantNames)) {
+    await expect(quadrant.getByText(name, { exact: true })).toBeVisible();
+    await expect(quadrant.getByRole("radio", { name: SCREEN.quadrantCells[cell as keyof typeof SCREEN.quadrantCells] })).toHaveCount(1);
+  }
   await expect(page.getByRole("button", { name: SCREEN.postSubmit, exact: true })).toBeDisabled();
   await expect(page.getByText(/아직 남은 항목: 4분면에서 내 글의 위치/)).toBeVisible();
   // Keyboard: arrows move through the cells in reading order (top-left → top-right → bottom-left).
@@ -138,7 +174,7 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   // Done: picked aligned_high; POST ownership 3 with the range 60–80% (midpoint 70%, guide wide)
   // is computed as under_attribution (SDK ownershipCell). Only the POST position, no PRE one.
   await expectQuadrantResult(page, "aligned_high", "under_attribution");
-  await expect(page.getByText(/두 칸이 달라요/)).toBeVisible();
+  await expect(page.getByText("두 칸이 달라요.", { exact: true })).toBeVisible();
   await expect(page.getByText(/PRE|자기평가/)).toHaveCount(0);
 });
 
@@ -157,6 +193,7 @@ test("mock: the four-cell item is POST only; the same cell picked and computed i
   await page.getByRole("button", { name: SCREEN.preDone }).click();
   // 4 sentences, the first polished → 75%–100%: guide wide.
   await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 75% – 최대 100%/);
+  await expectVerdict(page, "mine", "75–100%");
   await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toHaveCount(0);
   await expect(page.getByText(SCREEN.quadrantHeading)).toHaveCount(0);
   await expect(page.getByText(SCREEN.computedMark)).toHaveCount(0);
@@ -171,7 +208,7 @@ test("mock: the four-cell item is POST only; the same cell picked and computed i
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   await expectQuadrantResult(page, "aligned_high", "aligned_high");
-  await expect(page.getByText(/두 칸이 같아요/)).toBeVisible();
+  await expect(page.getByText("두 칸이 같아요.", { exact: true })).toBeVisible();
 });
 
 test("mock: prompt box — counter, 500-character limit, empty prompt cannot be sent, history order", async ({ page }) => {
@@ -225,7 +262,10 @@ test("mock: PRE needs the rating, reason and both copyright items; rating starts
   await expect(page.getByText(/K[1-7]|선택·배열|안내서/)).toHaveCount(0);
   const guess = page.getByRole("radiogroup", { name: SCREEN.guessGroup });
   await expect(guess.getByRole("radio")).toHaveCount(3);
-  await expect(page.getByRole("radiogroup", { name: SCREEN.ownershipGroup }).getByRole("radio")).toHaveCount(5);
+  const ownership = page.getByRole("radiogroup", { name: SCREEN.ownershipGroup });
+  await expect(ownership.getByRole("radio")).toHaveCount(5);
+  // Only the scale cue is left under the label (no sentence repeating it).
+  await expect(ownership).toHaveAccessibleDescription(SCREEN.ownershipScale);
   for (const r of await guess.getByRole("radio").all()) await expect(r).not.toBeChecked();
 
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("63");
@@ -278,7 +318,64 @@ test("mock: results keep the SDK provenance view and metric table next to the co
   await expect(page.getByRole("rowheader", { name: FIXED.sourceRow })).toBeVisible();
   // 4 sentences, the first polished by AI → min 75%, max 100%; no cards offered.
   await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 75% – 최대 100%/);
+  await expectVerdict(page, "mine", "75–100%");
   await expect(page.getByText(/AI가 준 문장 카드가 없어서/)).toBeVisible();
+});
+
+test("mock: verdict bar — three of four sentences polished by AI straddle half (반반), phone width without sideways scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, "anything");
+  await startWriting(page);
+  await write(page);
+  // Polish the first word of sentences 4, 3 and 2 (from the end, so earlier offsets stay put):
+  // 1 typed + 3 'my text polished by AI' of 4 → min 25%, max 100%.
+  const starts = TEXT.split(/(?<=\. )/).map((_, i, all) => all.slice(0, i).join("").length);
+  for (const at of starts.slice(1).reverse()) {
+    await editor(page).click();
+    await page.keyboard.press(DOC_START);
+    for (let i = 0; i < at; i++) await page.keyboard.press("ArrowRight");
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowRight");
+    await page.getByLabel(SCREEN.refineBox).fill("더 담백하게");
+    await page.getByRole("button", { name: SCREEN.refineButton, exact: true }).click();
+    await expect(page.locator(".cw-diff-ins")).toContainText("[다듬음]");
+    await page.getByRole("button", { name: FIXED.acceptButton }).click();
+    await expect(page.locator(".cw-review")).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("50");
+  await page.getByLabel(SCREEN.preReason).fill("AI가 다듬었다");
+  await answerCopyright(page, "일부 인정", 3);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 25% – 최대 100%/);
+  await expectVerdict(page, "half", "25–100%");
+  const table = page.getByRole("table", { name: SCREEN.sentenceTable });
+  await expect(table.getByText(SCREEN.sentenceVerdicts.human_polished[0], { exact: true })).toHaveCount(3);
+  await expect(table.getByText(SCREEN.sentenceVerdicts.human_polished[1], { exact: true })).toHaveCount(3);
+  await expectSoloDraft(page, "바닷가 여행");
+  await expectNoHorizontalOverflow(page, "결과 화면(390px)");
+  await openCriteria(page);
+  await expectNoHorizontalOverflow(page, "결과 화면, 기준 펼침(390px)");
+});
+
+test("mock: verdict bar — AI cards only stay under half (AI 글)", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  // Only AI sentence cards, as given: min 0%, max 0%.
+  for (const prompt of ["첫 장면을 써 줘", "다음 장면을 이어 써 줘", "마지막 장면을 써 줘"]) {
+    const cards = await askChat(page, prompt);
+    await editor(page).click();
+    await page.keyboard.press(DOC_END);
+    for (let i = 0; i < cards.length; i++) await insertCard(page, i);
+  }
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("10");
+  await page.getByLabel(SCREEN.preReason).fill("AI 문장만 넣었다");
+  await answerCopyright(page, "불인정", 1);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 0% – 최대 0%/);
+  await expectVerdict(page, "ai", "0%");
+  const table = page.getByRole("table", { name: SCREEN.sentenceTable });
+  await expect(table.getByText(SCREEN.sentenceVerdicts.human[0], { exact: true })).toHaveCount(0);
 });
 
 test("mock: going back — PRE to writing, POST to results keeps the copyright answers", async ({ page }) => {
@@ -372,6 +469,12 @@ test.describe("mock: phone width (390px)", () => {
     await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
     await expectQuadrantResult(page, "over_attribution", "aligned_high");
     await expectNoHorizontalOverflow(page, "완료(4분면)");
+    // The done-screen grid stays 2×2 too: top-left / top-right on one row, bottom row below.
+    const box = (c: string) => page.locator(`[data-quadrant="${c}"]`).boundingBox();
+    const [dtl, dtr, dbl] = [await box("under_attribution"), await box("aligned_high"), await box("aligned_low")];
+    expect(Math.abs(dtl!.y - dtr!.y)).toBeLessThan(4);
+    expect(dtr!.x).toBeGreaterThan(dtl!.x);
+    expect(dbl!.y).toBeGreaterThan(dtl!.y + dtl!.height - 1);
   });
 });
 

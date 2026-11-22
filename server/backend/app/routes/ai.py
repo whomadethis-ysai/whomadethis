@@ -19,20 +19,24 @@ from app.buttons import (
     INSTRUCTION_GUARD_VERSION,
     INSTRUCTION_MAX,
     INSTRUCTION_RAW_MAX,
+    INSTRUCTION_REFUSAL,
     REVIEW_STATUSES,
+    SOLO_GUARD_VERSION,
     find_button,
     has_instruction,
     is_review,
     is_review_req,
     parse_buttons,
     render_prompt,
+    uses_variable,
     with_instruction_guard,
+    with_solo_guard,
 )
 from app.config import BACKEND_VERSION, get_settings
 from app.continuation import build_candidates, candidates_sha256
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
-from app.hashing import str_sha256
+from app.hashing import json_sha256, str_sha256
 from app.mock_ai import (
     mock_continuations,
     mock_instruction_panel,
@@ -42,7 +46,7 @@ from app.mock_ai import (
     mock_suggestion,
 )
 from app.model_catalog import BY_ID, ModelSpec
-from app.protocols import baseline_missing, seed_of
+from app.protocols import baseline_missing, doc_char_count, seed_of
 from app.store import (
     ai_req_sk,
     ai_res_sk,
@@ -463,7 +467,10 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     """A new request while the session is not writing: only `phase: review` buttons, and
     only after PRE (pre_done or revealed). The text is frozen, so the request carries no
     document, selection or instruction, and the prompt gets the topic only (no seed, no
-    role prompt). Anything else keeps the writing rules' 409 session_closed."""
+    role prompt). {{text_chars}} adds the submitted text's length as a number (never the
+    text); {{instructions}} adds the participant's own writing-phase requests (never the
+    text, selections or AI answers) behind the instruction guard. Anything else keeps the
+    writing rules' 409 session_closed."""
     status = meta["status"]["S"]
     buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
     button = find_button(buttons, body.button_id)
@@ -497,7 +504,19 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     _rate_limit(member_id)
 
     topic = meta["topic"]["S"]
-    rendered = render_prompt(button["prompt"], "", topic, "")
+    text_chars = _final_text_chars(meta) if uses_variable(button["prompt"], "text_chars") else None
+    instructions = (
+        _writing_instructions(member_id, sid)
+        if uses_variable(button["prompt"], "instructions")
+        else None
+    )
+    rendered = render_prompt(
+        button["prompt"], "", topic, "", text_chars=text_chars, instructions=instructions
+    )
+    if instructions is not None:
+        # Participant-written requests go in as reference material: the solo guard first. Not
+        # the instruction guard, whose refusal would replace the whole draft.
+        rendered = with_solo_guard(rendered)
     started = now_dt()
     until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
     req_item = {
@@ -521,6 +540,8 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
         "buttons_sha256": s(meta["buttons_sha256"]["S"]),
         "client_id": s(body.client_id),
     }
+    if instructions is not None:
+        req_item["instruction_guard"] = s(SOLO_GUARD_VERSION)
     if spec is not None:
         req_item["model_choice"] = s(spec.id)
         if llm.enabled():
@@ -548,6 +569,54 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     if stored is not None:
         return stored
     return _run(member_id, sid, body.request_id, req_item, "", 1)
+
+
+# Writing requests whose answer reached the participant. Left out: failed (incl. expired
+# processing), client_error (the editor gave up), abandoned (submitted before it was settled),
+# processing; and any request whose answer is the fixed refusal.
+ANSWERED_STATUSES = {"panel", "pending", "accepted", "rejected", "dismissed", "stale", "empty"}
+
+
+def _writing_instructions(member_id: str, sid: str) -> list[str]:
+    """{{instructions}}: the instruction texts of this session's writing-phase AI requests
+    (instruction buttons only), oldest first (base_seq, then started_at, then request id;
+    base_seq first because a retried request's started_at moves to the takeover time).
+    Only the participant's own request text: never the document, the selection or the answer.
+    Review requests, unanswered requests (ANSWERED_STATUSES) and refused requests (answer
+    exactly INSTRUCTION_REFUSAL after trimming) are left out."""
+    rows = []
+    for item in query_prefix(member_id, f"S#{sid}#AI#"):
+        if not item["SK"]["S"].endswith("#REQ") or is_review_req(item):
+            continue
+        if "instruction" not in item or "response" not in item:
+            continue
+        if item["status"]["S"] not in ANSWERED_STATUSES:
+            continue
+        answer = json.loads(item["response"]["S"]).get("proposed", "")
+        if js_trim(answer) == INSTRUCTION_REFUSAL:
+            continue
+        rows.append(
+            (
+                int(item["base_seq"]["N"]),
+                item["started_at"]["S"],
+                item["SK"]["S"],
+                item["instruction"]["S"],
+            )
+        )
+    rows.sort()
+    return [row[3] for row in rows]
+
+
+def _final_text_chars(meta: dict) -> int:
+    """{{text_chars}}: the submitted document's length, counted exactly like the submit length
+    check (doc_char_count). Read from the stored final document, never guessed: a session
+    after PRE always has one, so a missing or mismatching document is a broken record."""
+    blob_key = opt_s(meta, "final_doc_s3_key")
+    doc_sha = opt_s(meta, "final_doc_sha256")
+    doc = blobs.get_json(blob_key) if blob_key and doc_sha else None
+    if not isinstance(doc, dict) or json_sha256(doc) != doc_sha:
+        raise ApiError(409, "doc_corrupt", "stored final document is missing or corrupt")
+    return doc_char_count(doc)
 
 
 def _claim(

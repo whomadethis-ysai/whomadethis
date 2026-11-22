@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.16.0";
+export const CONTRACT_VERSION = "2.17.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {

@@ -15,8 +15,8 @@ from app.adoption import AdoptionResponse, adoption_state
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import json_sha256
-from app.protocols import protocol_of, review_mode, seed_of
-from app.routes.sessions import _check_doc_hash, _snap_put, _uuid, doc_char_count
+from app.protocols import doc_char_count, protocol_of, review_mode, seed_of
+from app.routes.sessions import _check_doc_hash, _snap_put, _uuid
 from app.store import (
     committed_events,
     get_client,

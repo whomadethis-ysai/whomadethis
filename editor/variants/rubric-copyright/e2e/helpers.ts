@@ -112,20 +112,22 @@ export async function expectQuadrantResult(page: Page, chosen: Quadrant, compute
   const section = page.getByRole("region", { name: SCREEN.quadrantHeading });
   await expect(section).toBeVisible();
   await expect(section.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  // The text list is for screen readers only (Astryx VisuallyHidden); the grid is what is seen.
   const list = section.getByRole("list", { name: SCREEN.quadrantList });
   await expect(list.getByRole("listitem").filter({ hasText: SCREEN.chosenMark })).toContainText(SCREEN.quadrantCells[chosen], { timeout: 15_000 });
   if (computed) await expect(list.getByRole("listitem").filter({ hasText: SCREEN.computedMark })).toContainText(SCREEN.quadrantCells[computed]);
   // The picture: each mark sits in exactly one cell (the grid itself is aria-hidden; the list is its text).
   for (const cell of Object.keys(SCREEN.quadrantCells) as Quadrant[]) {
     const box = section.locator(`[data-quadrant="${cell}"]`);
-    await expect(box).toContainText(SCREEN.quadrantCells[cell]);
+    await expect(box).toContainText(SCREEN.quadrantNames[cell]);
+    await expect(box).toBeVisible();
     await expect(box.getByText(SCREEN.chosenMark, { exact: true })).toHaveCount(cell === chosen ? 1 : 0);
     await expect(box.getByText(SCREEN.computedMark, { exact: true })).toHaveCount(cell === computed ? 1 : 0);
   }
 }
 
-/** Submit → PRE → results (checks the copyright range) → POST → done. Returns the range text. */
-export async function finishResearchFlow(page: Page, expectRange?: RegExp) {
+/** Submit → PRE → results (checks the copyright range, then `onResults`) → POST → done. Returns the range text. */
+export async function finishResearchFlow(page: Page, expectRange?: RegExp, onResults?: () => Promise<void>) {
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
@@ -139,7 +141,11 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp) {
   await expect(range).toBeVisible({ timeout: 15_000 });
   if (expectRange) await expect(range).toHaveText(expectRange);
   const rangeText = await range.textContent();
-  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  if (onResults) await onResults();
+  const solo = page.getByRole("region", { name: SCREEN.soloHeading });
+  await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  // A results v4 session: the solo sentence names the length the prompt was given.
+  await expect(solo).toContainText(SCREEN.soloNote);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();
@@ -151,4 +157,48 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp) {
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   return rangeText;
+}
+
+export type Verdict = keyof typeof SCREEN.verdictWords;
+
+/**
+ * Results: the verdict bar names the verdict and range in its text alternative, shows the reason,
+ * and emphasizes only the current word (bold, the verdict's colour); the other two stay dim.
+ */
+export async function expectVerdict(page: Page, verdict: Verdict, range: string) {
+  const section = page.getByRole("region", { name: SCREEN.copyrightHeading });
+  await expect(section.getByRole("img", { name: SCREEN.verdictAlt(SCREEN.verdictWords[verdict], range) })).toBeVisible({ timeout: 15_000 });
+  await expect(section.getByText(SCREEN.verdictLabel, { exact: true })).toBeVisible();
+  await expect(section.getByText(SCREEN.verdictReasons[verdict], { exact: true })).toBeVisible();
+  await expect(section.getByText(SCREEN.verdictQuadrantNote, { exact: true })).toBeVisible();
+  const words = section.locator(".mt-verdict-word");
+  await expect(words).toHaveText(Object.values(SCREEN.verdictWords));
+  const styles = await words.evaluateAll((els) =>
+    els.map((el) => {
+      const text = el.firstElementChild as HTMLElement;
+      const s = getComputedStyle(text);
+      return { text: el.textContent, weight: Number(s.fontWeight), size: parseFloat(s.fontSize), color: s.color };
+    }),
+  );
+  const on = styles.find((s) => s.text === SCREEN.verdictWords[verdict])!;
+  const off = styles.filter((s) => s !== on);
+  for (const o of off) {
+    expect(on.weight, `${on.text} is bolder than ${o.text}`).toBeGreaterThan(o.weight);
+    expect(on.size).toBeGreaterThan(o.size);
+    expect(on.color).not.toBe(o.color);
+  }
+  expect(off[0].color).toBe(off[1].color);
+}
+
+/** Results: open the folded guide criteria and return the table. */
+export async function openCriteria(page: Page) {
+  const section = page.getByRole("region", { name: SCREEN.copyrightHeading });
+  const table = section.getByRole("table", { name: SCREEN.guideTable });
+  await expect(table).toBeHidden();
+  const toggle = section.getByRole("button", { name: SCREEN.criteriaToggle });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(table).toBeVisible();
+  return table;
 }
