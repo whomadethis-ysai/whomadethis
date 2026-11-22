@@ -7,9 +7,11 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   TEXT,
   acceptRefine,
+  answerCopyright,
   askChat,
   editor,
   expectQuadrantResult,
+  expectVerdict,
   finishResearchFlow,
   insertCard,
   login,
@@ -51,6 +53,11 @@ function exportAndVerify() {
   return { exportDir, resultDir };
 }
 
+/** The submit length rule (server protocols.doc_char_count, SDK doc.textContent): text-node code points. */
+type DocNode = { type?: string; text?: string; content?: DocNode[] };
+const docChars = (node: DocNode): number =>
+  node.type === "text" ? Array.from(node.text ?? "").length : (node.content ?? []).reduce((sum, c) => sum + docChars(c), 0);
+
 const readJsonl = (path: string) =>
   readFileSync(path, "utf8")
     .split("\n")
@@ -68,10 +75,14 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   await insertCard(page, 1);
   await expect(editor(page)).toContainText(cards[1]);
   await acceptRefine(page, 3, "더 담백하게");
+  // An off-topic request gets the fixed refusal (server mock: MOCK_REFUSE_MARKER): no cards, and it
+  // stays out of the solo prompt's {{instructions}}.
+  const refused = await askChat(page, "[mock-refuse] 오늘 날씨 알려 줘");
+  expect(refused).toEqual([]);
   await waitSaved(page);
   const sid = sessionId(page);
   // 5 sentences: 3 typed, 1 AI card, 1 typed then polished → 60%–80% (server mock AI).
-  await finishResearchFlow(page, /최소 60% – 최대 80%/);
+  await finishResearchFlow(page, /최소 60% – 최대 80%/, async () => expectVerdict(page, "mine", "60–80%"));
 
   // Done: picked aligned_high; POST ownership 3 with the range 60–80% → computed under_attribution.
   await expectQuadrantResult(page, "aligned_high", "under_attribution");
@@ -91,7 +102,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   // The free prompt is stored with each request (contract 2.15.0), with the server guard version.
   const ai = readJsonl(join(dir, "ai.jsonl"));
   const reqs = ai.filter((r) => r.SK?.endsWith("#REQ"));
-  const chat = reqs.find((r) => r.button_id === "chat");
+  const chat = reqs.find((r) => r.button_id === "chat" && !r.instruction.includes("[mock-refuse]"));
   const refine = reqs.find((r) => r.button_id === "refine");
   expect(chat.instruction).toBe("저녁 풍경을 그리는 문장을 써 줘");
   expect(refine.instruction).toBe("더 담백하게");
@@ -134,7 +145,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v3",
+    results_ui_version: "rubric-copyright-results-v4",
     analysis_version: "copyright-analysis-v3",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
@@ -144,14 +155,31 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   });
   expect(meta.task_text_sha256).toMatch(/^[0-9a-f]{64}$/);
 
-  // E4: one AI solo draft, asked after PRE (phase review), from the topic only.
+  // E4: one AI solo draft, asked after PRE (phase review), from the topic, my own requests while
+  // writing ({{instructions}}: request text only, in order, the refused one left out, behind the
+  // instruction guard) and the length of the submitted text ({{text_chars}}, contract 2.17.0): the
+  // number only, never the text.
   const solo = reqs.filter((r) => r.button_id === "solo");
   expect(solo).toHaveLength(1);
   expect(solo[0].phase).toBe("review");
   expect(solo[0].instruction).toBeUndefined();
+  expect(solo[0].instruction_guard).toBe("solo-guard-v1");
   expect(solo[0].rendered_prompt).toContain("검증 흐름");
+  expect(solo[0].rendered_prompt).toContain(
+    '[참가자 요청 시작]\n{"instructions": ["저녁 풍경을 그리는 문장을 써 줘", "더 담백하게"]}\n[참가자 요청 끝]',
+  );
+  expect(solo[0].rendered_prompt).not.toContain("[mock-refuse]");
+  expect(solo[0].rendered_prompt).not.toContain("날씨");
+  expect(JSON.stringify(reqs.find((r) => r.instruction === "[mock-refuse] 오늘 날씨 알려 줘")?.response)).toContain("이 요청은 이 글쓰기와 관련된 것만 도울 수 있어요.");
+  const finalDoc = JSON.parse(readFileSync(join(dir, "snapshots", `${meta.final_seq}.json`), "utf8"));
+  const chars = docChars(finalDoc);
+  expect(chars).toBeGreaterThanOrEqual(120);
+  expect(chars).toBeLessThanOrEqual(700);
+  expect(solo[0].rendered_prompt).toContain(`${chars}자 안팎(공백 포함)으로 쓰세요.`);
+  expect(solo[0].rendered_prompt).not.toContain("{{");
   expect(solo[0].rendered_prompt).not.toContain(TEXT.slice(0, 20));
-  expect(solo[0].rendered_prompt).not.toContain("저녁 풍경을 그리는 문장을 써 줘");
+  expect(solo[0].rendered_prompt).not.toContain(cards[1]);
+  expect(solo[0].rendered_prompt).not.toContain("[다듬음]");
   expect(surveys.post.solo_difference).toBe(4);
 
   // Coder sheet: overlap with the solo draft and the provisional cells (analysis only).
@@ -208,6 +236,30 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
   expect(s.status).toBe("post_done");
   expect(s.reopen_count).toBe(1);
   expect(s.integrity_flags).toEqual([]);
+});
+
+// The solo sentence follows the results UI version stored with the session (older sessions'
+// buttons.yaml had no {{text_chars}}). The server stores v4 for new sessions; the screen's reading
+// of an older version is checked by answering the version lookup as v3.
+test("live: a session stored before results v4 keeps the earlier solo sentence", async ({ page }) => {
+  await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
+    const resp = await route.fetch();
+    const body = await resp.json();
+    expect(body.results_ui_version).toBe("rubric-copyright-results-v4");
+    await route.fulfill({ response: resp, json: { ...body, results_ui_version: "rubric-copyright-results-v3" } });
+  });
+  await login(page, "dev-member3");
+  await startWriting(page, "예전 세션");
+  await write(page);
+  await waitSaved(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("90");
+  await page.getByLabel(SCREEN.preReason).fill("직접 썼다");
+  await answerCopyright(page, "전체 인정", 5);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  const solo = page.getByRole("region", { name: SCREEN.soloHeading });
+  await expect(solo).toContainText(SCREEN.soloNoteOld, { timeout: 15_000 });
+  await expect(solo).not.toContainText(SCREEN.soloNote);
 });
 
 test("live: a second tab is read-only", async ({ page, context }) => {

@@ -1,8 +1,12 @@
 "use client";
 
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
 import { FieldStatus } from "@astryxdesign/core/FieldStatus";
+import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -59,6 +63,15 @@ function SurveyPage({ eyebrow, title, lead, back, children }: { eyebrow: string;
 function Footer({ busy, label, missing, missingId, error }: { busy: boolean; label: string; missing: string[]; missingId: string; error: string | null }) {
   return (
     <VStack gap={3}>
+      <Divider />
+      {missing.length > 0 && (
+        <HStack gap={2} align="start">
+          <Icon icon="warning" size="sm" color="warning" />
+          <Text id={missingId} weight="medium">
+            아직 남은 항목: {missing.join(", ")}
+          </Text>
+        </HStack>
+      )}
       <HStack gap={3} align="center" wrap="wrap">
         <Button
           label={label}
@@ -69,14 +82,28 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
           isDisabled={missing.length > 0}
           aria-describedby={missing.length ? missingId : undefined}
         />
-        {missing.length > 0 && (
-          <Text id={missingId} type="supporting" color="secondary">
-            아직 남은 항목: {missing.join(", ")}
-          </Text>
-        )}
       </HStack>
       {/* FieldStatus announces the error itself (assertive live region). */}
       {error && <FieldStatus type="error" message={error} variant="detached" />}
+    </VStack>
+  );
+}
+
+/**
+ * One group of questions under a small heading. `done` (all required items answered) adds a
+ * "완료" badge with a check icon so finished and open sections are easy to tell apart.
+ */
+function SurveySection({ title, done, children }: { title: string; done?: boolean; children: React.ReactNode }) {
+  return (
+    <VStack as="section" gap={5} className="mt-survey-section">
+      <VStack gap={3}>
+        <Divider />
+        <HStack gap={2} align="center" justify="between" wrap="wrap">
+          <Heading level={2}>{title}</Heading>
+          {done && <Badge variant="success" icon={<Icon icon="check" size="sm" />} label="완료" />}
+        </HStack>
+      </VStack>
+      {children}
     </VStack>
   );
 }
@@ -108,8 +135,8 @@ function CopyrightItems({
 }) {
   return (
     <>
-      <VStack gap={2}>
-        <Text as="p" id={`${prefix}-guess-note`}>
+      <VStack gap={3}>
+        <Text as="p" id={`${prefix}-guess-note`} color="secondary">
           {GUESS_NOTE}
         </Text>
         <RadioList
@@ -126,7 +153,7 @@ function CopyrightItems({
       </VStack>
       <RadioList
         label="이 글은 내 글이다"
-        description="'이 글은 내 글이다'에 얼마나 동의하나요? 1 전혀 그렇지 않다 – 5 매우 그렇다"
+        description="1 전혀 아니다 – 5 매우 그렇다"
         value={ownership === null ? "" : String(ownership)}
         onChange={(v) => onOwnership(Number(v))}
         orientation="horizontal"
@@ -177,11 +204,15 @@ export function PreSurvey({ sessionId, onDone, onBack }: { sessionId: string; on
       back={onBack && { label: "글 다시 고치기", onBack }}
     >
       <form onSubmit={submit} noValidate>
-        <VStack gap={6}>
-          {/* SDK slider: starts with no value (no anchor), keep it as is. */}
-          <PercentField label="내 기여도" value={pct} onChange={setPct} />
-          <TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired />
-          <CopyrightItems prefix="pre" guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+        <VStack gap={8}>
+          <SurveySection title="내 기여도" done={pct !== null && !!reason.trim()}>
+            {/* SDK slider: starts with no value (no anchor), keep it as is. */}
+            <PercentField label="내 기여도" value={pct} onChange={setPct} />
+            <TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired />
+          </SurveySection>
+          <SurveySection title="저작권 등록" done={guess !== null && ownership !== null}>
+            <CopyrightItems prefix="pre" guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+          </SurveySection>
           <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
         </VStack>
       </form>
@@ -292,37 +323,47 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
   return (
     <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
-        <VStack gap={6}>
-          <RadioList
-            label="처음 고른 기여도에서 생각이 바뀌었나요?"
-            value={changed === null ? "" : changed ? "yes" : "no"}
-            onChange={(v) => setChanged(v === "yes")}
-            orientation="horizontal"
-          >
-            <RadioListItem value="yes" label="바뀌었어요" />
-            <RadioListItem value="no" label="그대로예요" />
-          </RadioList>
-          <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
-          <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
-          <CopyrightItems prefix="post" guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
-          {/* POST only (not in PRE): the participant places their own text; the computed cell comes after POST. */}
-          <QuadrantPicker value={quadrant} onChange={setQuadrant} />
-          {askSolo && (
+        <VStack gap={8}>
+          <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && !!reason.trim()}>
             <RadioList
-              label="두 글이 얼마나 다르다고 느끼나요?"
-              description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
-              value={soloDifference === null ? "" : String(soloDifference)}
-              onChange={(v) => setSoloDifference(Number(v))}
+              label="처음 고른 기여도에서 생각이 바뀌었나요?"
+              value={changed === null ? "" : changed ? "yes" : "no"}
+              onChange={(v) => setChanged(v === "yes")}
               orientation="horizontal"
-              isRequired
             >
-              {[1, 2, 3, 4, 5].map((n) => (
-                <RadioListItem key={n} value={String(n)} label={String(n)} />
-              ))}
+              <RadioListItem value="yes" label="바뀌었어요" />
+              <RadioListItem value="no" label="그대로예요" />
             </RadioList>
+            <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
+            <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
+          </SurveySection>
+          <SurveySection title="저작권 등록" done={guess !== null && ownership !== null}>
+            <CopyrightItems prefix="post" guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+          </SurveySection>
+          <SurveySection title="4분면" done={quadrant !== null}>
+            {/* POST only (not in PRE): the participant places their own text; the computed cell comes after POST. */}
+            <QuadrantPicker value={quadrant} onChange={setQuadrant} />
+          </SurveySection>
+          {askSolo && (
+            <SurveySection title="AI 글과 비교" done={soloDifference !== null}>
+              <RadioList
+                label="두 글이 얼마나 다르다고 느끼나요?"
+                description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
+                value={soloDifference === null ? "" : String(soloDifference)}
+                onChange={(v) => setSoloDifference(Number(v))}
+                orientation="horizontal"
+                isRequired
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <RadioListItem key={n} value={String(n)} label={String(n)} />
+                ))}
+              </RadioList>
+            </SurveySection>
           )}
-          <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
-          <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
+          <SurveySection title="의견 (선택)">
+            <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
+            <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
+          </SurveySection>
           <Footer busy={busy} label="제출하기" missing={missing} missingId="post-missing" error={error} />
         </VStack>
       </form>

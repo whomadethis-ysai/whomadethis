@@ -151,6 +151,17 @@ def submit_range(meta: dict) -> tuple[int, int]:
     return low, high
 
 
+def doc_char_count(doc: dict) -> int:
+    """Characters in the document's text nodes (code points, spaces included; paragraph
+    breaks are not characters). The one count for the submit length check and the review
+    prompt variable {{text_chars}}; the SDK counts the same (doc.textContent code points)."""
+    if doc.get("type") == "text":
+        return len(doc.get("text", ""))
+    return sum(
+        doc_char_count(child) for child in doc.get("content") or [] if isinstance(child, dict)
+    )
+
+
 def check_create(
     variant: str,
     review_enabled: bool,

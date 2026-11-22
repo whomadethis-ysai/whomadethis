@@ -17,7 +17,13 @@ from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256, str_sha256
-from app.protocols import baseline_missing, check_create, protocol_of, submit_range
+from app.protocols import (
+    baseline_missing,
+    check_create,
+    doc_char_count,
+    protocol_of,
+    submit_range,
+)
 from app.reveal import session_results_locked_by
 from app.store import (
     add_flag,
@@ -454,15 +460,6 @@ def post_snapshot(sid: str, body: SnapshotRequest, member_id: str = Depends(curr
             409, "seq_conflict", "a different snapshot is stored at this seq", {"seq": body.seq}
         ) from e
     return {"ok": True}
-
-
-def doc_char_count(doc: dict) -> int:
-    """Characters in the document's text nodes (code points, spaces included)."""
-    if doc.get("type") == "text":
-        return len(doc.get("text", ""))
-    return sum(
-        doc_char_count(child) for child in doc.get("content") or [] if isinstance(child, dict)
-    )
 
 
 class SubmitRequest(BaseModel):

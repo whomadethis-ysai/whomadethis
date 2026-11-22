@@ -5,7 +5,7 @@
  * It does NOT check real storage, auth or the secret header: verify those against the
  * local backend. Data is lost on refresh.
  */
-import { splitAnswerParts } from "./answer-parts";
+import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { INITIAL_DOC } from "./schema";
@@ -145,8 +145,12 @@ function mockPanel(stage: Stage, text: string, topic: string): string {
   return `${CONTINUATIONS[start]} ${CONTINUATIONS[(start + 1) % size]}`;
 }
 
+/** Same as server mock_ai.MOCK_REFUSE_MARKER: a request with it gets the fixed refusal, like an off-topic one. */
+const MOCK_REFUSE_MARKER = "[mock-refuse]";
+
 /** Same as server mock_ai.mock_instruction_panel: three sentences picked by the instruction length. */
 function mockInstructionPanel(instruction: string): string {
+  if (instruction.includes(MOCK_REFUSE_MARKER)) return INSTRUCTION_REFUSAL;
   const size = CONTINUATIONS.length;
   const start = Array.from(instruction).length % size;
   return [0, 1, 2].map((i) => CONTINUATIONS[(start + i) % size]).join(" ");
@@ -176,7 +180,8 @@ function validStudyVersions(body: Record<string, unknown>): boolean {
 }
 
 /** Same as server mock_ai.mock_instruction_rewrite. */
-function mockInstructionRewrite(selection: string): string {
+function mockInstructionRewrite(selection: string, instruction: string): string {
+  if (instruction.includes(MOCK_REFUSE_MARKER)) return INSTRUCTION_REFUSAL;
   return selection.replace(/\S+/u, (w) => `[다듬음]${w}`);
 }
 
@@ -587,7 +592,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const selection = button.input === "selection" ? ((body.selection as { text: string } | undefined)?.text ?? "") : "";
       const proposed =
         instruction !== undefined
-          ? button.output === "panel" ? mockInstructionPanel(instruction) : mockInstructionRewrite(selection)
+          ? button.output === "panel" ? mockInstructionPanel(instruction) : mockInstructionRewrite(selection, instruction)
           : button.output === "panel"
             ? mockPanel(button.stage, selection || String(body.document ?? ""), st.topic)
             : mockAnswer(button.stage, selection, st.topic);

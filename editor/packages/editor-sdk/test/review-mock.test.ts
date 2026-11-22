@@ -3,7 +3,10 @@
  * (server tests/test_review_phase.py SOLO_TEXT), the phase on GET /ai, and review requests
  * left out of the metrics. Status codes are in contract/cases.json.
  */
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { publicButtonsJson } from "../build/buttons-env.mjs";
+import { INSTRUCTION_REFUSAL } from "../src/answer-parts";
 import { sha256Json } from "../src/hash";
 import { mockRequest } from "../src/mock";
 import type { AiRecord } from "../src/types";
@@ -33,6 +36,27 @@ describe("mock review button", () => {
     expect(requests.map((r) => r.phase)).toEqual(["review"]);
     const metrics = (await mockRequest("GET", `${url}/metrics`)) as { ai_suggestions: { requested: number } };
     expect(metrics.ai_suggestions.requested).toBe(0);
+  });
+
+  it("refuses a request with the mock marker like the server mock (MOCK_REFUSE_MARKER)", async () => {
+    const { session_id } = (await mockRequest("POST", "/sessions", { topic: "비 오는 날", variant: "rubric-copyright" })) as { session_id: string };
+    const url = `/sessions/${session_id}`;
+    await mockRequest("POST", `${url}/lease`, { client_id: "c" });
+    const ask = (instruction: string) =>
+      mockRequest("POST", `${url}/ai`, { request_id: crypto.randomUUID(), client_id: "c", button_id: "ask", base_seq: 0, document: "", instruction }) as Promise<{ proposed: string }>;
+    expect((await ask("[mock-refuse] 날씨 알려 줘")).proposed).toBe(INSTRUCTION_REFUSAL);
+    expect((await ask("첫 문장을 제안해 줘")).proposed).not.toBe(INSTRUCTION_REFUSAL);
+  });
+});
+
+describe("rubric-copyright buttons.yaml in mock mode (contract 2.17.0)", () => {
+  it("keeps the solo review button public without its prompt, {{text_chars}} or {{instructions}}", () => {
+    const json = publicButtonsJson(join(__dirname, "../../../variants/rubric-copyright"));
+    const buttons = JSON.parse(json) as Record<string, unknown>[];
+    expect(buttons.find((b) => b.id === "solo")).toEqual({ id: "solo", label: "AI 혼자 쓴 글", stage: "idea", input: "topic", output: "panel", phase: "review" });
+    expect(json).not.toContain("prompt");
+    expect(json).not.toContain("text_chars");
+    expect(json).not.toContain("instructions");
   });
 });
 

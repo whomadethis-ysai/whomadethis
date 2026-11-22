@@ -11,10 +11,13 @@ import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, type S
 import { useCallback, useEffect, useState } from "react";
 
 /*
- * AI solo draft (E4): after PRE, the AI writes its own short story on the same topic and task
- * wording only (buttons.yaml `solo`, phase review; the server refuses it while writing), with the
- * model the writer chose (SDK `sessionModel`; none named when the picker is off). Shown
- * next to the participant's final text. The overlap score is for the coder sheet only, never here.
+ * AI solo draft (E4): after PRE, the AI writes its own short story from the same topic, the task
+ * wording, the participant's own requests to the AI while writing ({{instructions}}: request text
+ * only, never the document, selections or answers) and the length of the submitted text only
+ * ({{text_chars}}: the server puts in the number, never the text; buttons.yaml `solo`, phase
+ * review; the server refuses it
+ * while writing), with the model the writer chose (SDK `sessionModel`; none named when the
+ * picker is off). Shown next to the participant's final text. The overlap score is for the coder sheet only, never here.
  */
 
 /** One request per session in this tab, even if the effect runs twice (React dev). */
@@ -34,10 +37,38 @@ function soloDraft(sessionId: string): Promise<Suggestion> {
   return p;
 }
 
+/**
+ * What the solo prompt was given depends on the buttons.yaml stored with the session: results v4
+ * and later use {{instructions}} (my requests to the AI) and {{text_chars}} (the length of the
+ * submitted text); earlier sessions had the topic and task wording only.
+ */
+const SOLO_NOTE_V4 = "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.";
+const SOLO_NOTE_OLD = "AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.";
+
+function soloNote(resultsUiVersion: string | undefined): string {
+  const n = /^rubric-copyright-results-v(\d+)$/.exec(resultsUiVersion ?? "")?.[1];
+  return n !== undefined && Number(n) >= 4 ? SOLO_NOTE_V4 : SOLO_NOTE_OLD;
+}
+
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "done"; mine: string; ai: string };
 
 export default function SoloComparison({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  /** null until the session's stored results UI version is known; then the matching sentence. */
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .getSession(sessionId, { includeResultsUiVersion: true })
+      .then((s) => live && setNote(soloNote(s.results_ui_version)))
+      .catch(() => {
+        /* Not known: say nothing rather than a sentence that may not match this session. */
+      });
+    return () => {
+      live = false;
+    };
+  }, [sessionId]);
 
   const load = useCallback(() => {
     setState({ status: "loading" });
@@ -58,9 +89,11 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
           <Heading level={2} id="solo-heading">
             같은 주제로 AI가 혼자 쓴 글
           </Heading>
-          <Text as="p" type="supporting" color="secondary">
-            AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.
-          </Text>
+          {note && (
+            <Text as="p" type="supporting" color="secondary">
+              {note}
+            </Text>
+          )}
         </VStack>
 
         {state.status === "loading" && <Spinner size="sm" label="AI가 같은 주제로 글을 쓰는 중이에요." />}

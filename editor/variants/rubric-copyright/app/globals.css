@@ -103,8 +103,62 @@ body {
   white-space: pre-wrap;
 }
 
-.mt-range {
-  font-size: 1.25rem;
+/* Verdict bar (results copyright section, results v4): words over a 0–100% track with a 50%
+   midline and the provisional range as a band. A picture with no Astryx counterpart (root AGENTS.md
+   7.6): plain boxes, placed here, coloured only with theme tokens. The current word takes the
+   verdict's colour; the other two stay dim. */
+.mt-verdict {
+  display: grid;
+  gap: 8px;
+}
+
+.mt-verdict-words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  color: var(--color-icon-secondary);
+}
+
+.mt-verdict-half { text-align: center; }
+.mt-verdict-mine { text-align: end; }
+.mt-verdict-ai[data-on] { color: var(--color-text-blue); }
+.mt-verdict-half[data-on] { color: var(--color-text-purple); }
+.mt-verdict-mine[data-on] { color: var(--color-text-green); }
+
+.mt-verdict-scale {
+  position: relative;
+  padding-block: 6px;
+}
+
+.mt-verdict-track {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-background-muted);
+}
+
+.mt-verdict-band {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-icon-green);
+}
+
+.mt-verdict-mid {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  width: 2px;
+  background: var(--color-text-primary);
+}
+
+
+/* Sentence table: the number column only as wide as its numbers. */
+.mt-num {
+  width: 1%;
+  white-space: nowrap;
 }
 
 /* Results: participant text and AI solo draft side by side (stacked on narrow screens). */
@@ -118,58 +172,81 @@ body {
   margin: 0;
 }
 
-/* Four-cell grid (POST item and done screen): axis label column + two cells, x-axis labels below.
-   Children in reading order: y-high, cell, cell, y-low, cell, cell, x-low, x-high. */
+/* Four-cell grid (POST item and done screen): y-axis title on top, a tick column + two cells per
+   row, x-axis ticks and title below. Children are placed by area (Quadrant.tsx reading order:
+   y-title, y-high, cell, cell, y-low, cell, cell, x-low, x-high, x-title). */
 .mt-quad {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "ytitle ytitle ytitle"
+    "yhigh tl tr"
+    "ylow bl br"
+    ". xlow xhigh"
+    ". xtitle xtitle";
   gap: 8px;
   align-items: stretch;
 }
 
-.mt-quad-axis {
-  align-self: center;
-}
+.mt-quad-ytitle { grid-area: ytitle; margin-bottom: 4px; flex-wrap: wrap; }
+.mt-quad-yhigh { grid-area: yhigh; }
+.mt-quad-ylow { grid-area: ylow; }
+.mt-quad-xlow { grid-area: xlow; }
+.mt-quad-xhigh { grid-area: xhigh; }
+.mt-quad-xtitle { grid-area: xtitle; }
+.mt-quad-under_attribution { grid-area: tl; }
+.mt-quad-aligned_high { grid-area: tr; }
+.mt-quad-aligned_low { grid-area: bl; }
+.mt-quad-over_attribution { grid-area: br; }
 
-.mt-quad-y-high,
-.mt-quad-y-low {
-  max-width: 6.5em;
+.mt-quad-yhigh,
+.mt-quad-ylow {
+  align-self: center;
+  max-width: 4.5em;
   text-align: end;
 }
 
-.mt-quad-x-low {
-  grid-column: 2;
-  text-align: center;
-}
-
-.mt-quad-x-high {
-  grid-column: 3;
+.mt-quad-xlow,
+.mt-quad-xhigh {
   text-align: center;
 }
 
 .mt-quad-cell {
   min-width: 0;
+  min-height: 96px;
 }
 
-/* Phone widths: the y-axis labels go above their row so both cells keep the full width. */
+/* Marked cells (picked / computed) are bordered Astryx Cards (variant default) with public theme
+   tokens set for that card only: a 2px edge in the mark's dark colour (well over 3:1 against the
+   page and the other cells) and the mark's tint as the card fill. Badges name the mark too. */
+.mt-quad-on {
+  --border-width: 2px;
+  --color-border: var(--color-icon-blue);
+  --color-background-card: var(--color-background-blue);
+}
+
+.mt-quad-on.mt-quad-computed {
+  --color-border: var(--color-icon-purple);
+  --color-background-card: var(--color-background-purple);
+}
+
+/* Survey sections: a little more air above each section heading than between items. */
+.mt-survey-section + .mt-survey-section {
+  padding-top: 8px;
+}
+
 @media (max-width: 480px) {
   .mt-quad {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
   }
 
-  .mt-quad-y-high,
-  .mt-quad-y-low {
-    grid-column: 1 / -1;
-    max-width: none;
-    text-align: start;
+  .mt-quad-yhigh,
+  .mt-quad-ylow {
+    max-width: 3em;
   }
 
-  .mt-quad-x-low {
-    grid-column: 1;
-  }
-
-  .mt-quad-x-high {
-    grid-column: 2;
+  .mt-quad-cell {
+    min-height: 80px;
   }
 }
 

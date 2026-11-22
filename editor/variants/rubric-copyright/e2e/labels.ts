@@ -44,17 +44,44 @@ export const SCREEN = {
   guessNote: "저작권 등록은 사람이 창작한 부분에만 인정돼요.",
   guessGroup: /저작권 등록을 신청하면/,
   ownershipGroup: /이 글은 내 글이다/,
+  ownershipScale: "1 전혀 아니다 – 5 매우 그렇다", // the ownership item's only description (results v4)
+  preSections: ["내 기여도", "저작권 등록"], // section headings (h2), in order
+  postSections: ["생각이 바뀌었나요", "저작권 등록", "4분면", "AI 글과 비교", "의견 (선택)"], // "AI 글과 비교" only with a solo draft
+  sectionDone: "완료", // badge next to a section heading once its required items are answered
 
   // results → re-assessment (POST) → done
-  copyrightHeading: /저작권 등록 안내서 기준/,
+  copyrightHeading: "저작권 등록 기준으로 본 내 글",
+  copyrightSource: "문화체육관광부·한국저작권위원회 「생성형 AI 활용 저작물의 저작권 등록 안내서」(2025)를 따랐어요.",
   copyrightDisclaimer: "최종 판단은 법원이 해요. 이 결과는 안내서 기준에 따른 연구용 잠정 계산이에요.",
   rangeText: /잠정 인정 문장 비율 최소 \d+% – 최대 \d+%/,
+  // Verdict bar (results v4): three words over the range, the current one emphasized.
+  verdictLabel: "잠정 결론",
+  verdictWords: { ai: "AI 글", half: "반반", mine: "내 글" },
+  verdictReasons: {
+    mine: "사람이 직접 쓴 문장만으로도 절반이 넘어요.",
+    ai: "고치거나 다듬은 문장까지 모두 인정해도 절반이 안 돼요.",
+    half: "AI가 고치거나 다듬은 문장을 어떻게 보느냐에 따라 달라져요.",
+  },
+  // Text alternative of the bar, e.g. verdictAlt("반반", "0–100%").
+  verdictAlt: (word: string, range: string) => `잠정 결론: ${word}. 인정될 수 있는 문장은 ${range}.`,
+  verdictQuadrantNote: "4분면은 최소·최대의 가운데 값으로 나눠요.",
+  noSentences: "계산할 문장이 없어요.",
   sentenceTable: "문장별 출처",
+  // Per-sentence verdict chip and its reason, by source.
+  sentenceVerdicts: {
+    human: ["인정", "내가 직접 쓴 문장이에요."],
+    ai_verbatim: ["인정 어려움", "AI가 쓴 문장을 그대로 넣었어요."],
+    ai_edited: ["판단 필요", "AI 문장을 고쳤어요. 얼마나 바꿨는지에 따라 달라져요."],
+    human_polished: ["판단 필요", "내 문장을 AI가 다듬었어요. 내 표현이 많이 남아 있으면 인정돼요."],
+  },
+  criteriaToggle: "어떤 기준으로 판단했나요?", // Collapsible around the guide table, closed at first
   guideTable: "안내서 기준 요약",
   metricTable: "기록 지표",
   soloHeading: "같은 주제로 AI가 혼자 쓴 글",
   soloMine: "내가 쓴 글",
   soloAi: "AI가 혼자 쓴 글",
+  soloNote: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.", // what the solo prompt got (results v4: {{instructions}}, {{text_chars}})
+  soloNoteOld: "AI에게는 주제와 과제 문구만 주었어요.", // sessions before results v4
   soloButtonLabel: "AI 혼자 쓴 글", // buttons.yaml label of id solo (never shown while writing)
   soloDifferenceGroup: /두 글이 얼마나 다르다고 느끼나요/,
   reassessButton: "재평가하기",
@@ -64,12 +91,22 @@ export const SCREEN = {
   postSubmit: "제출하기",
   postBack: /결과 다시 보기/, // POST back to results (useResearchFlow().back)
   quadrantGroup: /4분면에서 내 글의 위치를 골라 주세요/, // POST only: the participant's own cell
+  quadrantHint: "결과 화면에서 본 내용을 떠올려 골라 주세요.",
+  // Accessible name of each cell (radio in POST, list entry on the done screen): both axes in words.
   quadrantCells: {
-    aligned_high: "내 글이라고 느끼고, 안내서 기준 인정 범위도 넓음",
-    over_attribution: "내 글이라고 느끼고, 안내서 기준 인정 범위는 좁음",
-    under_attribution: "내 글이라고 덜 느끼고, 안내서 기준 인정 범위는 넓음",
-    aligned_low: "내 글이라고 덜 느끼고, 안내서 기준 인정 범위도 좁음",
+    aligned_high: "둘 다 높음: 사람이 쓴 것으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 4–5",
+    over_attribution: "내 글 점수만 높음: 사람이 쓴 것으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 4–5",
+    under_attribution: "인정 문장만 많음: 사람이 쓴 것으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 1–3",
+    aligned_low: "둘 다 낮음: 사람이 쓴 것으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 1–3",
   },
+  // The short name drawn in each cell.
+  quadrantNames: {
+    aligned_high: "둘 다 높음",
+    over_attribution: "내 글 점수만 높음",
+    under_attribution: "인정 문장만 많음",
+    aligned_low: "둘 다 낮음",
+  },
+  quadrantAxes: ["사람이 쓴 것으로 인정될 문장", "'내 글이다' 점수", "절반 이상", "절반 미만", "1–3", "4–5"],
   doneHeading: /고마워요/,
   newWriting: "새 글 쓰기",
   quadrantHeading: "4분면에서 본 내 글 (재평가 기준)", // done screen, after POST

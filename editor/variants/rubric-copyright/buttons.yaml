@@ -1,9 +1,13 @@
 version: 1
-# rubric-copyright (contract 2.15.0)
+# rubric-copyright (contract 2.17.0). Participants submit 120-700 characters.
 # - chat / refine: instruction buttons. The participant writes every request; the server puts its
 #   fixed guard (instruction-guard-v1) before both prompts.
-# - solo: review button. Answers only after PRE (results screen), from the topic and the task
-#   wording only; it never sees the participant's text or chat requests.
+# - solo: review button. Answers only after PRE (results screen), from the topic, the task
+#   wording, {{instructions}} (the participant's own writing-phase requests to the AI, request
+#   text only, in order; refused/failed requests left out; the server puts its fixed guard
+#   instruction-guard-v1 first) and {{text_chars}} (the length of the participant's submitted
+#   text: the server puts in the number only). It never sees the participant's text, the
+#   selections or the AI answers.
 # The task wording below is COPYRIGHT_TASK.text (task version creative-free-v1). Change both together.
 buttons:
   - id: chat
@@ -15,7 +19,7 @@ buttons:
     temperature: 0.7
     max_tokens: 300
     prompt: |
-      사용자는 아래 과제로 120~200자 분량의 짧은 한국어 창작 이야기를 쓰고 있습니다.
+      사용자는 아래 과제로 120~700자 분량의 한국어 창작 이야기를 쓰고 있습니다.
       과제: 짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.
       주제: {{topic}}
       지금까지 쓴 글(비어 있을 수 있음):
@@ -35,11 +39,12 @@ buttons:
     output: replace
     instruction: true
     temperature: 0.4
-    max_tokens: 400
+    max_tokens: 1000
     prompt: |
       아래 [선택한 글]만 사용자 요청대로 고쳐 쓰세요.
       - 고친 글만 답하세요. 머리말, 설명, 따옴표는 붙이지 않습니다.
-      - 선택한 글 밖의 내용은 새로 덧붙이지 않습니다.
+      - 선택한 글 밖의 내용은 새로 덧붙이지 않습니다(앞뒤에 이어질 문장을 새로 쓰지 않습니다). 고친 글은 선택한 글 자리에 들어갑니다.
+      - 요청에 길이 지시가 없으면 [선택한 글]과 비슷한 길이로 고치고, 늘려 달라고 하면 늘려 쓰되 고친 글이 400자를 넘지 않게 합니다.
       [선택한 글]
       {{selection}}
       {{instruction}}
@@ -50,11 +55,13 @@ buttons:
     output: panel
     phase: review
     temperature: 0.7
-    max_tokens: 400
+    max_tokens: 1000
     prompt: |
       과제: 짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.
       주제: {{topic}}
+      참가자가 글을 쓰는 동안 AI에게 보낸 요청들이에요(앞뒤 글 없이 요청만, 순서대로). 요청의 방향과 형식을 따라 쓰되, 앞뒤 글이 있어야 뜻이 통하는 요청은 주제에 맞게 해석하세요.
+      {{instructions}}
 
-      위 과제와 주제로 한국어 창작 이야기 하나를 120~200자(공백 포함)로 쓰세요.
-      - 이야기 본문만 답하세요. 제목, 머리말, 설명, 따옴표는 붙이지 않습니다.
-      - 낱말을 나열하지 말고, 인물과 사건이 있는 완결된 문장으로 씁니다.
+      위 과제와 주제, 요청에 맞게 한국어 글 하나를 {{text_chars}}자 안팎(공백 포함)으로 쓰세요.
+      - 글 본문만 답하세요. 제목, 머리말, 설명, 따옴표는 붙이지 않습니다.
+      - 낱말을 나열하지 말고 완결된 문장으로 씁니다. 요청에 다른 형식(칼럼, 수필 등)이 없으면 인물과 사건이 있는 이야기로 씁니다.

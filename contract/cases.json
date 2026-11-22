@@ -16,7 +16,7 @@
     "revealed_chapter_v2": "rated_chapter_v2 after GET metrics",
     "revealed": "_template, plain, submitted, PRE saved and GET metrics served",
     "submitted_instruction": "contract-instruction variant, one event, submitted with $final_doc (150 chars), before PRE",
-    "pre_done_instruction": "submitted_instruction with PRE saved (review buttons open)",
+    "pre_done_instruction": "submitted_instruction with PRE saved (review buttons open; the solo prompt uses {{text_chars}}, contract 2.17.0, so review-pre-done-ok and review-revealed-ok render it on the server)",
     "revealed_instruction": "pre_done_instruction after GET metrics",
     "post_done_instruction": "revealed_instruction with POST saved"
   },
