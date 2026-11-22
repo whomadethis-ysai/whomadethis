@@ -8,11 +8,23 @@ import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptC
 import { FIXED, SCREEN } from "./labels";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const width of [null,320,...(process.env.PR32_UI_CAPTURE?[390]:[])]){
+for(const width of [null,320,390]){
 test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
   // The complete flow saves up to five chapters; Live also exports and replays the session.
   test.setTimeout(120_000);
   if(width)await page.setViewportSize({width,height:844});
+  const browserErrors: string[] = [];
+  page.on("pageerror", error => browserErrors.push(error.message));
+  page.on("console", message => {
+    // Ignore the development favicon probe and the deliberately injected Live API errors.
+    const url=message.location().url;
+    const text=message.text();
+    const favicon=url.endsWith("/favicon.ico") && /404/.test(text);
+    const injected=testInfo.project.name==="live"
+      && ((url.endsWith("/chapters") && /409/.test(text))
+        || (url.endsWith("/chapter-reviews") && /503/.test(text)));
+    if(message.type()==="error" && !favicon && !injected) browserErrors.push(`${url} ${text}`);
+  });
   const capture=async(stage:string)=>{
     if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
@@ -49,6 +61,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
   }
   await write(page,TEXT.repeat(3));
+  await toEnd(page);
+  await page.keyboard.insertText("욧");
+  await waitSaved(page);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page)).not.toContainText("욧");
+  await waitSaved(page);
   await capture("03-writing");
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
@@ -79,6 +97,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.preRating))).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.preRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await capture("05-pre");
+  await expect(page.getByRole("region",{name:"글뭉치 작성 과정 재생"})).toHaveCount(0);
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
   await page.getByText("예",{exact:true}).click();
@@ -94,14 +113,65 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(review).toBeVisible();
   await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
+  const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  const turnText=chapterReplay.getByLabel("이 턴까지 작성된 글뭉치");
+  await expect(turnText).toBeEmpty();
+  const nextTurn=chapterReplay.getByRole("button",{name:"다음 턴"});
+  await nextTurn.click();
+  await expect(turnText).not.toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"이전 턴"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await chapterReplay.getByRole("button",{name:"일시정지"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await expect(turnText).not.toBeEmpty();
+  const details=review.getByRole("button",{name:/상세 로그 보기 · 현재 글뭉치/});
+  await expect(details).toHaveAttribute("aria-expanded","false");
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded","true");
+  const declined=review.getByRole("button",{name:/선택되지 않은 AI 요청과 거절 기록/});
+  await declined.click();
+  await expect(declined).toHaveAttribute("aria-expanded","true");
   if(live){
     const records=await (await page.request.get(`${url()}/ai`,{headers})).json();
     const accepted=records.requests.find((request:{status:string})=>request.status==="accepted");
-    const unlinked=review.locator("details").filter({has:page.locator("summary").filter({hasText:"연결이 확정되지 않은 AI 요청·거절 후보 보기"})});
+    const dismissed=records.requests.find((request:{status:string})=>request.status==="dismissed");
     expect(accepted).toBeTruthy();
-    await expect(unlinked).not.toContainText(accepted.suggestion_id);
+    expect(dismissed).toBeTruthy();
+    const declinedPanel=page.locator(`[id="${await declined.getAttribute("aria-controls")}"]`);
+    await expect(declinedPanel).toContainText(dismissed.suggestion_id);
+    await expect(declinedPanel).not.toContainText(accepted.suggestion_id);
   }
+  await capture("06-chapter-logs");
+  await details.click();
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
+  await nav.getByRole("button").last().click();
+  await expect(turnText).toBeEmpty();
+  for(let n=0;n<5 && await nextTurn.isEnabled();n++) await nextTurn.click();
+  await expect(turnText).not.toContainText("욧");
+  await expect(turnText.locator(".jr-replay-ai").first()).toBeVisible();
+  const sourceMark = turnText.locator(".jr-replay-ai").first();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({colorScheme});
+    const contrast = await sourceMark.evaluate(mark => {
+      const style = getComputedStyle(mark);
+      const background = getComputedStyle(mark.closest(".jr-replay-text")!).backgroundColor;
+      const luminance = (rgb: string) => rgb.match(/\d+/g)!.slice(0,3).map(Number)
+        .map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum,c,i) => sum + c * [.2126,.7152,.0722][i], 0);
+      const colors = [luminance(style.color),luminance(background)].sort((a,b) => b-a);
+      return {ratio:(colors[0]+.05)/(colors[1]+.05), token:style.getPropertyValue("--cw-ai-strong").trim()};
+    });
+    expect(contrast.token).toBeTruthy();
+    expect(contrast.ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  await page.emulateMedia({colorScheme:"light"});
+  await capture("06-chapter-replay");
+  await chapterReplay.getByRole("button",{name:"처음"}).click();
+  await expect(turnText).toBeEmpty();
+  await nav.getByRole("button").first().click();
+  await expect(turnText).toBeEmpty();
   const countChapters=await nav.getByRole("button").count();
   expect(countChapters).toBeGreaterThanOrEqual(3);
   expect(countChapters).toBeLessThanOrEqual(5);
@@ -227,6 +297,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
   await capture("10-done");
+  expect(browserErrors).toEqual([]);
   if(live){
     const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
@@ -242,7 +313,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
-    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-v1");
+    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2");
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");
     expect(replay.protocol_audit.status).toBe("verified");
@@ -254,6 +325,47 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
 
 
 }
+
+test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", async ({page}, info) => {
+  test.skip(info.project.name !== "mock", "the immutable trace is already exercised in Live");
+  await login(page);
+  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await startWriting(page);
+  const left = "가".repeat(137)+". ";
+  await write(page, left+"삭제"+"나".repeat(137)+". "+"다".repeat(145)+".");
+  await editor(page).evaluate((root, offset) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const len = node.textContent!.length;
+      if (offset+2 <= len) {
+        const range = document.createRange();
+        range.setStart(node,offset);
+        range.setEnd(node,offset+2);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        return;
+      }
+      offset -= len;
+    }
+    throw Error("synthetic boundary absent");
+  },left.length);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page)).not.toContainText("삭제");
+  await waitSaved(page);
+  await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
+  await page.getByLabel(SCREEN.preReason).fill("합성 경계 검증");
+  await page.getByText("예",{exact:true}).click();
+  await page.getByRole("button",{name:SCREEN.preDone}).click();
+  const playback = page.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  await expect(playback).toContainText("이전 경계를 확인할 수 없어요");
+  await page.getByRole("button",{name:/상세 로그 보기/}).click();
+  await expect(page.getByRole("button",{name:/재생 경계를 확인할 수 없는 기록/})).toBeVisible();
+  await page.getByRole("navigation",{name:"평가할 글뭉치 선택"}).getByRole("button",{name:/글뭉치 3 /}).click();
+  await playback.getByRole("button",{name:"다음 턴"}).click();
+  await expect(playback.getByLabel("이 턴까지 작성된 글뭉치")).toContainText("다다다");
+});
 
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
@@ -305,12 +417,13 @@ for(const chapter of [false,true]){
     const picker=page.getByRole("combobox",{name:"AI 모델"});
     await write(page,chapter?TEXT.repeat(3):TEXT);
     await waitSaved(page);
+    const nextModel = page.getByRole("button",{name:"다음 모델 고르기",exact:true});
     const choose=async()=>{
-      await picker.scrollIntoViewIfNeeded();
-      await picker.click();
-      await expect(picker).toHaveAttribute("aria-expanded", "true");
-      await page.getByRole("option").filter({hasText:selected.label}).click();
-      await expect(picker).toContainText(selected.label);
+      await expect(picker).toContainText(models[0].label);
+      for (const model of models.slice(1)) {
+        await nextModel.click();
+        await expect(picker).toContainText(model.label);
+      }
     };
     await choose();
     await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();

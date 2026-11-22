@@ -26,7 +26,7 @@ type Reply = { status: number; body: unknown } | "network";
 function stub(handlers: Record<string, Reply[]>) {
   const calls: { method: string; path: string; body: unknown }[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+    const path = new URL(url, "http://localhost").pathname.replace(/^\/api\/v1/, "");
     const method = init?.method ?? "GET";
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const reply = handlers[`${method} ${path}`]?.shift();

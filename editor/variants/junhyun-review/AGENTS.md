@@ -68,6 +68,12 @@
 - 자동 검증은 Chrome 터치 에뮬레이션, 390/320px 및 합성 VisualViewport 이벤트까지입니다. 실제 Android/iOS 소프트 키보드·Safari 동작을 검증했다는 뜻이 아니며 실기기 확인은 별도로 남깁니다.
 - PR #34는 여기서 병합하지 않습니다. 공통 SDK·Provider와 관리 파일 변경을 피하고 기존 Astryx 0.7.10 토큰·컴포넌트를 사용합니다.
 
+## 글뭉치 Replay (PR #52 연구 조건 제안)
+
+- 로컬 개발 또는 2.14.0 이상 파일럿 Preview에서 새 UI 버전으로 시작한 Chapter v2 세션에 PRE 저장 후 글뭉치 Replay와 접힌 상세 로그를 표시합니다. 확인 가능한 AI 원어절만 표시하고, 이동·경계가 모호하면 원본 근거를 안내합니다. 이전 UI 버전의 화면을 유지합니다.
+- `pilot_prompt`는 역할 공통 문맥 지시입니다. Replay 파일럿과 로컬·Preview Chapter v1의 신규 세션에서만 기존 버튼 스냅샷에 선택 플래그를 기록합니다. 본 실험·일반 배포에서는 기존 이어쓰기 템플릿을 사용합니다. 새 AI 아이디어 역할의 우선순위는 버전 및 SHA-256과 함께 서버의 역할 META에 남습니다.
+- 배포 순서는 서버 계약 2.14.0 선행 PR #54 → 파일럿 health 확인 → Preview 브랜치에서 검증 → #52 병합 검토입니다. #53은 공통 쿼리를 재사용하며 Replay 버전 조건과 공개 게이트의 결합은 별도 리뷰에서 확인합니다.
+
 ## Live 모델 선택 테스트
 
 로컬 API는 `BEDROCK_MODEL_CHOICES='*'`만 주고 켭니다(`server/backend`에서 `BEDROCK_MODEL_CHOICES='*' uv run uvicorn app.main:app --port 8010`). 로컬에서는 이 값만으로 모델 선택 목록이 켜지고, 답과 저장되는 실행 모델은 `mock`입니다. `BEDROCK_MODEL_ID`는 넣지 않습니다. 로컬에서 이 값이 있으면 모든 AI 요청이 `502 llm_error`가 됩니다. 목록에 두 모델 이상이 없으면 모델 선택 테스트는 건너뜁니다.

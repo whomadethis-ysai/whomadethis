@@ -4,10 +4,12 @@ import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json,
+  api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
@@ -36,6 +38,11 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [state,setState]=useState<ChapterState|null>(null);
   const [report,setReport]=useState<ChapterEvidence|null>(null);
   const [requests,setRequests]=useState<AiRecord[]>([]);
+  const [selectedCandidates,setSelectedCandidates]=useState<Map<string,number>>(new Map());
+  const [showReplay,setShowReplay]=useState(false);
+  const [timelines,setTimelines]=useState<ReturnType<typeof buildChapterReplay>|null>(null);
+  const [replayStep,setReplayStep]=useState(0);
+  const [replayPlaying,setReplayPlaying]=useState(false);
   const [index,setIndex]=useState(0);
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [busy,setBusy]=useState(false);
@@ -50,11 +57,12 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
 
   useEffect(()=>{
     let live=true;
-    setLoading(true);setError(null);setState(null);setReport(null);
+    setLoading(true);setError(null);setState(null);setReport(null);setTimelines(null);setShowReplay(false);
+    setIndex(0);setReplayStep(0);setReplayPlaying(false);
     async function load(){
       // Full trace and all AI request records, including rejected/failed suggestions.
       const [session,raw,ai,serverState]=await Promise.all([
-        api.getSession(sessionId),api.getDoc(sessionId,true),api.listAI(sessionId),api.getChapters(sessionId),
+        api.getSession(sessionId,{includeResultsUiVersion:true}),api.getDoc(sessionId,true),api.listAI(sessionId),api.getChapters(sessionId),
       ]);
       if(raw.snapshot_seq!==0)throw Error("전체 기록을 시작점부터 복원하지 못했어요.");
       const restored=replay(raw.events,editorSchema(),raw.doc,raw.snapshot_seq);
@@ -72,7 +80,16 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       }
       if(frozen.manifest_sha256!==result.manifest_sha256 || frozen.evidence_sha256!==digest)
         throw Error("확정한 글뭉치 분석과 재현 결과가 달라요. 기존 기록을 바꾸지 않고 평가를 멈췄어요.");
-      if(live){setState(frozen);setReport(result);setRequests(ai);setLoading(false);}
+      // Display-only projection: keep verified evidence and rating available if
+      // a historical Chapter boundary cannot be mapped without guessing.
+      let timelines:ReturnType<typeof buildChapterReplay>|null=null;
+      const enabled=PILOT_REPLAY_AVAILABLE && session.results_ui_version===RESULTS_UI_VERSION;
+      try{if(enabled)timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
+      catch{/* full immutable evidence remains accessible below */}
+      if(live){
+        setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
+        setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
+      }
     }
     void load().catch(e=>{if(live){setError(errorMessage(e));setRetryAction("load");setLoading(false);}});
     return ()=>{live=false;};
@@ -84,7 +101,17 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       focusChapter.current=false;
     }
   },[index]);
+  const activeChapterId=state?.manifest?.chapters[index]?.chapter_id??"";
+  const timeline=timelines?.[activeChapterId];
+  const activeTurns=timeline?.turns??[];
+  useEffect(()=>{
+    if(!replayPlaying)return;
+    if(replayStep>=activeTurns.length-1){setReplayPlaying(false);return;}
+    const id=window.setTimeout(()=>setReplayStep(n=>Math.min(n+1,activeTurns.length-1)),1250);
+    return ()=>window.clearTimeout(id);
+  },[activeChapterId,replayPlaying,replayStep,activeTurns.length]);
   const chapter=state?.manifest?.chapters[index];
+  const replayFrame=activeTurns[Math.min(replayStep,Math.max(0,activeTurns.length-1))];
   const draftKey=chapter && state?.manifest_sha256
     ? `${sessionId}/${state.manifest_sha256}/${chapter.chapter_id}` : "";
   const {ratings,ownership,reason}=drafts[draftKey]??emptyDraft;
@@ -98,6 +125,8 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const unlinked=unlinkedEntries.length;
   const unlinkedRequestIds=new Set(unlinkedEntries.filter(entry=>entry.kind==="ai_request").map(entry=>entry.suggestion_id));
   const unlinkedRequests=requests.filter(request=>unlinkedRequestIds.has(request.suggestion_id));
+  const declinedRequests=requests.filter(request=>request.status!=="accepted");
+  const ambiguousEntry=report?.ledger.find(entry=>entry.kind==="event" && entry.seq===timeline?.ambiguousSeq);
   const levelLabel={direct:"직접 연결",candidate:"연관 후보",global:"전역 문맥",unattributed:"미귀속",operational:"운영 사건"};
   // Internal event codes stay in the export; the screen shows what happened in plain words.
   const eventLabel=(type:string)=>({human_input:"직접 입력",ai_accept:"AI 제안 수락",ai_reject:"AI 제안 거절",ai_stale:"AI 제안 만료",
@@ -105,11 +134,18 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     paste_blocked:"붙여넣기 차단",drop_blocked:"끌어다 놓기 차단",client_recovery:"기록 복구",ai_request:"AI 요청"} as Record<string,string>)[type.split(":")[0]]??"기타 기록";
   function evidenceText(x: ChapterEvidence["ledger"][number]) {
     const shown=requestEvidence(x,requests);
-    return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}</p>
-      {x.text_before!==undefined&&<details><summary>수정 전후 글 보기</summary>
+    const selected=shown.request?selectedCandidates.get(shown.request.suggestion_id):undefined;
+    return <><p>기록 {x.seq} · {eventLabel(x.event_type)} · {levelLabel[x.level]}
+      {showReplay && shown.request && ` · ${requestStatusLabel(shown.request.status)}`}</p>
+      {x.text_before!==undefined&&<Collapsible trigger="수정 전후 글 보기" defaultIsOpen={false}>
         <p>수정 전</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_before||"(빈 글)"}</pre>
-        <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></details>}
-      {x.kind==="ai_request"&&<pre style={{whiteSpace:"pre-wrap"}}>{shown.candidates?.join("\n---\n")??shown.proposed??"제안 본문 없음"}</pre>}
+        <p>수정 후</p><pre style={{whiteSpace:"pre-wrap"}}>{x.text_after||"(빈 글)"}</pre></Collapsible>}
+      {x.kind==="ai_request"&&(showReplay && shown.candidates
+        ? <ol>{shown.candidates.map((candidate,i)=><li key={i}>
+            {selected===i?"선택한 후보":selected!==undefined?"선택되지 않은 후보":`후보 ${i+1}`}
+            <pre>{candidate}</pre>
+          </li>)}</ol>
+        : <pre style={{whiteSpace:"pre-wrap"}}>{shown.candidates?.join("\n---\n")??shown.proposed??"제안 본문 없음"}</pre>)}
     </>;
   }
   const missing=[
@@ -122,6 +158,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const next=remaining.find(ch=>ch.chapter_id!==chapter?.chapter_id);
 
   function openChapter(i:number){
+    setReplayPlaying(false);setReplayStep(0);
     setIndex(i);
     setError(null);
   }
@@ -177,9 +214,14 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const possible=related.filter(x=>x.level==="candidate").length;
   return <section className="jr-review jr-chapter-review" aria-label="글뭉치별 기여 평가">
     <Heading level={2}>글뭉치별 기여 평가</Heading>
+    {showReplay ? <>
+    <p>선택한 글뭉치가 완성되는 과정을 재생해 평가해 주세요. 파란색은 수정 없이 남은 AI 제안 단어이며, 창작 기여도 판단은 아닙니다.</p>
+    <p>현재 글뭉치의 누적 작성 과정을 먼저 보여드립니다. 전체 사건과 연결 불확실성은 접힌 상세 로그에 보존합니다.</p>
+    </> : <>
     <p>전체 작성 기록과 완성된 글을 보고 평가해 주세요. 글자의 출처가 곧 창작 기여도라는 뜻은 아니에요.</p>
     <p>모든 기록: {report.coverage.events_accounted}개 편집·동작 사건, {report.coverage.ai_requests_accounted}개 AI 요청.
       그중 최종 글뭉치에 직접 연결되지 않은 기록 {unlinked}건도 분석에 그대로 남겨 두었어요.</p>
+    </>}
     <div className="jr-chapter-progress">
       <p role="status">현재 글뭉치 {index+1} / {total} · {state.responses.length}개 저장 · {remaining.length}개 남음</p>
       {!state.revealed && <>
@@ -202,6 +244,63 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         {!state.revealed && <p className="mt-hint">완성한 글을 몇 부분으로 나누어 하나씩 살펴봐요.</p>}
         <blockquote><p>{chapter.text}</p></blockquote>
       </div>
+      {showReplay ? <>
+      <section className="jr-replay-card" aria-label="글뭉치 작성 과정 재생">
+        <Heading level={3}>글뭉치 작성 과정 Replay</Heading>
+        {replayFrame ? <>
+          <p role="status">턴 {Math.min(replayStep+1,activeTurns.length)} / {activeTurns.length} · {replayFrame.kind==="initial"?"시작 상태":replayFrame.kind==="ai"?"AI 제안 선택":"사람 연속 작성"}
+            {replayFrame.kind!=="initial" && ` · 기록 ${replayFrame.start_seq}–${replayFrame.end_seq}`}</p>
+          <p className="jr-replay-text" aria-label="이 턴까지 작성된 글뭉치">
+            {replayFrame.parts.map((part,i)=><span key={i} className={part.ai?"jr-replay-ai":undefined} title={part.ai?"출처가 확인된 AI 단어":undefined}>{part.text}</span>)}
+          </p>
+          <p className="mt-hint">파란 밑줄: 수락 이후 그대로 남은 것으로 확인한 AI 단어 · 일반 글자색: 그 밖의 단어</p>
+          <div className="jr-replay-controls">
+            <Button label="처음" size="sm" variant="secondary" isDisabled={replayStep===0}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(0);}} />
+            <Button label="이전 턴" size="sm" variant="secondary" isDisabled={replayStep===0}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.max(0,x-1));}} />
+            <Button label={replayPlaying?"일시정지":"자동 재생"} size="sm" variant="secondary" isDisabled={activeTurns.length<=1}
+              onClick={()=>{if(!replayPlaying&&replayStep>=activeTurns.length-1)setReplayStep(0);setReplayPlaying(v=>!v);}} />
+            <Button label="다음 턴" size="sm" variant="secondary" isDisabled={replayStep>=activeTurns.length-1}
+              onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.min(activeTurns.length-1,x+1));}} />
+          </div>
+        </> : <p role="status">{timeline?.failure === "final_text_mismatch"
+          ? `최종 글뭉치의 텍스트를 검증하지 못했어요. 마지막 기록 ${timeline.ambiguousSeq ?? 0}과 상세 로그에서 근거를 확인할 수 있어요.`
+          : timeline?.ambiguousSeq
+          ? `기록 ${timeline.ambiguousSeq}에서 이 글뭉치의 이전 경계를 확인할 수 없어요. 상세 로그에서 근거를 볼 수 있어요.`
+          : "재생을 검증할 수 없어요. 상세 로그에서 근거를 볼 수 있어요."}</p>}
+      </section>
+      <section className="jr-evidence" aria-label="작성 기록">
+        <Collapsible key={activeChapterId} className="jr-review-details" defaultIsOpen={false}
+          trigger={`상세 로그 보기 · 현재 글뭉치 ${related.length}건`}>
+          {ambiguousEntry && <Collapsible trigger={`재생 경계를 확인할 수 없는 기록 ${ambiguousEntry.seq}`} defaultIsOpen={false}>
+            {evidenceText(ambiguousEntry)}
+          </Collapsible>}
+          <Collapsible trigger={`직접 연결된 기록 (${direct}건)`} defaultIsOpen={false}>
+            <ol>{related.filter(x=>x.level==="direct").map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
+          </Collapsible>
+          <Collapsible trigger={`연결 후보 (${possible}건)`} defaultIsOpen={false}>
+            <p>연결 후보는 이 글뭉치와 관련이 있을 수 있어요.</p>
+            <ol>{related.filter(x=>x.level==="candidate").map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
+          </Collapsible>
+          <Collapsible trigger={`전역·미귀속·운영 기록 (${unlinked}건)`} defaultIsOpen={false}>
+            <p>이 글뭉치에 대한 직접 연결이 확인되지 않은 전체 세션 기록입니다.</p>
+            <ol>{unlinkedEntries.map(x=><li key={x.evidence_id}>{evidenceText(x)}</li>)}</ol>
+          </Collapsible>
+          <Collapsible trigger={`선택되지 않은 AI 요청과 거절 기록 (${declinedRequests.length}건)`} defaultIsOpen={false}>
+            <p>전체 세션의 미선택 요청입니다. 수락된 요청의 나머지 후보는 해당 AI 요청 기록에서 볼 수 있어요.</p>
+            <ol>{declinedRequests.map(r=><li key={r.suggestion_id}>{requestStatusLabel(r.status)} · {r.suggestion_id}
+              <pre>{r.suggestion?.candidates?.map(c=>c.text).join("\n---\n")??r.suggestion?.proposed??"제안 본문 없음"}</pre>
+            </li>)}</ol>
+          </Collapsible>
+          {!replayFrame && <Collapsible trigger="세션 전체 기록" defaultIsOpen={false}>
+            <p>글뭉치 귀속과 관계없이 원래 기록을 순서대로 보여 줍니다.</p>
+            <ol>{report.ledger.map(entry=><li key={entry.evidence_id}>{evidenceText(entry)}</li>)}</ol>
+          </Collapsible>}
+          <p>전체 검증 기록: 편집·동작 {report.coverage.events_accounted}건, AI 요청 {report.coverage.ai_requests_accounted}건.</p>
+        </Collapsible>
+      </section>
+      </> : (
       <section className="jr-evidence" aria-label="작성 기록">
       <p>이 부분과 관련된 추적 기록: 직접 {direct}건, 연결 후보 {possible}건.
         연결을 확인할 수 없는 기록은 임의로 연결하지 않았어요.</p>
@@ -220,6 +319,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         </li>)}</ol>
       </details>
       </section>
+      )}
       {saved?<FieldState label="저장된 평가" ready saved><div className="jr-saved"><h4>저장된 평가</h4>
         <dl className="jr-saved-answers">
           {CHAPTER_RUBRIC.map(x=><div key={x.id}><dt>{x.label}</dt><dd>{ratingLabel(saved.ratings[x.id])}</dd></div>)}
