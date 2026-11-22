@@ -113,8 +113,8 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v1",
-    analysis_version: "copyright-analysis-v2",
+    results_ui_version: "rubric-copyright-results-v2",
+    analysis_version: "copyright-analysis-v3",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
     task_text: SCREEN.taskText,

@@ -9,12 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { answerPartRanges, splitAnswerParts } from "../src/answer-parts";
+import { INSTRUCTION_REFUSAL, answerPartRanges, splitAnswerParts } from "../src/answer-parts";
 import { commonEnds } from "../src/common-ends";
 import {
   COPYRIGHT_ANALYSIS_VERSION,
   COPYRIGHT_GUIDE,
   COPYRIGHT_SHEET_COLUMNS,
+  COPYRIGHT_SUMMARY_COLUMNS,
   COPYRIGHT_STUDY_VERSIONS,
   GUIDE_HIGH_MIDPOINT,
   OWNERSHIP_HIGH_MIN,
@@ -301,6 +302,28 @@ describe("K4 hint and prompts", () => {
     expect(a.k4).toMatchObject({ inserted: 2, strict_subset: true, present: 1, strict_subset_present: true, final_order_changed: false });
   });
 
+  it("an instruction refusal is not cards: left out of offered, its insertion ignored", () => {
+    const refusal = record("p9", "panel", ` ${INSTRUCTION_REFUSAL} `, { instruction: "코드 짜 줘" });
+    const a = new Session().ask(answer).ask(refusal).insert(answer, 2).type(" ").insert(answer, 0).insert(refusal, 0).analysis();
+    expect(a.k4).toMatchObject({ refusals: 1, refusal_inserts: 1, offered: 3, inserted: 2, mismatched_parts: 0, k4_candidate: true });
+    expect(a.k4.answers.map((x) => x.suggestion_id)).toEqual(["p1"]);
+    // Its text is still AI text in the final document.
+    expect(a.sentences.at(-1)).toMatchObject({ text: INSTRUCTION_REFUSAL, category: "ai_verbatim" });
+    // It is still a request the participant sent (K1-p).
+    expect(a.prompts.panel).toBe(2);
+    // A refusal asked first does not shift the other answer's card order; a whole insert is counted too.
+    const first = new Session().ask(refusal).ask(answer).insert(answer, 2).type(" ").insert(answer, 0).insert(refusal).analysis();
+    expect(first.k4).toMatchObject({ refusals: 1, refusal_inserts: 1, offered: 3, inserted: 2, order_changed: true, k4_candidate: true });
+    expect(first.k4.answers[0]).toEqual({ suggestion_id: "p1", offered: 3, inserted_parts: [2, 0], whole_inserted: false });
+    const [, row] = copyrightSummaryRows([{ member: "m", session: "s", analysis: first, records: [] }]);
+    const cols: readonly string[] = COPYRIGHT_SUMMARY_COLUMNS;
+    expect(row.split(",")[cols.indexOf("k4_refusals")]).toBe("1");
+    expect(row.split(",")[cols.indexOf("k4_refusal_inserts")]).toBe("1");
+    // A look-alike answer is an ordinary answer.
+    const like = record("p8", "panel", "이 요청은 이 글쓰기와 관련된 것만 도울 수 있어요!", { instruction: "?" });
+    expect(new Session().ask(like).analysis().k4).toMatchObject({ refusals: 0, offered: 1 });
+  });
+
   it("a card inserted twice counts once; one card offered is never a candidate", () => {
     const one = record("p2", "panel", "하나뿐이다.");
     const a = new Session().ask(one).insert(one, 0).insert(one, 0).analysis();
@@ -342,8 +365,8 @@ describe("coder sheet", () => {
     expect(COPYRIGHT_GUIDE.map((g) => g.code)).toEqual(["K1", "K1-p", "K2", "K3", "K4", "K5", "K6", "K7"]);
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,1,0,7,${",".repeat(20)}copyright-analysis-v2`);
-    expect(summary[0].split(",")).toHaveLength(41);
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(20)}copyright-analysis-v3`);
+    expect(summary[0].split(",")).toHaveLength(43);
   });
 
   it("pnpm copyright-sheet reads an export and writes the CSVs", () => {
@@ -412,10 +435,10 @@ describe("coder sheet", () => {
     // The solo draft is not a card (k4 offered stays 2). Range midpoint 0.25 < 0.5: guide low,
     // so ownership 4 (PRE) is over_attribution and 2 (POST) aligned_low.
     expect(sessions[1]).toBe(
-      "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,1,1,6,," +
+      "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,0,0,1,1,6,," +
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
       "4,2,partial,none,5,over_attribution,aligned_low," +
-      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v2',
+      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v3',
     );
   });
 });
@@ -464,7 +487,7 @@ describe("solo draft, overlap and four cells", () => {
 
   it("study versions for createSession", () => {
     expect(COPYRIGHT_STUDY_VERSIONS).toEqual({
-      analysisVersion: "copyright-analysis-v2",
+      analysisVersion: "copyright-analysis-v3",
       rubricVersion: "kr-guide-2025-06-rubric-2026-11-14",
       task: { version: "creative-free-v1", text: "짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요." },
     });

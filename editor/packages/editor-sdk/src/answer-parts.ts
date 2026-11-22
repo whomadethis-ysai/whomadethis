@@ -9,6 +9,19 @@
  * kept with the part, a run like "?!" or "..." stays together, closing quotes/brackets right
  * after it stay too) or at a line break; each part is trimmed and empty parts are dropped.
  */
+/**
+ * The one fixed answer of an instruction button when the request is not about the writing
+ * (server `app/buttons.py` INSTRUCTION_REFUSAL, guard `instruction-guard-v1`). Such an answer is
+ * not sentence cards: the screen offers nothing to insert and the copyright analysis does not
+ * count it as offered cards. Only the exact sentence (ends trimmed) counts; a model answer that
+ * merely resembles it stays an ordinary answer, so coders still see it.
+ */
+export const INSTRUCTION_REFUSAL = "이 요청은 이 글쓰기와 관련된 것만 도울 수 있어요.";
+
+export function isInstructionRefusal(text: string): boolean {
+  return text.trim() === INSTRUCTION_REFUSAL;
+}
+
 const PART_RE = /[^.!?…。！？\n]+(?:[.!?…。！？]+["'”’)\]」』]*)?|[.!?…。！？]+["'”’)\]」』]*/gu;
 
 export function splitAnswerParts(text: string): string[] {
