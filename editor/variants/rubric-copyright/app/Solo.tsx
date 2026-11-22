@@ -1,0 +1,100 @@
+"use client";
+
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { api, editorSchema, errorMessage, replay, reviewAI, type Suggestion } from "@whomade/editor-sdk";
+import { useCallback, useEffect, useState } from "react";
+
+/*
+ * AI solo draft (E4): after PRE, the AI writes its own short story on the same topic and task
+ * wording only (buttons.yaml `solo`, phase review; the server refuses it while writing). Shown
+ * next to the participant's final text. The overlap score is for the coder sheet only, never here.
+ */
+
+/** One request per session in this tab, even if the effect runs twice (React dev). */
+const pending = new Map<string, Promise<Suggestion>>();
+
+function soloDraft(sessionId: string): Promise<Suggestion> {
+  const running = pending.get(sessionId);
+  if (running) return running;
+  const p = api.getButtons(sessionId).then((buttons) => {
+    const solo = buttons.find((b) => b.phase === "review");
+    if (!solo) throw new Error("no review button");
+    return reviewAI(sessionId, solo);
+  });
+  pending.set(sessionId, p);
+  p.catch(() => pending.delete(sessionId)); // a failed try can be asked again
+  return p;
+}
+
+type State = { status: "loading" } | { status: "error"; message: string } | { status: "done"; mine: string; ai: string };
+
+export default function SoloComparison({ sessionId }: { sessionId: string }) {
+  const [state, setState] = useState<State>({ status: "loading" });
+
+  const load = useCallback(() => {
+    setState({ status: "loading" });
+    Promise.all([api.getDoc(sessionId, true), soloDraft(sessionId)])
+      .then(([d, s]) => {
+        const doc = replay(d.events, editorSchema(), d.doc, d.snapshot_seq).doc;
+        setState({ status: "done", mine: doc.textBetween(0, doc.content.size, "\n"), ai: s.proposed });
+      })
+      .catch((e) => setState({ status: "error", message: errorMessage(e) }));
+  }, [sessionId]);
+
+  useEffect(load, [load]);
+
+  return (
+    <Card padding={6} elevation="low">
+      <VStack as="section" gap={4} aria-labelledby="solo-heading">
+        <VStack gap={1}>
+          <Heading level={2} id="solo-heading">
+            같은 주제로 AI가 혼자 쓴 글
+          </Heading>
+          <Text as="p" type="supporting" color="secondary">
+            AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.
+          </Text>
+        </VStack>
+
+        {state.status === "loading" && <Spinner size="sm" label="AI가 같은 주제로 글을 쓰는 중이에요." />}
+        {state.status === "error" && (
+          <Banner
+            status="error"
+            title="AI가 쓴 글을 가져오지 못했어요."
+            description={state.message}
+            endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
+          />
+        )}
+        {state.status === "done" && (
+          <div className="mt-solo">
+            <Card variant="muted" padding={4}>
+              <VStack as="figure" gap={2} aria-label="내가 쓴 글" className="mt-figure">
+                <Text type="label" color="secondary">
+                  내가 쓴 글
+                </Text>
+                <Text as="p" className="mt-pre">
+                  {state.mine}
+                </Text>
+              </VStack>
+            </Card>
+            <Card variant="muted" padding={4}>
+              <VStack as="figure" gap={2} aria-label="AI가 혼자 쓴 글" className="mt-figure">
+                <Text type="label" color="secondary">
+                  AI가 혼자 쓴 글
+                </Text>
+                <Text as="p" className="mt-pre">
+                  {state.ai}
+                </Text>
+              </VStack>
+            </Card>
+          </div>
+        )}
+      </VStack>
+    </Card>
+  );
+}

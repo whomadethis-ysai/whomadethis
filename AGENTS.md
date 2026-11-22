@@ -176,7 +176,7 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 | 스냅샷은 기록기가 모으는 중인 입력이 없을 때만 찍음 | 모으는 중인 타이핑이 앞선 seq의 스냅샷에 섞이지 않게 |
 | 64 KB 넘는 payload와 AI 원문은 blob으로 분리(로컬은 파일), 100작업 넘는 배치는 트랜잭션을 나눠 커밋, 만료된 AI 요청은 같은 `request_id` 재시도가 attempt 2로 이어받음 | SPEC 5.5·5.7 |
 | 제출 글자 수 120~200자는 SDK `submit()`과 서버가 모두 검사(`400 invalid_request`) | 변형이 범위 밖 글을 제출하지 못하게 |
-| 계약 버전 2.14.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
+| 계약 버전 2.15.0(`CONTRACT_VERSION`). 추가만 하면 minor, 호환이 깨지면 major | 서버와 SDK가 같은 계약을 쓰는지 확인 |
 | `reconcile`은 기본이 보고만, `--apply`일 때만 정리(`--check-chapters`는 항상 보고만) | 실수로 기록을 바꾸지 않게 |
 | `reconcile`의 blob 보고는 `app.blobs`가 고르는 저장소(DATA_BUCKET이 있으면 S3 버킷)를 `snapshots/`·`blobs/`·`events/`(예전 로컬 키) 접두사로 나열해, 참조 없는 blob과 참조는 있는데 없는 blob을 보여 줌. 목록만 보고 내용은 읽지 않으며(해시 비교 없음) 버킷에 쓰지 않음. `verification/`은 보지 않음. 찾은 것이 있어도 종료 코드는 0 | 배포 환경에서 돌리면 로컬 폴더를 보고 잘못된 결과를 냈음. 해시 비교(GET 전부), `verification/` 사본 쓰기, `incomplete` 플래그는 따로 승인 |
 | export의 프로토콜별 파일은 등록 목록 하나(`scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`: review, keyword-seed, chapter 순서)로 정하고, 출력은 등록 전과 바이트까지 같음(`tests/test_export.py`가 등록 전 코드의 고정 사본 `tests/export_legacy.py`와 비교). 지금의 두 특이점은 그대로 둠: Chapter 세션도 빈 `adoption_reviews.json`(`[]`), 확정 전 Chapter 세션은 `chapter_manifest.json`이 `null` | 새 프로토콜은 한 줄로 더함. 분석과 검증이 읽는 파일 구성을 바꾸려면 따로 승인 |
@@ -260,6 +260,6 @@ CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]' uv run uv
 - 단계: 로드맵 2단계(AWS) 완료, 3단계(팀원이 써 보기) 시작. 파일럿 환경 `pilot`이 AWS(서울)에 있음: https://pilot.whomadethis.dev/v/<변형>/ (토큰 로그인, SSM). `main`에 합치면 GitHub Actions가 서버·변형을 자동 배포(7.7). AI는 Bedrock Amazon Nova 2 Lite(`global` 추론 프로필, Claude 승인 대기). 인프라 코드는 `server/infra`(Terraform. plan·apply는 팀장 PC, 운영 대시보드 CloudWatch `cowrite-pilot`). 본 연구 환경 `study`는 아직 없음
 - 로컬과 파일럿에서 연구 흐름 전체가 동작: 로그인 → 주제 → 글쓰기(AI 버튼 5개, mock) → 제출 → PRE → 지표 공개 → POST → 완료, 기록 export → 재현 검증 → 결과 기록
 - 서버 없이 화면만 작업하는 mock 모드: `cd editor && pnpm dev:mock`
-- 변형 6개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5)
+- 변형 7개: `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값: 차가운 회색, 1px 선 구조, 2열 배치, 도구별 색 타일), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문 구현: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문 구현: 프롬프트 카드, 쓰는 동안 출처 표시·AI 영향 표시·타임라인. 연구 조건 3번 예외), `junhyun-review`(팀원 변형: 키워드로 시작하는 이어쓰기 + 채택도 평가. 다른 연구 조건, 7.5), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안)
 - 자동 테스트: 서버 pytest 420개(+ SPEC 동기화 strict xfail 2개), SDK Vitest 324개(둘 다 `contract/cases.json` 포함), 브라우저 E2E 변형마다 mock + live(`_template` mock 8개 + live 8개(느린 2개는 `E2E_SLOW=1`), `junhyun-review` mock 10개 + live 6개, 나머지 변형 mock 4개), `pnpm check`(`[연구]` 조건·buttons.yaml 검사 포함)
 - git: GitHub `whomadethis-ysai/whomadethis`(비공개, 무료 플랜). 브랜치 보호가 강제되지 않으므로 3장 "브랜치와 PR"을 지킴

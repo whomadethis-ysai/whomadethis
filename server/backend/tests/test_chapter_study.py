@@ -20,7 +20,7 @@ from app.hashing import str_sha256
 from app.main import app
 from app.store import ai_req_sk, get_client, get_item, load_ai_item, meta_sk, s, table
 from scripts.export import export
-from tests.helpers import Session, session_body
+from tests.helpers import Session, resolution, session_body
 
 BUTTONS = Path(__file__).resolve().parents[3] / "editor/variants/junhyun-review/buttons.yaml"
 TEST_UI_VERSION = "variant-results-v42"
@@ -57,7 +57,7 @@ def create(buttons_dir):
             ),
         )
         assert response.status_code == 200, response.text
-        assert response.headers["X-Contract-Version"] == "2.14.0"
+        assert response.headers["X-Contract-Version"] == "2.15.0"
         return Session(client, response.json()["session_id"], str(uuid.uuid4()))
 
     return start
@@ -196,6 +196,29 @@ def test_rendered_prompt_snapshots(create):
     ].index("최대 2개")
     snapshot = Path(__file__).parent / "fixtures" / "chapter-study-prompts.json"
     assert prompts == json.loads(snapshot.read_text())
+
+
+def test_continuation_uses_only_its_session_latest_context(create):
+    preview = uuid.uuid4().hex[:12]
+    first = create("member1", preview=preview, ui_version=PILOT_REPLAY_UI_VERSION)
+    second = create("member2", preview=preview, ui_version=PILOT_REPLAY_UI_VERSION)
+    contexts = [
+        (first, "member1", "첫 참여자 문장: 보랏빛 돛단배."),
+        (second, "member2", "두 번째 참여자 문장: 은빛 통나무."),
+        (first, "member1", "첫 참여자의 최신 문장: 고요한 등대."),
+    ]
+    for session, member, phrase in contexts:
+        assert session.lease().status_code == 200
+        request_id = str(uuid.uuid4())
+        response = session.ai(button_id="continue", request_id=request_id, document=phrase)
+        assert response.status_code == 200
+        prompt = load_ai_item(get_item(member, ai_req_sk(session.sid, request_id)))[
+            "rendered_prompt"
+        ]
+        assert phrase in prompt
+        assert all(other not in prompt for _, _, other in contexts if other != phrase)
+        session.send("ai_reject", resolution("ai_reject", response.json(), reason="esc"))
+    assert second.client.get(first.url + "/ai").status_code == 404
 
 
 def test_previous_screen_keeps_its_original_prompt(create):

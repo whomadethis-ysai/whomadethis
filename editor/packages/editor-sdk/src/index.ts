@@ -1,9 +1,10 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
-export { MAX_CHARS, docText, useCowriteEditor } from "./editor";
+export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
+export { answerPartRanges, splitAnswerParts } from "./answer-parts";
 export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";
-export type { AiState, CowriteEditor, LoadState } from "./editor";
+export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
 export { eventContentHash, sha256Json, sha256Text } from "./hash";
 export { computeMetrics, provenanceCounts } from "./metrics";
 export { MOCK_MODE } from "./mock";
@@ -24,8 +25,10 @@ export {
   markOnce,
   restoreLogin,
   setCurrentSessionId,
+  reviewAI,
   survey,
 } from "./session";
+export type { StudyVersions } from "./session";
 export type {
   AiRecord,
   Button,
@@ -34,6 +37,7 @@ export type {
   ModelList,
   ResultsLock,
   ModelOption,
+  RegistrationGuess,
   SessionState,
   SessionStatus,
   Stage,
@@ -79,3 +83,26 @@ export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete } from "./chapter-revi
 export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubric";
 export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";
+
+// Copyright-rubric analysis (variant rubric-copyright): provisional, coders decide.
+export {
+  COPYRIGHT_ANALYSIS_SCHEMA,
+  COPYRIGHT_ANALYSIS_VERSION,
+  COPYRIGHT_CATEGORIES,
+  COPYRIGHT_CATEGORY_LABELS_KO,
+  COPYRIGHT_DISCLAIMER_KO,
+  COPYRIGHT_GUIDE,
+  COPYRIGHT_GUIDE_PAGES_CHECKED,
+  COPYRIGHT_GUIDE_SOURCE_KO,
+  COPYRIGHT_RUBRIC_VERSION,
+  COPYRIGHT_STUDY_VERSIONS,
+  COPYRIGHT_TASK,
+  GUIDE_HIGH_MIDPOINT,
+  OWNERSHIP_HIGH_MIN,
+  TEXT_OVERLAP_METHOD,
+  copyrightAnalysis,
+  ownershipCell,
+  soloDraftOf,
+  textOverlap,
+} from "./copyright-analysis";
+export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";

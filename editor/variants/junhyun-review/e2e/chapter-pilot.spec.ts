@@ -61,6 +61,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
   }
   await write(page,TEXT.repeat(3));
+  await toEnd(page);
+  await page.keyboard.insertText("욧");
+  await waitSaved(page);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page)).not.toContainText("욧");
+  await waitSaved(page);
   await capture("03-writing");
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
@@ -143,6 +149,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await nav.getByRole("button").last().click();
   await expect(turnText).toBeEmpty();
   for(let n=0;n<5 && await nextTurn.isEnabled();n++) await nextTurn.click();
+  await expect(turnText).not.toContainText("욧");
   await expect(turnText.locator(".jr-replay-ai").first()).toBeVisible();
   const sourceMark = turnText.locator(".jr-replay-ai").first();
   for (const colorScheme of ["light", "dark"] as const) {
