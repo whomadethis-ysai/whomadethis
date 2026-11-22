@@ -1,5 +1,6 @@
 /**
- * Coder sheet for the copyright-rubric study (variant rubric-copyright).
+ * Coder sheet for the copyright-rubric study (COPYRIGHT_VARIANTS: rubric-copyright and
+ * seungwoo-rubric-copyright, one sheet; the session sheet's `variant` column tells them apart).
  *
  *   pnpm copyright-sheet --input <export dir> --output <dir>
  *
@@ -15,7 +16,10 @@
  *                                    solo prompt, contract 2.19.0), PRE/POST survey
  *                                    items with the provisional four cells, the study versions and,
  *                                    last, the solo draft's quote filter audit (solo_instructions_*:
- *                                    server quote-strip-v1, empty for drafts asked before it)
+ *                                    server quote-strip-v1, empty for drafts asked before it) and the
+ *                                    contract 2.21.0 columns: variant, ai_pct / coauthor / reason_tags
+ *                                    (space-separated) / reason_other PRE and POST, pct_sum_pre/post
+ *                                    (self share + AI share; empty where the survey lacks them)
  * Both are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
  * does not reproduce its final document is left out and reported (exit code 1).
  */
@@ -33,12 +37,11 @@ import {
   type SoloInstructionsAudit,
 } from "../packages/editor-sdk/src/copyright-analysis";
 import { sha256Json } from "../packages/editor-sdk/src/hash";
+import { isCopyrightVariant } from "../packages/editor-sdk/src/protocols";
 import { replay } from "../packages/editor-sdk/src/replay";
 import { editorSchema } from "../packages/editor-sdk/src/schema";
 import type { CowriteEvent } from "../packages/editor-sdk/src/types";
 import { manifestMismatches, sessionDirs, sessionReader } from "./export-dir.mts";
-
-const VARIANT = "rubric-copyright";
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -65,7 +68,7 @@ let failed = 0;
 for (const { member, sid, dir } of sessionDirs(input)) {
   const read = sessionReader(dir);
   const meta = JSON.parse(read("meta.json")!);
-  if (meta.variant !== VARIANT || !meta.final_doc_sha256) continue;
+  if (!isCopyrightVariant(meta.variant) || !meta.final_doc_sha256) continue;
   const events = jsonl(read("events.jsonl")) as CowriteEvent[];
   const replayed = replay(events, editorSchema());
   const doc = replayed.doc.toJSON();

@@ -3,6 +3,25 @@
     "min": 120,
     "max": 200
   },
+  "copyright_variants": [
+    "rubric-copyright",
+    "seungwoo-rubric-copyright"
+  ],
+  "no_seed_submit": [
+    {
+      "min_chars": null,
+      "max_chars": null,
+      "variants": null
+    },
+    {
+      "min_chars": 120,
+      "max_chars": 700,
+      "variants": [
+        "rubric-copyright",
+        "seungwoo-rubric-copyright"
+      ]
+    }
+  ],
   "protocols": [
     {
       "id": "keyword-adoption-v1",

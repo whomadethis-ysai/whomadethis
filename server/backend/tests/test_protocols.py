@@ -25,6 +25,7 @@ PROTOCOL_IDS = (
 )
 JR = "junhyun-review"
 RC = "rubric-copyright"
+SRC = "seungwoo-rubric-copyright"
 CHAR_PAIRS = [(None, None), (180, None), (400, None), (None, 700), (180, 700), (400, 700)]
 
 # (variant, protocol, review_enabled, submit_min_chars, submit_max_chars) that are accepted.
@@ -49,9 +50,11 @@ def junhyun_buttons(buttons_dir):
     folder = buttons_dir / JR
     folder.mkdir(exist_ok=True)
     (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
-    folder = buttons_dir / RC
-    folder.mkdir(exist_ok=True)
-    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    for variant in (RC, SRC):
+        folder = buttons_dir / variant
+        folder.mkdir(exist_ok=True)
+        template = (buttons_dir / "_template" / "buttons.yaml").read_bytes()
+        (folder / "buttons.yaml").write_bytes(template)
 
 
 def seed(protocol: str) -> dict:
@@ -339,6 +342,15 @@ def test_table_matches_the_shared_fixture():
     ]
     assert rows == fixture["protocols"]
     assert list(protocols.PROTOCOLS) == list(PROTOCOL_IDS)
+    assert sorted(protocols.COPYRIGHT_VARIANTS) == fixture["copyright_variants"]
+    assert [
+        {
+            "min_chars": s.min_chars,
+            "max_chars": s.max_chars,
+            "variants": sorted(s.variants) if s.variants is not None else None,
+        }
+        for s in protocols.NO_SEED_SUBMIT
+    ] == fixture["no_seed_submit"]
 
 
 def meta_of(**fields) -> dict:
@@ -403,9 +415,12 @@ def test_unknown_stored_protocol_is_500_not_a_normal_session(client):
         (JR, 120, 700, False),
         (RC, 120, 699, False),
         (RC, 400, 700, False),
+        (SRC, 120, 700, True),
+        (SRC, None, None, True),
+        (SRC, 120, 699, False),
     ],
 )
 def test_no_seed_submit_policies(client, variant, low, high, ok):
-    """Only rubric-copyright may store 120–700 without a keyword seed; nothing else changes."""
+    """Only the copyright variants may store 120–700 without a seed; nothing else changes."""
     r = client.post("/api/v1/sessions", json=create_body(variant, None, False, low, high))
     assert r.status_code == (200 if ok else 400), r.text

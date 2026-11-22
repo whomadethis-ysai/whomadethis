@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.hashing import json_sha256
+from app.protocols import COPYRIGHT_VARIANTS
 from tests.helpers import Session, doc_of, prov, resolution, session_body
 from tests.test_chapter_review import SEED as CHAPTER_SEED
 from tests.test_chapter_review import chapter_setup, freeze_body, rating
@@ -41,10 +42,12 @@ def junhyun_buttons(buttons_dir):
     folder = buttons_dir / INSTRUCTION_VARIANT
     folder.mkdir(exist_ok=True)
     (folder / "buttons.yaml").write_bytes(INSTRUCTION_YAML.read_bytes())
-    # rubric-copyright: its own 120–700 submit range at creation (protocols.NO_SEED_SUBMIT).
-    folder = buttons_dir / "rubric-copyright"
-    folder.mkdir(exist_ok=True)
-    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    # The copyright variants: their own 120–700 submit range at creation (NO_SEED_SUBMIT).
+    for variant in sorted(COPYRIGHT_VARIANTS):
+        folder = buttons_dir / variant
+        folder.mkdir(exist_ok=True)
+        template = (buttons_dir / "_template" / "buttons.yaml").read_bytes()
+        (folder / "buttons.yaml").write_bytes(template)
 
 
 def text_doc(n: int) -> dict:
@@ -67,6 +70,30 @@ def _submit(s: Session, doc: dict) -> None:
 def _pre(client, s: Session) -> None:
     r = client.post(f"{s.url}/survey/pre", json={"self_pct": 50, "reason": "판단"})
     assert r.status_code == 200, r.text
+
+
+# pre_done_reasons / post_done_reasons (contract 2.21.0): the new items with whitespace that Python
+# and JS trim differently around reason_other. Keep in step with contract.test.ts REASON_PRE/POST.
+REASON_PRE = {
+    "self_pct": 60,
+    "reason": "",
+    "registration_guess": "partial",
+    "ai_pct": 40,
+    "coauthor": 3,
+    "reason_tags": ["wrote_most", "other"],
+    "reason_other": "\ufeff 내 경험\x85 ",
+}
+REASON_POST = {
+    "changed": True,
+    "new_pct": 55,
+    "reason": "",
+    "liked": "",
+    "disliked": "",
+    "ai_pct": 45,
+    "coauthor": 3,
+    "reason_tags": ["other"],
+    "reason_other": " 다시 보니\u3000\x1c",
+}
 
 
 def _chapter_values(manifest: dict) -> dict:
@@ -97,6 +124,13 @@ def build(scenario: str, client) -> dict:
         if scenario == "revealed":
             _pre(client, s)
             assert client.get(f"{s.url}/metrics").status_code == 200
+    elif scenario in ("pre_done_reasons", "post_done_reasons"):
+        s = _start(client)
+        _submit(s, final_doc)
+        assert client.post(f"{s.url}/survey/pre", json=REASON_PRE).status_code == 200
+        if scenario == "post_done_reasons":
+            assert client.get(f"{s.url}/metrics").status_code == 200
+            assert client.post(f"{s.url}/survey/post", json=REASON_POST).status_code == 200
     elif scenario == "writing_instruction":
         s = _start(client, variant=INSTRUCTION_VARIANT)
     elif scenario.endswith("_instruction"):

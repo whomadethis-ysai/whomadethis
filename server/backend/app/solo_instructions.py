@@ -1,6 +1,6 @@
 """{{instructions}} of the AI solo draft without the participant's own text (quote-strip-v1).
 
-The solo draft (review button, e.g. rubric-copyright E4) must not see the participant's text:
+The solo draft (review button, e.g. COPYRIGHT_VARIANTS E4) must not see the participant's text:
 it is the "what would the AI have written alone" baseline. {{instructions}} carries the
 participant's writing-phase requests, and a participant can paste body sentences into a
 request ("가로등 하나 없는 … 이 중간에 들어갈 말 써 줘"). Such pasted text then reaches the

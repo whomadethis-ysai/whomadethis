@@ -111,6 +111,12 @@ function chapterValues(manifest: ReturnType<typeof chapterManifest>, events: num
   };
 }
 
+/** pre_done_reasons / post_done_reasons (contract 2.21.0). Keep in step with test_contract.py REASON_PRE/POST. */
+const REASON_PRE = { self_pct: 60, reason: "", registration_guess: "partial", ai_pct: 40, coauthor: 3,
+  reason_tags: ["wrote_most", "other"], reason_other: "\ufeff 내 경험\x85 " };
+const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", disliked: "", ai_pct: 45, coauthor: 3,
+  reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
+
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
 async function build(scenario: string): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
@@ -121,6 +127,14 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     s = await start({});
     if (scenario !== "writing") await submit(s, finalDoc);
     if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+  } else if (scenario === "pre_done_reasons" || scenario === "post_done_reasons") {
+    s = await start({});
+    await submit(s, finalDoc);
+    await ok("POST", `${s.url}/survey/pre`, REASON_PRE);
+    if (scenario === "post_done_reasons") {
+      await ok("GET", `${s.url}/metrics`);
+      await ok("POST", `${s.url}/survey/post`, REASON_POST);
+    }
   } else if (scenario === "writing_instruction") {
     s = await start({ variant: "contract-instruction" });
   } else if (scenario.endsWith("_instruction")) {
