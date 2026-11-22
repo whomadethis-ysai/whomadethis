@@ -9,7 +9,8 @@ version: 1
 #   server puts in the number only) and {{form}} (contract 2.19.0: the form and point of view of
 #   the submitted text, e.g. "수필·에세이, 1인칭", from the server's separate classifier call
 #   form-probe-v1; only the validated values, otherwise "알 수 없음"). It never sees the
-#   participant's text, the selections or the AI answers.
+#   participant's text, the selections or the AI answers: text the participant pasted into a
+#   request from them is replaced by "(참가자 글 인용 생략)" by the server (quote-strip-v1).
 # The task wording below is COPYRIGHT_TASK.text (task version creative-free-v1). Change both together.
 buttons:
   - id: chat

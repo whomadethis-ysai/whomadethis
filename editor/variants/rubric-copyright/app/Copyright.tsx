@@ -24,6 +24,7 @@ import {
   replay,
   type CopyrightAnalysis,
   type CopyrightCategory,
+  type CopyrightSentence,
 } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 
@@ -35,6 +36,10 @@ import { useCallback, useEffect, useState } from "react";
  * Results v4 presentation (the calculation is unchanged): a verdict bar first (AI 글 · 반반 · 내 글
  * over the provisional range), then each sentence with its source and a plain-word verdict, and the
  * guide criteria folded away under "어떤 기준으로 판단했나요?".
+ *
+ * Results v6 (analysis copyright-analysis-v4): deleting part of an AI sentence counts as editing
+ * it. A sentence only trimmed that way gets a small "일부 지움" next to its badges and its own
+ * reason; one part of which another AI suggestion rewrote says so (the sentence's `edits`).
  */
 
 /** Fixed disclaimer (research design): one SDK constant, also in the coder sheet README. */
@@ -100,6 +105,19 @@ const SENTENCE_VERDICT: Record<CopyrightCategory, { label: string; badge: BadgeV
   ai_edited: { label: "판단 필요", badge: "warning", reason: "AI 문장을 고쳤어요. 얼마나 바꿨는지에 따라 달라져요." },
   human_polished: { label: "판단 필요", badge: "warning", reason: "내 문장을 AI가 다듬었어요. 내 표현이 많이 남아 있으면 인정돼요." },
 };
+
+/** Small note next to the badges of an AI sentence the writer only trimmed (results v6). */
+const DELETED_ONLY_NOTE = "일부 지움";
+
+/** The verdict reason of one sentence: ai_edited ones by what was edited (results v6). */
+function sentenceReason(s: CopyrightSentence): string {
+  if (s.category === "ai_edited") {
+    if (s.edits.length === 1 && s.edits[0] === "deleted") return "AI 문장에서 일부를 지웠어요. 지운 것도 고친 것으로 봐요. 얼마나 바꿨는지에 따라 달라져요.";
+  }
+  return SENTENCE_VERDICT[s.category].reason;
+}
+
+const deletedOnly = (s: CopyrightSentence) => s.category === "ai_edited" && s.edits.length === 1 && s.edits[0] === "deleted";
 
 /** Band position on the track; a single value (min = max) is drawn as a short mark centred on it. */
 function bandStyle(lo: number, hi: number): React.CSSProperties {
@@ -262,9 +280,14 @@ export default function CopyrightReport({ sessionId }: { sessionId: string }) {
                             <HStack gap={1} align="center" wrap="wrap">
                               <Badge variant={CATEGORY_BADGE[s.category]} label={COPYRIGHT_CATEGORY_LABELS_KO[s.category]} />
                               <Badge variant={v.badge} label={v.label} />
+                              {deletedOnly(s) && (
+                                <Text type="supporting" color="secondary">
+                                  {DELETED_ONLY_NOTE}
+                                </Text>
+                              )}
                             </HStack>
                             <Text type="supporting" color="secondary">
-                              {v.reason}
+                              {sentenceReason(s)}
                             </Text>
                           </VStack>
                         </TableCell>

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 
 /** Version of this variant's results screen (copyright section + AI solo draft), kept in the session META. */
-export const RESULTS_UI_VERSION = "rubric-copyright-results-v5";
+export const RESULTS_UI_VERSION = "rubric-copyright-results-v6";
 
 export default function Topic({
   memberId,
