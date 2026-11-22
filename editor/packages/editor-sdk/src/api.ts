@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, Suggestion } from "./types";
+import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.20.0";
+export const CONTRACT_VERSION = "2.22.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -193,9 +193,14 @@ export const api = {
       registration_guess?: RegistrationGuess;
       /** Optional 1–5 integer, "이 글은 내 글이다" (contract 2.15.0). */
       ownership?: number;
-    },
+    } & ReasonItems,
   ) =>
     request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
+  /**
+   * The stored PRE survey of the caller's own session (contract 2.21.0). Only once PRE is saved
+   * (`pre_done`, `revealed`, `post_done`), else 409 conflict with `details.status`. Read-only.
+   */
+  getSurveyPre: (sid: string) => request<StoredPreSurvey>("GET", `/sessions/${sid}/survey/pre`),
   metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),
   surveyPost: (
     sid: string,
@@ -214,7 +219,7 @@ export const api = {
       solo_difference?: number;
       /** Optional, POST only: the four-cell grid cell the participant picks (contract 2.16.0). */
       self_quadrant?: SelfQuadrant;
-    },
+    } & ReasonItems,
   ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
   /** The stored POST survey (contract 2.16.0). Only once the session is `post_done`, else 409 conflict. */
   getSurveyPost: (sid: string) => request<StoredPostSurvey>("GET", `/sessions/${sid}/survey/post`),

@@ -383,6 +383,44 @@ test("mock: verdict bar — AI cards only stay under half (AI 글)", async ({ pa
   await expect(table.getByText(SCREEN.sentenceVerdicts.human[0], { exact: true })).toHaveCount(0);
 });
 
+test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지움); the untouched card stays AI 그대로", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  await write(page);
+  const cards = await askChat(page);
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await insertCard(page, 0);
+  await insertCard(page, 1);
+  // Both cards are in the text before the cursor moves (the insert lands asynchronously).
+  await expect(editor(page)).toContainText(`${cards[0]} ${cards[1]}`);
+  // Delete the first word of the second card (the teammate's case: "꿈속에서 만난 " removed).
+  const cut = cards[1].split(" ")[0] + " ";
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  for (let i = 0; i < cards[1].length; i++) await page.keyboard.press("ArrowLeft");
+  for (let i = 0; i < cut.length; i++) await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Backspace");
+  const trimmed = cards[1].slice(cut.length);
+  await expect(editor(page)).toContainText(`${cards[0]} ${trimmed}`);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+  await page.getByLabel(SCREEN.preReason).fill("AI 문장을 조금 지웠다");
+  await answerCopyright(page, "일부 인정", 4);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  // 6 sentences: 4 typed, 1 AI as given, 1 AI trimmed → min 4/6, max 5/6.
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 67% – 최대 83%/);
+  const table = page.getByRole("table", { name: SCREEN.sentenceTable });
+  const edited = table.getByRole("row").filter({ hasText: trimmed });
+  await expect(edited).toContainText("AI를 고침");
+  await expect(edited.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toBeVisible();
+  await expect(edited.getByText(SCREEN.sentenceDeletedReason, { exact: true })).toBeVisible();
+  const verbatim = table.getByRole("row").filter({ hasText: cards[0] });
+  await expect(verbatim).toContainText("AI 그대로");
+  await expect(verbatim.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toHaveCount(0);
+  await expect(table.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toHaveCount(1);
+});
+
 test("mock: going back — PRE to writing, POST to results keeps the copyright answers", async ({ page }) => {
   const results = page.getByRole("heading", { name: FIXED.resultsTitle });
   await login(page, "anything");

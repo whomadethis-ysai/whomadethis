@@ -1,5 +1,6 @@
 /**
- * Coder sheet for the copyright-rubric study (variant rubric-copyright).
+ * Coder sheet for the copyright-rubric study (COPYRIGHT_VARIANTS: rubric-copyright and
+ * seungwoo-rubric-copyright, one sheet; the session sheet's `variant` column tells them apart).
  *
  *   pnpm copyright-sheet --input <export dir> --output <dir>
  *
@@ -7,12 +8,18 @@
  * session of the variant it replays the events (the final document must match
  * meta.final_doc_sha256), runs the SDK `copyrightAnalysis` and writes:
  *   <output>/copyright-sheet.csv     README row, header, one row per sentence with empty
- *                                    coder1_code / coder2_code columns (K1–K7)
+ *                                    coder1_code / coder2_code columns (K1–K7) and, last, why an
+ *                                    ai_edited sentence is edited (provisional_detail, analysis v4)
  *   <output>/copyright-sessions.csv  one row per session: counts, provisional range, K4 hint, prompts,
  *                                    the AI solo draft with its overlap scores and the form probe
  *                                    (solo_form, solo_pov, solo_form_probe: what {{form}} gave the
  *                                    solo prompt, contract 2.19.0), PRE/POST survey
- *                                    items with the provisional four cells, and the study versions
+ *                                    items with the provisional four cells, the study versions and,
+ *                                    last, the solo draft's quote filter audit (solo_instructions_*:
+ *                                    server quote-strip-v1, empty for drafts asked before it) and the
+ *                                    contract 2.21.0 columns: variant, ai_pct / coauthor / reason_tags
+ *                                    (space-separated) / reason_other PRE and POST, pct_sum_pre/post
+ *                                    (self share + AI share; empty where the survey lacks them)
  * Both are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
  * does not reproduce its final document is left out and reported (exit code 1).
  */
@@ -24,16 +31,17 @@ import {
   copyrightSheetRows,
   copyrightSummaryRows,
   formProbeFromExportRow,
+  soloInstructionsFromExportRow,
   type CopyrightSheetSession,
   type SoloFormProbe,
+  type SoloInstructionsAudit,
 } from "../packages/editor-sdk/src/copyright-analysis";
 import { sha256Json } from "../packages/editor-sdk/src/hash";
+import { isCopyrightVariant } from "../packages/editor-sdk/src/protocols";
 import { replay } from "../packages/editor-sdk/src/replay";
 import { editorSchema } from "../packages/editor-sdk/src/schema";
 import type { CowriteEvent } from "../packages/editor-sdk/src/types";
 import { manifestMismatches, sessionDirs, sessionReader } from "./export-dir.mts";
-
-const VARIANT = "rubric-copyright";
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -60,7 +68,7 @@ let failed = 0;
 for (const { member, sid, dir } of sessionDirs(input)) {
   const read = sessionReader(dir);
   const meta = JSON.parse(read("meta.json")!);
-  if (meta.variant !== VARIANT || !meta.final_doc_sha256) continue;
+  if (!isCopyrightVariant(meta.variant) || !meta.final_doc_sha256) continue;
   const events = jsonl(read("events.jsonl")) as CowriteEvent[];
   const replayed = replay(events, editorSchema());
   const doc = replayed.doc.toJSON();
@@ -80,9 +88,15 @@ for (const { member, sid, dir } of sessionDirs(input)) {
     const probe = formProbeFromExportRow(row);
     if (probe) formProbes[String(row.SK).split("#")[3]] = probe;
   }
+  // The solo draft's quote filter audit (server quote-strip-v1), by suggestion id.
+  const soloInstructions: Record<string, SoloInstructionsAudit> = {};
+  for (const row of rows) {
+    const audit = soloInstructionsFromExportRow(row);
+    if (audit) soloInstructions[String(row.SK).split("#")[3]] = audit;
+  }
   const surveys = JSON.parse(read("surveys.json") ?? "{}") ?? {};
   const analysis = copyrightAnalysis(doc, events, records);
-  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes });
+  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions });
   console.log(`ok       ${relative(input, dir)}  (${analysis.total} sentences)`);
 }
 

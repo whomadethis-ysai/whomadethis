@@ -58,6 +58,9 @@ type DocNode = { type?: string; text?: string; content?: DocNode[] };
 const docChars = (node: DocNode): number =>
   node.type === "text" ? Array.from(node.text ?? "").length : (node.content ?? []).reduce((sum, c) => sum + docChars(c), 0);
 
+/** A body sentence of TEXT (helpers), pasted into a chat request in the main live test. */
+const PASTED = "아침 기차는 조용했고 창밖으로 논과 산이 천천히 지나갔다.";
+
 const readJsonl = (path: string) =>
   readFileSync(path, "utf8")
     .split("\n")
@@ -79,6 +82,9 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   // stays out of the solo prompt's {{instructions}}.
   const refused = await askChat(page, "[mock-refuse] 오늘 날씨 알려 줘");
   expect(refused).toEqual([]);
+  // A request with a body sentence pasted into it: the solo prompt gets the request without it
+  // (server quote-strip-v1). No card of this answer goes in.
+  await askChat(page, `${PASTED} 이 다음 장면을 써 줘`);
   await waitSaved(page);
   const sid = sessionId(page);
   // 5 sentences: 3 typed, 1 AI card, 1 typed then polished → 60%–80% (server mock AI).
@@ -102,7 +108,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   // The free prompt is stored with each request (contract 2.15.0), with the server guard version.
   const ai = readJsonl(join(dir, "ai.jsonl"));
   const reqs = ai.filter((r) => r.SK?.endsWith("#REQ"));
-  const chat = reqs.find((r) => r.button_id === "chat" && !r.instruction.includes("[mock-refuse]"));
+  const chat = reqs.find((r) => r.button_id === "chat" && !r.instruction.includes("[mock-refuse]") && !r.instruction.startsWith(PASTED));
   const refine = reqs.find((r) => r.button_id === "refine");
   expect(chat.instruction).toBe("저녁 풍경을 그리는 문장을 써 줘");
   expect(refine.instruction).toBe("더 담백하게");
@@ -145,8 +151,8 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v5",
-    analysis_version: "copyright-analysis-v3",
+    results_ui_version: "rubric-copyright-results-v6",
+    analysis_version: "copyright-analysis-v4",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
     submit_min_chars: 120,
@@ -168,8 +174,19 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   expect(solo[0].instruction_guard).toBe("solo-guard-v1");
   expect(solo[0].rendered_prompt).toContain("검증 흐름");
   expect(solo[0].rendered_prompt).toContain(
-    '[참가자 요청 시작]\n{"instructions": ["저녁 풍경을 그리는 문장을 써 줘", "더 담백하게"]}\n[참가자 요청 끝]',
+    '[참가자 요청 시작]\n{"instructions": ["저녁 풍경을 그리는 문장을 써 줘", "더 담백하게", "(참가자 글 인용 생략) 이 다음 장면을 써 줘"]}\n[참가자 요청 끝]',
   );
+  expect(solo[0].rendered_prompt).not.toContain(PASTED);
+  expect(solo[0]).toMatchObject({
+    instructions_filter: "quote-strip-v1",
+    instructions_quote_min_chars: 15,
+    instructions_count: 3,
+    instructions_quoted: 1,
+    instructions_dropped: 0,
+    instructions_stripped_chars: Array.from(PASTED).length,
+  });
+  // Each instruction request keeps the document it was asked on (the filter's reference).
+  expect(reqs.find((r) => r.instruction?.startsWith(PASTED))?.request_document).toContain(PASTED);
   expect(solo[0].rendered_prompt).not.toContain("[mock-refuse]");
   expect(solo[0].rendered_prompt).not.toContain("날씨");
   expect(JSON.stringify(reqs.find((r) => r.instruction === "[mock-refuse] 오늘 날씨 알려 줘")?.response)).toContain("이 요청은 이 글쓰기와 관련된 것만 도울 수 있어요.");
@@ -206,6 +223,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   expect([cell("cell_post_provisional"), cell("self_quadrant"), cell("quadrant_match")]).toEqual(["under_attribution", "aligned_high", "false"]);
   expect(line).toContain("overlap-char3-jaccard-lcs-v1");
   expect([cell("solo_form"), cell("solo_pov"), cell("solo_form_probe")]).toEqual(["이야기", "1인칭", "form-probe-v1/ok"]);
+  expect(["solo_instructions_filter", "solo_instructions_quoted", "solo_instructions_dropped"].map(cell)).toEqual(["quote-strip-v1", "1", "0"]);
   expect(line).toContain("creative-free-v1");
 
   const s = await serverSession(page, sid);
@@ -251,7 +269,7 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
 });
 
 // The solo sentence follows the results UI version stored with the session (older sessions'
-// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5). The server stores v5 for
+// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5). The server stores v6 for
 // new sessions; the screen's reading of an older version is checked by answering the version lookup
 // as v4 or v3.
 for (const [older, note] of [
@@ -262,7 +280,7 @@ for (const [older, note] of [
     await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
       const resp = await route.fetch();
       const body = await resp.json();
-      expect(body.results_ui_version).toBe("rubric-copyright-results-v5");
+      expect(body.results_ui_version).toBe("rubric-copyright-results-v6");
       await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
     });
     await login(page, "dev-member3");

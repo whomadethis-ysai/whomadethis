@@ -134,6 +134,7 @@ def test_legacy_disclosure_metadata_never_reopens_nonordinal_output(client, monk
             ":version": s("chapter-judge-disclosure-v1"),
         },
     )
+    assert "judge_disclosure_active" not in client.get(f"{session.url}/baseline").json()
     assert client.get(f"{session.url}/judge-results").json() == {"arm": None}
     assert (
         client.post(
@@ -158,25 +159,7 @@ def test_legacy_disclosure_metadata_never_reopens_nonordinal_output(client, monk
     )
 
 
-@pytest.mark.parametrize(
-    ("arm", "publication"), [("A", "before"), ("B", "before"), ("B", "during"), ("B", "after")]
-)
-def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, publication):
-    publish_before = publication == "before"
-    ui_version = SLOT_UI_VERSION
-    participant = "member3" if arm == "A" else "member4"
-    client.headers["Authorization"] = f"Bearer dev-{participant}"
-    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
-    monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
-    session, manifest = chapter_setup(
-        client, seed=V2, pre_claim="yes", judge_consent=True, ui_version=ui_version
-    )
-    results = f"{session.url}/judge-results"
-    exposure = f"{session.url}/judge-exposure"
-    assert client.get(results).status_code == 409
-    assert anon.get(results).status_code == 401
-    assert client.get(results, headers={"Authorization": "Bearer dev-member2"}).status_code == 404
-    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
+def synthetic_publication(participant, sid, manifest, frozen):
     prompt_hash, rubric_hash = approved_hashes()
     projection = {
         "schema": "chapter-judge-projection-v1",
@@ -206,7 +189,7 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, pu
     }
     entry = {
         "member": participant,
-        "session": session.sid,
+        "session": sid,
         "projection": projection,
         "projection_sha256": json_sha256(projection),
     }
@@ -234,6 +217,30 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, pu
         independent_call_id="call",
     )
     entry["projection_sha256"] = json_sha256(projection)
+    return entry
+
+
+@pytest.mark.parametrize(
+    ("arm", "publication"), [("A", "before"), ("B", "before"), ("B", "during"), ("B", "after")]
+)
+def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, publication):
+    publish_before = publication == "before"
+    ui_version = SLOT_UI_VERSION
+    participant = "member3" if arm == "A" else "member4"
+    client.headers["Authorization"] = f"Bearer dev-{participant}"
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
+    session, manifest = chapter_setup(
+        client, seed=V2, pre_claim="yes", judge_consent=True, ui_version=ui_version
+    )
+    results = f"{session.url}/judge-results"
+    exposure = f"{session.url}/judge-exposure"
+    assert client.get(results).status_code == 409
+    assert anon.get(results).status_code == 401
+    assert client.get(results, headers={"Authorization": "Bearer dev-member2"}).status_code == 404
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
+    entry = synthetic_publication(participant, session.sid, manifest, frozen)
+    sealed = entry["projection"]["chapters"][0]["calls"][1]["judgment"]
     if arm == "A":
         publish(entry, "a" * 64)
     assert client.get(results).status_code == 409

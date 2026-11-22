@@ -1,3 +1,4 @@
+import { judgeTransportDiagnostic } from "../tools/judge-bedrock";
 import {describe, expect, it, vi} from "vitest";
 import {readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
@@ -373,4 +374,14 @@ it("reserves from the exact UTF-8 transport payloads for each planned call", asy
     expect(call.input_token_reserve).toBeGreaterThan(call.payload_bytes);
   }
   expect(budgetJudgeCalls(plan, units, prompt).reserved_usd).toBeNull();
+});
+
+
+it("classifies stderr failures without copying free-form text to an attempt", () => {
+  expect(judgeTransportDiagnostic("judge_converse_error:NoCredentialsError")).toBe("NoCredentialsError");
+  expect(judgeTransportDiagnostic("Traceback:\nValueError: unapproved Judge model or region")).toBe("unapproved_model_or_region");
+  expect(judgeTransportDiagnostic("ModuleNotFoundError: private-workspace-text")).toBe("python_import_failed");
+  expect(judgeTransportDiagnostic("error: shell output with a credential")).toBe("uv_startup_failed");
+  expect(judgeTransportDiagnostic("billable Judge transport is disabled")).toBe("billable_transport_disabled");
+  expect(judgeTransportDiagnostic("other stderr with unclassified content")).toBeUndefined();
 });

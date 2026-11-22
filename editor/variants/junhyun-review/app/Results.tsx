@@ -123,7 +123,7 @@ function ResultsOverview({ metrics, rate }: { metrics: Metrics; rate: string | n
   );
 }
 
-function OfficialResults({ sessionId, onReassess, seeded = false, chapter = false }: { sessionId: string; onReassess: () => void; seeded?: boolean; chapter?:boolean }) {
+function OfficialResults({ sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -150,7 +150,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
     || (confirmedDisplay?.session === sessionId && confirmedDisplay.hash === exposure.display_sha256);
   const retryJudge = () => setJudgeAttempt(n => n + 1);
   useEffect(() => {
-    if (!chapter || !m) return;
+    if (!judgeActive || !m) return;
     let current = true;
     setJudgeError(false);
     async function loadJudge() {
@@ -161,7 +161,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
     }
     void loadJudge().catch(() => { if (current) setJudgeError(true); });
     return () => { current = false; };
-  }, [chapter, m, sessionId, judgeAttempt]);
+  }, [judgeActive, m, sessionId, judgeAttempt]);
 
   // Record the committed view even when the participant leaves before POST.
   useEffect(() => {
@@ -315,7 +315,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            isDisabled={!displayConfirmed || judgeError || (chapter && !judge)}
+            isDisabled={!displayConfirmed || judgeError || (judgeActive && !judge?.arm)}
             onClick={openPost}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>
@@ -330,7 +330,9 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   const gate = useRevealGate(props.sessionId);
   // Which review this session has: shown before results even once every rating is saved,
   // so the writer opens the results with the review screen's button.
-  const [kind, setKind] = useState<"adoption" | "chapter" | null | undefined>(undefined);
+  const [baseline, setBaseline] = useState<{ sessionId: string; kind: "adoption" | "chapter" | null; judgeActive: boolean }>();
+  const current = baseline?.sessionId === props.sessionId ? baseline : undefined;
+  const kind = current?.kind;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
@@ -338,7 +340,10 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
     let live=true;
     setFailed(false);
     api.getBaseline(props.sessionId)
-      .then((base) => {if(live) setKind(protocolOf(base.seed)?.review_kind ?? null);})
+      .then((base) => {
+        if (live) setBaseline({ sessionId: props.sessionId, kind: protocolOf(base.seed)?.review_kind ?? null,
+          judgeActive: base.judge_disclosure_active === true });
+      })
       .catch(() => {if(live) setFailed(true);});
     return () => {live=false;};
   },[props.sessionId, attempt]);
@@ -358,5 +363,5 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   if(review === "chapter") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(review === "adoption") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"}/>;
+  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={kind === "chapter" && current?.judgeActive === true}/>;
 }

@@ -15,6 +15,7 @@ from app.adoption import AdoptionResponse, adoption_state
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import json_sha256
+from app.judge_disclosure import active_disclosure
 from app.protocols import doc_char_count, protocol_of, review_mode, seed_of
 from app.routes.sessions import _check_doc_hash, _snap_put, _uuid
 from app.store import (
@@ -26,6 +27,7 @@ from app.store import (
     meta_sk,
     n,
     now_iso,
+    opt_s,
     query_prefix,
     s,
     table,
@@ -120,6 +122,11 @@ def get_baseline(sid: str, member_id: str = Depends(current_member)):
         **({"seed": seed_of(meta)} if seed_of(meta) else {}),
         "enabled": review_mode(meta) != "none",
         "baseline": baseline_of(meta),
+        **(
+            {"judge_disclosure_active": True}
+            if active_disclosure(meta) and opt_s(meta, "judge_arm") in ("A", "B")
+            else {}
+        ),
         **(
             {
                 "role_guidance": {

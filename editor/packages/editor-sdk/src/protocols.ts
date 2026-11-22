@@ -27,11 +27,21 @@ export interface Protocol {
 const LEGACY: SubmitPolicy = { min_chars: null, max_chars: null, variants: null };
 const JR = ["junhyun-review"] as const;
 /**
- * Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
- * longer 120–700 story (stored, so earlier rubric-copyright sessions keep 120–200). Same as the
+ * The copyright-rubric variants: one list for every place that special-cases them (same as the
+ * server's `protocols.COPYRIGHT_VARIANTS`). seungwoo-rubric-copyright is a copy of rubric-copyright
+ * with its own survey items and results screen.
+ */
+export const COPYRIGHT_VARIANTS = ["rubric-copyright", "seungwoo-rubric-copyright"] as const;
+export type CopyrightVariant = (typeof COPYRIGHT_VARIANTS)[number];
+export function isCopyrightVariant(variant: unknown): variant is CopyrightVariant {
+  return (COPYRIGHT_VARIANTS as readonly unknown[]).includes(variant);
+}
+/**
+ * Sessions without a keyword seed: the 120–200 default (nothing stored), or the copyright variants'
+ * longer 120–700 text (stored, so earlier rubric-copyright sessions keep 120–200). Same as the
  * server's NO_SEED_SUBMIT.
  */
-export const NO_SEED_SUBMIT: readonly SubmitPolicy[] = [LEGACY, { min_chars: 120, max_chars: 700, variants: ["rubric-copyright"] }];
+export const NO_SEED_SUBMIT: readonly SubmitPolicy[] = [LEGACY, { min_chars: 120, max_chars: 700, variants: COPYRIGHT_VARIANTS }];
 
 export const PROTOCOLS = {
   "keyword-adoption-v1": {

@@ -15,7 +15,7 @@
 
 ## 호환성과 저장
 
-- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.20.0 후보(팀장 승인 전). 신규 Chapter v2는 인증 참가자별 서버 배정과 실험·안내·프롬프트·결과 UI 버전을 META에 기록합니다. 실험 ID가 없는 기존 v2는 파일럿입니다. Preview 배정은 채널별로 격리합니다.
+- `createSession({reviewEnabled:true, keywordSeed})`로만 새 흐름을 켭니다. 기본 SDK 흐름은 변경하지 않습니다. 계약 2.22.0 후보(팀장 승인 전). 신규 Chapter v2는 인증 참가자별 서버 배정과 실험·안내·프롬프트·결과 UI 버전을 META에 기록합니다. 실험 ID가 없는 기존 v2는 파일럿입니다. Preview 배정은 채널별로 격리합니다.
 - 기존 keyword-adoption-v1 세션은 수락 직후 비교를 유지합니다. 새 v2 응답은 end_seq를 서버 선정 구간과 일치시켜 저장합니다.
 - 기존 인간 초안/change-v1 세션은 LegacyWriter·Review로 기존 의미를 유지합니다. 이전 세션의 공식 출처 공개 후 리뷰 순서도 그대로입니다.
 - 새 응답은 `/adoption-review`와 별도 ADOPTION 레코드로 저장합니다. export에 seed.json·adoption_reviews.json을 추가하며 원본 사건은 기존 재생 검증을 따릅니다.
@@ -87,3 +87,9 @@
 - B의 점수축은 나의 평가와 기계 네 평가의 순서척도만 나타냅니다. 서버는 새 버전에서 숫자 및 상태를 익명으로 전달합니다. 자유서술·검증된 인용·모델과 반복 식별자는 연구용 원본에 보존합니다.
 - 점수축의 네 기계 마커는 점수가 달라도 고정된 세로 행을 유지합니다. 공개 API의 순서는 `ordinal-v2`로 기록합니다.
 - 동의한 신규 Chapter v2는 `junhyun-review-replay-judge-ordinal-v2`와 참가자별 공개 범위·배정을 저장합니다. 비동의자는 별도 UI 버전으로 분리하며, 확장 평가 기준이 적용되는 동의자와 섞어 분석하지 않습니다. 같은 동의자 집단에서 A/B의 평가 도구는 같습니다.
+
+### Judge 기능 활성화
+
+- 승인된 로컬·파일럿 Preview에서 계약 2.22.0 Backend의 `JUDGE_DISCLOSURE_ENABLED`와 변형 빌드의 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이 모두 필요합니다. 동의하지 않은 참가자의 기존 Chapter와 POST 흐름은 Judge API에 의존하지 않습니다.
+- 모델명은 참가자 화면에서 숨깁니다. 슬롯 위치가 고정되어 모델군을 위치로 추정할 수 있습니다. 슬롯 무작위화 여부는 팀장 연구 결정입니다.
+- [서버 확인, Runner, 비가역적 게시 및 승인 절차](../../packages/editor-sdk/JUDGE_RUNNER.md#파일럿-공개-활성화와-운영-승인)를 따릅니다. 코드 병합, 파일럿 공개 활성화, 유료 모델 실행, 11월 24일 실험 포함은 각각 승인받습니다.

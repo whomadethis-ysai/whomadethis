@@ -19,11 +19,12 @@ if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
 }
 const cases = [
   {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
+  ...(judgeRun ? [{width:null, arm:"B", liveOnly:true, ordinary:true}, {width:390, arm:"B", liveOnly:true, ordinary:true}, {width:320, arm:"B", liveOnly:true, ordinary:true}] : []),
   ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
   ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [{width:null, arm:"B" as const, liveOnly:true, unavailable:true}] : []),
 ];
-for (const {width, arm, liveOnly, unavailable} of cases) {
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}`,async({page}, testInfo)=>{
+for (const {width, arm, liveOnly, unavailable, ordinary} of cases) {
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}`,async({page}, testInfo)=>{
   test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
   test.setTimeout(300_000);
   await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
@@ -39,17 +40,30 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
-  const consoleErrors: string[] = [];
+  const browserErrors: string[] = [];
   const exposures: string[] = [];
   page.on("response", response => {
     if (response.ok() && response.url().endsWith("/judge-exposure")) exposures.push(response.url());
   });
-  page.on("pageerror", error => consoleErrors.push(error.message));
+  page.on("pageerror", error => browserErrors.push(error.message));
   page.on("console", msg => {
-    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource:")) consoleErrors.push(msg.text());
+    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource:")) browserErrors.push(msg.text());
   });
   const live = testInfo.project.name === "live";
-  const judgeE2E = live && process.env.JUDGE_E2E==="1";
+  const judgeE2E = live && process.env.JUDGE_E2E==="1" && !ordinary;
+  const judgeRequests: string[] = [];
+  if (!judgeE2E) {
+    await page.route("**/api/v1/sessions/*/judge-results", async route => {
+      judgeRequests.push(route.request().url());
+      if (width) await route.abort("internetdisconnected");
+      else await route.fulfill({
+        status: 503,
+        headers: {"access-control-allow-origin":"http://localhost:3000"},
+        json: {error: {code:"retry_later", message:"synthetic Judge outage", details:{}}},
+      });
+    });
+  }
+  const replayBeforePre = page.getByRole("region", {name:"글뭉치 작성 과정 재생"});
   const participant = judgeE2E && arm === "B" ? "member4" : "member3";
   const headers = {Authorization:`Bearer dev-${participant}`};
   const repo=join(__dirname,"../../../..");
@@ -76,6 +90,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     .toContainText("자유 공동작성");
   if(live) {
     const baseline=await (await page.request.get(`${url()}/baseline`,{headers})).json();
+    expect(baseline.judge_disclosure_active).toBe(judgeE2E ? true : undefined);
     expect(baseline.role_guidance.text).toBeTruthy();
     await expect(page.getByRole("region", { name: "처음 준비한 재료" })).toContainText(baseline.role_guidance.text);
     expect(baseline.seed.protocol).toBe("keyword-chapter-v2");
@@ -93,6 +108,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await acceptContinue(page);
   // [연구] Research rule 3 also holds in Chapter sessions (SDK helper; keep this line).
   await expectProvenanceHidden(page);
+  await expect(replayBeforePre).toHaveCount(0);
   await toEnd(page);
   await page.keyboard.insertText(" 내가 다시 정리했다.");
   await page.keyboard.press("Tab");
@@ -117,6 +133,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   if(live) expect((await page.request.get(`${url()}/chapters`,{headers})).status()).toBe(409);
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.preRating))).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.preRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await expect(replayBeforePre).toHaveCount(0);
   await capture("05-pre");
   if (!width && arm === "B") await screenshot("01-pre-desktop.png");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
@@ -420,6 +437,8 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible({timeout:20_000});
   await capture("10-done");
+  expect(judgeRequests).toEqual([]);
+  expect(browserErrors).toEqual([]);
   if(live){
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
     const verified=mkdtempSync(join(tmpdir(),"pr16-chapter-replay-"));

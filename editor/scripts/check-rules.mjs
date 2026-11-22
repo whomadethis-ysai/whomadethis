@@ -122,6 +122,14 @@ const RESEARCH_NEED = [
  * analysed apart from the others. Only the lead adds names here.
  */
 const PROVENANCE_VISIBLE = new Set(["seung-hallmark"]);
+/**
+ * Variants approved to read the participant's PRE answers back (SDK survey.getPre / api.getSurveyPre,
+ * GET /sessions/{sid}/survey/pre) and show them on the results screen before POST (root AGENTS.md
+ * 7.5 exception, option A: POST may anchor on PRE, so their data is analysed apart). Only the lead
+ * adds names here; everywhere else POST must not see PRE values (SPEC 6).
+ */
+const PRE_SHOWN_ON_RESULTS = new Set(["seungwoo-rubric-copyright"]);
+const PRE_READ = /\b(?:getPre|getSurveyPre)\s*\(/;
 /** Wording fixed by SPEC 6 (results screen). Must appear exactly. */
 const RESEARCH_TEXT = [
   "텍스트 출처 비율 (임시 지표)",
@@ -189,6 +197,11 @@ for (const variant of readdirSync(variantsDir)) {
   }
 
   for (const [re, msg] of RESEARCH_NEED) if (!re.test(appCode)) errors.push(`${rel(dir)}/app: [연구] ${msg}`);
+  if (!PRE_SHOWN_ON_RESULTS.has(variant) && PRE_READ.test(appCode)) {
+    errors.push(
+      `${rel(dir)}/app: [연구] 자기평가(PRE) 답을 다시 읽어 보여 주면(survey.getPre, api.getSurveyPre) 재평가가 그 값에 끌려요. 승인된 변형만 쓸 수 있어요(팀장에게 요청하세요)`,
+    );
+  }
 
   // Research rule 3 is also checked in the browser (SDK expectProvenanceHidden); keep that call.
   const mockSpec = join(dir, "e2e", "mock.spec.ts");

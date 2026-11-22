@@ -1,6 +1,6 @@
 import { ApiError, api, getToken, setToken } from "./api";
 import { schemaVersion } from "./schema";
-import type { Button, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
+import type { Button, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
 
 export const SDK_VERSION = "0.1.0";
 
@@ -162,7 +162,7 @@ export function readMark(key: string): string | undefined {
 export const survey = {
   submitPre: (
     sid: string,
-    v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure"; registrationGuess?: RegistrationGuess; ownership?: number },
+    v: { selfPct: number; reason: string; authorClaim?: "yes" | "no" | "unsure"; registrationGuess?: RegistrationGuess; ownership?: number } & ReasonValues,
   ) =>
     api.surveyPre(sid, {
       self_pct: v.selfPct,
@@ -186,7 +186,7 @@ export const survey = {
       soloDifference?: number;
       /** The four-cell grid cell the participant picks for their own text (contract 2.16.0). */
       selfQuadrant?: SelfQuadrant;
-    },
+    } & ReasonValues,
   ) =>
     api.surveyPost(sid, {
       changed: v.changed,
@@ -203,13 +203,34 @@ export const survey = {
     }),
   /** The stored POST survey, once POST is saved (`post_done`; 409 conflict before). Contract 2.16.0. */
   getPost: (sid: string) => api.getSurveyPost(sid),
+  /**
+   * The stored PRE survey of this session, once PRE is saved (`pre_done`, `revealed`, `post_done`;
+   * 409 conflict before). Contract 2.21.0. Only seungwoo-rubric-copyright shows it (AGENTS.md 7.5).
+   */
+  getPre: (sid: string) => api.getSurveyPre(sid),
 };
 
-/** Optional copyright-rubric items (contract 2.15.0): sent only when given. */
-function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: number }) {
+/** PRE/POST items of contract 2.21.0 (seungwoo-rubric-copyright), camelCase; each sent only when given. */
+export interface ReasonValues {
+  /** 0–100 integer: "AI의 기여도는 몇 %라고 생각하나요?". */
+  aiPct?: number;
+  /** 1–5: "이 글을 발표할 때 AI를 공동 저자로 표기해야 한다". */
+  coauthor?: number;
+  /** At least one code when sent; with it `reason` may be empty. */
+  reasonTags?: readonly ReasonTag[];
+  /** Required with `other` in reasonTags, not sent otherwise (1–200 characters after trimming). */
+  reasonOther?: string;
+}
+
+/** Optional copyright-rubric items (contracts 2.15.0 and 2.21.0): sent only when given. */
+function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: number } & ReasonValues) {
   return {
     ...(v.registrationGuess ? { registration_guess: v.registrationGuess } : {}),
     ...(v.ownership != null ? { ownership: v.ownership } : {}),
+    ...(v.aiPct != null ? { ai_pct: v.aiPct } : {}),
+    ...(v.coauthor != null ? { coauthor: v.coauthor } : {}),
+    ...(v.reasonTags ? { reason_tags: [...v.reasonTags] } : {}),
+    ...(v.reasonOther != null ? { reason_other: v.reasonOther } : {}),
   };
 }
 

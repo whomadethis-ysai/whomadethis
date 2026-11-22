@@ -29,6 +29,7 @@ import {
   copyrightSheetRows,
   copyrightSummaryRows,
   formProbeFromExportRow,
+  soloInstructionsFromExportRow,
 } from "../src/copyright-analysis";
 import { outlineInsert } from "../src/editor";
 import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
@@ -144,6 +145,11 @@ class Session {
     });
     return this.push("human_input", {}, tr);
   }
+  /** The writer deletes `text` (first match): a human step. */
+  remove(text: string) {
+    const from = this.find(text);
+    return this.push("human_input", {}, this.state.tr.delete(from, from + text.length));
+  }
   analysis() {
     return copyrightAnalysis(this.state.doc.toJSON(), this.events, this.records);
   }
@@ -234,6 +240,107 @@ describe("copyrightAnalysis categories", () => {
     const s = new Session().ask(p).type("나는 걸었고 ").insert(p, 0).accept(r);
     expect(cats(s)).toEqual([["나는 바닷가를 걸었고 파도가 친다.", "ai_edited"]]);
     expect(s.analysis().sentences[0].suggestion_ids).toEqual(["r1", "p1"]);
+  });
+
+  it("deleting part of an AI sentence is AI를 고침 (partial deletion, copyright-analysis-v4)", () => {
+    // The teammate's report: the card "꿈속에서 만난 그 빛들은 …" with "꿈속에서 만난 " deleted.
+    const r = record(
+      "p1",
+      "panel",
+      "가로등 하나 없는 여름이 덥지도, 무섭지도 않았다. 꿈속에서 만난 그 빛들은 내 어린 마음에 영원한 여름밤을 선물한 듯했다. 반딧불이 춤췄다!",
+    );
+    const s = new Session().ask(r).insert(r, 0).type(" ").insert(r, 1).remove("꿈속에서 만난 ");
+    const a = s.analysis();
+    expect(cats(s)).toEqual([
+      ["가로등 하나 없는 여름이 덥지도, 무섭지도 않았다.", "ai_verbatim"],
+      ["그 빛들은 내 어린 마음에 영원한 여름밤을 선물한 듯했다.", "ai_edited"],
+    ]);
+    expect(a.sentences.map((x) => x.edits)).toEqual([[], ["deleted"]]);
+    expect(a.range).toEqual({ min_ratio: 0, max_ratio: 0.5 });
+    // The end deleted (only the closing mark, or the last words), or a middle word: also edited.
+    for (const cut of ["!", "춤췄다!", "이 춤"]) {
+      const t = new Session().ask(r).insert(r, 2).remove(cut);
+      expect(t.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_edited", ["deleted"]]]);
+    }
+    // Two AI sentences joined by deleting the full stop between them.
+    const j = new Session().ask(r).insert(r).remove(". 꿈");
+    expect(j.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([
+      ["ai_edited", ["deleted"]],
+      ["ai_verbatim", []],
+    ]);
+  });
+
+  it("whole cards, a whole answer, a dropped whole sentence and spaces stay AI 그대로", () => {
+    const r = record("p1", "panel", "바다는 넓다. 하늘은 높다. 별이 빛난다.");
+    // A whole sentence of the answer removed: the others are still whole offered sentences.
+    const s = new Session().ask(r).insert(r).remove("하늘은 높다. ");
+    expect(cats(s)).toEqual([["바다는 넓다.", "ai_verbatim"], ["별이 빛난다.", "ai_verbatim"]]);
+    // Spaces do not count: deleting one keeps it.
+    const t = new Session().ask(r).insert(r, 0).remove(" ");
+    expect(cats(t)).toEqual([["바다는넓다.", "ai_verbatim"]]);
+    // Candidates (continue) count as offered sentences too.
+    const c = record("c1", "panel", "첫 후보다.");
+    c.suggestion!.candidates = [{ text: "둘째 후보다.", sha256: sha256Text("둘째 후보다.") }];
+    expect(cats(new Session().ask(c).insert(c).type(" 둘째 후보다.").remove("첫 후보다. ")).length).toBe(1);
+  });
+
+  it("edits name why a sentence is AI를 고침", () => {
+    // Typed into: typed. AI replaced the middle of an AI sentence: AI rewriting AI, no reason (AI 그대로).
+    const p = record("p1", "panel", "바다는 넓다.");
+    const typed = new Session().ask(p).insert(p, 0).editAi("넓다", "아주 ", "p1");
+    expect(typed.analysis().sentences[0].edits).toEqual(["typed"]);
+    const r = record("r1", "replace", "바다는 참 깊다.", { context: "바다는 넓다.", instruction: "바꿔 줘" });
+    const rewrote = new Session().ask(p).insert(p, 0).accept(r);
+    expect(rewrote.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_verbatim", []]]);
+    // ... and with its start deleted as well: deleted only.
+    const both = new Session().ask(p).insert(p, 0).accept(r).remove("바다");
+    expect(both.analysis().sentences[0].edits).toEqual(["deleted"]);
+    // Polished writer text next to AI text: typed (the untouched rest) and polished.
+    const q = record("p2", "panel", "파도가 친다.");
+    const pol = record("r2", "replace", "나는 바닷가를 걸었고", { context: "나는 걸었고", instruction: "장소 넣어" });
+    const mixed = new Session().ask(q).type("나는 걸었고 ").insert(q, 0).accept(pol);
+    expect(mixed.analysis().sentences[0].edits).toEqual(["typed", "polished"]);
+    // Other categories: none.
+    expect(new Session().type("내 글.").analysis().sentences[0].edits).toEqual([]);
+  });
+
+  it("a deleted start or end next to another AI card is AI를 고침 too (not only at the sentence's edges)", () => {
+    // The teammate's deletion with another card right before it in the same sentence.
+    const p5 = record("p5", "panel", "밤이 왔고");
+    const p4 = record("p4", "panel", "꿈속에서 만난 그 빛들은 남았다.");
+    const s = new Session().ask(p5).ask(p4).insert(p5, 0).insert(p4, 0).remove("꿈속에서 만난 ");
+    expect(s.analysis().sentences.map((x) => [x.text, x.category, x.edits])).toEqual([["밤이 왔고 그 빛들은 남았다.", "ai_edited", ["deleted"]]]);
+    // The same two cards untouched: AI 그대로.
+    const whole = new Session().ask(p5).ask(p4).insert(p5, 0).insert(p4, 0);
+    expect(whole.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_verbatim", []]]);
+    // The end of a card deleted with another card right after it.
+    const q1 = record("q1", "panel", "빛들은 오래 남았고");
+    const q2 = record("q2", "panel", "나는 웃었다.");
+    const e = new Session().ask(q1).ask(q2).insert(q1, 0).insert(q2, 0).remove(" 오래 남았고");
+    expect(e.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_edited", ["deleted"]]]);
+  });
+
+  it("another AI suggestion rewriting the start of an AI sentence stays AI 그대로, like its middle", () => {
+    const p = record("p1", "panel", "그 빛들은 마음에 남았다.");
+    const start = record("r1", "replace", "저 불빛들은 마음에 남았다.", { context: "그 빛들은 마음에 남았다.", instruction: "바꿔" });
+    const s = new Session().ask(p).insert(p, 0).accept(start);
+    expect(s.analysis().sentences.map((x) => [x.text, x.category, x.edits])).toEqual([["저 불빛들은 마음에 남았다.", "ai_verbatim", []]]);
+    // A word put into the middle (nothing of the card is gone) stays AI 그대로.
+    const ins = record("r2", "replace", "그 빛들은 내 마음에 남았다.", { context: "그 빛들은 마음에 남았다.", instruction: "늘려" });
+    expect(cats(new Session().ask(p).insert(p, 0).accept(ins))).toEqual([["그 빛들은 내 마음에 남았다.", "ai_verbatim"]]);
+  });
+
+  it("cards of one answer split at a line break, put on one line, stay AI 그대로", () => {
+    const r = record("p1", "panel", "여름밤\n반딧불이 날았다.");
+    const s = new Session().ask(r).insert(r, 0).type(" ").insert(r, 1);
+    expect(s.analysis().sentences.map((x) => [x.text, x.category, x.edits])).toEqual([["여름밤 반딧불이 날았다.", "ai_verbatim", []]]);
+    // Trimmed there: AI를 고침 (deleted).
+    const t = new Session().ask(r).insert(r, 0).type(" ").insert(r, 1).remove("여름");
+    expect(t.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_edited", ["deleted"]]]);
+    // A terminated part is not joined: two sentences joined by deleting the full stop stay edited.
+    const u = record("p2", "panel", "여름밤이다.\n반딧불이 날았다.");
+    const j = new Session().ask(u).insert(u, 0).type(" ").insert(u, 1).remove(".");
+    expect(j.analysis().sentences.map((x) => [x.category, x.edits])).toEqual([["ai_edited", ["deleted"]]]);
   });
 
   it("counts and range over mixed sentences", () => {
@@ -362,14 +469,23 @@ describe("coder sheet", () => {
     expect(rows[0]).toMatch(/^"README: .*K1 .*\(18쪽\).*K4 .*\(23쪽, 40–42쪽\).*K7 .*\(23쪽, 42쪽\) \(쪽 번호 확인: leo-im, 2026-11-22, 저작권관계자료 2025-02\(2025\.6\), 인쇄된 쪽 번호\).*최종 판단은 법원이 해요/);
     expect(rows[1]).toBe(COPYRIGHT_SHEET_COLUMNS.join(","));
     expect(rows.slice(2)).toEqual([
-      'member1,s1,0,0,"바다, ""넓다"".",ai_verbatim,AI 그대로,p1,"바다를, 묘사",,',
-      "member1,s1,1,0,내가 씀.,human,직접 씀,,,,",
+      'member1,s1,0,0,"바다, ""넓다"".",ai_verbatim,AI 그대로,p1,"바다를, 묘사",,,',
+      "member1,s1,1,0,내가 씀.,human,직접 씀,,,,,",
     ]);
     expect(COPYRIGHT_GUIDE.map((g) => g.code)).toEqual(["K1", "K1-p", "K2", "K3", "K4", "K5", "K6", "K7"]);
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v3`);
-    expect(summary[0].split(",")).toHaveLength(48);
+    // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
+    // the contract 2.21.0 columns (variant from meta, survey items), empty here.
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v4,,,,,${",".repeat(11)}`);
+    expect(summary[0].split(",")).toHaveLength(64);
+    expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
+    // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
+    const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
+    expect(copyrightSheetRows([{ member: "m", session: "s", analysis: edited.analysis(), records: edited.records }])[2]).toBe(
+      'm,s,0,0,"""넓다"".",ai_edited,AI를 고침,p1,"바다를, 묘사",,,deleted',
+    );
+    expect(rows[0]).toContain("ai_edited=AI를 고침(일부를 지운 것 포함)");
   });
 
   it("pnpm copyright-sheet reads an export and writes the CSVs", () => {
@@ -397,6 +513,8 @@ describe("coder sheet", () => {
         ...(r.instruction !== undefined ? { instruction: r.instruction, instruction_guard: "instruction-guard-v1" } : {}),
         // The solo draft's form probe audit (contract 2.19.0), as the server stores it on the REQ.
         ...(r.phase ? { phase: r.phase, form_probe: "form-probe-v1", form_probe_status: "ok", form_probe_form: "칼럼·논설문", form_probe_pov: "1인칭", form_probe_raw: "{}" } : {}),
+        // ... and its quote filter audit (server quote-strip-v1).
+        ...(r.phase ? { instructions_filter: "quote-strip-v1", instructions_quote_min_chars: 15, instructions_count: 2, instructions_quoted: 1, instructions_dropped: 0, instructions_stripped_chars: 31 } : {}),
       }) + "\n" +
         // The model's raw answer row (as scripts.export writes it): not a request, must be skipped.
         JSON.stringify({ SK: `S#${sid}#AI#${r.suggestion_id}#RES#1`, model_id: r.model_id, raw: r.suggestion?.proposed ?? "" }) + "\n",
@@ -411,6 +529,12 @@ describe("coder sheet", () => {
     });
     exportSession("member1", "s-other", "_template", new Session().type("다른 변형."));
     exportSession("member2", "s-bad", "rubric-copyright", new Session().type("깨진 기록."), true);
+    exportSession("member3", "s-sw", "seungwoo-rubric-copyright", new Session().type("내가 쓴 문장."), false, {
+      surveys: {
+        pre: { self_pct: 60, reason: "", ai_pct: 30, coauthor: 2, reason_tags: ["wrote_most", "other"], reason_other: "내 기억, 내 말" },
+        post: { new_pct: 50, ai_pct: 40, coauthor: 3, reason_tags: ["edited_ai"] },
+      },
+    });
     writeFileSync(join(root, "manifest.json"), JSON.stringify({ files }));
 
     const out = join(root, "out");
@@ -431,11 +555,12 @@ describe("coder sheet", () => {
     expect(sheet.startsWith("﻿\"README:")).toBe(true);
     const lines = sheet.trimEnd().split("\r\n");
     expect(lines.slice(2)).toEqual([
-      "member1,s-ok,0,0,둘이다.,ai_verbatim,AI 그대로,p1,두 문장,,",
-      "member1,s-ok,1,0,내가 직접 썼다.,human_polished,내 글을 AI가 다듬음,r1,강조,,",
+      "member1,s-ok,0,0,둘이다.,ai_verbatim,AI 그대로,p1,두 문장,,,",
+      "member1,s-ok,1,0,내가 직접 썼다.,human_polished,내 글을 AI가 다듬음,r1,강조,,,",
+      "member3,s-sw,0,0,내가 쓴 문장.,human,직접 씀,,,,,",
     ]);
     const sessions = readFileSync(join(out, "copyright-sessions.csv"), "utf8").trimEnd().split("\r\n");
-    expect(sessions).toHaveLength(2);
+    expect(sessions).toHaveLength(3);
     // The solo draft is not a card (k4 offered stays 2). Range midpoint 0.25 < 0.5: guide low,
     // so ownership 4 (PRE) is over_attribution and 2 (POST) aligned_low.
     expect(sessions[1]).toBe(
@@ -443,8 +568,15 @@ describe("coder sheet", () => {
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
       "칼럼·논설문,1인칭,form-probe-v1/ok," +
       "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
-      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v3',
+      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v4,' +
+      "quote-strip-v1,2,1,0,31," +
+      // Contract 2.21.0 columns: empty for rubric-copyright surveys without them.
+      "rubric-copyright,,,,,,,,,,",
     );
+    // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
+    const sw = sessions[2];
+    expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
+    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90')).toBe(true);
   });
 });
 
@@ -525,7 +657,7 @@ describe("solo draft, overlap and four cells", () => {
 
   it("study versions for createSession", () => {
     expect(COPYRIGHT_STUDY_VERSIONS).toEqual({
-      analysisVersion: "copyright-analysis-v3",
+      analysisVersion: "copyright-analysis-v4",
       rubricVersion: "kr-guide-2025-06-rubric-2026-11-14",
       task: { version: "creative-free-v1", text: "짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요." },
     });
@@ -549,6 +681,10 @@ describe("solo draft form probe columns (contract 2.19.0)", () => {
     expect(formProbeFromExportRow({ SK: "S#s#AI#v1#REQ", form_probe: "form-probe-v1", form_probe_status: "invalid", form_probe_form: "알 수 없음", form_probe_pov: "알 수 없음", form_probe_raw: "x" }))
       .toEqual({ version: "form-probe-v1", status: "invalid", form: "알 수 없음", pov: "알 수 없음" });
     expect(formProbeFromExportRow({ SK: "S#s#AI#v1#REQ", phase: "review" })).toBeNull();
+    // The quote filter audit (server quote-strip-v1) the same way.
+    expect(soloInstructionsFromExportRow({ instructions_filter: "quote-strip-v1", instructions_count: 3, instructions_quoted: 1, instructions_dropped: 1, instructions_stripped_chars: 40 }))
+      .toEqual({ filter: "quote-strip-v1", count: 3, quoted: 1, dropped: 1, stripped_chars: 40 });
+    expect(soloInstructionsFromExportRow({ SK: "S#s#AI#v1#REQ", phase: "review" })).toBeNull();
   });
 
   it("show the solo draft's probe only: version/status, form, point of view", () => {

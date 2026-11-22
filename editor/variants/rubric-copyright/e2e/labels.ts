@@ -75,6 +75,10 @@ export const SCREEN = {
     ai_edited: ["판단 필요", "AI 문장을 고쳤어요. 얼마나 바꿨는지에 따라 달라져요."],
     human_polished: ["판단 필요", "내 문장을 AI가 다듬었어요. 내 표현이 많이 남아 있으면 인정돼요."],
   },
+  // Results v6 (analysis copyright-analysis-v4): an AI sentence the writer only trimmed is AI를 고침,
+  // with a small note next to the badges and its own reason.
+  sentenceDeletedNote: "일부 지움",
+  sentenceDeletedReason: "AI 문장에서 일부를 지웠어요. 지운 것도 고친 것으로 봐요. 얼마나 바꿨는지에 따라 달라져요.",
   criteriaToggle: "어떤 기준으로 판단했나요?", // Collapsible around the guide table, closed at first
   guideTable: "안내서 기준 요약",
   metricTable: "기록 지표",
