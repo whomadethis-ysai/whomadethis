@@ -1,0 +1,37 @@
+/** Private import artifacts are written by the verified runner, never by a participant client. */
+import { sha256Json } from "../src/hash";
+import type { runJudges, JudgeUnit } from "../src/offline/judge-runner";
+
+export function judgePublication(
+  result: Awaited<ReturnType<typeof runJudges>>, units: readonly JudgeUnit[],
+  scope: readonly { unit_id: string; member: string; session: string }[], mode: "mock" | "bedrock",
+) {
+  const records = new Map(result.records.flatMap(record => record.event === "attempt_finished"
+    ? [[record.attempt_id, record] as const] : []));
+  return Object.entries(result.plan.documents).map(([document, selection]) => {
+    const first = units.find(unit => unit.packet.unit_id.startsWith(document + ":"))!;
+    const target = scope.find(entry => entry.unit_id === first.packet.unit_id)!;
+    const chapters = selection.chapter_ids.map(chapter_id => ({
+      chapter_id,
+      calls: (["nova", "deepseek"] as const).flatMap(model_key => ([1, 2] as const).map(repeat_index => {
+        const slot = result.final.find(call => call.unit_id === `${document}:${chapter_id}`
+          && call.model_key === model_key && call.repeat_index === repeat_index);
+        if (!slot) return { model_key, repeat_index, status: "missing", judgment: null };
+        const record = records.get(slot.attempt_id);
+        if (!record || record.status !== slot.status || record.execution_mode !== mode) throw Error("missing terminal attempt");
+        return { model_key, repeat_index, status: record.status, judgment: record.judgment,
+          attempt_id: record.attempt_id, independent_call_id: record.independent_call_id,
+          packet_sha256: record.packet_sha256, region: record.region, model_id: record.model_id };
+      })),
+    }));
+    const projection = {
+      schema: "chapter-judge-projection-v1", mode, run_id: result.plan.run_id,
+      manifest_sha256: first.source.frozen.manifest_sha256,
+      evidence_sha256: first.source.frozen.evidence_sha256,
+      final_doc_sha256: first.source.manifest.final_doc_sha256,
+      prompt_sha256: result.plan.prompt_sha256, rubric_sha256: result.plan.rubric_sha256,
+      chapters,
+    };
+    return {member: target.member, session: target.session, projection, projection_sha256: sha256Json(projection)};
+  });
+}

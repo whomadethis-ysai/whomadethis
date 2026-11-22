@@ -56,7 +56,7 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string; studyVersions?: StudyVersions; judgeDisclosureConsent?: true }): Promise<{ sessionId: string }> {
   const v = opts.studyVersions;
   const created = await api.createSession({
     variant: opts.variant,
@@ -64,6 +64,7 @@ export async function createSession(opts: { variant: string; topic: string; revi
     ...(opts.reviewEnabled ? { review_enabled: true } : {}),
     ...(opts.keywordSeed ? {keyword_seed: opts.keywordSeed} : {}),
     ...(opts.submitMinChars !== undefined ? { submit_min_chars: opts.submitMinChars } : {}),
+    ...(opts.judgeDisclosureConsent ? { judge_disclosure_consent: true } : {}),
     ...(opts.resultsUiVersion !== undefined ? { results_ui_version: opts.resultsUiVersion } : {}),
     ...(opts.submitMaxChars !== undefined ? { submit_max_chars: opts.submitMaxChars } : {}),
     ...(v?.analysisVersion !== undefined ? { analysis_version: v.analysisVersion } : {}),

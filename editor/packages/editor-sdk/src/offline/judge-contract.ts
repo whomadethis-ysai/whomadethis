@@ -17,7 +17,7 @@ export function validateModels(models: readonly JudgeModel[]): void {
   if (models.length !== 2 || new Set(models.map(m => m.key)).size !== 2) throw Error("exactly two approved models required");
   for (const m of models) {
     const approved = MODEL_DEFAULTS.find(a => a.key === m.key);
-    if (Object.keys(m).sort().join("|") !== "key|model_id|provider|region" || !approved || m.model_id !== approved.model_id || m.provider !== approved.provider || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(m.region)) throw Error("unapproved model or invalid region; no fallback");
+    if (Object.keys(m).sort().join("|") !== "key|model_id|provider|region" || !approved || m.model_id !== approved.model_id || m.provider !== approved.provider || m.region !== approved.region) throw Error("unapproved model or invalid region; no fallback");
   }
 }
 export interface JudgeInstructions {
@@ -81,6 +81,7 @@ export function validateJudgment(raw: string, packet: BlindPacket) {
   const judgment = parsed as unknown as Judgment;
   for (const d of DIMENSIONS) {
     const r = judgment.rationale[d];
+    if (/[%％]|percent(?:age)?|백분율|퍼센트/iu.test(r.explanation)) validation.errors.push(`${d}:percentage_output`);
     if (["uncertain", "not_applicable"].includes(judgment.ratings[d])) {
       if (r.evidence_id !== null || r.quote !== null) validation.errors.push(`${d}:abstention_must_not_assert_quote`);
     } else {

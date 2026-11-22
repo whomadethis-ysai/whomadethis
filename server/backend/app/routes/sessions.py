@@ -17,6 +17,7 @@ from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256, str_sha256
+from app.judge_disclosure import SLOT_UI_VERSION, disclosure_meta
 from app.protocols import (
     baseline_missing,
     check_create,
@@ -78,6 +79,7 @@ class CreateSessionRequest(BaseModel):
     # Explicit per-session experiment policy; an absent field preserves the old 120-200 contract.
     submit_min_chars: Literal[120, 180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
+    judge_disclosure_consent: bool = Field(default=False, strict=True)
     results_ui_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
     # Study version ids and the shown task wording (contract 2.15.0, all optional). Stored in
     # META only when sent, so they reach the export's meta.json; never shown back.
@@ -148,6 +150,18 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     env = get_settings().app_env
     pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
+    if body.judge_disclosure_consent != (body.results_ui_version == SLOT_UI_VERSION):
+        raise ApiError(
+            400, "invalid_request", "Judge consent requires the current Judge UI version"
+        )
+    if body.judge_disclosure_consent and (
+        body.variant != "junhyun-review"
+        or body.keyword_seed is None
+        or body.keyword_seed.protocol != "keyword-chapter-v2"
+        or not get_settings().judge_disclosure_enabled
+        or not pilot_allowed
+    ):
+        raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
     if replay_requested and not pilot_allowed:
         raise ApiError(400, "invalid_request", "Chapter Replay is only available in pilot Preview")
@@ -159,7 +173,11 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
     pilot_context = (
         pilot_allowed
         and seed is not None
-        and (replay_requested or protocol == "keyword-chapter-v1")
+        and (
+            replay_requested
+            or protocol == "keyword-chapter-v1"
+            or (body.judge_disclosure_consent and body.results_ui_version == SLOT_UI_VERSION)
+        )
         and any("pilot_prompt" in button for button in buttons)
     )
     if replay_requested and not pilot_context:
@@ -173,6 +191,8 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         study = study_meta(member_id, site, body.results_ui_version, pilot_context=pilot_context)
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
+    if body.judge_disclosure_consent:
+        study.update(disclosure_meta(member_id, site))
     # Chapter v2 keeps results_ui_version in its study META (above); any other session
     # stores the sent ids as they are.
     versions = {

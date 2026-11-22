@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.model_catalog import parse_choices
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.21.0"
+CONTRACT_VERSION = "2.22.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     config_bucket: str | None = None
     tokens_param_name: str | None = None
     origin_verify_header: str | None = None
+    judge_disclosure_enabled: bool = False
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.

@@ -1,38 +1,72 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
+import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
+import { RESULTS_UI_VERSION } from "../app/results-ui-version";
+import { judgeVisualCases } from "./judge-visual-fixture";
+import { verifyAxis } from "./judge-axis-check";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
-for(const width of [null,320,390]){
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}`,async({page}, testInfo)=>{
-  // The complete flow saves up to five chapters; Live also exports and replays the session.
-  test.setTimeout(120_000);
-  if(width)await page.setViewportSize({width,height:844});
-  const browserErrors: string[] = [];
-  page.on("pageerror", error => browserErrors.push(error.message));
-  page.on("console", message => {
-    // Ignore the development favicon probe and the deliberately injected Live API errors.
-    const url=message.location().url;
-    const text=message.text();
-    const favicon=url.endsWith("/favicon.ico") && /404/.test(text);
-    const injected=testInfo.project.name==="live"
-      && ((url.endsWith("/chapters") && /409/.test(text))
-        || (url.endsWith("/chapter-reviews") && /503/.test(text)));
-    if(message.type()==="error" && !favicon && !injected) browserErrors.push(`${url} ${text}`);
-  });
+const judgeRun = process.env.JUDGE_E2E === "1";
+if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
+  throw Error("Judge Live E2E requires the seeded, isolated capture-pr53.sh harness");
+}
+const cases = [
+  {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
+  ...(judgeRun ? [{width:null, arm:"B", liveOnly:true, ordinary:true}, {width:390, arm:"B", liveOnly:true, ordinary:true}, {width:320, arm:"B", liveOnly:true, ordinary:true}] : []),
+  ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
+  ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [{width:null, arm:"B" as const, liveOnly:true, unavailable:true}] : []),
+];
+for (const {width, arm, liveOnly, unavailable, ordinary} of cases) {
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}`,async({page}, testInfo)=>{
+  test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
+  test.setTimeout(300_000);
+  await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
+  const captureDir = testInfo.project.name === "live" && judgeRun && !unavailable ? process.env.JUDGE_UI_CAPTURE : undefined;
+  const screenshot = async (name: string) => {
+    if (!captureDir) return;
+    await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
+    await page.screenshot({path:join(captureDir,name),fullPage:true,animations:"disabled"});
+  };
   const capture=async(stage:string)=>{
     if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
+  const browserErrors: string[] = [];
+  const exposures: string[] = [];
+  page.on("response", response => {
+    if (response.ok() && response.url().endsWith("/judge-exposure")) exposures.push(response.url());
+  });
+  page.on("pageerror", error => browserErrors.push(error.message));
+  page.on("console", msg => {
+    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource:")) browserErrors.push(msg.text());
+  });
   const live = testInfo.project.name === "live";
-  const headers = {Authorization:"Bearer dev-member3"};
+  const judgeE2E = live && process.env.JUDGE_E2E==="1" && !ordinary;
+  const judgeRequests: string[] = [];
+  if (!judgeE2E) {
+    await page.route("**/api/v1/sessions/*/judge-results", async route => {
+      judgeRequests.push(route.request().url());
+      if (width) await route.abort("internetdisconnected");
+      else await route.fulfill({
+        status: 503,
+        headers: {"access-control-allow-origin":"http://localhost:3000"},
+        json: {error: {code:"retry_later", message:"synthetic Judge outage", details:{}}},
+      });
+    });
+  }
+  const replayBeforePre = page.getByRole("region", {name:"글뭉치 작성 과정 재생"});
+  const participant = judgeE2E && arm === "B" ? "member4" : "member3";
+  const headers = {Authorization:`Bearer dev-${participant}`};
+  const repo=join(__dirname,"../../../..");
   const url = () => `http://localhost:8010/api/v1/sessions/${sessionId(page)}`;
   let freezeBlocked=live;
   if(live){
@@ -47,14 +81,16 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await expect(page.getByRole("button",{name:SCREEN.loginButton})).toBeVisible();
     await capture("01-login");
   }
-  await login(page);
+  await login(page,`dev-${participant}`);
   await capture("02-topic");
   await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  if(judgeE2E) await page.getByLabel("기계 평가 공개 연구에 참여합니다").check();
   await startWriting(page);
   if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
     .toContainText("자유 공동작성");
   if(live) {
     const baseline=await (await page.request.get(`${url()}/baseline`,{headers})).json();
+    expect(baseline.judge_disclosure_active).toBe(judgeE2E ? true : undefined);
     expect(baseline.role_guidance.text).toBeTruthy();
     await expect(page.getByRole("region", { name: "처음 준비한 재료" })).toContainText(baseline.role_guidance.text);
     expect(baseline.seed.protocol).toBe("keyword-chapter-v2");
@@ -72,6 +108,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await acceptContinue(page);
   // [연구] Research rule 3 also holds in Chapter sessions (SDK helper; keep this line).
   await expectProvenanceHidden(page);
+  await expect(replayBeforePre).toHaveCount(0);
   await toEnd(page);
   await page.keyboard.insertText(" 내가 다시 정리했다.");
   await page.keyboard.press("Tab");
@@ -96,8 +133,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   if(live) expect((await page.request.get(`${url()}/chapters`,{headers})).status()).toBe(409);
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.preRating))).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.preRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await expect(replayBeforePre).toHaveCount(0);
   await capture("05-pre");
-  await expect(page.getByRole("region",{name:"글뭉치 작성 과정 재생"})).toHaveCount(0);
+  if (!width && arm === "B") await screenshot("01-pre-desktop.png");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
   await page.getByLabel(SCREEN.preReason).fill("작성 과정 전체를 고려했습니다");
   await page.getByText("예",{exact:true}).click();
@@ -111,6 +149,20 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});
   await expect(review).toBeVisible();
+  if (judgeE2E) {
+    const replay = review.getByRole("region", {name:"글뭉치 작성 과정 재생"});
+    await expect(replay.getByRole("button", {name:"다음 턴"})).toBeEnabled();
+    await replay.getByRole("button", {name:"다음 턴"}).click();
+    await expect(replay.getByRole("status").filter({hasText:/^턴 /})).toContainText("턴 2");
+    if (!width && arm === "B") await screenshot("03-chapter-replay-desktop.png");
+    await replay.getByRole("button", {name:"처음"}).click();
+    const anchors = review.getByRole("button", {name:"점수별 판단 기준 보기"});
+    await anchors.focus();
+    await anchors.press("Enter");
+    await expect(review.locator(".jr-rating-anchors").getByText("4 · 큰 영향", {exact:true})).toBeVisible();
+    await expect(review.getByText(/사람도 중요한 선택/)).toBeVisible();
+    if (arm === "B" && width !== 320) await screenshot(width ? "10-chapter-rating-mobile.png" : "02-chapter-rating-desktop.png");
+  }
   await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
   const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
@@ -177,6 +229,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   expect(countChapters).toBeLessThanOrEqual(5);
   const reveal=review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"});
   await expect(reveal).toBeDisabled();
+  if(judgeE2E) expect((await page.request.get(`${url()}/judge-results`,{headers})).status()).toBe(409);
   const overview = page.getByRole("region", { name: "한눈에 보는 결과" });
   await expect(overview).toHaveCount(0);
   await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow","0");
@@ -201,8 +254,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await expect(form.getByRole("combobox").nth(0)).toContainText("판단 불가");
       await expect(form.getByRole("button",{name:"평가 저장"})).toBeDisabled();
     }
-    for(let dimension=i===0?1:0;dimension<4;dimension++){
-      await selectRating(dimension,i===0&&dimension===3?"해당 없음":"3 · 일부 영향");
+    for(let dimension=judgeE2E?0:i===0?1:0;dimension<4;dimension++){
+      const value = judgeVisualCases[i]?.[dimension]?.self;
+      const labels = {"1":"1 · 영향 없음","2":"2 · 제한적 영향","3":"3 · 일부 영향","4":"4 · 큰 영향","5":"5 · 결정적 영향",uncertain:"판단 불가",not_applicable:"해당 없음"};
+      await selectRating(dimension,judgeE2E && value ? labels[value] : i===0&&dimension===3?"해당 없음":"3 · 일부 영향");
     }
     if(i===0){
       await form.getByRole("combobox").nth(4).click();
@@ -227,7 +282,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await expect(review.getByText("저장된 평가")).toBeVisible();
     await expect(review.getByRole("status").filter({hasText:/^저장됨$/})).toBeVisible();
     await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow",String(i+1));
-    if(i===0){
+    if(i===0 && !judgeE2E){
       await capture("07-saved");
       await expect(review.locator(".jr-saved")).toContainText("판단 불가");
       await expect(review.locator(".jr-saved")).toContainText("해당 없음");
@@ -250,6 +305,21 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(reveal).toBeEnabled();
   if(live) await page.reload();
   await expect(review.getByText(`${countChapters}개 저장 · 0개 남음`,{exact:false})).toBeVisible();
+  if (judgeE2E && !unavailable) {
+    const dir=mkdtempSync(join(tmpdir(),"pr53-publication-"));
+    const input=join(dir,"export"), out=join(dir,"run"), select=join(dir,"selected.json");
+    execFileSync("uv",["run","python","-m","scripts.export","--out",input],{cwd:join(repo,"server/backend")});
+    const sha=(path:string)=>createHash("sha256").update(readFileSync(path)).digest("hex");
+    const frozen=JSON.parse(readFileSync(join(input,participant,sessionId(page),"chapter_manifest.json"),"utf8"));
+    const selection=frozen.manifest.chapters.slice(0,3).map((chapter:{chapter_id:string}) => chapter.chapter_id);
+    const sidHash=createHash("sha256").update(sessionId(page)).digest("hex");
+    writeFileSync(select,JSON.stringify(selection.map((id:string) => `U:${sidHash}:${id}`)));
+    const tool="test/judge-partial-publication.ts";
+    execFileSync("node",["--import","tsx",`packages/editor-sdk/${tool}`,
+      input,sha(join(input,"manifest.json")),select,out,JSON.stringify(judgeVisualCases.map(chapter => chapter.map(axis => axis.machine)))],{cwd:join(repo,"editor")});
+    const projection=join(out,"judge/participant-import.json");
+    execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
+  }
   await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   await expect(overview).toBeVisible();
@@ -285,35 +355,123 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(state.responses).toHaveLength(countChapters);
     expect((await page.request.post(`${url()}/chapter-reviews`,{headers,data:state.responses[0]})).status()).toBe(409);
   }
+  if(judgeE2E){
+    const resultUrl=`${url()}/judge-results`;
+    const before = await (await page.request.get(resultUrl,{headers})).json();
+    expect(before.arm).toBe(arm);
+    const judgePanel=page.getByRole("region",{name:"독립 기계 평가"});
+    if (arm === "B" && unavailable) {
+      await expect(judgePanel.getByText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.")).toBeVisible();
+      await expect(page.getByRole("button",{name:SCREEN.reassessButton})).toBeEnabled();
+      expect(before.status).toBe("unavailable");
+      expect(before.display_sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+    if (!unavailable) {
+      await page.reload();
+      await expect(overview).toBeVisible();
+      if(arm==="A"){
+        await expect(judgePanel).toHaveCount(0);
+        const result=await (await page.request.get(resultUrl,{headers})).json();
+        expect(result.status).toBe("facts_only");
+        expect(result.chapters).toBeUndefined();
+      }else{
+        await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
+        await expect(judgePanel).not.toContainText(/Nova|DeepSeek|Bedrock/);
+        const received = await (await page.request.get(resultUrl,{headers})).json();
+        expect(received.presentation).toBe("ordinal-v2");
+        expect(JSON.stringify(received)).not.toMatch(/nova|deepseek|bedrock|model_key|repeat_index|rationale/i);
+        const chart = (index:number) => judgePanel.getByRole("region",{name:`글뭉치 ${index+1} 평가 비교`});
+        const axis = (index:number, label:string) => chart(index).getByRole("img",{name:new RegExp(`^${label}, AI의 영향`)});
+        for (const [i, cases] of judgeVisualCases.entries()) {
+          for (const scores of cases) {
+            const plot = axis(i,scores.axis);
+            await expect(plot).toBeVisible();
+            await verifyAxis(plot,scores.self,scores.machine);
+            for (const [slot, score] of scores.machine.entries()) {
+              const label = score === "uncertain" ? "판단 불가" : score === "not_applicable" ? "해당 없음" : `${score}점`;
+              await expect(plot).toHaveAccessibleName(new RegExp(`기계 평가 ${slot+1} · ${label}`));
+            }
+          }
+        }
+        await expect(chart(1).getByText(/기계 평가 2 · 판단 불가/).first()).toBeVisible();
+        await expect(chart(1).getByText(/기계 평가 4 · 해당 없음/).first()).toBeVisible();
+        await expect(chart(2).getByText(/기계 평가 2 · 평가 실패/).first()).toBeVisible();
+        await expect(chart(2).getByText(/기계 평가 4 · 검증 실패/).first()).toBeVisible();
+        await expect(judgePanel.getByText(/미실행/).first()).toBeVisible();
+        const mixed = judgeVisualCases[0][3];
+        const stable = await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine);
+        await page.reload();
+        await expect(axis(0,mixed.axis)).toBeVisible();
+        expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
+        const viewport = page.viewportSize()!;
+        await page.setViewportSize({width:viewport.width===320 ? 390 : 320,height:720});
+        expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
+        await page.setViewportSize(viewport);
+        if (captureDir && !width) {
+          for (const [target, name] of [
+            [axis(0,"전개·구성").locator("xpath=.."),"07-results-b-overlap-all.png"],
+            [axis(0,"핵심 내용").locator("xpath=.."),"08-results-b-overlap-four.png"],
+            [chart(0),"09-results-b-mixed.png"],
+          ] as const) await target.screenshot({path:join(captureDir,name),animations:"disabled"});
+        }
+      }
+      const second=await page.context().newPage();
+      expect((await (await second.request.get(resultUrl,{headers})).json()).arm).toBe(arm);
+      await second.close();
+      await expect.poll(() => exposures).toContain(`${url()}/judge-exposure`);
+      await capture("08-judge");
+      if (arm === "A") await screenshot(width ? "11-results-a-mobile.png" : "04-results-a-desktop.png");
+      else await screenshot(width === 320 ? "13-results-b-320px.png" : width ? "12-results-b-mobile.png" : "05-results-b-desktop.png");
+    }
+  }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
   await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
   await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await capture("09-post");
+  if (arm === "B" && width !== 320) await screenshot(width ? "14-post-mobile.png" : "06-post-desktop.png");
   await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
   await page.getByLabel(SCREEN.postReason).fill("최종 결과를 확인했습니다");
   await page.getByText("잘 모르겠어요",{exact:true}).click();
   await expect(page.locator('[data-field-label="저자 주장"]')).toHaveAttribute("data-field-state","ready");
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
-  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible({timeout:20_000});
   await capture("10-done");
+  expect(judgeRequests).toEqual([]);
   expect(browserErrors).toEqual([]);
   if(live){
-    const repo=join(__dirname,"../../../..");
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
     const verified=mkdtempSync(join(tmpdir(),"pr16-chapter-replay-"));
     execFileSync("uv",["run","python","-m","scripts.export","--out",exported],{cwd:join(repo,"server/backend")});
-    const surveys=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"surveys.json"),"utf8"));
+    const surveys=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"surveys.json"),"utf8"));
     expect(surveys.pre.author_claim).toBe("yes");
     expect(surveys.post.author_claim).toBe("unsure");
     expect(surveys.post.author_claim_changed_computed).toBe(true);
-    const seed=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"seed.json"),"utf8"));
+    const seed=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"seed.json"),"utf8"));
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
-    const meta=JSON.parse(readFileSync(join(exported,"member3",sessionId(page),"meta.json"),"utf8"));
+    const meta=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
-    expect(meta.results_ui_version).toBe("junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2");
+    expect(meta.results_ui_version).toBe(judgeE2E ? JUDGE_RESULTS_UI_VERSION : RESULTS_UI_VERSION);
+    if(judgeE2E) {
+      const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));
+      expect(record.EXPOSURE.arm).toBe(arm);
+      expect(meta.judge_arm).toBe(arm);
+      expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-v3");
+      if (unavailable) {
+        expect(record.RESULT).toBeUndefined();
+        expect(record.EXPOSURE.status).toBe("unavailable");
+        expect(record.EXPOSURE.confirmed_at).toBeTruthy();
+      } else {
+        expect(record.RESULT.source_sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(record.RESULT.run_id).toBe("local-visual-fixture");
+        expect(record.RESULT.published_at).toBeTruthy();
+        const stored = JSON.parse(record.RESULT.projection).chapters[0].calls;
+        expect(stored[0].model_key).toBe("nova");
+        expect(JSON.stringify(stored[0].judgment)).toContain("Bedrock");
+      }
+    }
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");
     expect(replay.protocol_audit.status).toBe("verified");

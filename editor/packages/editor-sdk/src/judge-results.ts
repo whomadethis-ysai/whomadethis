@@ -1,0 +1,29 @@
+import type { ChapterDimension, ChapterRatingValue } from "./chapter-review";
+
+export const JUDGE_RESULTS_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2";
+
+export interface JudgeCallView {
+  model_key: "nova" | "deepseek";
+  repeat_index: 1 | 2;
+  status: "succeeded" | "timeout" | "failed" | "invalid_response" | "missing";
+  judgment: {
+    ratings: Record<ChapterDimension, ChapterRatingValue>;
+    rationale: Record<ChapterDimension, { evidence_id: string | null; quote: string | null; explanation: string }>;
+  } | null;
+}
+
+export type JudgeScoreView = {
+  status: JudgeCallView["status"];
+  ratings: NonNullable<JudgeCallView["judgment"]>["ratings"] | null;
+};
+
+export type JudgeResults =
+  | { arm: null }
+  | { arm: "A"; status: "facts_only"; display_sha256: string }
+  | { arm: "B"; status: "unavailable"; display_sha256: string }
+  | { arm: "B"; status: "available"; display_sha256: string; presentation: "ordinal-v2"; is_demo: boolean;
+      chapters: { chapter_id: string; calls: JudgeScoreView[] }[] };
+
+export function judgeScoreDifference(a: ChapterRatingValue | undefined, b: ChapterRatingValue | undefined) {
+  return a && b && /^[1-5]$/.test(a) && /^[1-5]$/.test(b) ? Number(a) - Number(b) : null;
+}

@@ -11,7 +11,7 @@ export interface Baseline {
   intent: string;
   created_at: string;
 }
-export interface BaselineState { enabled: boolean; baseline: Baseline | null; seed?: import("./adoption").KeywordSeed; role_guidance?: { text: string; footer: string } }
+export interface BaselineState { judge_disclosure_active?: true; enabled: boolean; baseline: Baseline | null; seed?: import("./adoption").KeywordSeed; role_guidance?: { text: string; footer: string } }
 export interface ReviewResponse {
   seq: number;
   event_id: string;

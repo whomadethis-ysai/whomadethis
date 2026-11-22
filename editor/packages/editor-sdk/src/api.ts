@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.21.0";
+export const CONTRACT_VERSION = "2.22.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -87,6 +87,10 @@ async function request<T>(
 }
 
 export const api = {
+  getJudgeResults: (sid: string) =>
+    request<import("./judge-results").JudgeResults>("GET", `/sessions/${sid}/judge-results`),
+  confirmJudgeExposure: (sid: string, body: { display_sha256: string; status: "facts_only" | "available" | "unavailable" }) =>
+    request<{ confirmed_at: string }>("POST", `/sessions/${sid}/judge-exposure`, body),
   getBaseline: (sid: string) => request<import("./review").BaselineState>("GET", `/sessions/${sid}/baseline`),
   freezeBaseline: (sid: string, body: { client_id: string; seq: number; doc: unknown; doc_sha256: string; intent: string }) =>
     request<import("./review").Baseline>("POST", `/sessions/${sid}/baseline`, body),
@@ -111,6 +115,7 @@ export const api = {
     submit_min_chars?: 120 | 180 | 400;
     submit_max_chars?: 700;
     results_ui_version?: string;
+    judge_disclosure_consent?: true;
     /** Optional study version ids and the shown task wording (contract 2.15.0), stored in META. */
     analysis_version?: string;
     rubric_version?: string;

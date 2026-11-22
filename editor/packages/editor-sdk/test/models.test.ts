@@ -38,8 +38,8 @@ afterEach(() => {
 });
 
 describe("model list (GET /models)", () => {
-  it("contract version is 2.21.0", () => {
-    expect(CONTRACT_VERSION).toBe("2.21.0");
+  it("contract version is 2.22.0", () => {
+    expect(CONTRACT_VERSION).toBe("2.22.0");
   });
 
   it("listModels asks GET /models and returns the server's list", async () => {
