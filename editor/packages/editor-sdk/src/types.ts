@@ -133,7 +133,7 @@ export interface SessionState {
   variant: string;
   topic: string;
   /** Optional persisted writing policy; absent means the original 120-200 range. */
-  submit_min_chars?: 180 | 400;
+  submit_min_chars?: 120 | 180 | 400;
   submit_max_chars?: 700;
   /** Persisted results display version, when explicitly requested. */
   results_ui_version?: string;
@@ -213,6 +213,33 @@ export interface Metrics {
 
 /** PRE/POST optional item (contract 2.15.0): the writer's guess of copyright registration. */
 export type RegistrationGuess = "full" | "partial" | "none";
+
+/**
+ * POST-only item (contract 2.16.0, rubric-copyright): the four-cell grid cell the participant picks
+ * for their own text. The same strings as `OwnershipCell` (copyright-analysis.ts).
+ */
+export type SelfQuadrant = "aligned_high" | "over_attribution" | "under_attribution" | "aligned_low";
+
+/**
+ * The POST survey as the server stored it (GET /sessions/{sid}/survey/post, contract 2.16.0).
+ * Optional items are present only when they were sent; computed flags come from the server.
+ */
+export interface StoredPostSurvey {
+  changed: boolean;
+  new_pct: number;
+  reason: string;
+  liked: string;
+  disliked: string;
+  results_shown_at: string | null;
+  post_opened_at: string | null;
+  changed_computed: boolean;
+  author_claim?: "yes" | "no" | "unsure";
+  registration_guess?: RegistrationGuess;
+  ownership?: number;
+  solo_difference?: number;
+  self_quadrant?: SelfQuadrant;
+  [computed: string]: unknown;
+}
 
 export type SyncState = "synced" | "pending" | "offline" | "readonly" | "conflict";
 

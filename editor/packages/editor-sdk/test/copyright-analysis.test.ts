@@ -22,6 +22,8 @@ import {
   TEXT_OVERLAP_METHOD,
   copyrightAnalysis,
   ownershipCell,
+  OWNERSHIP_CELLS,
+  copyrightSurveyCells,
   soloDraftOf,
   textOverlap,
   copyrightSheetRows,
@@ -365,8 +367,8 @@ describe("coder sheet", () => {
     expect(COPYRIGHT_GUIDE.map((g) => g.code)).toEqual(["K1", "K1-p", "K2", "K3", "K4", "K5", "K6", "K7"]);
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(20)}copyright-analysis-v3`);
-    expect(summary[0].split(",")).toHaveLength(43);
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(22)}copyright-analysis-v3`);
+    expect(summary[0].split(",")).toHaveLength(45);
   });
 
   it("pnpm copyright-sheet reads an export and writes the CSVs", () => {
@@ -403,7 +405,7 @@ describe("coder sheet", () => {
     const solo = { ...record("v1", "panel", "하나다. 둘이다. 끝.", { button: "solo" }), phase: "review" as const, started_at: "2026-01-02T00:00:00Z" };
     exportSession("member1", "s-ok", "rubric-copyright", new Session().ask(p).insert(p, 1).type(" 내가 썼다.").accept(polish).ask(solo), false, {
       meta: { results_ui_version: "copyright-results-v1", analysis_version: "copyright-analysis-v2", rubric_version: "kr-guide-2025-06-rubric-2026-11-14", task_version: "creative-free-v1", task_text: "짧은, 창작 이야기" },
-      surveys: { pre: { self_pct: 50, reason: "r", ownership: 4, registration_guess: "partial" }, post: { new_pct: 40, ownership: 2, registration_guess: "none", solo_difference: 5 } },
+      surveys: { pre: { self_pct: 50, reason: "r", ownership: 4, registration_guess: "partial" }, post: { new_pct: 40, ownership: 2, registration_guess: "none", solo_difference: 5, self_quadrant: "aligned_low" } },
     });
     exportSession("member1", "s-other", "_template", new Session().type("다른 변형."));
     exportSession("member2", "s-bad", "rubric-copyright", new Session().type("깨진 기록."), true);
@@ -437,9 +439,42 @@ describe("coder sheet", () => {
     expect(sessions[1]).toBe(
       "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,0,0,1,1,6,," +
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
-      "4,2,partial,none,5,over_attribution,aligned_low," +
+      "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v3',
     );
+  });
+});
+
+describe("POST self-placement on the four-cell grid (contract 2.16.0)", () => {
+  const p = record("p1", "panel", "하나다. 둘이다.");
+  // 1 typed sentence of 2 + 1 AI verbatim: range 0.5–0.5, midpoint 0.5 → guide high.
+  const analysis = new Session().ask(p).insert(p, 0).type(" 내가 씀.").analysis();
+  const cols: readonly string[] = COPYRIGHT_SUMMARY_COLUMNS;
+  const col = (row: string, name: string) => row.split(",")[cols.indexOf(name)];
+  const rowOf = (post: Record<string, unknown> | null) =>
+    copyrightSummaryRows([{ member: "m", session: "s", analysis, records: [], surveys: { pre: null, post } }])[1];
+
+  it("self_quadrant and quadrant_match sit right after the cell columns", () => {
+    const i = cols.indexOf("cell_post_provisional");
+    expect(cols.slice(i, i + 3)).toEqual(["cell_post_provisional", "self_quadrant", "quadrant_match"]);
+  });
+
+  it("match is true / false against the POST cell, empty when either side is missing", () => {
+    expect(analysis.range).toMatchObject({ min_ratio: 0.5, max_ratio: 0.5 });
+    const same = rowOf({ ownership: 4, self_quadrant: "aligned_high" });
+    expect([col(same, "cell_post_provisional"), col(same, "self_quadrant"), col(same, "quadrant_match")]).toEqual(["aligned_high", "aligned_high", "true"]);
+    const other = rowOf({ ownership: 2, self_quadrant: "aligned_low" });
+    expect([col(other, "cell_post_provisional"), col(other, "self_quadrant"), col(other, "quadrant_match")]).toEqual(["under_attribution", "aligned_low", "false"]);
+    const noSelf = rowOf({ ownership: 4 });
+    expect([col(noSelf, "self_quadrant"), col(noSelf, "quadrant_match")]).toEqual(["", ""]);
+    const noOwnership = rowOf({ self_quadrant: "aligned_low" });
+    expect([col(noOwnership, "cell_post_provisional"), col(noOwnership, "self_quadrant"), col(noOwnership, "quadrant_match")]).toEqual(["", "aligned_low", ""]);
+    // An unknown value is not a cell.
+    expect(col(rowOf({ ownership: 4, self_quadrant: "over" }), "self_quadrant")).toBe("");
+    expect(copyrightSurveyCells({ analysis, surveys: { post: { ownership: 5, self_quadrant: "over_attribution" } } })).toMatchObject({
+      cell_post: "aligned_high", self_quadrant: "over_attribution", quadrant_match: false,
+    });
+    expect(OWNERSHIP_CELLS).toEqual(["aligned_high", "over_attribution", "under_attribution", "aligned_low"]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   acceptRefine,
   askChat,
   editor,
+  expectQuadrantResult,
   finishResearchFlow,
   insertCard,
   login,
@@ -30,6 +31,13 @@ async function serverSession(page: Page, sid: string) {
   const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
   const resp = await page.request.get(`${API}/sessions/${sid}`, { headers: { Authorization: `Bearer ${token}` } });
   return resp.json();
+}
+
+/** GET /sessions/{sid}/survey/post (contract 2.16.0): status and body. */
+async function serverPostSurvey(page: Page, sid: string) {
+  const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
+  const resp = await page.request.get(`${API}/sessions/${sid}/survey/post`, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: resp.status(), body: await resp.json() };
 }
 
 /** Export every session (scripts.export), then replay them (pnpm verify-sessions). */
@@ -65,6 +73,16 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   // 5 sentences: 3 typed, 1 AI card, 1 typed then polished → 60%–80% (server mock AI).
   await finishResearchFlow(page, /최소 60% – 최대 80%/);
 
+  // Done: picked aligned_high; POST ownership 3 with the range 60–80% → computed under_attribution.
+  await expectQuadrantResult(page, "aligned_high", "under_attribution");
+  const stored = await serverPostSurvey(page, sid);
+  expect(stored.status).toBe(200);
+  expect(stored.body).toMatchObject({ self_quadrant: "aligned_high", ownership: 3, new_pct: 75, solo_difference: 4 });
+  // A refresh keeps the done screen: everything comes back from the server.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  await expectQuadrantResult(page, "aligned_high", "under_attribution");
+
   const { exportDir, resultDir } = exportAndVerify();
   const result = JSON.parse(readFileSync(join(resultDir, `${sid}.json`), "utf8"));
   expect(result.status).toBe("verified");
@@ -98,6 +116,9 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
     ownership_changed_computed: true,
   });
   expect(surveys.post.results_shown_at).toBeTruthy();
+  expect(surveys.post.self_quadrant).toBe("aligned_high");
+  expect(surveys.post).not.toHaveProperty("self_quadrant_changed_computed");
+  expect(surveys.pre).not.toHaveProperty("self_quadrant");
   expect(surveys.post.post_opened_at).toBeTruthy();
 
   // The coder sheet picks the session up with the same provisional categories.
@@ -113,10 +134,12 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v2",
+    results_ui_version: "rubric-copyright-results-v3",
     analysis_version: "copyright-analysis-v3",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
+    submit_min_chars: 120,
+    submit_max_chars: 700,
     task_text: SCREEN.taskText,
   });
   expect(meta.task_text_sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -137,9 +160,11 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const cols = head.split(",");
   const line = lines.find((l) => l.includes(sid))!;
   expect(line).toBeTruthy();
-  for (const c of ["overlap_char3_jaccard", "overlap_lcs_ratio", "cell_pre_provisional", "cell_post_provisional", "task_version"]) {
+  for (const c of ["overlap_char3_jaccard", "overlap_lcs_ratio", "cell_pre_provisional", "cell_post_provisional", "self_quadrant", "quadrant_match", "task_version"]) {
     expect(cols).toContain(c);
   }
+  const cell = (name: string) => line.split(",")[cols.indexOf(name)];
+  expect([cell("cell_post_provisional"), cell("self_quadrant"), cell("quadrant_match")]).toEqual(["under_attribution", "aligned_high", "false"]);
   expect(line).toContain("overlap-char3-jaccard-lcs-v1");
   expect(line).toContain("creative-free-v1");
 
@@ -157,6 +182,10 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
   const sid = sessionId(page);
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  // Before POST the stored POST survey cannot be read (contract 2.16.0: 409 conflict with the status).
+  const early = await serverPostSurvey(page, sid);
+  expect(early.status).toBe(409);
+  expect(early.body.error).toMatchObject({ code: "conflict", details: { status: "submitted" } });
   await page.getByRole("button", { name: SCREEN.preBack }).click();
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   await editor(page).click();

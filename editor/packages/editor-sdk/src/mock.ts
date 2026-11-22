@@ -114,6 +114,9 @@ interface MockSession {
   reqs: Map<string, MockReq>;
   finalDoc: unknown;
   metrics: unknown;
+  /** Stored survey answers (server SURVEY#PRE / SURVEY#POST `survey` JSON). */
+  pre?: Record<string, unknown>;
+  post?: Record<string, unknown>;
 }
 
 const sessions = new Map<string, MockSession>();
@@ -204,6 +207,44 @@ function validateSurveyItems(body: Record<string, unknown>) {
   if (guess != null && guess !== "full" && guess !== "partial" && guess !== "none") throw new MockError(400, "invalid_request");
   const own = body.ownership;
   if (own != null && !likert(own)) throw new MockError(400, "invalid_request");
+}
+
+/** Server surveys.SelfQuadrant (contract 2.16.0): the SDK OwnershipCell strings. */
+const SELF_QUADRANTS: readonly unknown[] = ["aligned_high", "over_attribution", "under_attribution", "aligned_low"];
+const OPTIONAL_ITEMS = ["registration_guess", "ownership"] as const;
+const POST_ONLY_ITEMS = ["solo_difference", "self_quadrant"] as const;
+
+/** Server surveys._drop_unsent: optional items are stored only when sent. */
+function dropUnsent(payload: Record<string, unknown>): Record<string, unknown> {
+  for (const name of [...OPTIONAL_ITEMS, ...POST_ONLY_ITEMS]) if (payload[name] == null) delete payload[name];
+  return payload;
+}
+
+/** Server surveys.survey_post: the POST survey JSON as stored (same fields, same computed flags). */
+function storedPost(s: MockSession, body: Record<string, unknown>): Record<string, unknown> {
+  const v2 = s.seed?.protocol === "keyword-chapter-v2";
+  const data = dropUnsent({
+    changed: body.changed,
+    author_claim: body.author_claim ?? null,
+    new_pct: body.new_pct,
+    reason: body.reason,
+    liked: body.liked,
+    disliked: body.disliked,
+    results_shown_at: body.results_shown_at ?? null,
+    post_opened_at: body.post_opened_at ?? null,
+    registration_guess: body.registration_guess ?? null,
+    ownership: body.ownership ?? null,
+    solo_difference: body.solo_difference ?? null,
+    self_quadrant: body.self_quadrant ?? null,
+  });
+  const pre = s.pre ?? {};
+  if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
+  else delete data.author_claim;
+  data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
+  for (const name of OPTIONAL_ITEMS) {
+    if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
+  }
+  return data;
 }
 
 /** A strict 1–5 integer (server Field(ge=1, le=5, strict=True)). */
@@ -320,6 +361,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         topic: String(body.topic),
         ...(body.submit_min_chars === 180 ? { submit_min_chars: 180 as const } : {}),
         ...(body.submit_min_chars === 400 ? { submit_min_chars: 400 as const, submit_max_chars: 700 as const } : {}),
+        ...(body.submit_min_chars === 120 && body.submit_max_chars === 700 ? { submit_min_chars: 120 as const, submit_max_chars: 700 as const } : {}),
         status: "writing",
         last_seq: 0,
         lease_client: null,
@@ -605,9 +647,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "POST survey/pre":
       validateAuthorClaimValue(body.author_claim);
       validateSurveyItems(body);
-      if (body.solo_difference !== undefined) throw new MockError(400, "invalid_request"); // POST only
+      // POST only (the server's PreSurvey forbids extra fields).
+      if (body.solo_difference !== undefined || body.self_quadrant !== undefined) throw new MockError(400, "invalid_request");
       requireStatus(s, "submitted");
       requireVersionedAuthorClaim(s, body.author_claim);
+      s.pre = dropUnsent({ ...body });
       st.status = "pre_done";
       st.pre_submitted_at = now();
       return { status: "pre_done" };
@@ -628,12 +672,19 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       validateAuthorClaimValue(body.author_claim);
       validateSurveyItems(body);
       if (body.solo_difference != null && !likert(body.solo_difference)) throw new MockError(400, "invalid_request");
+      if (body.self_quadrant != null && !SELF_QUADRANTS.includes(body.self_quadrant)) throw new MockError(400, "invalid_request");
       requireStatus(s, "revealed");
       requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
+      s.post = storedPost(s, body);
       st.status = "post_done";
       st.post_submitted_at = now();
       return { status: "post_done" };
+    case "GET survey/post":
+      // Server surveys.get_survey_post (contract 2.16.0): status first, read-only.
+      requireStatus(s, "post_done");
+      if (!s.post) throw new MockError(404, "not_found");
+      return structuredClone(s.post);
   }
   throw new MockError(404, "not_found");
 }

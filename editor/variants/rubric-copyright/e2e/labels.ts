@@ -63,7 +63,19 @@ export const SCREEN = {
   postReason: "그렇게 생각한 이유",
   postSubmit: "제출하기",
   postBack: /결과 다시 보기/, // POST back to results (useResearchFlow().back)
+  quadrantGroup: /4분면에서 내 글의 위치를 골라 주세요/, // POST only: the participant's own cell
+  quadrantCells: {
+    aligned_high: "내 글이라고 느끼고, 안내서 기준 인정 범위도 넓음",
+    over_attribution: "내 글이라고 느끼고, 안내서 기준 인정 범위는 좁음",
+    under_attribution: "내 글이라고 덜 느끼고, 안내서 기준 인정 범위는 넓음",
+    aligned_low: "내 글이라고 덜 느끼고, 안내서 기준 인정 범위도 좁음",
+  },
   doneHeading: /고마워요/,
+  newWriting: "새 글 쓰기",
+  quadrantHeading: "4분면에서 본 내 글 (재평가 기준)", // done screen, after POST
+  quadrantList: "4분면 위치", // text alternative of the done-screen grid
+  chosenMark: "내가 고른 칸",
+  computedMark: "계산된 칸",
 };
 
 /** Research conditions and SDK wording. Do not change. */

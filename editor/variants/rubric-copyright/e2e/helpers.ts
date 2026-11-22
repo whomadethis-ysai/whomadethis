@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
-/** 131 characters: enough to submit (120–200). */
+/** 131 characters: enough to submit (120–700). */
 export const TEXT =
   "오늘은 친구와 함께 바닷가 마을로 짧은 여행을 떠났다. 아침 기차는 조용했고 창밖으로 논과 산이 천천히 지나갔다. " +
   "도착해서는 시장을 구경하고 따뜻한 국수를 먹었다. 저녁에는 방파제에 앉아 해가 지는 것을 오래 바라보았다.";
@@ -100,6 +100,30 @@ export async function answerSoloDifference(page: Page, value: number) {
   await page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup }).getByText(String(value), { exact: true }).click();
 }
 
+export type Quadrant = keyof typeof SCREEN.quadrantCells;
+
+/** POST item: pick the participant's own cell of the four-cell grid. */
+export async function answerQuadrant(page: Page, cell: Quadrant) {
+  await page.getByRole("radiogroup", { name: SCREEN.quadrantGroup }).getByRole("radio", { name: SCREEN.quadrantCells[cell] }).check();
+}
+
+/** Done screen: the grid marks both cells (computed null = no computed cell) and the text list says the same. */
+export async function expectQuadrantResult(page: Page, chosen: Quadrant, computed: Quadrant | null) {
+  const section = page.getByRole("region", { name: SCREEN.quadrantHeading });
+  await expect(section).toBeVisible();
+  await expect(section.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  const list = section.getByRole("list", { name: SCREEN.quadrantList });
+  await expect(list.getByRole("listitem").filter({ hasText: SCREEN.chosenMark })).toContainText(SCREEN.quadrantCells[chosen], { timeout: 15_000 });
+  if (computed) await expect(list.getByRole("listitem").filter({ hasText: SCREEN.computedMark })).toContainText(SCREEN.quadrantCells[computed]);
+  // The picture: each mark sits in exactly one cell (the grid itself is aria-hidden; the list is its text).
+  for (const cell of Object.keys(SCREEN.quadrantCells) as Quadrant[]) {
+    const box = section.locator(`[data-quadrant="${cell}"]`);
+    await expect(box).toContainText(SCREEN.quadrantCells[cell]);
+    await expect(box.getByText(SCREEN.chosenMark, { exact: true })).toHaveCount(cell === chosen ? 1 : 0);
+    await expect(box.getByText(SCREEN.computedMark, { exact: true })).toHaveCount(cell === computed ? 1 : 0);
+  }
+}
+
 /** Submit → PRE → results (checks the copyright range) → POST → done. Returns the range text. */
 export async function finishResearchFlow(page: Page, expectRange?: RegExp) {
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
@@ -123,6 +147,7 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp) {
   await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
   await answerCopyright(page, "불인정", 3);
   await answerSoloDifference(page, 4);
+  await answerQuadrant(page, "aligned_high");
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   return rangeText;

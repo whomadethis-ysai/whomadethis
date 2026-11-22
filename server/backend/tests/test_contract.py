@@ -41,6 +41,10 @@ def junhyun_buttons(buttons_dir):
     folder = buttons_dir / INSTRUCTION_VARIANT
     folder.mkdir(exist_ok=True)
     (folder / "buttons.yaml").write_bytes(INSTRUCTION_YAML.read_bytes())
+    # rubric-copyright: its own 120–700 submit range at creation (protocols.NO_SEED_SUBMIT).
+    folder = buttons_dir / "rubric-copyright"
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
 
 
 def text_doc(n: int) -> dict:

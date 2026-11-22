@@ -29,7 +29,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 import { commonEnds } from "./common-ends";
 import { INITIAL_DOC, editorSchema } from "./schema";
-import { DOC_CHANGING, type AiRecord, type CowriteEvent } from "./types";
+import { DOC_CHANGING, type AiRecord, type CowriteEvent, type SelfQuadrant } from "./types";
 
 /**
  * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
@@ -272,14 +272,17 @@ export function soloDraftOf(records: readonly AiRecord[]): { suggestion_id: stri
 }
 
 // ---------------------------------------------------------------------------------------------
-// Four-cell classification (E5, issue #55 C adapted). Coder sheet and analysis output ONLY:
-// never shown to participants. Provisional, like the range it is built on.
+// Four-cell classification (E5, issue #55 C adapted). Provisional, like the range it is built on.
+// Shown to a participant only after POST is saved (rubric-copyright done screen, next to the cell
+// they picked themselves in POST, `self_quadrant`); never before, and never the PRE cell.
 //   ownership high  = ownership (1–5, "이 글은 내 글이다") ≥ 4
 //   guide high      = midpoint of the provisional range, (min_ratio + max_ratio) / 2, ≥ 0.5
 
 export const OWNERSHIP_HIGH_MIN = 4;
 export const GUIDE_HIGH_MIDPOINT = 0.5;
-export type OwnershipCell = "aligned_high" | "over_attribution" | "under_attribution" | "aligned_low";
+/** Same strings as the POST item `self_quadrant` (types.ts SelfQuadrant, contract 2.16.0). */
+export type OwnershipCell = SelfQuadrant;
+export const OWNERSHIP_CELLS: readonly OwnershipCell[] = ["aligned_high", "over_attribution", "under_attribution", "aligned_low"];
 
 /** The cell for one survey's ownership, or null without an ownership answer or a range. */
 export function ownershipCell(
@@ -619,12 +622,15 @@ export interface CopyrightSheetSession {
   instructionGuards?: readonly string[];
 }
 
-/** Survey answers and the provisional four cells of a session (coder sheet only). */
+/** Survey answers and the provisional four cells of a session (coder sheet). */
 export function copyrightSurveyCells(s: Pick<CopyrightSheetSession, "analysis" | "surveys">) {
   const pre = s.surveys?.pre ?? null;
   const post = s.surveys?.post ?? null;
   const num = (v: unknown) => (typeof v === "number" ? v : null);
   const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const cellPost = ownershipCell(num(post?.ownership), s.analysis.range);
+  const self = str(post?.self_quadrant);
+  const selfQuadrant = self !== null && (OWNERSHIP_CELLS as readonly string[]).includes(self) ? (self as OwnershipCell) : null;
   return {
     ownership_pre: num(pre?.ownership),
     ownership_post: num(post?.ownership),
@@ -632,7 +638,10 @@ export function copyrightSurveyCells(s: Pick<CopyrightSheetSession, "analysis" |
     registration_guess_post: str(post?.registration_guess),
     solo_difference: num(post?.solo_difference),
     cell_pre: ownershipCell(num(pre?.ownership), s.analysis.range),
-    cell_post: ownershipCell(num(post?.ownership), s.analysis.range),
+    cell_post: cellPost,
+    // POST self-placement (contract 2.16.0) and whether it is the computed POST cell (null when either is missing).
+    self_quadrant: selfQuadrant,
+    quadrant_match: selfQuadrant && cellPost ? selfQuadrant === cellPost : null,
   };
 }
 
@@ -734,6 +743,9 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "solo_difference",
   "cell_pre_provisional",
   "cell_post_provisional",
+  // POST self-placement on the four-cell grid (contract 2.16.0) and whether it equals cell_post_provisional.
+  "self_quadrant",
+  "quadrant_match",
   // E3: versions recorded with the session, and of this sheet's analysis code.
   "results_ui_version",
   "analysis_version",
@@ -790,6 +802,8 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         cells.solo_difference ?? "",
         cells.cell_pre ?? "",
         cells.cell_post ?? "",
+        cells.self_quadrant ?? "",
+        cells.quadrant_match === null ? "" : String(cells.quadrant_match),
         metaText("results_ui_version"),
         metaText("analysis_version"),
         metaText("rubric_version"),

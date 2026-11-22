@@ -70,7 +70,7 @@ class CreateSessionRequest(BaseModel):
     review_enabled: bool = False
     keyword_seed: KeywordSeed | None = None
     # Explicit per-session experiment policy; an absent field preserves the old 120-200 contract.
-    submit_min_chars: Literal[180, 400] | None = None
+    submit_min_chars: Literal[120, 180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
     results_ui_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
     # Study version ids and the shown task wording (contract 2.15.0, all optional). Stored in

@@ -72,17 +72,21 @@ function k4Text(a: CopyrightAnalysis): string {
   return `${parts.filter(Boolean).join(" ")} ${verdict}`;
 }
 
+/** The SDK analysis of this session, from the server's records (also used by the done screen). */
+export async function loadCopyrightAnalysis(sessionId: string): Promise<CopyrightAnalysis> {
+  const [d, records] = await Promise.all([api.getDoc(sessionId, true), api.listAI(sessionId)]);
+  const doc = replay(d.events, editorSchema(), d.doc, d.snapshot_seq).doc.toJSON();
+  return copyrightAnalysis(doc, d.events, records);
+}
+
 export default function CopyrightReport({ sessionId }: { sessionId: string }) {
   const [a, setA] = useState<CopyrightAnalysis | null>(null);
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
     setError(false);
-    Promise.all([api.getDoc(sessionId, true), api.listAI(sessionId)])
-      .then(([d, records]) => {
-        const doc = replay(d.events, editorSchema(), d.doc, d.snapshot_seq).doc.toJSON();
-        setA(copyrightAnalysis(doc, d.events, records));
-      })
+    loadCopyrightAnalysis(sessionId)
+      .then(setA)
       .catch(() => setError(true));
   }, [sessionId]);
 

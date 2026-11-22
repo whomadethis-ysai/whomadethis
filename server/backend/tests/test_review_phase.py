@@ -12,7 +12,7 @@ from app.buttons import parse_buttons, public_buttons
 from app.errors import ApiError
 from app.hashing import str_sha256
 from app.mock_ai import mock_review_panel
-from app.store import ai_req_sk, get_item, meta_sk
+from app.store import ai_req_sk, get_client, get_item, key, meta_sk, survey_sk, table
 from scripts.export import export
 from tests.conftest import BUTTONS_DIR
 from tests.helpers import Session, doc_of, make_event, prov, session_body
@@ -287,6 +287,97 @@ def test_solo_difference_is_post_only(client, sess):
     assert sess.submit(FINAL).status_code == 200
     body = {"self_pct": 40, "reason": "r", "solo_difference": 3}
     assert client.post(f"{sess.url}/survey/pre", json=body).status_code == 400
+
+
+# --- POST self_quadrant and GET survey/post (contract 2.16.0) ------------------------------
+
+QUADRANTS = ("aligned_high", "over_attribution", "under_attribution", "aligned_low")
+
+
+@pytest.mark.parametrize("cell", QUADRANTS)
+def test_self_quadrant_is_stored_and_read_back(client, sess, cell):
+    revealed(client, sess)
+    r = client.post(f"{sess.url}/survey/post", json={**POST, "ownership": 3, "self_quadrant": cell})
+    assert r.status_code == 200, r.text
+    stored = json.loads(get_item("member1", survey_sk(sess.sid, "POST"))["survey"]["S"])
+    assert stored["self_quadrant"] == cell
+    assert "self_quadrant_changed_computed" not in stored
+    got = client.get(f"{sess.url}/survey/post")
+    assert got.status_code == 200, got.text
+    assert got.json() == stored
+
+
+@pytest.mark.parametrize("bad", ["over", "", "ALIGNED_HIGH", 1, True, ["aligned_high"]])
+def test_self_quadrant_rules(client, sess, bad):
+    revealed(client, sess)
+    r = client.post(f"{sess.url}/survey/post", json={**POST, "self_quadrant": bad})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_request"
+    assert status_of(sess) == "revealed"
+
+
+def test_self_quadrant_is_post_only(client, sess):
+    assert sess.submit(FINAL).status_code == 200
+    body = {"self_pct": 40, "reason": "r", "self_quadrant": "aligned_low"}
+    assert client.post(f"{sess.url}/survey/pre", json=body).status_code == 400
+
+
+def test_post_without_self_quadrant_keeps_the_same_bytes(client):
+    """Other variants (_template) send no self_quadrant: the stored JSON is as before 2.16.0."""
+    resp = client.post("/api/v1/sessions", json=session_body())
+    s = Session(client, resp.json()["session_id"], str(uuid.uuid4()))
+    assert s.lease().status_code == 200
+    s.send()
+    assert s.submit(FINAL).status_code == 200
+    pre = {"self_pct": 40, "reason": "r"}
+    assert client.post(f"{s.url}/survey/pre", json=pre).status_code == 200
+    assert client.get(f"{s.url}/metrics").status_code == 200
+    assert client.post(f"{s.url}/survey/post", json=POST).status_code == 200
+    raw = get_item("member1", survey_sk(s.sid, "POST"))["survey"]["S"]
+    expected = {**POST, "results_shown_at": None, "post_opened_at": None, "changed_computed": False}
+    assert raw == json.dumps(expected, ensure_ascii=False)
+    assert client.get(f"{s.url}/survey/post").json() == expected
+
+
+@pytest.mark.parametrize("stage", ["writing", "submitted", "pre_done", "revealed"])
+def test_get_survey_post_before_post_done(client, sess, stage):
+    if stage != "writing":
+        assert sess.submit(FINAL).status_code == 200
+    if stage in ("pre_done", "revealed"):
+        pre = {"self_pct": 40, "reason": "r"}
+        assert client.post(f"{sess.url}/survey/pre", json=pre).status_code == 200
+    if stage == "revealed":
+        assert client.get(f"{sess.url}/metrics").status_code == 200
+    r = client.get(f"{sess.url}/survey/post")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "conflict"
+    assert r.json()["error"]["details"] == {"status": stage}
+    assert status_of(sess) == stage
+
+
+def test_get_survey_post_never_writes_meta(client, sess):
+    revealed(client, sess)
+    body = {**POST, "self_quadrant": "aligned_low"}
+    assert client.post(f"{sess.url}/survey/post", json=body).status_code == 200
+    before = get_item("member1", meta_sk(sess.sid))
+    assert client.get(f"{sess.url}/survey/post").status_code == 200
+    assert get_item("member1", meta_sk(sess.sid)) == before
+
+
+def test_get_survey_post_unknown_session(client):
+    r = client.get(f"/api/v1/sessions/{uuid.uuid4()}/survey/post")
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
+
+
+def test_get_survey_post_missing_item(client, sess):
+    """post_done without a POST item cannot happen through the API; 404, not a made-up survey."""
+    revealed(client, sess)
+    assert client.post(f"{sess.url}/survey/post", json=POST).status_code == 200
+    get_client().delete_item(TableName=table(), Key=key("member1", survey_sk(sess.sid, "POST")))
+    r = client.get(f"{sess.url}/survey/post")
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
 
 
 # --- study versions at creation -----------------------------------------------------------

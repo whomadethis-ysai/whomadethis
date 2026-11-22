@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, RegistrationGuess, SessionState, Suggestion } from "./types";
+import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.15.0";
+export const CONTRACT_VERSION = "2.16.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -108,7 +108,7 @@ export const api = {
     topic: string;
     review_enabled?: boolean;
     keyword_seed?: import("./adoption").KeywordSeed;
-    submit_min_chars?: 180 | 400;
+    submit_min_chars?: 120 | 180 | 400;
     submit_max_chars?: 700;
     results_ui_version?: string;
     /** Optional study version ids and the shown task wording (contract 2.15.0), stored in META. */
@@ -207,8 +207,12 @@ export const api = {
       ownership?: number;
       /** Optional 1–5 integer, POST only: "두 글이 얼마나 다르다고 느끼나요?" (contract 2.15.0). */
       solo_difference?: number;
+      /** Optional, POST only: the four-cell grid cell the participant picks (contract 2.16.0). */
+      self_quadrant?: SelfQuadrant;
     },
   ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
+  /** The stored POST survey (contract 2.16.0). Only once the session is `post_done`, else 409 conflict. */
+  getSurveyPost: (sid: string) => request<StoredPostSurvey>("GET", `/sessions/${sid}/survey/post`),
 };
 
 /** GET /models (pilot-only model picker). Throws like every API call; `useCowriteEditor` treats a failure as "off". */

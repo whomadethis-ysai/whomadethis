@@ -38,8 +38,10 @@ export type {
   ResultsLock,
   ModelOption,
   RegistrationGuess,
+  SelfQuadrant,
   SessionState,
   SessionStatus,
+  StoredPostSurvey,
   Stage,
   Suggestion,
   SyncState,
@@ -100,6 +102,7 @@ export {
   TEXT_OVERLAP_METHOD,
   copyrightAnalysis,
   ownershipCell,
+  OWNERSHIP_CELLS,
   soloDraftOf,
   textOverlap,
 } from "./copyright-analysis";

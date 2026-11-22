@@ -4,6 +4,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
+import { QuadrantResult } from "./Quadrant";
 import Results from "./Results";
 import { PostSurvey, PreSurvey } from "./Surveys";
 import Topic from "./Topic";
@@ -45,6 +46,8 @@ export default function Page() {
           <CardPage>
             <VStack gap={5} align="start">
               <PageTitle title="모두 저장했어요. 고마워요" lead="쓴 글과 답변은 연구 기록으로 남아요." />
+              {/* After POST only: the cell picked in POST next to the computed one (loaded from the server). */}
+              <QuadrantResult sessionId={s.sid} />
               <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
             </VStack>
           </CardPage>
