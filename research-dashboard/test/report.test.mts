@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadDataset,sessionDetail } from "../dataset.mts";
 import { makeReport } from "../report.mts";
+import { TEAM_SCOPE } from "../team-scope.mts";
 import { fixture,anchorFor } from "./fixtures.mts";
 import { sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
 import { writeManifest } from "../../editor/packages/editor-sdk/test/chapter-export-fixture.ts";
@@ -22,6 +23,8 @@ test("all twelve registry areas and their explanation survive an anchored empty 
     assert.ok(a.charts.length);
   }
   assert.equal(area(report,"R09").data,"NOT_INSTRUMENTED");
+  assert.deepEqual(report.teamAreas.map(a=>a.id),["T01","T02","T03","T04","T05"]);
+  assert.ok(TEAM_SCOPE.every(a=>a.source.endsWith("/64") && a.missing && a.designRequirements.length));
   assert.equal(area(report,"R09").approval,"APPROVAL_PENDING");
   assert.equal(area(report,"R10").approval,"UNKNOWN");
   assert.equal(area(report,"R02").charts[0].rows.length,0);
@@ -53,6 +56,7 @@ test("completed, unique, first-enrolled and RQ1 complete pair denominators stay 
   assert.equal(report.totals.allocated,7);
   const analysis=analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
   assert.deepEqual(report.rq1,analysis.rq1);
+  assert.ok(report.strata.every(key=>JSON.parse(key).length===8));
   assert.equal(report.rq1["fixture-preview"].difference_of_mean_deltas,9);
   assert.equal(report.rq1["fixture-preview"].B.exposed,0);
   assert.equal(report.rq1["fixture-preview"].B.mock_exposed,3);
@@ -114,6 +118,20 @@ test("different design strata are never combined and missing exports stay unknow
   const noData=makeReport(loadDataset());
   assert.equal(noData.source.integrity,"UNKNOWN");
   assert.equal(area(noData,"R01").data,"UNKNOWN");
+});
+
+test("copyright writing variant and task version have a separate cohort",t=>{
+  const f=fixture();t.after(f.dispose);
+  const dataset=loadDataset(f.root,f.anchor);
+  const base=dataset.sessions[0];
+  const separate={...base,variant:"rubric-copyright",taskVersion:"creative-free-v1",
+    stratum:JSON.stringify([base.experiment,"rubric-copyright",base.protocol,base.ui,base.scope,
+      base.analysisVersion,base.rubricVersion,"creative-free-v1"])};
+  const report=makeReport({...dataset,sessions:[...dataset.sessions,separate]});
+  assert.equal(report.strata.length,2);
+  assert.ok(report.options.variant.includes("rubric-copyright"));
+  assert.equal(report.totals.complete,7);
+  assert.equal(report.teamAreas.length,5);
 });
 
 test("duplicate session IDs do not inflate participation or completion",t=>{

@@ -1,4 +1,5 @@
-import { REGISTRY, REGISTRY_VERSION, type Status } from "./registry.mts";
+import { REGISTRY, REGISTRY_VERSION, type Status, type ResearchArea } from "./registry.mts";
+import { TEAM_SCOPE } from "./team-scope.mts";
 import type { Dataset, Session } from "./dataset.mts";
 import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
 import { DIMENSIONS, MODEL_DEFAULTS } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
@@ -82,6 +83,26 @@ function judgeRows(chapters: JudgeAnalysis["rq2"]["chapters"], model: string) {
       return output(label, differences.length ? 100 * exact / differences.length : null,
         `정확 일치 ${exact} / 숫자 ${differences.length}쌍 / 전체 ${total}쌍 · 평균 절대 차이 ${gap?.toFixed(2) ?? "—"}`);
     }),
+  };
+}
+
+
+function teamPlots(sessions: Session[]): Record<string,Datum[]> {
+  const ready = sessions.filter(s => s.variant === "rubric-copyright" && s.ready && s.integrity === "AVAILABLE");
+  const guess = (x:unknown) => x === "full" || x === "partial" || x === "none";
+  const rating = (x:unknown) => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 5;
+  const guesses = ready.filter(s => guess(s.surveys?.pre?.registration_guess) && guess(s.surveys?.post?.registration_guess));
+  const owned = ready.filter(s => rating(s.surveys?.pre?.ownership) && rating(s.surveys?.post?.ownership));
+  return {
+    teamVersions: count(ready.filter(s => s.taskVersion !== "미기록" && s.analysisVersion !== "미기록" &&
+      s.rubricVersion !== "미기록").map(s => [s.taskVersion,s.analysisVersion,s.rubricVersion].join(" · "))),
+    teamActions: ready.length ? [
+      output("작성 단계 AI 요청",ready.reduce((n,s) => n + s.requests.filter(q => q.phase !== "review").length,0)),
+      output("문장 카드 삽입 사건",ready.reduce((n,s) => n + s.events.filter(ev => ev.type === "outline_copy").length,0)),
+    ] : [],
+    teamRegistration:count(guesses.flatMap(s => ["PRE · " + s.surveys.pre.registration_guess,"POST · " + s.surveys.post.registration_guess])),
+    teamOwnership:count(owned.flatMap(s => ["PRE · " + s.surveys.pre.ownership + "점","POST · " + s.surveys.post.ownership + "점"])),
+    teamSolo:count(ready.filter(s => rating(s.surveys?.post?.solo_difference)).map(s => s.surveys.post.solo_difference + "점")),
   };
 }
 
@@ -173,6 +194,7 @@ function chartsFor(ready: Session[], enrolled: Session[], filters: URLSearchPara
       output(`${arm} · 사실 화면 영수증`,[...first.values()].filter(p => p.arm === arm && p.exposure?.mode === "facts_only").length),
     ])),
     ...judgeRows(judgeChapters, val(filters,"model")),
+    ...teamPlots(ready),
   };
   return {plots, rq1, error};
 }
@@ -181,14 +203,14 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const trusted = dataset.sessions.filter(s => s.integrity !== "VALIDATION_FAILED");
   const sourced = dataset.sessions;
   const options = Object.fromEntries(Object.entries({
-    experiment:sourced.map(s => s.experiment), protocol:sourced.map(s => s.protocol),
+    experiment:sourced.map(s => s.experiment), variant:sourced.map(s => s.variant), protocol:sourced.map(s => s.protocol),
     role:sourced.map(s => s.role), arm:sourced.map(s => s.arm), participant:sourced.map(s => s.member),
     session:sourced.map(s => s.sid), chapter:trusted.flatMap(s => s.chapters.map(ch => ch.id)), model:MODEL_DEFAULTS.map(model => model.key),
     mode:["mock","bedrock","no_run"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
   }).map(([name,values]) => [name,distinct(values.filter(Boolean))]));
   const start = val(filters,"from"), end = val(filters,"through");
   const selected = sourced.filter(s => {
-    const attributes = {experiment:s.experiment,protocol:s.protocol,role:s.role,arm:s.arm,participant:s.member,
+    const attributes = {experiment:s.experiment,variant:s.variant,protocol:s.protocol,role:s.role,arm:s.arm,participant:s.member,
       session:s.sid,mode:s.mode,validation:s.integrity};
     return Object.entries(attributes).every(([key,value]) => !val(filters,key) || val(filters,key) === value)
       && (!start || Boolean(s.date) && s.date.slice(0,10) >= start)
@@ -225,7 +247,9 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const mixedJudge = ready.some(s => s.judgeError || s.judge?.rq2.chapters.some(ch =>
     ch.calls.some(call => call.status !== "succeeded"))) && (plots.judgeScores?.length ?? 0) > 0;
   const invalid = cohort.some(s => s.integrity === "VALIDATION_FAILED");
-  const areas = REGISTRY.map(area => {
+  const decorate = (area:ResearchArea) => {
+    const active = area.id.startsWith("T") ? ready.filter(s => s.variant === "rubric-copyright") : ready;
+    const currentFields = new Set(active.flatMap(s => s.fields));
     const charts = area.charts.map(chart => {
       const rows = plots[chart.id] ?? [];
       let state: Status = rows.length ? "AVAILABLE" : dataset.integrity === "VALIDATION_FAILED" ? "VALIDATION_FAILED" :
@@ -247,7 +271,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       charts.every(chart => chart.state === "NOT_INSTRUMENTED") ? "NOT_INSTRUMENTED" :
       charts.every(chart => chart.state === "NOT_APPLICABLE") ? "NOT_APPLICABLE" :
       dataset.integrity === "UNKNOWN" ? "UNKNOWN" : "NOT_COLLECTED";
-    const evidence = area.mappings.filter(mapping => mapping.schema === "exists" && fields.has(mapping.field)).map(mapping => mapping.variable);
+    const evidence = area.mappings.filter(mapping => mapping.schema === "exists" && currentFields.has(mapping.field)).map(mapping => mapping.variable);
     const statuses: Status[] = [data];
     if (area.design === "DESIGN_PENDING") statuses.push("DESIGN_PENDING");
     if (area.approval === "APPROVAL_PENDING") statuses.push("APPROVAL_PENDING");
@@ -255,13 +279,15 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
     if (charts.some(chart => chart.state === "INSUFFICIENT_SAMPLE")) statuses.push("INSUFFICIENT_SAMPLE");
     return {...area, data, statuses, charts, evidence,
       validation: dataset.integrity === "VALIDATION_FAILED" || invalid || area.id === "R07" && cohort.some(s => s.judgeError)
-        ? "VALIDATION_FAILED" : ready.length ? "AVAILABLE" : "UNKNOWN",
+        ? "VALIDATION_FAILED" : active.length ? "AVAILABLE" : "UNKNOWN",
       mappingStatus: area.mappings.map(mapping => ({...mapping, state: mapping.schema === "proxy" ? "PROXY_INVALID" :
-        mapping.schema === "absent" ? "NO_SCHEMA" : fields.has(mapping.field)
+        mapping.schema === "absent" ? "NO_SCHEMA" : currentFields.has(mapping.field)
           ? evidence.length && present ? "TRANSFORMED" : "ORIGINAL"
           : invalid || dataset.integrity === "VALIDATION_FAILED" ? "VALIDATION_FAILED" : "SCHEMA_ONLY"})),
     };
-  });
+  };
+  const areas = REGISTRY.map(decorate);
+  const teamAreas = TEAM_SCOPE.map(decorate);
   const synthesis = areas.find(area => area.id === "R12")!;
   synthesis.charts[0].rows = count(areas.filter(area => area.id !== "R12").map(area => area.data));
   synthesis.charts[0].state = "AVAILABLE";
@@ -269,7 +295,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const participantCount = (sessions: Session[]) => new Set(sessions.map(s => s.member)).size;
   return {
     schema: REGISTRY_VERSION, source: {integrity:dataset.integrity,anchor:dataset.anchor,message:dataset.message,synthetic:dataset.synthetic},
-    strata, chosen, options, areas, rq1: plots.rq1.length ? rq1 : {}, judgeError,
+    strata, chosen, options, areas, teamAreas, rq1: plots.rq1.length ? rq1 : {}, judgeError,
     judgeStatuses: judgeRows(cohort.filter(s => s.integrity !== "VALIDATION_FAILED")
       .flatMap(s => s.judge?.rq2.chapters ?? []).filter(ch => !val(filters,"chapter") || ch.chapter_id === val(filters,"chapter")),
       val(filters,"model")).judgeStatus,
@@ -279,7 +305,8 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       duplicates:selected.filter(s => /중복/.test(s.reason)).length,
       chapters:ready.flatMap(s => s.chapters).filter(ch => !val(filters,"chapter") || ch.id === val(filters,"chapter")).length,
     },
-    sessions: selected.map(s => ({key:sid(s),participant:s.member,session:s.sid,experiment:s.experiment,protocol:s.protocol,role:s.role,arm:s.arm,
+    sessions: selected.map(s => ({key:sid(s),participant:s.member,session:s.sid,experiment:s.experiment,variant:s.variant,protocol:s.protocol,role:s.role,arm:s.arm,
+      analysisVersion:s.analysisVersion,rubricVersion:s.rubricVersion,taskVersion:s.taskVersion,
       date:s.date,ui:s.ui,mode:s.mode,integrity:s.integrity,reason:s.reason,ready:s.ready,judgeError:s.judgeError, audit:s.audit})),
   };
 }
