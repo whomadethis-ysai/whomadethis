@@ -1,6 +1,6 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
-export { answerPartRanges, splitAnswerParts } from "./answer-parts";
+export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";

@@ -17,6 +17,7 @@ import {
   ModelPicker,
   SyncStatus,
   api,
+  isInstructionRefusal,
   splitAnswerParts,
   useCowriteEditor,
   validInstruction,
@@ -238,7 +239,9 @@ export default function Writer({
                   </Text>
                 )}
                 {chatAnswers.map((o, n) => {
-                  const parts = splitAnswerParts(o.proposed);
+                  // The fixed refusal of an off-topic request is a message, not sentence cards.
+                  const refused = isInstructionRefusal(o.proposed);
+                  const parts = refused ? [] : splitAnswerParts(o.proposed);
                   return (
                     <VStack key={o.suggestion_id} gap={2} as="article" aria-label={`대화 ${n + 1}`}>
                       {asked[o.suggestion_id] && (
@@ -251,32 +254,43 @@ export default function Writer({
                           </Text>
                         </Card>
                       )}
-                      <Text as="p" type="label" color="secondary">
-                        AI 답 · 문장 {parts.length}개
-                      </Text>
-                      <VStack as="ol" gap={2} className="mt-cards" aria-label={`AI 답 ${n + 1}의 문장`}>
-                        {parts.map((part, i) => {
-                          const id = `part-${o.suggestion_id}-${i}`;
-                          return (
-                            <li key={i}>
-                              <Card padding={3} variant="default" elevation="none" className="mt-card">
-                                <VStack gap={2} align="start">
-                                  <Text as="p" id={id}>
-                                    {part}
-                                  </Text>
-                                  <Button
-                                    label="본문에 넣기"
-                                    size="sm"
-                                    aria-describedby={id}
-                                    onClick={() => cw.insertOutline(o.suggestion_id, i)}
-                                    isDisabled={busy || !writable}
-                                  />
-                                </VStack>
-                              </Card>
-                            </li>
-                          );
-                        })}
-                      </VStack>
+                      {refused ? (
+                        <Card variant="muted" padding={3}>
+                          <Text as="p" type="supporting" color="secondary">
+                            AI 답
+                          </Text>
+                          <Text as="p">{o.proposed.trim()}</Text>
+                        </Card>
+                      ) : (
+                        <>
+                          <Text as="p" type="label" color="secondary">
+                            AI 답 · 문장 {parts.length}개
+                          </Text>
+                          <VStack as="ol" gap={2} className="mt-cards" aria-label={`AI 답 ${n + 1}의 문장`}>
+                            {parts.map((part, i) => {
+                              const id = `part-${o.suggestion_id}-${i}`;
+                              return (
+                                <li key={i}>
+                                  <Card padding={3} variant="default" elevation="none" className="mt-card">
+                                    <VStack gap={2} align="start">
+                                      <Text as="p" id={id}>
+                                        {part}
+                                      </Text>
+                                      <Button
+                                        label="본문에 넣기"
+                                        size="sm"
+                                        aria-describedby={id}
+                                        onClick={() => cw.insertOutline(o.suggestion_id, i)}
+                                        isDisabled={busy || !writable}
+                                      />
+                                    </VStack>
+                                  </Card>
+                                </li>
+                              );
+                            })}
+                          </VStack>
+                        </>
+                      )}
                     </VStack>
                   );
                 })}

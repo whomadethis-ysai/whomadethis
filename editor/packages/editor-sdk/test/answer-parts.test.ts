@@ -4,7 +4,8 @@
  */
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { splitAnswerParts } from "../src/answer-parts";
+import { readFileSync } from "node:fs";
+import { INSTRUCTION_REFUSAL, isInstructionRefusal, splitAnswerParts } from "../src/answer-parts";
 import { outlineInsert, validInstruction } from "../src/editor";
 import { sha256Json } from "../src/hash";
 import { mockRequest } from "../src/mock";
@@ -206,5 +207,14 @@ describe("mock: instruction buttons and partial inserts", () => {
     await ok("POST", `${s.url}/submit`, { client_id: "c", final_seq: s.seq, doc, doc_sha256: sha256Json(doc), text: "글" });
     expect(await call("POST", `${s.url}/survey/pre`, { self_pct: 1, reason: "r", ownership: 0 })).toMatchObject({ ok: false, code: "invalid_request" });
     await ok("POST", `${s.url}/survey/pre`, { self_pct: 1, reason: "r", registration_guess: "partial", ownership: 3 });
+  });
+});
+
+describe("instruction refusal", () => {
+  it("is the server's INSTRUCTION_REFUSAL, matched exactly after trimming", () => {
+    const py = readFileSync(new URL("../../../../server/backend/app/buttons.py", import.meta.url), "utf8");
+    expect(py).toContain(`INSTRUCTION_REFUSAL = "${INSTRUCTION_REFUSAL}"`);
+    expect(isInstructionRefusal(`\n ${INSTRUCTION_REFUSAL} `)).toBe(true);
+    expect(isInstructionRefusal(`${INSTRUCTION_REFUSAL} 다른 말`)).toBe(false);
   });
 });

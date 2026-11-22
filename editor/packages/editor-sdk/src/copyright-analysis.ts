@@ -26,16 +26,17 @@
  */
 import { Step } from "@tiptap/pm/transform";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { answerPartRanges, splitAnswerParts } from "./answer-parts";
+import { answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 import { commonEnds } from "./common-ends";
 import { INITIAL_DOC, editorSchema } from "./schema";
 import { DOC_CHANGING, type AiRecord, type CowriteEvent } from "./types";
 
 /**
- * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added). Also the
+ * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
+ * instruction refusal answer is not cards, `k4.refusals`). Also the
  * analysis version a session records at creation (`COPYRIGHT_STUDY_VERSIONS`).
  */
-export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v2" as const;
+export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v3" as const;
 export const COPYRIGHT_ANALYSIS_VERSION = COPYRIGHT_ANALYSIS_SCHEMA;
 /** Korean guide (2025.6) + the study's rubric document of 2026-11-14. */
 export const COPYRIGHT_RUBRIC_VERSION = "kr-guide-2025-06-rubric-2026-11-14" as const;
@@ -120,7 +121,19 @@ export interface K4Answer {
 /** Selection/arrangement indicators. A HINT only: coders decide K4. */
 export interface K4Hint {
   answers: K4Answer[];
-  /** Sentence cards offered across all panel answers. */
+  /**
+   * Panel answers that were the fixed instruction refusal (`isInstructionRefusal`). They are not
+   * in `answers` and offer no cards; inserting one anyway is ignored here (its text still counts
+   * as AI text in the sentences).
+   */
+  refusals: number;
+  /**
+   * `outline_copy` events that put (part of) a refusal answer into the text. Counted here, not in
+   * `inserted` or `mismatched_parts`, so coders can find them (the Writer offers no button for a
+   * refusal since results-v2, but older sessions could insert one).
+   */
+  refusal_inserts: number;
+  /** Sentence cards offered across all panel answers (refusals left out). */
   offered: number;
   /** Distinct cards inserted (a whole answer counts all its cards), undone ones included. */
   inserted: number;
@@ -460,7 +473,10 @@ function polishedSuggestions(events: readonly CowriteEvent[], records: readonly 
 const ascending = (keys: number[]) => keys.every((k, i) => i === 0 || keys[i - 1] < k);
 
 function k4Hint(events: readonly CowriteEvent[], records: readonly AiRecord[], finalText: string): K4Hint {
-  const panels = records.filter((r) => r.output === "panel" && r.suggestion);
+  const answered = records.filter((r) => r.output === "panel" && r.suggestion);
+  const panels = answered.filter((r) => !isInstructionRefusal(r.suggestion!.proposed));
+  const refusalIds = new Set(answered.filter((r) => !panels.includes(r)).map((r) => r.suggestion_id));
+  let refusalInserts = 0;
   const parts = new Map(panels.map((r) => [r.suggestion_id, splitAnswerParts(r.suggestion!.proposed)]));
   const order = new Map(panels.map((r, i) => [r.suggestion_id, i]));
   const answers = new Map<string, K4Answer>(
@@ -477,6 +493,10 @@ function k4Hint(events: readonly CowriteEvent[], records: readonly AiRecord[], f
   for (const ev of [...events].sort((x, y) => x.seq - y.seq)) {
     if (ev.type !== "outline_copy") continue;
     const sid = ev.payload.suggestion_id as string;
+    if (refusalIds.has(sid)) {
+      refusalInserts++;
+      continue;
+    }
     const answer = answers.get(sid);
     if (!answer) continue;
     const part = ev.payload.part_index;
@@ -515,6 +535,8 @@ function k4Hint(events: readonly CowriteEvent[], records: readonly AiRecord[], f
   const orderChanged = insertionOrderChanged || finalOrderChanged;
   return {
     answers: [...answers.values()],
+    refusals: refusalIds.size,
+    refusal_inserts: refusalInserts,
     offered,
     inserted: inserted.length,
     strict_subset: strictSubset,
@@ -690,6 +712,9 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "k4_present",
   "k4_strict_subset_present",
   "k4_mismatched_parts",
+  // copyright-analysis-v3: instruction refusals are not cards (left out of k4_offered).
+  "k4_refusals",
+  "k4_refusal_inserts",
   "instructions_panel",
   "instructions_replace",
   "instruction_chars",
@@ -746,6 +771,8 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         a.k4.present,
         String(a.k4.strict_subset_present),
         a.k4.mismatched_parts,
+        a.k4.refusals,
+        a.k4.refusal_inserts,
         a.prompts.panel,
         a.prompts.replace,
         a.prompts.chars,

@@ -25,7 +25,7 @@ AI와 대화하며 짧은 창작 이야기를 쓴 뒤, 참가자가 느끼는 "�
 | 안내서 쪽 번호 | SDK `COPYRIGHT_GUIDE`의 쪽 번호는 팀장이 2025.6 PDF(저작권관계자료 2025-02, 인쇄된 쪽 번호)로 대조함. `COPYRIGHT_GUIDE_PAGES_CHECKED`에 `{ by, date, edition }`이 있어 결과 화면에 "쪽" 열이 나오고, 코더 시트 README에 확인한 사람·날짜가 들어감. 쪽 번호를 바꾸면 다시 `null`로 두고 대조한 뒤 채움(그동안은 열을 숨기고 README에 "아직 대조하지 않음" 표시). 확인: leo-im, 2026-11-22 |
 | AI 단독 초안 (E4) | PRE 저장 뒤 결과 화면에서 한 번, 같은 주제와 과제 문구만으로 AI가 쓴 이야기(`solo`, `phase: review`). 쓰는 동안은 요청할 수 없음(버튼 없음, 서버도 거절). 내 글과 나란히 보여 줌. POST에 "두 글이 얼마나 다르다고 느끼나요?"(1 거의 같다 – 5 완전히 다르다, `solo_difference`). 초안을 받지 못한 세션은 이 문항을 묻지 않음 |
 | 분석 전용 (E4·E5) | 겹침 점수(3글자 Jaccard, 최장 공통 부분 문자열 비율)와 네 칸 분류(소유감 4 이상 × 범위 중간값 0.5 이상)는 코더 시트(`pnpm copyright-sheet`)에만. 화면에 보이지 않음 |
-| 버전 기록 (E3) | 세션을 만들 때 `results_ui_version`(`rubric-copyright-results-v1`, `app/Topic.tsx`), 분석·루브릭·과제 버전(`COPYRIGHT_STUDY_VERSIONS`)을 META에. 서버 안내문 버전은 AI 요청마다 `instruction_guard` |
+| 버전 기록 (E3) | 세션을 만들 때 `results_ui_version`(`rubric-copyright-results-v2`, `app/Topic.tsx`), 분석·루브릭·과제 버전(`COPYRIGHT_STUDY_VERSIONS`)을 META에. 서버 안내문 버전은 AI 요청마다 `instruction_guard` |
 
 ## 디자인
 
@@ -36,6 +36,8 @@ Astryx 0.7.10(neutral) 컴포넌트로 만듭니다(`editor/variants/AGENTS.md` 
 - 버튼: `chat`(AI에게 요청, panel, 지시 필수), `refine`(이 부분 다듬기, replace, 지시 필수), `solo`(AI 혼자 쓴 글, review 단계, 결과 화면 전용). 과제 문구를 바꾸면 `buttons.yaml`의 두 프롬프트와 SDK `COPYRIGHT_TASK`를 함께 바꾸고 과제 버전을 올립니다.
 - 화면: `Topic.tsx`(과제 문구, 버전 기록), `Writer.tsx`(대화 패널, 문장 카드, 다듬기), `Surveys.tsx`(등록 예상·소유감·두 글 비교), `Copyright.tsx`(안내서 기준 잠정 계산), `Solo.tsx`(AI 단독 초안 나란히 보기).
 - 결과 화면을 바꾸면 `Topic.tsx`의 `RESULTS_UI_VERSION`을 올립니다.
+- 관련 없는 요청의 고정 거절 답(SDK `INSTRUCTION_REFUSAL`, 서버와 같은 문장)은 문장 카드가 아님: 대화 패널에 "본문에 넣기" 없이 보이고, K4의 받은 카드 수에서 빠짐(`k4.refusals`, 분석 `copyright-analysis-v3`).
+- 결과 화면 v2: 위쪽 어절 출처 표시 아래에 "같은 AI 답에서 넣은 문장 옆에 직접 쓰면 그 답의 문장을 모두 고침으로 셈, 문장별 출처는 아래 표" 안내. 표시와 비율 계산(서버 공식 지표)은 그대로.
 
 ## 써본 소감
 
