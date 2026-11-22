@@ -27,7 +27,8 @@ function inspect(files: Map<string, string>, path: string) {
   const read = (name: string) => subset.get(folder + name) ?? null;
   const json = (name: string) => JSON.parse(read(name) ?? "null");
   const record = {
-    member, sid, folder, files: subset, protocol: "unknown", experiment: "미기록", ui: "미기록",
+    member, sid, folder, files: subset, variant: "미기록", protocol: "unknown", experiment: "미기록", ui: "미기록",
+    analysisVersion: "미기록", rubricVersion: "미기록", taskVersion: "미기록",
     role: "미기록", arm: "", date: "", scope: "", stratum: "", prompt: "", status: "",
     integrity: "UNKNOWN", reason: "", ready: false, audit: null as ReturnType<typeof auditSession>,
     judgeError: false, judge: null as JudgeAnalysis | null, mode: "no_run",
@@ -41,6 +42,10 @@ function inspect(files: Map<string, string>, path: string) {
     const meta = json("meta.json");
     if (meta.member_id !== member || meta.session_id !== sid) throw Error("META 식별자와 Export 경로 불일치");
     const seed = typeof meta.keyword_seed === "string" ? JSON.parse(meta.keyword_seed) : null;
+    record.variant = typeof meta.variant === "string" && meta.variant ? meta.variant : "미기록";
+    record.analysisVersion = typeof meta.analysis_version === "string" ? meta.analysis_version : "미기록";
+    record.rubricVersion = typeof meta.rubric_version === "string" ? meta.rubric_version : "미기록";
+    record.taskVersion = typeof meta.task_version === "string" ? meta.task_version : "미기록";
     record.protocol = exportedProtocol(read) ?? seed?.protocol ?? "none";
     if (seed?.protocol && seed.protocol !== record.protocol) throw Error("프로토콜 기록 불일치");
     record.experiment = meta.experiment_id ?? "미기록";
@@ -50,7 +55,9 @@ function inspect(files: Map<string, string>, path: string) {
     record.arm = ["A", "B"].includes(meta.judge_arm) ? meta.judge_arm : "";
     record.date = meta.created_at ?? "";
     record.scope = meta.judge_disclosure_scope ?? "";
-    record.stratum = JSON.stringify([record.experiment, record.protocol, record.ui, record.scope]);
+    // Copyright variant has no keyword protocol. Never pool unrelated writing tasks.
+    record.stratum = JSON.stringify([record.experiment, record.variant, record.protocol, record.ui,
+      record.scope, record.analysisVersion, record.rubricVersion, record.taskVersion]);
     record.status = meta.status ?? "";
     record.events = parseRows(read("events.jsonl"));
     record.requests = parseRows(read("ai.jsonl")).filter(row => row.SK?.endsWith("#REQ"));
@@ -146,6 +153,14 @@ function inspect(files: Map<string, string>, path: string) {
       judge: record.judge?.rq2.chapters.some(ch => ch.calls.some(call => call.status !== "missing")),
       exposure: record.judge?.participant_sessions.some(row => row.exposure) || record.surveys?.post?.results_shown_at,
       uiVersion: record.ui !== "미기록", participant: member,
+      studyVersions: record.analysisVersion !== "미기록" && record.rubricVersion !== "미기록",
+      registration: ["full","partial","none"].includes(record.surveys?.pre?.registration_guess) &&
+        ["full","partial","none"].includes(record.surveys?.post?.registration_guess),
+      ownershipSurvey: [record.surveys?.pre?.ownership,record.surveys?.post?.ownership]
+        .every(x => Number.isInteger(x) && x >= 1 && x <= 5),
+      soloDifference: Number.isInteger(record.surveys?.post?.solo_difference) &&
+        record.surveys.post.solo_difference >= 1 && record.surveys.post.solo_difference <= 5,
+      outlineCopy: record.events.some(event => event.type === "outline_copy"),
     }).filter(([, value]) => Boolean(value)).map(([key]) => key);
   } catch (error) {
     record.integrity = "VALIDATION_FAILED";
