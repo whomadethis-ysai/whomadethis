@@ -53,7 +53,7 @@ def create(buttons_dir):
             ),
         )
         assert response.status_code == 200, response.text
-        assert response.headers["X-Contract-Version"] == "2.15.0"
+        assert response.headers["X-Contract-Version"] == "2.16.0"
         return Session(client, response.json()["session_id"], str(uuid.uuid4()))
 
     return start

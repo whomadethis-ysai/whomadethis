@@ -1,6 +1,6 @@
 import { ApiError, api, getToken, setToken } from "./api";
 import { schemaVersion } from "./schema";
-import type { Button, RegistrationGuess, Suggestion } from "./types";
+import type { Button, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
 
 export const SDK_VERSION = "0.1.0";
 
@@ -56,7 +56,7 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 699 | 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
   const v = opts.studyVersions;
   const created = await api.createSession({
     variant: opts.variant,
@@ -183,6 +183,8 @@ export const survey = {
       ownership?: number;
       /** 1–5, "두 글이 얼마나 다르다고 느끼나요?" (1 거의 같다 – 5 완전히 다르다). */
       soloDifference?: number;
+      /** The four-cell grid cell the participant picks for their own text (contract 2.16.0). */
+      selfQuadrant?: SelfQuadrant;
     },
   ) =>
     api.surveyPost(sid, {
@@ -196,7 +198,10 @@ export const survey = {
       post_opened_at: readMark(`cowrite:post_opened:${sid}`),
       ...surveyItems(v),
       ...(v.soloDifference != null ? { solo_difference: v.soloDifference } : {}),
+      ...(v.selfQuadrant ? { self_quadrant: v.selfQuadrant } : {}),
     }),
+  /** The stored POST survey, once POST is saved (`post_done`; 409 conflict before). Contract 2.16.0. */
+  getPost: (sid: string) => api.getSurveyPost(sid),
 };
 
 /** Optional copyright-rubric items (contract 2.15.0): sent only when given. */

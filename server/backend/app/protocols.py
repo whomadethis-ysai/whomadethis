@@ -42,6 +42,10 @@ class SubmitPolicy:
 
 
 LEGACY_SUBMIT = SubmitPolicy(None, None)
+RC = frozenset({"rubric-copyright"})
+# Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
+# longer 120–699 story (stored, so earlier rubric-copyright sessions keep 120–200).
+NO_SEED_SUBMIT = (LEGACY_SUBMIT, SubmitPolicy(120, 699, RC))
 
 
 def validate_chapter_document(doc: dict) -> None:
@@ -160,7 +164,7 @@ def check_create(
     protocol = PROTOCOLS[protocol_id] if protocol_id is not None else None
     if protocol is not None and not protocol.creatable:
         raise ApiError(400, "invalid_request", f"{protocol_id} sessions can no longer be created")
-    policies = protocol.submit_policies if protocol else (LEGACY_SUBMIT,)
+    policies = protocol.submit_policies if protocol else NO_SEED_SUBMIT
     if not any(p.allows(variant, min_chars, max_chars) for p in policies):
         raise ApiError(
             400,

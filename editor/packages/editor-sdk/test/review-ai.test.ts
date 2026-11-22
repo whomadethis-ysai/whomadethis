@@ -110,4 +110,20 @@ describe("study fields", () => {
     expect(calls[0].body).not.toHaveProperty("solo_difference");
     expect(calls[1].body).toMatchObject({ solo_difference: 2 });
   });
+
+  it("submitPost sends self_quadrant only when given; getPost reads the stored POST survey", async () => {
+    const stored = { changed: false, new_pct: 40, reason: "", liked: "", disliked: "", results_shown_at: null, post_opened_at: null, changed_computed: true, self_quadrant: "aligned_low" };
+    const calls = stub({
+      "POST /sessions/s1/survey/post": [{ status: 200, body: { status: "post_done" } }, { status: 200, body: { status: "post_done" } }],
+      "GET /sessions/s1/survey/post": [{ status: 200, body: stored }, { status: 409, body: { error: { code: "conflict", message: "m", details: { status: "revealed" } } } }],
+    });
+    const base = { changed: false, newPct: 40, reason: "", liked: "", disliked: "" };
+    await survey.submitPost("s1", base);
+    await survey.submitPost("s1", { ...base, selfQuadrant: "aligned_low" });
+    expect(calls[0].body).not.toHaveProperty("self_quadrant");
+    expect(calls[1].body).toMatchObject({ self_quadrant: "aligned_low" });
+    expect(await survey.getPost("s1")).toEqual(stored);
+    await expect(survey.getPost("s1")).rejects.toMatchObject({ status: 409, code: "conflict", details: { status: "revealed" } });
+    expect(calls.slice(2).map((c) => `${c.method} ${c.path}`)).toEqual(["GET /sessions/s1/survey/post", "GET /sessions/s1/survey/post"]);
+  });
 });

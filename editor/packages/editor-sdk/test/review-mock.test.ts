@@ -35,3 +35,39 @@ describe("mock review button", () => {
     expect(metrics.ai_suggestions.requested).toBe(0);
   });
 });
+
+describe("mock POST self_quadrant and GET survey/post (contract 2.16.0)", () => {
+  async function revealed() {
+    const { session_id } = (await mockRequest("POST", "/sessions", { topic: "주제", variant: "rubric-copyright" })) as { session_id: string };
+    const url = `/sessions/${session_id}`;
+    await mockRequest("POST", `${url}/lease`, { client_id: "c" });
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "가".repeat(150) }] }] };
+    await mockRequest("POST", `${url}/submit`, { client_id: "c", final_seq: 0, doc, doc_sha256: sha256Json(doc), text: "글" });
+    await mockRequest("POST", `${url}/survey/pre`, { self_pct: 50, reason: "r", registration_guess: "partial", ownership: 4 });
+    await mockRequest("GET", `${url}/metrics`, undefined);
+    return url;
+  }
+  const POST = { changed: false, new_pct: 40, reason: "", liked: "", disliked: "" };
+
+  it("stores the POST survey like the server and returns it only after POST", async () => {
+    const url = await revealed();
+    await expect(mockRequest("GET", `${url}/survey/post`, undefined)).rejects.toMatchObject({ status: 409, code: "conflict", details: { status: "revealed" } });
+    await mockRequest("POST", `${url}/survey/post`, { ...POST, ownership: 3, registration_guess: "partial", self_quadrant: "under_attribution" });
+    const stored = await mockRequest("GET", `${url}/survey/post`, undefined);
+    // Same fields as the server's survey JSON (server tests/test_review_phase.py).
+    expect(stored).toEqual({
+      ...POST, results_shown_at: null, post_opened_at: null, registration_guess: "partial", ownership: 3,
+      self_quadrant: "under_attribution", changed_computed: true, registration_guess_changed_computed: false, ownership_changed_computed: true,
+    });
+  });
+
+  it("leaves self_quadrant out when not sent, and refuses unknown values and PRE", async () => {
+    const url = await revealed();
+    for (const bad of ["over", 1, true, ""]) {
+      await expect(mockRequest("POST", `${url}/survey/post`, { ...POST, self_quadrant: bad })).rejects.toMatchObject({ status: 400, code: "invalid_request" });
+    }
+    await mockRequest("POST", `${url}/survey/post`, POST);
+    expect(await mockRequest("GET", `${url}/survey/post`, undefined)).not.toHaveProperty("self_quadrant");
+    await expect(mockRequest("GET", "/sessions/nope/survey/post", undefined)).rejects.toMatchObject({ status: 404 });
+  });
+});

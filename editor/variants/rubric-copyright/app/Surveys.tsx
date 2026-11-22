@@ -7,8 +7,9 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, api, soloDraftOf, survey, type RegistrationGuess } from "@whomade/editor-sdk";
+import { ApiError, OWNERSHIP_CELLS, PercentField, api, soloDraftOf, survey, type OwnershipCell, type RegistrationGuess } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
+import { QuadrantPicker } from "./Quadrant";
 import { CardPage, Header, PageTitle } from "./ui";
 
 function errorText(e: unknown): string {
@@ -197,6 +198,7 @@ type PostDraft = {
   guess: RegistrationGuess | null;
   ownership: number | null;
   soloDifference: number | null;
+  quadrant: OwnershipCell | null;
 };
 
 /** Unsent POST answers, kept through a refresh and a visit back to the results (SPEC 6). */
@@ -220,6 +222,9 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
   const [guess, setGuess] = useState<RegistrationGuess | null>(isGuess(draft.guess) ? draft.guess : null);
   const [ownership, setOwnership] = useState<number | null>(draft.ownership ?? null);
   const [soloDifference, setSoloDifference] = useState<number | null>(draft.soloDifference ?? null);
+  const [quadrant, setQuadrant] = useState<OwnershipCell | null>(
+    (OWNERSHIP_CELLS as readonly unknown[]).includes(draft.quadrant) ? (draft.quadrant as OwnershipCell) : null,
+  );
   /** Whether the results screen showed an AI solo draft (then the comparison item is asked). */
   const [solo, setSolo] = useState<"loading" | "shown" | "none">("loading");
   const [error, setError] = useState<string | null>(null);
@@ -231,6 +236,7 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
     !reason.trim() && "이유",
     guess === null && "저작권 등록 예상",
     ownership === null && "내 글이라고 느끼는 정도",
+    quadrant === null && "4분면에서 내 글의 위치",
     (solo === "loading" || (askSolo && soloDifference === null)) && "두 글이 다르다고 느끼는 정도",
   ].filter(Boolean) as string[];
 
@@ -247,15 +253,15 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked, guess, ownership, soloDifference }));
+      sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked, guess, ownership, soloDifference, quadrant }));
     } catch {
       /* ignore */
     }
-  }, [draftKey, changed, pct, reason, liked, disliked, guess, ownership, soloDifference]);
+  }, [draftKey, changed, pct, reason, liked, disliked, guess, ownership, soloDifference, quadrant]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (missing.length || changed === null || pct === null || guess === null || ownership === null || busy) return;
+    if (missing.length || changed === null || pct === null || guess === null || ownership === null || quadrant === null || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -268,6 +274,7 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
         registrationGuess: guess,
         ownership,
         ...(askSolo && soloDifference !== null ? { soloDifference } : {}),
+        selfQuadrant: quadrant,
       });
       try {
         sessionStorage.removeItem(draftKey);
@@ -298,6 +305,8 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
           <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
           <TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired />
           <CopyrightItems prefix="post" guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+          {/* POST only (not in PRE): the participant places their own text; the computed cell comes after POST. */}
+          <QuadrantPicker value={quadrant} onChange={setQuadrant} />
           {askSolo && (
             <RadioList
               label="두 글이 얼마나 다르다고 느끼나요?"

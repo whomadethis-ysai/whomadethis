@@ -5,10 +5,12 @@ import {
   TEXT,
   acceptRefine,
   answerCopyright,
+  answerQuadrant,
   answerSoloDifference,
   expectSoloDraft,
   askChat,
   editor,
+  expectQuadrantResult,
   finishResearchFlow,
   insertCard,
   login,
@@ -34,6 +36,8 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   // E1: the creative task wording is shown on the topic screen (recorded with the session).
   await expect(page.getByText(SCREEN.taskText, { exact: true })).toBeVisible();
   await startWriting(page);
+  // Longer stories than the default: this variant stores 120–699 at creation.
+  await expect(page.getByText(/\/ 120–699자/)).toBeVisible();
   // E4: the AI solo draft cannot be asked while writing (no button; the server refuses it too).
   await expect(page.getByRole("button", { name: SCREEN.soloButtonLabel })).toHaveCount(0);
   // [연구] Research rule 3, checked on what the browser draws (SDK helper; keep this line).
@@ -113,9 +117,61 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   await expect(diff.getByRole("radio")).toHaveCount(5);
   await expect(page.getByRole("button", { name: SCREEN.postSubmit, exact: true })).toBeDisabled();
   await answerSoloDifference(page, 4);
+  // The four-cell item is required in POST: four radios, none chosen, nothing computed shown yet.
+  const quadrant = page.getByRole("radiogroup", { name: SCREEN.quadrantGroup });
+  await expect(quadrant.getByRole("radio")).toHaveCount(4);
+  for (const r of await quadrant.getByRole("radio").all()) await expect(r).not.toBeChecked();
+  await expect(page.getByText(SCREEN.computedMark)).toHaveCount(0);
+  await expect(page.getByText(/과대|과소|귀속/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: SCREEN.postSubmit, exact: true })).toBeDisabled();
+  await expect(page.getByText(/아직 남은 항목: 4분면에서 내 글의 위치/)).toBeVisible();
+  // Keyboard: arrows move through the cells in reading order (top-left → top-right → bottom-left).
+  await quadrant.getByRole("radio", { name: SCREEN.quadrantCells.under_attribution }).focus();
+  await page.keyboard.press("Space");
+  await expect(quadrant.getByRole("radio", { name: SCREEN.quadrantCells.under_attribution })).toBeChecked();
+  await page.keyboard.press("ArrowRight");
+  await expect(quadrant.getByRole("radio", { name: SCREEN.quadrantCells.aligned_high })).toBeChecked();
   await expect(page.getByRole("button", { name: SCREEN.postSubmit, exact: true })).toBeEnabled();
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  await expect(page.getByRole("button", { name: SCREEN.newWriting })).toBeVisible();
+  // Done: picked aligned_high; POST ownership 3 with the range 60–80% (midpoint 70%, guide wide)
+  // is computed as under_attribution (SDK ownershipCell). Only the POST position, no PRE one.
+  await expectQuadrantResult(page, "aligned_high", "under_attribution");
+  await expect(page.getByText(/두 칸이 달라요/)).toBeVisible();
+  await expect(page.getByText(/PRE|자기평가/)).toHaveCount(0);
+});
+
+test("mock: the four-cell item is POST only; the same cell picked and computed is marked once each", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  await write(page);
+  await acceptRefine(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  // Not in PRE, and nothing about it on the results screen.
+  await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toHaveCount(0);
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("90");
+  await page.getByLabel(SCREEN.preReason).fill("거의 다 직접 썼다");
+  await answerCopyright(page, "전체 인정", 5);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  // 4 sentences, the first polished → 75%–100%: guide wide.
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 75% – 최대 100%/);
+  await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toHaveCount(0);
+  await expect(page.getByText(SCREEN.quadrantHeading)).toHaveCount(0);
+  await expect(page.getByText(SCREEN.computedMark)).toHaveCount(0);
+  await expectSoloDraft(page, "바닷가 여행");
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("90");
+  await page.getByLabel(SCREEN.postReason).fill("그대로");
+  await answerCopyright(page, "전체 인정", 5);
+  await answerSoloDifference(page, 3);
+  await answerQuadrant(page, "aligned_high");
+  await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
+  await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  await expectQuadrantResult(page, "aligned_high", "aligned_high");
+  await expect(page.getByText(/두 칸이 같아요/)).toBeVisible();
 });
 
 test("mock: prompt box — counter, 500-character limit, empty prompt cannot be sent, history order", async ({ page }) => {
@@ -251,6 +307,7 @@ test("mock: going back — PRE to writing, POST to results keeps the copyright a
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await answerCopyright(page, "일부 인정", 2);
   await answerSoloDifference(page, 5);
+  await answerQuadrant(page, "aligned_low");
   await page.getByRole("button", { name: SCREEN.postBack }).click();
   await expect(results).toBeVisible();
   // Back on the results the same solo draft is shown again (one per session, not asked again).
@@ -259,6 +316,7 @@ test("mock: going back — PRE to writing, POST to results keeps the copyright a
   await expect(page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup }).getByRole("radio", { name: "5" })).toBeChecked();
   await expect(page.getByRole("radiogroup", { name: SCREEN.guessGroup }).getByRole("radio", { name: "일부 인정" })).toBeChecked();
   await expect(page.getByRole("radiogroup", { name: SCREEN.ownershipGroup }).getByRole("radio", { name: "2" })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup }).getByRole("radio", { name: SCREEN.quadrantCells.aligned_low })).toBeChecked();
 });
 
 test.describe("mock: phone width (390px)", () => {
@@ -295,7 +353,25 @@ test.describe("mock: phone width (390px)", () => {
     await page.getByRole("button", { name: SCREEN.reassessButton }).click();
     await expect(page.getByLabel(SCREEN.postReason)).toBeVisible();
     await expect(page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup })).toBeVisible();
+    await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toBeVisible();
     await expectNoHorizontalOverflow(page, "재평가");
+    // The 2×2 grid stays two columns at phone width: top-left and top-right share a row.
+    const quadrant = page.getByRole("radiogroup", { name: SCREEN.quadrantGroup });
+    const tl = await quadrant.getByRole("radio", { name: SCREEN.quadrantCells.under_attribution }).boundingBox();
+    const tr = await quadrant.getByRole("radio", { name: SCREEN.quadrantCells.aligned_high }).boundingBox();
+    expect(Math.abs(tl!.y - tr!.y)).toBeLessThan(4);
+    expect(tr!.x).toBeGreaterThan(tl!.x);
+
+    await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
+    await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
+    await page.getByLabel(SCREEN.postReason).fill("휴대폰");
+    await answerCopyright(page, "일부 인정", 4);
+    await answerSoloDifference(page, 2);
+    await answerQuadrant(page, "over_attribution");
+    await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
+    await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+    await expectQuadrantResult(page, "over_attribution", "aligned_high");
+    await expectNoHorizontalOverflow(page, "완료(4분면)");
   });
 });
 

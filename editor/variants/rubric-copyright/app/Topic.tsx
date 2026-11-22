@@ -9,7 +9,7 @@ import { useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 
 /** Version of this variant's results screen (copyright section + AI solo draft), kept in the session META. */
-export const RESULTS_UI_VERSION = "rubric-copyright-results-v2";
+export const RESULTS_UI_VERSION = "rubric-copyright-results-v3";
 
 export default function Topic({
   memberId,
@@ -35,6 +35,9 @@ export default function Topic({
         variant: VARIANT,
         topic: topic.trim(),
         resultsUiVersion: RESULTS_UI_VERSION,
+        // Longer stories than the default 120–200 (stored, so earlier sessions keep 120–200).
+        submitMinChars: 120,
+        submitMaxChars: 699,
         // Analysis and rubric versions, the task id and the exact task wording shown below (E1/E3).
         studyVersions: COPYRIGHT_STUDY_VERSIONS,
       });
@@ -54,7 +57,7 @@ export default function Topic({
           <VStack gap={6}>
             <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?" lead={COPYRIGHT_TASK.text} />
             <Text as="p" type="supporting" color="secondary">
-              120자에서 200자 사이로 써요. 주제는 한 줄이면 충분해요.
+              120자에서 699자 사이로 써요. 주제는 한 줄이면 충분해요.
             </Text>
             <TextInput
               label="주제"

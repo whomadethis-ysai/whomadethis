@@ -37,7 +37,11 @@ RegistrationGuess = Literal["full", "partial", "none"]
 OPTIONAL_ITEMS = ("registration_guess", "ownership")
 # POST only (contract 2.15.0, rubric-copyright): how different the participant's text and
 # the AI solo draft feel ("두 글이 얼마나 다르다고 느끼나요?", 1 거의 같다 - 5 완전히 다르다).
-POST_ONLY_ITEMS = ("solo_difference",)
+# self_quadrant (contract 2.16.0, rubric-copyright): the cell of the four-cell grid the
+# participant picks for their own text (ownership x guide range). The same strings as the
+# SDK's OwnershipCell; the server never computes the cell itself (that needs the SDK replay).
+SelfQuadrant = Literal["aligned_high", "over_attribution", "under_attribution", "aligned_low"]
+POST_ONLY_ITEMS = ("solo_difference", "self_quadrant")
 
 
 class PreSurvey(BaseModel):
@@ -64,6 +68,7 @@ class PostSurvey(BaseModel):
     registration_guess: RegistrationGuess | None = None
     ownership: int | None = Field(default=None, ge=1, le=5, strict=True)
     solo_difference: int | None = Field(default=None, ge=1, le=5, strict=True)
+    self_quadrant: SelfQuadrant | None = None
 
 
 def _drop_unsent(payload: dict) -> dict:
@@ -217,3 +222,16 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     }
     _transition(member_id, sid, "revealed", "post_done", "post_submitted_at", item)
     return {"status": "post_done"}
+
+
+@router.get("/sessions/{sid}/survey/post")
+def get_survey_post(sid: str, member_id: str = Depends(current_member)):
+    """The stored POST survey (contract 2.16.0), for the done screen after a refresh.
+
+    Only once POST is saved (post_done); read-only, never writes META."""
+    meta = load_session_meta(member_id, sid)
+    _require_status(meta, "post_done")
+    item = get_item(member_id, survey_sk(sid, "POST"))
+    if item is None:
+        raise ApiError(404, "not_found", "survey not found")
+    return json.loads(item["survey"]["S"])

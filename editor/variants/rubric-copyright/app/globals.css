@@ -118,6 +118,61 @@ body {
   margin: 0;
 }
 
+/* Four-cell grid (POST item and done screen): axis label column + two cells, x-axis labels below.
+   Children in reading order: y-high, cell, cell, y-low, cell, cell, x-low, x-high. */
+.mt-quad {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.mt-quad-axis {
+  align-self: center;
+}
+
+.mt-quad-y-high,
+.mt-quad-y-low {
+  max-width: 6.5em;
+  text-align: end;
+}
+
+.mt-quad-x-low {
+  grid-column: 2;
+  text-align: center;
+}
+
+.mt-quad-x-high {
+  grid-column: 3;
+  text-align: center;
+}
+
+.mt-quad-cell {
+  min-width: 0;
+}
+
+/* Phone widths: the y-axis labels go above their row so both cells keep the full width. */
+@media (max-width: 480px) {
+  .mt-quad {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .mt-quad-y-high,
+  .mt-quad-y-low {
+    grid-column: 1 / -1;
+    max-width: none;
+    text-align: start;
+  }
+
+  .mt-quad-x-low {
+    grid-column: 1;
+  }
+
+  .mt-quad-x-high {
+    grid-column: 2;
+  }
+}
+
 @media (max-width: 720px) {
   .mt-solo {
     grid-template-columns: minmax(0, 1fr);
