@@ -48,7 +48,15 @@ const SOLO_NOTE_V5 =
 const SOLO_NOTE_V4 = "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.";
 const SOLO_NOTE_OLD = "AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.";
 /** One plain sentence above the two texts (results v5). */
-const SOLO_LEAD = "같은 주제와 요청으로 AI가 혼자 쓴 글이에요. 내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.";
+const SOLO_LEAD = "내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.";
+/** The two texts, named for how each was written. */
+const MINE_TITLE = "내가 AI와 함께 쓴 글";
+const MINE_CAPTION = "AI 답을 골라 넣고 고치며 쓴 글";
+const AI_TITLE = "AI가 혼자 쓴 글";
+/** What the solo prompt was given, by session version (same split as soloNote). */
+function aiCaption(version: number | null): string {
+  return version !== null && version >= 4 ? "내 주제와 요청만 받고, 내 글은 보지 않고 쓴 글" : "내 주제만 받고, 내 글은 보지 않고 쓴 글";
+}
 
 function resultsVersion(resultsUiVersion: string | undefined): number | null {
   const n = /^rubric-copyright-results-v(\d+)$/.exec(resultsUiVersion ?? "")?.[1];
@@ -98,7 +106,7 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
       <VStack as="section" gap={4} aria-labelledby="solo-heading">
         <VStack gap={1}>
           <Heading level={2} id="solo-heading">
-            같은 주제로 AI가 혼자 쓴 글
+            AI와 함께 쓴 내 글 vs AI가 혼자 쓴 글
           </Heading>
           {note && (
             <Text as="p" type="supporting" color="secondary">
@@ -120,20 +128,28 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
         {state.status === "done" && (
           <div className="mt-solo">
             <Card variant="muted" padding={4}>
-              <VStack as="figure" gap={2} aria-label="내가 쓴 글" className="mt-figure">
-                <Text type="label" color="secondary">
-                  내가 쓴 글
-                </Text>
+              <VStack as="figure" gap={2} aria-label={MINE_TITLE} className="mt-figure">
+                <VStack gap={0}>
+                  <Text type="label">{MINE_TITLE}</Text>
+                  <Text type="supporting" color="secondary">
+                    {MINE_CAPTION}
+                  </Text>
+                </VStack>
                 <Text as="p" className="mt-pre">
                   {state.mine}
                 </Text>
               </VStack>
             </Card>
             <Card variant="muted" padding={4}>
-              <VStack as="figure" gap={2} aria-label="AI가 혼자 쓴 글" className="mt-figure">
-                <Text type="label" color="secondary">
-                  AI가 혼자 쓴 글
-                </Text>
+              <VStack as="figure" gap={2} aria-label={AI_TITLE} className="mt-figure">
+                <VStack gap={0}>
+                  <Text type="label">{AI_TITLE}</Text>
+                  {version !== undefined && (
+                    <Text type="supporting" color="secondary">
+                      {aiCaption(version)}
+                    </Text>
+                  )}
+                </VStack>
                 <Text as="p" className="mt-pre">
                   {state.ai}
                 </Text>

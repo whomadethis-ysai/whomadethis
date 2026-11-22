@@ -28,7 +28,7 @@ import { loadCopyrightAnalysis } from "./Copyright";
 /*
  * Four-cell grid (E5): horizontal = "이 글은 내 글이다" score (1–5, high from OWNERSHIP_HIGH_MIN),
  * vertical = midpoint of the provisional registration-criteria range (high from
- * GUIDE_HIGH_MIDPOINT), shown to participants as "사람이 쓴 것으로 인정될 문장 절반 이상/미만".
+ * GUIDE_HIGH_MIDPOINT), shown to participants as "저작권 등록 기준으로 인정될 문장 절반 이상/미만".
  * The cells are the SDK's OwnershipCell values; ownershipCell() decides the computed one.
  *
  * POST asks the participant to place their own text (QuadrantPicker). The computed cell is shown
@@ -43,7 +43,7 @@ const GRID: readonly OwnershipCell[] = ["under_attribution", "aligned_high", "al
 const OWN_LOW_MAX = OWNERSHIP_HIGH_MIN - 1;
 const MID_PCT = Math.round(GUIDE_HIGH_MIDPOINT * 100);
 
-const Y_TITLE = "사람이 쓴 것으로 인정될 문장";
+const Y_TITLE = "저작권 등록 기준으로 인정될 문장";
 const X_TITLE = "'내 글이다' 점수";
 /** "절반" only while the SDK threshold really is one half. */
 const Y_HIGH = GUIDE_HIGH_MIDPOINT === 0.5 ? "절반 이상" : `${MID_PCT}% 이상`;

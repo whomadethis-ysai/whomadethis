@@ -78,13 +78,13 @@ export const SCREEN = {
   criteriaToggle: "어떤 기준으로 판단했나요?", // Collapsible around the guide table, closed at first
   guideTable: "안내서 기준 요약",
   metricTable: "기록 지표",
-  soloHeading: "같은 주제로 AI가 혼자 쓴 글",
-  soloMine: "내가 쓴 글",
+  soloHeading: "AI와 함께 쓴 내 글 vs AI가 혼자 쓴 글",
+  soloMine: "내가 AI와 함께 쓴 글",
   soloAi: "AI가 혼자 쓴 글",
   soloNote: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청, 내 글의 글자 수와 형식(예: 수필·에세이, 1인칭)만 주었어요. 내 글은 형식을 알아보는 데만 따로 쓰고, 초안을 쓸 때는 보여 주지 않았어요.", // what the solo prompt got (results v5: also {{form}})
   soloNoteV4: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.", // results v4 sessions ({{instructions}}, {{text_chars}})
   soloNoteOld: "AI에게는 주제와 과제 문구만 주었어요.", // sessions before results v4
-  soloLead: "같은 주제와 요청으로 AI가 혼자 쓴 글이에요. 내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.", // above the two texts (results v5)
+  soloLead: "내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.", // above the two texts (results v5)
   soloButtonLabel: "AI 혼자 쓴 글", // buttons.yaml label of id solo (never shown while writing)
   soloDifferenceGroup: /두 글이 얼마나 다르다고 느끼나요/,
   reassessButton: "재평가하기",
@@ -97,10 +97,10 @@ export const SCREEN = {
   quadrantHint: "결과 화면에서 본 내용을 떠올려 골라 주세요.",
   // Accessible name of each cell (radio in POST, list entry on the done screen): both axes in words.
   quadrantCells: {
-    aligned_high: "둘 다 높음: 사람이 쓴 것으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 4–5",
-    over_attribution: "내 글 점수만 높음: 사람이 쓴 것으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 4–5",
-    under_attribution: "인정 문장만 많음: 사람이 쓴 것으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 1–3",
-    aligned_low: "둘 다 낮음: 사람이 쓴 것으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 1–3",
+    aligned_high: "둘 다 높음: 저작권 등록 기준으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 4–5",
+    over_attribution: "내 글 점수만 높음: 저작권 등록 기준으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 4–5",
+    under_attribution: "인정 문장만 많음: 저작권 등록 기준으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 1–3",
+    aligned_low: "둘 다 낮음: 저작권 등록 기준으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 1–3",
   },
   // The short name drawn in each cell.
   quadrantNames: {
@@ -109,7 +109,7 @@ export const SCREEN = {
     under_attribution: "인정 문장만 많음",
     aligned_low: "둘 다 낮음",
   },
-  quadrantAxes: ["사람이 쓴 것으로 인정될 문장", "'내 글이다' 점수", "절반 이상", "절반 미만", "1–3", "4–5"],
+  quadrantAxes: ["저작권 등록 기준으로 인정될 문장", "'내 글이다' 점수", "절반 이상", "절반 미만", "1–3", "4–5"],
   doneHeading: /고마워요/,
   newWriting: "새 글 쓰기",
   quadrantHeading: "4분면에서 본 내 글 (재평가 기준)", // done screen, after POST
