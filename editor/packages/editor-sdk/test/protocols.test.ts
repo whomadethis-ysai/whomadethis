@@ -117,11 +117,11 @@ describe("submit range without a keyword seed", () => {
     ...(min !== undefined ? { submit_min_chars: min } : {}),
     ...(max !== undefined ? { submit_max_chars: max } : {}),
   });
-  it("only rubric-copyright may store 120–699 (server NO_SEED_SUBMIT)", () => {
-    expect(creationAllowed(body("rubric-copyright", 120, 699))).toBe(true);
+  it("only rubric-copyright may store 120–700 (server NO_SEED_SUBMIT)", () => {
+    expect(creationAllowed(body("rubric-copyright", 120, 700))).toBe(true);
     expect(creationAllowed(body("rubric-copyright"))).toBe(true);
-    expect(creationAllowed(body("_template", 120, 699))).toBe(false);
-    expect(creationAllowed(body("junhyun-review", 120, 699))).toBe(false);
-    expect(creationAllowed(body("rubric-copyright", 120, 700))).toBe(false);
+    expect(creationAllowed(body("_template", 120, 700))).toBe(false);
+    expect(creationAllowed(body("junhyun-review", 120, 700))).toBe(false);
+    expect(creationAllowed(body("rubric-copyright", 120, 699))).toBe(false);
   });
 });

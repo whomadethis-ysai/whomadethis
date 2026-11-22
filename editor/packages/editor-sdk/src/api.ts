@@ -109,7 +109,7 @@ export const api = {
     review_enabled?: boolean;
     keyword_seed?: import("./adoption").KeywordSeed;
     submit_min_chars?: 120 | 180 | 400;
-    submit_max_chars?: 699 | 700;
+    submit_max_chars?: 700;
     results_ui_version?: string;
     /** Optional study version ids and the shown task wording (contract 2.15.0), stored in META. */
     analysis_version?: string;

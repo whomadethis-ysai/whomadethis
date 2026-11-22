@@ -152,7 +152,7 @@ def submit_chars(s: Session, chars: int):
         ({"variant": JR, "review": True, "protocol": "keyword-adoption-v2"}, 120, 200),
         ({"variant": JR, "review": True, "protocol": "keyword-adoption-v2", "low": 180}, 180, 200),
         ({"variant": RC}, 120, 200),
-        ({"variant": RC, "low": 120, "high": 699}, 120, 699),
+        ({"variant": RC, "low": 120, "high": 700}, 120, 700),
     ],
 )
 def test_submit_range_per_stored_policy(client, args, low, high):
@@ -397,15 +397,15 @@ def test_unknown_stored_protocol_is_500_not_a_normal_session(client):
 @pytest.mark.parametrize(
     ("variant", "low", "high", "ok"),
     [
-        (RC, 120, 699, True),
+        (RC, 120, 700, True),
         (RC, None, None, True),
-        ("_template", 120, 699, False),
-        (JR, 120, 699, False),
-        (RC, 120, 700, False),
+        ("_template", 120, 700, False),
+        (JR, 120, 700, False),
+        (RC, 120, 699, False),
         (RC, 400, 700, False),
     ],
 )
 def test_no_seed_submit_policies(client, variant, low, high, ok):
-    """Only rubric-copyright may store 120–699 without a keyword seed; nothing else changes."""
+    """Only rubric-copyright may store 120–700 without a keyword seed; nothing else changes."""
     r = client.post("/api/v1/sessions", json=create_body(variant, None, False, low, high))
     assert r.status_code == (200 if ok else 400), r.text

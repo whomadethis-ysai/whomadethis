@@ -56,7 +56,7 @@ export async function restoreLogin(): Promise<string | null> {
   }
 }
 
-export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 699 | 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
+export async function createSession(opts: { variant: string; topic: string; reviewEnabled?: boolean; keywordSeed?: import("./adoption").KeywordSeed; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?: string; studyVersions?: StudyVersions }): Promise<{ sessionId: string }> {
   const v = opts.studyVersions;
   const created = await api.createSession({
     variant: opts.variant,

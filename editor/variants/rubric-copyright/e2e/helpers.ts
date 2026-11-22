@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
-/** 131 characters: enough to submit (120–699). */
+/** 131 characters: enough to submit (120–700). */
 export const TEXT =
   "오늘은 친구와 함께 바닷가 마을로 짧은 여행을 떠났다. 아침 기차는 조용했고 창밖으로 논과 산이 천천히 지나갔다. " +
   "도착해서는 시장을 구경하고 따뜻한 국수를 먹었다. 저녁에는 방파제에 앉아 해가 지는 것을 오래 바라보았다.";

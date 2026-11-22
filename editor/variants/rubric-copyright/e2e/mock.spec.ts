@@ -36,8 +36,8 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   // E1: the creative task wording is shown on the topic screen (recorded with the session).
   await expect(page.getByText(SCREEN.taskText, { exact: true })).toBeVisible();
   await startWriting(page);
-  // Longer stories than the default: this variant stores 120–699 at creation.
-  await expect(page.getByText(/\/ 120–699자/)).toBeVisible();
+  // Longer stories than the default: this variant stores 120–700 at creation.
+  await expect(page.getByText(/\/ 120–700자/)).toBeVisible();
   // E4: the AI solo draft cannot be asked while writing (no button; the server refuses it too).
   await expect(page.getByRole("button", { name: SCREEN.soloButtonLabel })).toHaveCount(0);
   // [연구] Research rule 3, checked on what the browser draws (SDK helper; keep this line).

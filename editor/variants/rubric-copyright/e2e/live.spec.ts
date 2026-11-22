@@ -139,7 +139,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
     submit_min_chars: 120,
-    submit_max_chars: 699,
+    submit_max_chars: 700,
     task_text: SCREEN.taskText,
   });
   expect(meta.task_text_sha256).toMatch(/^[0-9a-f]{64}$/);

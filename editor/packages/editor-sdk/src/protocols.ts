@@ -28,10 +28,10 @@ const LEGACY: SubmitPolicy = { min_chars: null, max_chars: null, variants: null 
 const JR = ["junhyun-review"] as const;
 /**
  * Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
- * longer 120–699 story (stored, so earlier rubric-copyright sessions keep 120–200). Same as the
+ * longer 120–700 story (stored, so earlier rubric-copyright sessions keep 120–200). Same as the
  * server's NO_SEED_SUBMIT.
  */
-export const NO_SEED_SUBMIT: readonly SubmitPolicy[] = [LEGACY, { min_chars: 120, max_chars: 699, variants: ["rubric-copyright"] }];
+export const NO_SEED_SUBMIT: readonly SubmitPolicy[] = [LEGACY, { min_chars: 120, max_chars: 700, variants: ["rubric-copyright"] }];
 
 export const PROTOCOLS = {
   "keyword-adoption-v1": {

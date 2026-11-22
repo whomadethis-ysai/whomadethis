@@ -28,7 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { CardPage, Header, LengthMeter, Loading } from "./ui";
 
-const SCALE = 770; // length bar scale, so the 699 maximum is not the very end
+const SCALE = 770; // length bar scale, so the 700 maximum is not the very end
 /** buttons.yaml ids (both are instruction buttons). */
 const CHAT_ID = "chat";
 const REFINE_ID = "refine";

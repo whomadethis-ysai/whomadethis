@@ -361,7 +361,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         topic: String(body.topic),
         ...(body.submit_min_chars === 180 ? { submit_min_chars: 180 as const } : {}),
         ...(body.submit_min_chars === 400 ? { submit_min_chars: 400 as const, submit_max_chars: 700 as const } : {}),
-        ...(body.submit_min_chars === 120 && body.submit_max_chars === 699 ? { submit_min_chars: 120 as const, submit_max_chars: 699 as const } : {}),
+        ...(body.submit_min_chars === 120 && body.submit_max_chars === 700 ? { submit_min_chars: 120 as const, submit_max_chars: 700 as const } : {}),
         status: "writing",
         last_seq: 0,
         lease_client: null,
