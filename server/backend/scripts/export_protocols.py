@@ -66,6 +66,11 @@ def _write_chapter(base: str, meta: dict, by_kind: ByKind, write: Write) -> None
     write(f"{base}/chapter_reviews.json", dump(ratings) + "\n")
 
 
+def _write_judge(base: str, meta: dict, by_kind: ByKind, write: Write) -> None:
+    judge = {item["SK"]["S"].split("#")[3]: item_json(item) for item in by_kind.get("JUDGE", [])}
+    write(f"{base}/judge_disclosure.json", dump(judge) + "\n")
+
+
 PROTOCOL_EXPORTS: list[ProtocolExport] = [
     ProtocolExport("review", lambda meta: bool(meta.get("review_enabled")), _write_review),
     # A seed exists only with review_enabled (sessions.py); the check keeps the old nesting.
@@ -75,4 +80,5 @@ PROTOCOL_EXPORTS: list[ProtocolExport] = [
         _write_keyword_seed,
     ),
     ProtocolExport("chapter", is_chapter_meta, _write_chapter),
+    ProtocolExport("judge-disclosure", lambda meta: bool(meta.get("judge_arm")), _write_judge),
 ]

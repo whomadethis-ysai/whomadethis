@@ -8,6 +8,7 @@
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
+import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
@@ -97,6 +98,8 @@ interface MockReq {
 
 interface MockSession {
   reviewEnabled: boolean;
+  judgeArm?: "A" | "B";
+  judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
@@ -120,6 +123,8 @@ interface MockSession {
 }
 
 const sessions = new Map<string, MockSession>();
+// Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
+let judgeArm: MockSession["judgeArm"];
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -333,6 +338,23 @@ function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
   }
 }
 
+function mockJudgeResults(session: MockSession) {
+  if (!session.judgeArm) return { arm: null };
+  if (!["revealed", "post_done"].includes(session.state.status) ||
+      resultsLockedBy(session, false).length || !session.metrics || !session.chapterManifest) {
+    throw new MockError(409, "review_required");
+  }
+  const shown = { arm: session.judgeArm, status: session.judgeArm === "A" ? "facts_only" : "unavailable" };
+  const factsHash = sha256Json({
+    metrics: session.metrics,
+    manifest_sha256: sha256Json(session.chapterManifest),
+    evidence_sha256: session.chapterEvidenceHash,
+    results_ui_version: session.resultsUiVersion,
+    chapter_responses: [...session.chapterResponses].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id)),
+  });
+  return { ...shown, display_sha256: sha256Json({ ...shown, facts_sha256: factsHash }) };
+}
+
 function route(method: string, path: string, body: Record<string, unknown>): unknown {
   const [pathname, query] = path.split("?", 2);
   path = pathname;
@@ -350,9 +372,18 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
       throw new MockError(400, "invalid_request");
     }
+    const consent = body.judge_disclosure_consent;
+    if ((consent !== undefined && typeof consent !== "boolean") ||
+        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION) ||
+        (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
+          body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
+      throw new MockError(400, "invalid_request");
+    }
+    if (consent) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
+      ...(consent ? { judgeArm } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
@@ -394,6 +425,24 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   const st = s.state;
 
   switch (`${method} ${action}`) {
+    case "GET judge-results":
+      return mockJudgeResults(s);
+    case "POST judge-exposure": {
+      if (Object.keys(body).length !== 2 || typeof body.display_sha256 !== "string" ||
+        !/^[0-9a-f]{64}$/.test(body.display_sha256) ||
+        typeof body.status !== "string" || !["facts_only", "available", "unavailable"].includes(body.status)) {
+        throw new MockError(400, "invalid_request");
+      }
+      const shown = mockJudgeResults(s);
+      if (!shown.arm || shown.status !== body.status || shown.display_sha256 !== body.display_sha256) {
+        throw new MockError(409, "judge_result_invalid");
+      }
+      if (!s.judgeExposure) {
+        requireStatus(s, "revealed");
+        s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at: now() };
+      }
+      return { confirmed_at: s.judgeExposure.confirmed_at };
+    }
     case "GET baseline":
       return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
     case "POST baseline": {
@@ -679,6 +728,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (body.solo_difference != null && !likert(body.solo_difference)) throw new MockError(400, "invalid_request");
       if (body.self_quadrant != null && !SELF_QUADRANTS.includes(body.self_quadrant)) throw new MockError(400, "invalid_request");
       requireStatus(s, "revealed");
+      if (s.judgeArm && !s.judgeExposure) throw new MockError(409, "judge_exposure_required");
       requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
       s.post = storedPost(s, body);

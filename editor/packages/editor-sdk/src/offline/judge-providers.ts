@@ -1,4 +1,4 @@
-/** Mock execution + pure Bedrock Converse mappings. No SDK/client/credentials/network implementation. */
+/** Offline Judge providers. The AWS transport is injected only by the Node runner. */
 import {DIMENSIONS, MODEL_DEFAULTS, type Judgment} from "./judge-contract";
 import {UNKNOWN_USAGE, type Usage} from "./judge-cost";
 import type {JudgeProvider, ProviderRequest, ProviderReply} from "./judge-runner";
@@ -25,7 +25,7 @@ export class MockJudgeProvider implements JudgeProvider {
 /** Official API reference: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html */
 export function bedrockConverseRequest(request: ProviderRequest) {
   const model = MODEL_DEFAULTS.find(m => m.key === request.model.key);
-  if (!model || request.model.model_id !== model.model_id) throw Error("unapproved Bedrock model; no fallback");
+  if (!model || request.model.model_id !== model.model_id || request.model.region !== model.region || request.model.provider !== model.provider) throw Error("unapproved Bedrock model; no fallback");
   return {region: request.model.region, body: {
     modelId: request.model.model_id, system: [{text: request.system}],
     messages: [{role: "user", content: [{text: request.packet_json}]}],
@@ -38,6 +38,12 @@ const count = (v: unknown): number | null => typeof v === "number" && Number.isS
 /** Preserve the entire provider receipt, even when text/schema/billing cannot be interpreted. */
 export function decodeBedrockConverse(raw: unknown): ProviderReply {
   const r = obj(raw), usage = obj(r.usage), message = obj(obj(r.output).message);
+  const providerError = obj(r.Error);
+  if (typeof providerError.Code === "string") {
+    return { raw_response: raw, text: null, usage: structuredClone(UNKNOWN_USAGE),
+      metadata: { request_metadata: r.ResponseMetadata ?? null },
+      error: { type: providerError.Code, message: String(providerError.Message ?? ""), retryable: false } };
+  }
   const blocks = Array.isArray(message.content) ? message.content : [];
   const texts = blocks.map(obj).filter(b => typeof b.text === "string").map(b => b.text as string);
   const extra = Object.entries(usage).filter(([k, v]) => !["inputTokens", "outputTokens", "totalTokens"].includes(k) && v !== 0);
@@ -51,7 +57,7 @@ export function decodeBedrockConverse(raw: unknown): ProviderReply {
       details: {usage: r.usage ?? null, additionalModelResponseFields: r.additionalModelResponseFields ?? null},
       additional_charges: extra.map(([name]) => ({name, usd: null, source: "provider usage; inclusion/rate unverified"})),
       billing_details_complete: !extra.length && !Object.keys(additional).length && !unpricedTier && !hiddenRetries && consistent},
-    metadata: {stopReason: r.stopReason ?? null, metrics: r.metrics ?? null, request_metadata: r.$metadata ?? null,
+    metadata: {stopReason: r.stopReason ?? null, metrics: r.metrics ?? null, request_metadata: r.$metadata ?? r.ResponseMetadata ?? null,
       performanceConfig: r.performanceConfig ?? null, serviceTier: r.serviceTier ?? null, usage_total_consistent: consistent,
       pricing_tier_unresolved: unpricedTier, untracked_sdk_retries: hiddenRetries},
     ...(r.stopReason !== "end_turn" || !texts.length ? {error: {type: "provider_incomplete_response",
@@ -66,5 +72,20 @@ export class UnconnectedBedrockProvider implements JudgeProvider {
     bedrockConverseRequest(request); // Validate/marshal the requested model without executing it.
     return {text: null, raw_response: null, usage: structuredClone(UNKNOWN_USAGE), metadata: {network_calls: 0},
       error: {type: "bedrock_not_connected", message: "32-B1 has no AWS transport; connect only after 32-B2 approval", retryable: false}};
+  }
+}
+
+
+export type BedrockTransport = (
+  request: ReturnType<typeof bedrockConverseRequest>, signal: AbortSignal,
+) => Promise<unknown>;
+
+/** The runner owns deadlines and attempt IDs. The transport must issue exactly one Converse call. */
+export class BedrockJudgeProvider implements JudgeProvider {
+  readonly mode = "bedrock" as const;
+  constructor(private readonly transport: BedrockTransport) {}
+  async invoke(request: ProviderRequest, signal: AbortSignal): Promise<ProviderReply> {
+    signal.throwIfAborted();
+    return decodeBedrockConverse(await this.transport(bedrockConverseRequest(request), signal));
   }
 }

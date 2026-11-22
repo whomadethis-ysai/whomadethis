@@ -5,6 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { hasJudgeRatingGuide } from "./judge-ui-version";
 import { PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +32,15 @@ type Draft = {
 };
 const emptyDraft: Draft = {ratings:{}, ownership:"", reason:""};
 const chapterOptions = CHAPTER_OPTIONS.map(({value,label})=>({value,label}));
+const ratingAnchors: Record<ChapterRatingValue, string> = {
+  "1": "기록을 보면 최종 글뭉치의 이 차원에 AI가 영향을 준 흔적이 없습니다.",
+  "2": "제한된 한 요소에서 AI의 작은 영향을 확인할 수 있습니다.",
+  "3": "AI가 일부 요소에 분명히 영향을 주었고, 사람도 중요한 선택을 했습니다.",
+  "4": "여러 중요한 요소에 AI가 큰 영향을 주었습니다.",
+  "5": "최종 글뭉치의 이 차원을 결정하는 데 AI가 결정적인 영향을 주었습니다.",
+  uncertain: "제공된 기록과 기억만으로는 영향을 신뢰할 만큼 판단하기 어렵습니다.",
+  not_applicable: "이 글뭉치의 평가 범위에서 이 차원에 해당하는 제안 요소가 없습니다.",
+};
 const ownershipOptions = [1,2,3,4,5].map(n=>({value:String(n),label:ownershipLabel(n)}));
 
 /** PRE must be committed before this component is mounted. Only replay-verified evidence is shown. */
@@ -40,6 +50,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [requests,setRequests]=useState<AiRecord[]>([]);
   const [selectedCandidates,setSelectedCandidates]=useState<Map<string,number>>(new Map());
   const [showReplay,setShowReplay]=useState(false);
+  const [showRatingAnchors,setShowRatingAnchors]=useState(false);
   const [timelines,setTimelines]=useState<ReturnType<typeof buildChapterReplay>|null>(null);
   const [replayStep,setReplayStep]=useState(0);
   const [replayPlaying,setReplayPlaying]=useState(false);
@@ -57,7 +68,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
 
   useEffect(()=>{
     let live=true;
-    setLoading(true);setError(null);setState(null);setReport(null);setTimelines(null);setShowReplay(false);
+    setLoading(true);setError(null);setState(null);setReport(null);setTimelines(null);setShowReplay(false);setShowRatingAnchors(false);
     setIndex(0);setReplayStep(0);setReplayPlaying(false);
     async function load(){
       // Full trace and all AI request records, including rejected/failed suggestions.
@@ -83,11 +94,14 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       // Display-only projection: keep verified evidence and rating available if
       // a historical Chapter boundary cannot be mapped without guessing.
       let timelines:ReturnType<typeof buildChapterReplay>|null=null;
-      const enabled=PILOT_REPLAY_AVAILABLE && session.results_ui_version===RESULTS_UI_VERSION;
+      const enabled = PILOT_REPLAY_AVAILABLE && (
+        hasJudgeRatingGuide(session.results_ui_version) || session.results_ui_version === RESULTS_UI_VERSION
+      );
       try{if(enabled)timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
       catch{/* full immutable evidence remains accessible below */}
       if(live){
         setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
+        setShowRatingAnchors(enabled && hasJudgeRatingGuide(session.results_ui_version));
         setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
       }
     }
@@ -334,6 +348,11 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
             <p className="mt-hint">필수 응답 {6-missing.length} / 6</p>
             <p className="mt-hint">근거가 부족하면 ‘판단 불가’, 평가할 요소가 없으면 ‘해당 없음’을 골라 주세요.</p>
           </div>
+          {showRatingAnchors && <Collapsible trigger="점수별 판단 기준 보기" defaultIsOpen={false}>
+            <p>각 차원에 같은 기준을 적용해 주세요. 1–5점은 영향의 정도를 나타내며, 3점은 사람과 AI가 절반씩 기여했다는 뜻이 아닙니다.</p>
+            <dl className="jr-rating-anchors">{CHAPTER_OPTIONS.map(({value,label}) =>
+              <div key={value}><dt>{label}</dt><dd>{ratingAnchors[value]}</dd></div>)}</dl>
+          </Collapsible>}
           {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={ratings[x.id]!==undefined}>
             <Selector label={x.label} description={x.hint} placeholder="선택해 주세요" presentation="bottom-sheet" options={chapterOptions}
               value={ratings[x.id]} isDisabled={busy||state.revealed}
