@@ -12,6 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
+  COPYRIGHT_TASK,
   EditorContent,
   INSTRUCTION_MAX_CHARS,
   ModelPicker,
@@ -171,9 +172,15 @@ export default function Writer({
         <main className="mt-paper" aria-label="글쓰기">
           <Card elevation="low" padding={0}>
             <VStack className="mt-paper-body" gap={4}>
-              <Heading level={1} type="display-3">
-                {session.topic}
-              </Heading>
+              <VStack gap={1}>
+                <Heading level={1} type="display-3">
+                  {session.topic}
+                </Heading>
+                {/* The task wording (the same as the topic screen and the prompts), kept in view while writing. */}
+                <Text as="p" type="body" size="lg" color="secondary">
+                  과제: {COPYRIGHT_TASK.text}
+                </Text>
+              </VStack>
 
               {state === "offline" && (
                 <Banner

@@ -49,14 +49,16 @@ describe("mock review button", () => {
   });
 });
 
-describe("rubric-copyright buttons.yaml in mock mode (contract 2.17.0)", () => {
-  it("keeps the solo review button public without its prompt, {{text_chars}} or {{instructions}}", () => {
+describe("rubric-copyright buttons.yaml in mock mode (contract 2.19.0)", () => {
+  it("keeps the solo review button public without its prompt, {{text_chars}}, {{instructions}} or {{form}}", () => {
     const json = publicButtonsJson(join(__dirname, "../../../variants/rubric-copyright"));
     const buttons = JSON.parse(json) as Record<string, unknown>[];
     expect(buttons.find((b) => b.id === "solo")).toEqual({ id: "solo", label: "AI 혼자 쓴 글", stage: "idea", input: "topic", output: "panel", phase: "review" });
     expect(json).not.toContain("prompt");
     expect(json).not.toContain("text_chars");
     expect(json).not.toContain("instructions");
+    expect(json).not.toContain("{{form}}");
+    expect(json).not.toContain("참가자 글의 형식");
   });
 });
 

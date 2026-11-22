@@ -66,6 +66,7 @@ buttons:
   # Review button (contract 2.15.0): answers only after PRE, topic only (AI solo draft).
   # {{text_chars}} (contract 2.17.0): the submitted text's length, a number only.
   # {{instructions}} (contract 2.17.0): the participant's writing-phase requests (guarded).
+  # {{form}} (contract 2.19.0): form and point of view of the submitted text (form probe).
   - id: solo
     label: AI 혼자 쓴 글
     stage: idea
@@ -77,4 +78,5 @@ buttons:
       주제: {{topic}}
       참가자가 글을 쓰는 동안 AI에게 보낸 요청들이에요.
       {{instructions}}
+      참가자 글의 형식: {{form}}
       한국어 {{text_chars}}자 안팎으로 쓰세요.

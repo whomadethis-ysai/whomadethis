@@ -9,7 +9,9 @@
  *   <output>/copyright-sheet.csv     README row, header, one row per sentence with empty
  *                                    coder1_code / coder2_code columns (K1–K7)
  *   <output>/copyright-sessions.csv  one row per session: counts, provisional range, K4 hint, prompts,
- *                                    the AI solo draft with its overlap scores, PRE/POST survey
+ *                                    the AI solo draft with its overlap scores and the form probe
+ *                                    (solo_form, solo_pov, solo_form_probe: what {{form}} gave the
+ *                                    solo prompt, contract 2.19.0), PRE/POST survey
  *                                    items with the provisional four cells, and the study versions
  * Both are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
  * does not reproduce its final document is left out and reported (exit code 1).
@@ -21,7 +23,9 @@ import {
   copyrightAnalysis,
   copyrightSheetRows,
   copyrightSummaryRows,
+  formProbeFromExportRow,
   type CopyrightSheetSession,
+  type SoloFormProbe,
 } from "../packages/editor-sdk/src/copyright-analysis";
 import { sha256Json } from "../packages/editor-sdk/src/hash";
 import { replay } from "../packages/editor-sdk/src/replay";
@@ -70,9 +74,15 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   const rows = (jsonl(read("ai.jsonl")) as Record<string, unknown>[]).filter((row) => String(row.SK).endsWith("#REQ"));
   const records = rows.map(aiRecordFromExportRow);
   const instructionGuards = rows.map((row) => row.instruction_guard).filter((g): g is string => typeof g === "string");
+  // The solo draft's form probe audit (contract 2.19.0), by suggestion id (SK S#<sid>#AI#<id>#REQ).
+  const formProbes: Record<string, SoloFormProbe> = {};
+  for (const row of rows) {
+    const probe = formProbeFromExportRow(row);
+    if (probe) formProbes[String(row.SK).split("#")[3]] = probe;
+  }
   const surveys = JSON.parse(read("surveys.json") ?? "{}") ?? {};
   const analysis = copyrightAnalysis(doc, events, records);
-  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards });
+  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes });
   console.log(`ok       ${relative(input, dir)}  (${analysis.total} sentences)`);
 }
 

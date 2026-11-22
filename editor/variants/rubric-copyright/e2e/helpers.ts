@@ -144,8 +144,9 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp, onRes
   if (onResults) await onResults();
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
-  // A results v4 session: the solo sentence names the length the prompt was given.
+  // A results v5 session: the solo sentence names what the prompt was given (length and form too).
   await expect(solo).toContainText(SCREEN.soloNote);
+  await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();

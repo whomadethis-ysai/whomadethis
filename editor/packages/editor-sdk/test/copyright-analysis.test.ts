@@ -28,6 +28,7 @@ import {
   textOverlap,
   copyrightSheetRows,
   copyrightSummaryRows,
+  formProbeFromExportRow,
 } from "../src/copyright-analysis";
 import { outlineInsert } from "../src/editor";
 import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
@@ -367,8 +368,8 @@ describe("coder sheet", () => {
     expect(COPYRIGHT_GUIDE.map((g) => g.code)).toEqual(["K1", "K1-p", "K2", "K3", "K4", "K5", "K6", "K7"]);
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(22)}copyright-analysis-v3`);
-    expect(summary[0].split(",")).toHaveLength(45);
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v3`);
+    expect(summary[0].split(",")).toHaveLength(48);
   });
 
   it("pnpm copyright-sheet reads an export and writes the CSVs", () => {
@@ -394,7 +395,8 @@ describe("coder sheet", () => {
         selection: JSON.stringify(r.output === "replace" ? { from: 1, to: 2, text: r.context } : null),
         response: JSON.stringify(r.suggestion), model_id: r.model_id,
         ...(r.instruction !== undefined ? { instruction: r.instruction, instruction_guard: "instruction-guard-v1" } : {}),
-        ...(r.phase ? { phase: r.phase } : {}),
+        // The solo draft's form probe audit (contract 2.19.0), as the server stores it on the REQ.
+        ...(r.phase ? { phase: r.phase, form_probe: "form-probe-v1", form_probe_status: "ok", form_probe_form: "칼럼·논설문", form_probe_pov: "1인칭", form_probe_raw: "{}" } : {}),
       }) + "\n" +
         // The model's raw answer row (as scripts.export writes it): not a request, must be skipped.
         JSON.stringify({ SK: `S#${sid}#AI#${r.suggestion_id}#RES#1`, model_id: r.model_id, raw: r.suggestion?.proposed ?? "" }) + "\n",
@@ -439,6 +441,7 @@ describe("coder sheet", () => {
     expect(sessions[1]).toBe(
       "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,0,0,1,1,6,," +
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
+      "칼럼·논설문,1인칭,form-probe-v1/ok," +
       "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v3',
     );
@@ -526,5 +529,34 @@ describe("solo draft, overlap and four cells", () => {
       rubricVersion: "kr-guide-2025-06-rubric-2026-11-14",
       task: { version: "creative-free-v1", text: "짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요." },
     });
+  });
+});
+
+describe("solo draft form probe columns (contract 2.19.0)", () => {
+  const cols: readonly string[] = COPYRIGHT_SUMMARY_COLUMNS;
+  const solo = { ...record("v1", "panel", "하나다.", { button: "solo" }), phase: "review" as const };
+  const analysis = new Session().type("내가 썼다.").ask(solo).analysis();
+  const rowOf = (formProbes?: Record<string, ReturnType<typeof formProbeFromExportRow> & object>) =>
+    copyrightSummaryRows([{ member: "m", session: "s", analysis, records: [], formProbes }])[1].split(",");
+  const probeCols = (row: string[]) => ["solo_form", "solo_pov", "solo_form_probe"].map((c) => row[cols.indexOf(c)]);
+
+  it("sit right after the overlap columns", () => {
+    const i = cols.indexOf("overlap_lcs_chars");
+    expect(cols.slice(i + 1, i + 4)).toEqual(["solo_form", "solo_pov", "solo_form_probe"]);
+  });
+
+  it("reads the probe from the export row; null without one", () => {
+    expect(formProbeFromExportRow({ SK: "S#s#AI#v1#REQ", form_probe: "form-probe-v1", form_probe_status: "invalid", form_probe_form: "알 수 없음", form_probe_pov: "알 수 없음", form_probe_raw: "x" }))
+      .toEqual({ version: "form-probe-v1", status: "invalid", form: "알 수 없음", pov: "알 수 없음" });
+    expect(formProbeFromExportRow({ SK: "S#s#AI#v1#REQ", phase: "review" })).toBeNull();
+  });
+
+  it("show the solo draft's probe only: version/status, form, point of view", () => {
+    expect(analysis.solo?.suggestion_id).toBe("v1");
+    expect(probeCols(rowOf({ v1: { version: "form-probe-v1", status: "ok", form: "수필·에세이", pov: "1인칭" } }))).toEqual(["수필·에세이", "1인칭", "form-probe-v1/ok"]);
+    expect(probeCols(rowOf({ v1: { version: "form-probe-v1", status: "failed", form: "알 수 없음", pov: "알 수 없음" } }))).toEqual(["알 수 없음", "알 수 없음", "form-probe-v1/failed"]);
+    // Another request's probe (not the solo draft) is not this session's solo form.
+    expect(probeCols(rowOf({ other: { version: "form-probe-v1", status: "ok", form: "시", pov: "3인칭" } }))).toEqual(["", "", ""]);
+    expect(probeCols(rowOf())).toEqual(["", "", ""]);
   });
 });

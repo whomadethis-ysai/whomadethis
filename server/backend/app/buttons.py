@@ -38,7 +38,11 @@ REVIEW_STATUSES = ("pre_done", "revealed")
 # {{instructions}} (contract 2.17.0): the participant's own writing-phase requests to the AI
 # (instruction texts only, in request order; never the document, selections or AI answers),
 # as one guarded JSON block like {{instruction}}. See instructions_block / NO_INSTRUCTIONS.
-REVIEW_VARIABLES = {"topic", "text_chars", "instructions"}
+# {{form}} (contract 2.19.0): the form and point of view of the submitted text, e.g.
+# "수필·에세이, 1인칭", from a separate server-owned classifier call on the final document
+# (app/form_probe.py). Only the validated enum values go in, never the text; otherwise
+# "알 수 없음" (form_probe.UNKNOWN_FORM).
+REVIEW_VARIABLES = {"topic", "text_chars", "instructions", "form"}
 # What {{instructions}} becomes when the participant sent no counted request.
 NO_INSTRUCTIONS = "(요청 없음)"
 # Fixed server-side guard put before every prompt of an instruction button. Bump the
@@ -249,16 +253,20 @@ def render_prompt(
     instruction: str | None = None,
     text_chars: int | None = None,
     instructions: list[str] | None = None,
+    form: str | None = None,
 ) -> str:
     """Fill the variables. With an instruction (instruction buttons only) {{instruction}}
     becomes the delimited block, or the block follows the prompt when it is not used.
     `text_chars` (review buttons only) fills {{text_chars}} with the number, `instructions`
-    (review buttons only) fills {{instructions}} with instructions_block."""
+    (review buttons only) fills {{instructions}} with instructions_block, `form` (review
+    buttons only) fills {{form}} with the probe's validated value."""
     values = {"selection": selection, "topic": topic, "document": document}
     if text_chars is not None:
         values["text_chars"] = str(text_chars)
     if instructions is not None:
         values["instructions"] = instructions_block(instructions)
+    if form is not None:
+        values["form"] = form
     if instruction is None:
         return VAR_RE.sub(lambda m: values[m.group(1)], prompt)
     values["instruction"] = instruction_block(instruction)

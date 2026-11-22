@@ -142,6 +142,10 @@ def test_writing_phase_is_the_default_and_stays_off_the_public_list():
             "output": "replace",
             "prompt": "{{instructions}}",
         },
+        # And {{form}} (contract 2.19.0).
+        {"phase": "writing", "prompt": "{{topic}} {{form}}"},
+        {"phase": "writing", "input": "document", "instruction": True, "prompt": "{{form}}"},
+        {"prompt": "{{form}} {{pov}}"},
     ],
 )
 def test_review_button_rules(bad):
