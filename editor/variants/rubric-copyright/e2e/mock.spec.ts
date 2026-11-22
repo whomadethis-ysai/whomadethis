@@ -44,6 +44,8 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   // E1: the creative task wording is shown on the topic screen (recorded with the session).
   await expect(page.getByText(SCREEN.taskText, { exact: true })).toBeVisible();
   await startWriting(page);
+  // The task wording stays in view under the topic title while writing (results v5 copy).
+  await expect(page.getByRole("main", { name: SCREEN.writingMain }).getByText(SCREEN.writingTask, { exact: true })).toBeVisible();
   // Longer stories than the default: this variant stores 120–700 at creation.
   await expect(page.getByText(/\/ 120–700자/)).toBeVisible();
   // E4: the AI solo draft cannot be asked while writing (no button; the server refuses it too).
@@ -128,8 +130,11 @@ test("mock: chat insert of one sentence card, refine, PRE with copyright items, 
   await expectSoloDraft(page, "바닷가 여행");
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloMine })).toContainText(cards[1]);
+  // Results v5: the note names the form too, and one plain sentence leads into the two texts.
   await expect(solo).toContainText(SCREEN.soloNote);
+  await expect(solo).not.toContainText(SCREEN.soloNoteV4);
   await expect(solo).not.toContainText(SCREEN.soloNoteOld);
+  await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toBeVisible();
   await expect(page.getByText(/Jaccard|겹침|aligned|over_attribution|under_attribution/)).toHaveCount(0);
   // The solo request is not a writing request: the prompt count stays the same.
   await expect(page.getByText(/모두 2번 \(대화 요청 1번, 다듬기 요청 1번\)/)).toBeVisible();

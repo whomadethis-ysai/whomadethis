@@ -20,6 +20,7 @@ export const SCREEN = {
   // writing screen
   skipLink: "본문으로 건너뛰기",
   writingMain: "글쓰기", // name of the <main> that holds the editor
+  writingTask: "과제: 짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.", // under the topic title while writing
   toolsAside: "AI와 대화", // name of the chat panel
   counterMeter: "글자 수",
   submitButton: "제출하기",
@@ -80,8 +81,10 @@ export const SCREEN = {
   soloHeading: "같은 주제로 AI가 혼자 쓴 글",
   soloMine: "내가 쓴 글",
   soloAi: "AI가 혼자 쓴 글",
-  soloNote: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.", // what the solo prompt got (results v4: {{instructions}}, {{text_chars}})
+  soloNote: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청, 내 글의 글자 수와 형식(예: 수필·에세이, 1인칭)만 주었어요. 내 글은 형식을 알아보는 데만 따로 쓰고, 초안을 쓸 때는 보여 주지 않았어요.", // what the solo prompt got (results v5: also {{form}})
+  soloNoteV4: "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.", // results v4 sessions ({{instructions}}, {{text_chars}})
   soloNoteOld: "AI에게는 주제와 과제 문구만 주었어요.", // sessions before results v4
+  soloLead: "같은 주제와 요청으로 AI가 혼자 쓴 글이에요. 내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.", // above the two texts (results v5)
   soloButtonLabel: "AI 혼자 쓴 글", // buttons.yaml label of id solo (never shown while writing)
   soloDifferenceGroup: /두 글이 얼마나 다르다고 느끼나요/,
   reassessButton: "재평가하기",

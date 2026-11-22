@@ -36,6 +36,7 @@ from app.config import BACKEND_VERSION, get_settings
 from app.continuation import build_candidates, candidates_sha256
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
+from app.form_probe import FORM_PROBE_VERSION, run_probe
 from app.hashing import json_sha256, str_sha256
 from app.mock_ai import (
     mock_continuations,
@@ -46,7 +47,7 @@ from app.mock_ai import (
     mock_suggestion,
 )
 from app.model_catalog import BY_ID, ModelSpec
-from app.protocols import baseline_missing, doc_char_count, seed_of
+from app.protocols import baseline_missing, doc_char_count, doc_text, seed_of
 from app.store import (
     ai_req_sk,
     ai_res_sk,
@@ -194,10 +195,24 @@ def close_expired(
     return True
 
 
-def _take_over(member_id: str, sid: str, req_id: str, seen_until: str) -> int | None:
+def _processing_until(started, form_probe: bool = False) -> str:
+    """End of an attempt's processing window. One model call: llm_timeout_sec + 10 s (SPEC 5.7
+    step 5, unchanged). With the form probe ({{form}}) the attempt makes two calls, and each
+    may first wait up to llm_timeout_sec for a Bedrock slot (llm.complete) before its connect
+    (5 s) and read (llm_timeout_sec) timeouts: 2 x (2 x llm_timeout_sec + 5) + 10 s, so a retry
+    does not take over (and pay for a second probe and draft) while attempt 1 is still in a
+    call. The one-call window does not count the slot wait (SPEC 5.7)."""
+    timeout = get_settings().llm_timeout_sec
+    seconds = 2 * (2 * timeout + 5) + 10 if form_probe else timeout + 10
+    return iso(started + timedelta(seconds=seconds))
+
+
+def _take_over(
+    member_id: str, sid: str, req_id: str, seen_until: str, form_probe: bool = False
+) -> int | None:
     """Expired attempt 1 -> attempt 2 (SPEC 5.7 step 2). Returns the new attempt or None."""
     started = now_dt()
-    until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
+    until = _processing_until(started, form_probe)
     try:
         get_client().update_item(
             TableName=table(),
@@ -232,7 +247,27 @@ def _recover(member_id: str, sid: str, meta: dict, body: AiRequest, req: dict) -
     if not still_open:
         close_expired(member_id, sid, body.request_id, attempt, until, "abandoned")
     elif attempt == 1:
-        if _take_over(member_id, sid, body.request_id, until) == 2:
+        # A review request whose attempt 1 stopped before the form probe was stored: attempt 2
+        # runs the probe (and renders the prompt) first. Once stored, it is never run again.
+        probe = _form_pending(req)
+        button = doc = None
+        if probe:
+            # Before the takeover: with a missing or corrupt final document (409 doc_corrupt)
+            # attempt 2 could never run, so the expired attempt 1 is closed as failed (like
+            # reconcile, releasing AIACTIVE) instead of a new attempt left processing.
+            buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
+            button = find_button(buttons, req["button_id"]["S"])
+            try:
+                doc = _final_doc(meta)
+            except ApiError:
+                close_expired(member_id, sid, body.request_id, attempt, until, "failed")
+                raise
+        if _take_over(member_id, sid, body.request_id, until, probe) == 2:
+            if probe:
+                settled = _settle_form(member_id, sid, meta, button, doc, req, 2)
+                if settled is None:
+                    return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+                req = settled
             return _run(member_id, sid, body.request_id, req, body.document or "", 2)
     else:
         close_expired(member_id, sid, body.request_id, attempt, until, "failed")
@@ -469,7 +504,9 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     document, selection or instruction, and the prompt gets the topic only (no seed, no
     role prompt). {{text_chars}} adds the submitted text's length as a number (never the
     text); {{instructions}} adds the participant's own writing-phase requests (never the
-    text, selections or AI answers) behind the instruction guard. Anything else keeps the
+    text, selections or AI answers) behind the solo guard; {{form}} adds the form and point
+    of view of the submitted text, from a separate classifier call on it (the form probe,
+    app/form_probe.py: only validated enum values, never the text). Anything else keeps the
     writing rules' 409 session_closed."""
     status = meta["status"]["S"]
     buttons = parse_buttons(meta["buttons_yaml"]["S"].encode("utf-8"))
@@ -504,21 +541,14 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     _rate_limit(member_id)
 
     topic = meta["topic"]["S"]
-    text_chars = _final_text_chars(meta) if uses_variable(button["prompt"], "text_chars") else None
-    instructions = (
-        _writing_instructions(member_id, sid)
-        if uses_variable(button["prompt"], "instructions")
-        else None
-    )
-    rendered = render_prompt(
-        button["prompt"], "", topic, "", text_chars=text_chars, instructions=instructions
-    )
-    if instructions is not None:
-        # Participant-written requests go in as reference material: the solo guard first. Not
-        # the instruction guard, whose refusal would replace the whole draft.
-        rendered = with_solo_guard(rendered)
+    prompt = button["prompt"]
+    probe = uses_variable(prompt, "form")
+    doc = _final_doc(meta) if probe or uses_variable(prompt, "text_chars") else None
+    # With {{form}} the prompt is rendered only after the claim, once the form probe has run
+    # (_settle_form): a retry or a duplicate of this request_id never runs a second probe.
+    rendered = None if probe else _review_prompt(member_id, sid, meta, button, doc, None)
     started = now_dt()
-    until = iso(started + timedelta(seconds=get_settings().llm_timeout_sec + 10))
+    until = _processing_until(started, probe)
     req_item = {
         **key(member_id, ai_req_sk(sid, body.request_id)),
         "status": s("processing"),
@@ -531,7 +561,6 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
         "phase": s("review"),
         "base_seq": n(body.base_seq),
         "selection": s("null"),
-        **blobs.text_attr(member_id, sid, body.request_id, "req", "rendered_prompt", rendered),
         "topic": s(topic),
         "model_id": s(_invoked_model_id(spec)),
         "temperature": {"N": str(button.get("temperature", llm.DEFAULT_TEMPERATURE))},
@@ -540,8 +569,16 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
         "buttons_sha256": s(meta["buttons_sha256"]["S"]),
         "client_id": s(body.client_id),
     }
-    if instructions is not None:
+    if rendered is not None:
+        req_item.update(
+            blobs.text_attr(member_id, sid, body.request_id, "req", "rendered_prompt", rendered)
+        )
+    if uses_variable(prompt, "instructions"):
         req_item["instruction_guard"] = s(SOLO_GUARD_VERSION)
+    if probe:
+        # Filled by _settle_form (status, values, model, latency, raw answer).
+        req_item["form_probe"] = s(FORM_PROBE_VERSION)
+        req_item["form_probe_status"] = s("pending")
     if spec is not None:
         req_item["model_choice"] = s(spec.id)
         if llm.enabled():
@@ -568,7 +605,89 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
     stored = _claim(member_id, sid, body.request_id, req_item, review_check, review_recheck)
     if stored is not None:
         return stored
+    if probe:
+        settled = _settle_form(member_id, sid, meta, button, doc, req_item, 1)
+        if settled is None:
+            return _stored_result(get_item(member_id, ai_req_sk(sid, body.request_id)))
+        req_item = settled
     return _run(member_id, sid, body.request_id, req_item, "", 1)
+
+
+def _review_prompt(
+    member_id: str, sid: str, meta: dict, button: dict, doc: dict | None, form: str | None
+) -> str:
+    """The review button's prompt: topic, {{text_chars}} (number only), {{instructions}}
+    (the participant's requests, behind SOLO_GUARD) and {{form}} (the probe's validated value).
+    Never the participant's text."""
+    prompt = button["prompt"]
+    text_chars = (
+        doc_char_count(doc) if doc is not None and uses_variable(prompt, "text_chars") else None
+    )
+    instructions = (
+        _writing_instructions(member_id, sid) if uses_variable(prompt, "instructions") else None
+    )
+    rendered = render_prompt(
+        prompt,
+        "",
+        meta["topic"]["S"],
+        "",
+        text_chars=text_chars,
+        instructions=instructions,
+        form=form,
+    )
+    if instructions is not None:
+        # Participant-written requests go in as reference material: the solo guard first. Not
+        # the instruction guard, whose refusal would replace the whole draft.
+        rendered = with_solo_guard(rendered)
+    return rendered
+
+
+def _form_pending(req: dict) -> bool:
+    return req.get("form_probe_status", {}).get("S") == "pending"
+
+
+def _settle_form(
+    member_id: str, sid: str, meta: dict, button: dict, doc: dict, req: dict, attempt: int
+) -> dict | None:
+    """{{form}}: run the form probe on the final document's text with the model this request
+    uses, render the review prompt with the validated value and store both on the REQ in one
+    update conditioned on this attempt. The probe never fails the request (its failure is
+    "알 수 없음"). Returns the updated REQ, or None when another attempt took over meanwhile."""
+    req_id = req["SK"]["S"].split("#")[3]
+    spec = _spec_of(req)
+    text = doc_text(doc)
+    result = run_probe(text, spec, _invoked_model_id(spec))
+    rendered = _review_prompt(member_id, sid, meta, button, doc, result.value)
+    attrs = {
+        **blobs.text_attr(member_id, sid, req_id, "req", "rendered_prompt", rendered),
+        "form_probe_status": s(result.status),
+        "form_probe_form": s(result.form),
+        "form_probe_pov": s(result.pov),
+        "form_probe_model_id": s(result.model_id),
+        "form_probe_latency_ms": n(result.latency_ms),
+        "form_probe_text_sha256": s(str_sha256(text)),
+        **blobs.text_attr(member_id, sid, req_id, "form-probe", "form_probe_raw", result.raw),
+    }
+    if result.error_code is not None:
+        attrs["form_probe_error_code"] = s(result.error_code)
+    if result.temperature_sent is not None:
+        attrs["form_probe_temperature_sent"] = {"BOOL": result.temperature_sent}
+    if result.max_tokens_sent is not None:
+        attrs["form_probe_max_tokens_sent"] = n(result.max_tokens_sent)
+    names = {f"#k{i}": name for i, name in enumerate(attrs)}
+    values = {f":v{i}": value for i, value in enumerate(attrs.values())}
+    try:
+        get_client().update_item(
+            TableName=table(),
+            Key=key(member_id, ai_req_sk(sid, req_id)),
+            UpdateExpression="SET " + ", ".join(f"#k{i} = :v{i}" for i in range(len(attrs))),
+            ConditionExpression="#st = :p AND attempt = :a",
+            ExpressionAttributeNames={**names, "#st": "status"},
+            ExpressionAttributeValues={**values, ":p": s("processing"), ":a": n(attempt)},
+        )
+    except get_client().exceptions.ConditionalCheckFailedException:
+        return None
+    return {**req, **attrs}
 
 
 # Writing requests whose answer reached the participant. Left out: failed (incl. expired
@@ -607,16 +726,17 @@ def _writing_instructions(member_id: str, sid: str) -> list[str]:
     return [row[3] for row in rows]
 
 
-def _final_text_chars(meta: dict) -> int:
-    """{{text_chars}}: the submitted document's length, counted exactly like the submit length
-    check (doc_char_count). Read from the stored final document, never guessed: a session
-    after PRE always has one, so a missing or mismatching document is a broken record."""
+def _final_doc(meta: dict) -> dict:
+    """The stored final document, for {{text_chars}} (its length, counted exactly like the
+    submit length check: doc_char_count) and {{form}} (the form probe's input). Read from the
+    stored final document, never guessed: a session after PRE always has one, so a missing or
+    mismatching document is a broken record."""
     blob_key = opt_s(meta, "final_doc_s3_key")
     doc_sha = opt_s(meta, "final_doc_sha256")
     doc = blobs.get_json(blob_key) if blob_key and doc_sha else None
     if not isinstance(doc, dict) or json_sha256(doc) != doc_sha:
         raise ApiError(409, "doc_corrupt", "stored final document is missing or corrupt")
-    return doc_char_count(doc)
+    return doc
 
 
 def _claim(

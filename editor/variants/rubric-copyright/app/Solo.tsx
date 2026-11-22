@@ -13,10 +13,10 @@ import { useCallback, useEffect, useState } from "react";
 /*
  * AI solo draft (E4): after PRE, the AI writes its own short story from the same topic, the task
  * wording, the participant's own requests to the AI while writing ({{instructions}}: request text
- * only, never the document, selections or answers) and the length of the submitted text only
- * ({{text_chars}}: the server puts in the number, never the text; buttons.yaml `solo`, phase
- * review; the server refuses it
- * while writing), with the model the writer chose (SDK `sessionModel`; none named when the
+ * only, never the document, selections or answers), the length of the submitted text only
+ * ({{text_chars}}: the server puts in the number, never the text) and its form and point of view
+ * ({{form}}: the server's form probe, validated values only, e.g. "수필·에세이, 1인칭";
+ * buttons.yaml `solo`, phase review; the server refuses it while writing), with the model the writer chose (SDK `sessionModel`; none named when the
  * picker is off). Shown next to the participant's final text. The overlap score is for the coder sheet only, never here.
  */
 
@@ -38,30 +38,41 @@ function soloDraft(sessionId: string): Promise<Suggestion> {
 }
 
 /**
- * What the solo prompt was given depends on the buttons.yaml stored with the session: results v4
- * and later use {{instructions}} (my requests to the AI) and {{text_chars}} (the length of the
+ * What the solo prompt was given depends on the buttons.yaml stored with the session: results v5
+ * and later also use {{form}} (the form and point of view of my text, from the server's form
+ * probe); v4 uses {{instructions}} (my requests to the AI) and {{text_chars}} (the length of the
  * submitted text); earlier sessions had the topic and task wording only.
  */
+const SOLO_NOTE_V5 =
+  "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청, 내 글의 글자 수와 형식(예: 수필·에세이, 1인칭)만 주었어요. 내 글은 형식을 알아보는 데만 따로 쓰고, 초안을 쓸 때는 보여 주지 않았어요.";
 const SOLO_NOTE_V4 = "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.";
 const SOLO_NOTE_OLD = "AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.";
+/** One plain sentence above the two texts (results v5). */
+const SOLO_LEAD = "같은 주제와 요청으로 AI가 혼자 쓴 글이에요. 내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.";
 
-function soloNote(resultsUiVersion: string | undefined): string {
+function resultsVersion(resultsUiVersion: string | undefined): number | null {
   const n = /^rubric-copyright-results-v(\d+)$/.exec(resultsUiVersion ?? "")?.[1];
-  return n !== undefined && Number(n) >= 4 ? SOLO_NOTE_V4 : SOLO_NOTE_OLD;
+  return n === undefined ? null : Number(n);
+}
+
+function soloNote(version: number | null): string {
+  if (version !== null && version >= 5) return SOLO_NOTE_V5;
+  return version !== null && version >= 4 ? SOLO_NOTE_V4 : SOLO_NOTE_OLD;
 }
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "done"; mine: string; ai: string };
 
 export default function SoloComparison({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
-  /** null until the session's stored results UI version is known; then the matching sentence. */
-  const [note, setNote] = useState<string | null>(null);
+  /** undefined until the session's stored results UI version is known (null: not a numbered version). */
+  const [version, setVersion] = useState<number | null | undefined>(undefined);
+  const note = version === undefined ? null : soloNote(version);
 
   useEffect(() => {
     let live = true;
     api
       .getSession(sessionId, { includeResultsUiVersion: true })
-      .then((s) => live && setNote(soloNote(s.results_ui_version)))
+      .then((s) => live && setVersion(resultsVersion(s.results_ui_version)))
       .catch(() => {
         /* Not known: say nothing rather than a sentence that may not match this session. */
       });
@@ -105,6 +116,7 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
             endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
           />
         )}
+        {state.status === "done" && version != null && version >= 5 && <Text as="p">{SOLO_LEAD}</Text>}
         {state.status === "done" && (
           <div className="mt-solo">
             <Card variant="muted" padding={4}>

@@ -162,6 +162,20 @@ def doc_char_count(doc: dict) -> int:
     )
 
 
+def doc_text(doc: dict) -> str:
+    """The document's plain text: top-level blocks joined by "\n", hard breaks as "\n". Used
+    only as the form probe's input (app/form_probe.py); lengths use doc_char_count."""
+
+    def inline(node: dict) -> str:
+        if node.get("type") == "text":
+            return node.get("text", "")
+        if node.get("type") in ("hardBreak", "hard_break"):
+            return "\n"
+        return "".join(inline(c) for c in node.get("content") or [] if isinstance(c, dict))
+
+    return "\n".join(inline(c) for c in doc.get("content") or [] if isinstance(c, dict))
+
+
 def check_create(
     variant: str,
     review_enabled: bool,

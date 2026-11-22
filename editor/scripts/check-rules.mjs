@@ -329,11 +329,13 @@ function checkButtons(raw) {
     // phase: review answers only after PRE, from the topic only (contract 2.15.0, server buttons.py).
     // {{text_chars}}, {{instructions}} (contract 2.17.0): the submitted text's length as a number and the
     // participant's own writing-phase requests (guarded by the server), review buttons only.
+    // {{form}} (contract 2.19.0): the submitted text's form and point of view from the server's form
+    // probe (validated enum values only, never the text), review buttons only.
     if (b?.phase !== undefined && !["writing", "review"].includes(b.phase)) out.push(`${at}.phase는 writing 또는 review예요`);
     const review = b?.phase === "review";
     if (review && !(b?.input === "topic" && b?.output === "panel" && b?.instruction !== true))
       out.push(`${at}.phase review는 input topic, output panel에서만 쓰고 instruction은 쓰지 않아요`);
-    const vars = review ? ["topic", "text_chars", "instructions"] : b?.instruction === true ? ["selection", "topic", "document", "instruction"] : ["selection", "topic", "document"];
+    const vars = review ? ["topic", "text_chars", "instructions", "form"] : b?.instruction === true ? ["selection", "topic", "document", "instruction"] : ["selection", "topic", "document"];
     if (typeof b?.prompt !== "string" || !b.prompt.trim()) out.push(`${at}.prompt가 필요해요`);
     else for (const [, v] of b.prompt.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)) {
       if (!vars.includes(v)) out.push(`${at}.prompt에 쓸 수 없는 변수가 있어요: {{${v}}}`);

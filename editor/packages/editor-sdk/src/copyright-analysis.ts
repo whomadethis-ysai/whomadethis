@@ -620,6 +620,27 @@ export interface CopyrightSheetSession {
   surveys?: { pre?: Record<string, unknown> | null; post?: Record<string, unknown> | null };
   /** `instruction_guard` values of the exported REQ rows (server guard version on AI requests). */
   instructionGuards?: readonly string[];
+  /** Form probe audits of the exported REQ rows by suggestion id (`formProbeFromExportRow`). */
+  formProbes?: Readonly<Record<string, SoloFormProbe>>;
+}
+
+/**
+ * The server's form probe on an AI solo draft request (contract 2.19.0, `form-probe-v1`): the form and
+ * point of view of the participant's submitted text that went into the solo prompt ({{form}}), as the
+ * validated values (or "알 수 없음") and the probe status (ok / invalid / failed).
+ */
+export interface SoloFormProbe {
+  version: string;
+  status: string;
+  form: string;
+  pov: string;
+}
+
+/** The form probe audit of an exported REQ row (ai.jsonl), or null when that request ran none. */
+export function formProbeFromExportRow(row: Record<string, unknown>): SoloFormProbe | null {
+  if (typeof row.form_probe !== "string") return null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return { version: row.form_probe, status: str(row.form_probe_status), form: str(row.form_probe_form), pov: str(row.form_probe_pov) };
 }
 
 /** Survey answers and the provisional four cells of a session (coder sheet). */
@@ -735,6 +756,11 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "overlap_char3_jaccard",
   "overlap_lcs_ratio",
   "overlap_lcs_chars",
+  // The solo draft's form probe (contract 2.19.0): the participant text's form and point of view the
+  // solo prompt got, and "<probe version>/<status>" (ok / invalid / failed). Empty without a probe.
+  "solo_form",
+  "solo_pov",
+  "solo_form_probe",
   // Survey items and E5 four cells (provisional; never shown to participants).
   "ownership_pre",
   "ownership_post",
@@ -761,8 +787,9 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
   const ratio = (n: number | undefined) => (n === undefined ? "" : n.toFixed(4));
   return [
     COPYRIGHT_SUMMARY_COLUMNS.join(","),
-    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards }) => {
+    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes }) => {
       const cells = copyrightSurveyCells({ analysis: a, surveys });
+      const probe = a.solo ? (formProbes?.[a.solo.suggestion_id] ?? null) : null;
       const metaText = (name: string) => (typeof meta?.[name] === "string" ? (meta[name] as string) : "");
       const guards = [...new Set(instructionGuards ?? [])].sort();
       return [
@@ -795,6 +822,9 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         a.solo ? a.solo.overlap.char3_jaccard.toFixed(4) : "",
         a.solo ? a.solo.overlap.lcs_ratio.toFixed(4) : "",
         a.solo?.overlap.lcs_chars ?? "",
+        probe?.form ?? "",
+        probe?.pov ?? "",
+        probe ? `${probe.version}/${probe.status}` : "",
         cells.ownership_pre ?? "",
         cells.ownership_post ?? "",
         cells.registration_guess_pre ?? "",

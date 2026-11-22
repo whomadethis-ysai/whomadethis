@@ -213,10 +213,9 @@ def regional(monkeypatch):
 
 
 def _expected(model: str, config: dict, output: str = "replace") -> dict:
-    system = llm.SYSTEM + (llm.SYSTEM_REPLACE if output == "replace" else "")
     return {
         "modelId": model,
-        "system": [{"text": system}],
+        "system": [{"text": llm.system_prompt(output)}],
         "messages": [{"role": "user", "content": [{"text": _Anything()}]}],
         "inferenceConfig": config,
     }
