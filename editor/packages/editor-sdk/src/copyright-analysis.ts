@@ -19,10 +19,18 @@
  * - human_polished : every AI-origin character comes from accepted replace suggestions whose
  *                    selection was the writer's own text (or text polished that way before).
  * - ai_edited      : other AI-origin characters plus the writer's edits in this sentence (human
- *                    or polished characters, or AI characters that are no longer one piece of
- *                    what their suggestion offered, e.g. a word deleted from the middle).
+ *                    or polished characters, or AI characters that are no longer a whole sentence
+ *                    of what their suggestion offered: a word deleted from the middle, the start
+ *                    or end of the sentence deleted, two sentences joined). Deleting counts as
+ *                    editing (v4); `edits` says which edits were found.
  * - ai_verbatim    : other AI-origin characters only, each suggestion's characters one
- *                    contiguous piece of its offered text (trimming a sentence's ends keeps it).
+ *                    contiguous piece of ONE sentence of its offered text (the same splitting
+ *                    as the cards, `splitAnswerParts`; parts split only at a line break may be
+ *                    joined), with nothing of that sentence missing before or after the piece
+ *                    (at this sentence's edges and next to another suggestion's characters,
+ *                    unless that text is the missing part). A sentence of one suggestion is thus
+ *                    exactly one of its offered sentences: inserting a card or a whole answer
+ *                    stays verbatim, trimming any of it does not.
  */
 import { Step } from "@tiptap/pm/transform";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -33,10 +41,11 @@ import { DOC_CHANGING, type AiRecord, type CowriteEvent, type SelfQuadrant } fro
 
 /**
  * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
- * instruction refusal answer is not cards, `k4.refusals`). Also the
+ * instruction refusal answer is not cards, `k4.refusals`; v4: deleting part of an AI sentence,
+ * e.g. its start, makes it ai_edited, and each sentence lists its `edits`). Also the
  * analysis version a session records at creation (`COPYRIGHT_STUDY_VERSIONS`).
  */
-export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v3" as const;
+export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v4" as const;
 export const COPYRIGHT_ANALYSIS_VERSION = COPYRIGHT_ANALYSIS_SCHEMA;
 /** Korean guide (2025.6) + the study's rubric document of 2026-11-14. */
 export const COPYRIGHT_RUBRIC_VERSION = "kr-guide-2025-06-rubric-2026-11-14" as const;
@@ -96,6 +105,21 @@ export const COPYRIGHT_GUIDE_SOURCE_KO =
 /** The one disclaimer wording: results screen and coder sheet README. */
 export const COPYRIGHT_DISCLAIMER_KO = "최종 판단은 법원이 해요. 이 결과는 안내서 기준에 따른 연구용 잠정 계산이에요.";
 
+/**
+ * Why a sentence is ai_edited (v4), in this order:
+ * - typed      : the writer's own characters are in it.
+ * - polished   : AI-polished characters of the writer's text are in it.
+ * - deleted    : part of an AI sentence is gone (its start or end, a word in the middle, the
+ *                boundary between two sentences), with nothing or another card in its place.
+ *                Without a record of the suggestion: its `edited` mark, in a sentence without
+ *                typed characters.
+ * Another replace suggestion (e.g. 이 부분 다듬기) standing where part of an AI sentence is gone is
+ * AI rewriting AI text, not the writer's edit (lead decision): it adds no reason, so such a
+ * sentence with nothing else changed stays AI 그대로.
+ */
+export type CopyrightEdit = "typed" | "polished" | "deleted";
+export const COPYRIGHT_EDITS: readonly CopyrightEdit[] = ["typed", "polished", "deleted"];
+
 export interface CopyrightSentence {
   /** 0-based, in document order. */
   index: number;
@@ -106,6 +130,8 @@ export interface CopyrightSentence {
   chars: { human: number; ai: number; ai_edited: number; polished: number };
   /** AI requests whose characters are in this sentence, in order of first appearance. */
   suggestion_ids: string[];
+  /** ai_edited only: what was edited (`CopyrightEdit` order); [] for every other category. */
+  edits: CopyrightEdit[];
 }
 
 export interface K4Answer {
@@ -343,11 +369,74 @@ function docLines(doc: JsonNode): Line[] {
 
 const stripSpaces = (s: string) => s.replace(/\s+/gu, "");
 
-/** Texts an AI request could have put into the document, whitespace removed. */
-function aiTexts(record: AiRecord | undefined): string[] | null {
+/** A part that ends with a sentence terminator (PART_RE in answer-parts.ts); others end at a line break. */
+const TERMINATED = /[.!?…。！？]+["'”’)\]」』]*$/u;
+
+/**
+ * Sentences an AI request offered (its proposed text and each candidate, split like the cards,
+ * `splitAnswerParts`), whitespace removed. null without a recorded answer. Parts split only at
+ * a line break (no terminator, e.g. a title line or a poem line) are also offered joined with
+ * the parts after them: two such cards put on one line of the text make one sentence there
+ * (the text's sentences split at terminators and at line breaks only), and nothing was deleted.
+ */
+function offeredSentences(record: AiRecord | undefined): string[] | null {
   const sg = record?.suggestion;
   if (!sg) return null;
-  return [sg.proposed, ...(sg.candidates ?? []).map((c) => c.text)].map(stripSpaces);
+  const units: string[] = [];
+  for (const text of [sg.proposed, ...(sg.candidates ?? []).map((c) => c.text)]) {
+    const parts = answerPartRanges(text).map(({ start, end }) => text.slice(start, end));
+    const stripped = parts.map(stripSpaces);
+    units.push(...stripped);
+    for (let i = 0; i < parts.length; i++) {
+      let joined = stripped[i];
+      for (let j = i + 1; j < parts.length && !TERMINATED.test(parts[j - 1]); j++) {
+        joined += stripped[j];
+        units.push(joined);
+      }
+    }
+  }
+  return units;
+}
+
+const HUMAN_KEY = "\u0000human";
+const NO_ID_KEY = "\u0000none";
+
+interface Fit {
+  /** A placement in one offered sentence with nothing of that sentence missing at its ends. */
+  ok: boolean;
+  /** The piece is a contiguous part of some offered sentence at all. */
+  found: boolean;
+  /** Not ok: the neighbours (keys, null at the sentence's edge) standing where its missing start/end was. */
+  missing: (string | null)[];
+}
+
+/**
+ * Is `piece` a contiguous part of one offered sentence `u` (at offset k) whose start and end
+ * are not missing here? The start u[0:k] is not missing when k is 0, when the writer's
+ * character comes right before the piece (that is `typed` already), or when the text right
+ * before it here ends with u[0:k] (e.g. the kept start of a sentence 이 부분 다듬기 rewrote).
+ * The same for the end. `before`/`after` null: that side is not checked (a run in the middle).
+ */
+function fit(
+  piece: string,
+  units: readonly string[],
+  before: string | null,
+  after: string | null,
+  prev: string | null,
+  next: string | null,
+): Fit {
+  let best: (string | null)[] | null = null;
+  for (const u of units) {
+    for (let k = u.indexOf(piece); k >= 0; k = u.indexOf(piece, k + 1)) {
+      const end = k + piece.length;
+      const startOk = before === null || k === 0 || prev === HUMAN_KEY || before.endsWith(u.slice(0, k));
+      const endOk = after === null || end === u.length || next === HUMAN_KEY || after.startsWith(u.slice(end));
+      if (startOk && endOk) return { ok: true, found: true, missing: [] };
+      const missing = [...(startOk ? [] : [prev]), ...(endOk ? [] : [next])];
+      if (!best || missing.length < best.length) best = missing;
+    }
+  }
+  return { ok: false, found: best !== null, missing: best ?? [] };
 }
 
 /**
@@ -356,46 +445,107 @@ function aiTexts(record: AiRecord | undefined): string[] | null {
  * next to any of it (other cards of the same answer, or a space typed after a card), which is
  * broader than editing this sentence. A sentence is AI 그대로 when it has no human or polished
  * characters and, for each suggestion, its AI characters (whitespace removed, in order) are one
- * contiguous piece of what that suggestion offered. Anything else with plain AI characters is
- * AI를 고침. Without a record to compare with, the `edited` attr decides for that suggestion.
+ * contiguous piece of ONE sentence that suggestion offered, with nothing of that sentence
+ * missing before or after the piece (`fit`): at the sentence's edges and also where another
+ * suggestion's characters stand next to it. Anything else with plain AI characters is AI를
+ * 고침, with `edits` naming why. Without a record to compare with, the `edited` attr decides
+ * for that suggestion.
  */
 function classify(attrs: Attrs[], text: string, polished: ReadonlySet<string>, byId: ReadonlyMap<string, AiRecord>) {
   const chars = { human: 0, ai: 0, ai_edited: 0, polished: 0 };
   let plainAi = 0;
   const ids: string[] = [];
-  const groups = new Map<string | null, { text: string; edited: boolean }>();
+  // Counted characters (whitespace removed, a surrogate pair kept whole) and whose each one is:
+  // HUMAN_KEY for the writer's (typed or polished), else the suggestion id (NO_ID_KEY without).
+  const seqCh: string[] = [];
+  const seqKey: string[] = [];
+  const editedAttr = new Map<string, boolean>();
   for (let i = 0; i < text.length; i++) {
     if (isSpace(text[i]) || /[\uDC00-\uDFFF]/.test(text[i])) continue; // one count per code point
     const a = attrs[i];
+    const ch = /[\uD800-\uDBFF]/.test(text[i]) && i + 1 < text.length ? text.slice(i, i + 2) : text[i];
+    let key: string;
     if (a.origin !== "ai") {
       chars.human++;
+      key = HUMAN_KEY;
+    } else {
+      chars.ai++;
+      if (a.edited) chars.ai_edited++;
+      const id = a.suggestion_id ?? null;
+      if (id && !ids.includes(id)) ids.push(id);
+      if (id && polished.has(id)) {
+        chars.polished++;
+        key = HUMAN_KEY; // the writer's text, polished: like a typed character here
+      } else {
+        plainAi++;
+        key = id ?? NO_ID_KEY;
+        editedAttr.set(key, (editedAttr.get(key) ?? false) || !!a.edited);
+      }
+    }
+    seqCh.push(ch);
+    seqKey.push(key);
+  }
+  // Maximal runs of each suggestion's characters, [a, b) in the counted characters.
+  const runs = new Map<string, { a: number; b: number }[]>();
+  seqKey.forEach((key, i) => {
+    if (key === HUMAN_KEY) return;
+    let list = runs.get(key);
+    if (!list) runs.set(key, (list = []));
+    const last = list[list.length - 1];
+    if (last && last.b === i) last.b = i + 1;
+    else list.push({ a: i, b: i + 1 });
+  });
+  const join = (a: number, b: number) => seqCh.slice(a, b).join("");
+  const keyAt = (i: number) => (i >= 0 && i < seqKey.length ? seqKey[i] : null);
+  const found = new Set<CopyrightEdit>();
+  if (chars.human > 0) found.add("typed");
+  if (chars.polished > 0) found.add("polished");
+  // What stands where part of an AI sentence is missing: nothing or another card is a deletion;
+  // another replace suggestion (이 부분 다듬기) is the AI rewriting AI text, not the writer's edit
+  // (no reason); the writer's characters are `typed` already.
+  const filledBy = (key: string | null) => {
+    if (key === HUMAN_KEY) return;
+    const rewrote = key !== null && key !== NO_ID_KEY && byId.get(key)?.output === "replace";
+    if (!rewrote) found.add("deleted");
+  };
+  for (const [key, list] of runs) {
+    const units = key === NO_ID_KEY ? null : offeredSentences(byId.get(key));
+    if (!units) {
+      if (editedAttr.get(key) && chars.human === 0) found.add("deleted");
       continue;
     }
-    chars.ai++;
-    if (a.edited) chars.ai_edited++;
-    const id = a.suggestion_id ?? null;
-    if (id && !ids.includes(id)) ids.push(id);
-    if (id && polished.has(id)) chars.polished++;
-    else {
-      plainAi++;
-      const g = groups.get(id) ?? { text: "", edited: false };
-      // Keep a surrogate pair whole.
-      g.text += /[\uD800-\uDBFF]/.test(text[i]) && i + 1 < text.length ? text.slice(i, i + 2) : text[i];
-      g.edited ||= !!a.edited;
-      groups.set(id, g);
+    const first = list[0];
+    const last = list[list.length - 1];
+    const before = join(0, first.a);
+    const after = join(last.b, seqCh.length);
+    const prev = keyAt(first.a - 1);
+    const next = keyAt(last.b);
+    // All its characters as one piece (also when another suggestion was put inside it).
+    const whole = fit(list.map((r) => join(r.a, r.b)).join(""), units, before, after, prev, next);
+    if (whole.ok) continue;
+    if (whole.found) {
+      whole.missing.forEach(filledBy);
+      continue;
     }
+    // Each run whole on its own: the gaps are where other text replaced part of the sentence.
+    const n = list.length;
+    const fits = list.map((r, k) => fit(join(r.a, r.b), units, k === 0 ? before : null, k === n - 1 ? after : null, prev, next));
+    if (n === 1 || !fits.every((f) => f.found)) {
+      found.add("deleted"); // not one piece of one offered sentence (e.g. two sentences joined)
+      continue;
+    }
+    for (const f of fits) f.missing.forEach(filledBy);
+    const gap = new Set<string>();
+    for (let k = 0; k < n - 1; k++) for (let i = list[k].b; i < list[k + 1].a; i++) gap.add(seqKey[i]);
+    if (!gap.has(HUMAN_KEY)) gap.forEach(filledBy); // else the writer's characters replaced it
   }
-  const verbatim = () =>
-    [...groups].every(([id, g]) => {
-      const offered = id ? aiTexts(byId.get(id)) : null;
-      return offered ? offered.some((t) => t.includes(g.text)) : !g.edited;
-    });
   let category: CopyrightCategory;
   if (chars.ai === 0) category = "human";
   else if (plainAi === 0) category = "human_polished";
-  else if (chars.human > 0 || chars.polished > 0 || !verbatim()) category = "ai_edited";
+  else if (found.size > 0) category = "ai_edited";
   else category = "ai_verbatim";
-  return { category, chars, suggestion_ids: ids };
+  const edits = category === "ai_edited" ? COPYRIGHT_EDITS.filter((e) => found.has(e)) : [];
+  return { category, chars, suggestion_ids: ids, edits };
 }
 
 interface DocChar {
@@ -622,6 +772,36 @@ export interface CopyrightSheetSession {
   instructionGuards?: readonly string[];
   /** Form probe audits of the exported REQ rows by suggestion id (`formProbeFromExportRow`). */
   formProbes?: Readonly<Record<string, SoloFormProbe>>;
+  /** Quote filter audits of the exported REQ rows by suggestion id (`soloInstructionsFromExportRow`). */
+  soloInstructions?: Readonly<Record<string, SoloInstructionsAudit>>;
+}
+
+/**
+ * The server's quote filter on an AI solo draft request's {{instructions}} (`quote-strip-v1`,
+ * server `app/solo_instructions.py`): text the participant pasted into their requests from their
+ * document or an earlier AI answer was replaced by a marker, and requests left empty dropped.
+ * Requests asked before the filter existed carry none (their solo prompt may hold pasted text:
+ * compare the overlap columns).
+ */
+export interface SoloInstructionsAudit {
+  filter: string;
+  count: number;
+  quoted: number;
+  dropped: number;
+  stripped_chars: number;
+}
+
+/** The quote filter audit of an exported REQ row (ai.jsonl), or null when that request ran none. */
+export function soloInstructionsFromExportRow(row: Record<string, unknown>): SoloInstructionsAudit | null {
+  if (typeof row.instructions_filter !== "string") return null;
+  const num = (v: unknown) => (typeof v === "number" ? v : 0);
+  return {
+    filter: row.instructions_filter,
+    count: num(row.instructions_count),
+    quoted: num(row.instructions_quoted),
+    dropped: num(row.instructions_dropped),
+    stripped_chars: num(row.instructions_stripped_chars),
+  };
 }
 
 /**
@@ -678,6 +858,8 @@ export const COPYRIGHT_SHEET_COLUMNS = [
   "ai_instructions",
   "coder1_code",
   "coder2_code",
+  // copyright-analysis-v4: why an ai_edited sentence is edited (CopyrightEdit, space-separated).
+  "provisional_detail",
 ] as const;
 
 export const COPYRIGHT_SHEET_README =
@@ -686,7 +868,7 @@ export const COPYRIGHT_SHEET_README =
   (COPYRIGHT_GUIDE_PAGES_CHECKED
     ? ` (쪽 번호 확인: ${COPYRIGHT_GUIDE_PAGES_CHECKED.by}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.date}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.edition})`
     : " (쪽 번호는 아직 PDF와 대조하지 않았어요)") +
-  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침, human_polished=내 글을 AI가 다듬음). 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
+  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로). 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
 
 function csvCell(value: string | number): string {
   const s = String(value);
@@ -715,6 +897,7 @@ export function copyrightSheetRows(sessions: readonly CopyrightSheetSession[]): 
           instructions.join(" | "),
           "",
           "",
+          s.edits.join(" "),
         ]
           .map(csvCell)
           .join(","),
@@ -780,6 +963,14 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "task_text",
   "instruction_guard_versions",
   "sheet_analysis_version",
+  // The solo draft's quote filter (server quote-strip-v1): version, requests in, requests with
+  // pasted text removed, requests dropped, removed characters. Empty for solo drafts asked before
+  // the filter (their {{instructions}} went in unfiltered).
+  "solo_instructions_filter",
+  "solo_instructions_count",
+  "solo_instructions_quoted",
+  "solo_instructions_dropped",
+  "solo_instructions_stripped_chars",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -787,9 +978,10 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
   const ratio = (n: number | undefined) => (n === undefined ? "" : n.toFixed(4));
   return [
     COPYRIGHT_SUMMARY_COLUMNS.join(","),
-    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes }) => {
+    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions }) => {
       const cells = copyrightSurveyCells({ analysis: a, surveys });
       const probe = a.solo ? (formProbes?.[a.solo.suggestion_id] ?? null) : null;
+      const quotes = a.solo ? (soloInstructions?.[a.solo.suggestion_id] ?? null) : null;
       const metaText = (name: string) => (typeof meta?.[name] === "string" ? (meta[name] as string) : "");
       const guards = [...new Set(instructionGuards ?? [])].sort();
       return [
@@ -841,6 +1033,11 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         metaText("task_text"),
         guards.join(" "),
         COPYRIGHT_ANALYSIS_VERSION,
+        quotes?.filter ?? "",
+        quotes?.count ?? "",
+        quotes?.quoted ?? "",
+        quotes?.dropped ?? "",
+        quotes?.stripped_chars ?? "",
       ]
         .map(csvCell)
         .join(",");

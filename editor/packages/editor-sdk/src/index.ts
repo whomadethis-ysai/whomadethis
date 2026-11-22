@@ -93,6 +93,7 @@ export {
   COPYRIGHT_CATEGORIES,
   COPYRIGHT_CATEGORY_LABELS_KO,
   COPYRIGHT_DISCLAIMER_KO,
+  COPYRIGHT_EDITS,
   COPYRIGHT_GUIDE,
   COPYRIGHT_GUIDE_PAGES_CHECKED,
   COPYRIGHT_GUIDE_SOURCE_KO,
@@ -108,4 +109,4 @@ export {
   soloDraftOf,
   textOverlap,
 } from "./copyright-analysis";
-export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";
+export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightEdit, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";
