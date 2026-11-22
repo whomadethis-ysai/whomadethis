@@ -8,11 +8,12 @@ const pages = {
   compare:["Human vs LLM","네 차원의 사람 평가와 모델별 독립 평가를 확인합니다."],
   writing:["Writing Roles & Human Contribution","역할별 행동과 자기평가를 비교하고 확인할 수 없는 노력 측정을 확인합니다."],
   extensions:["Research Extensions","지금까지 측정하지 못한 질문과 연구 설계에 필요한 결정을 확인합니다."],
+  team:["팀 공동 개발·저작권 연구","팀장 구현 #64와 K1-K7 연구 트랙을 R01-R12와 분리합니다."],
   explorer:["Participant Explorer","가명 참가자·세션별 최종 글, 편집 및 평가 원본을 확인합니다."],
   audit:["Data Quality & Audit","검증, 미완료, 배정, 실험 버전과 분석 제외 사유를 확인합니다."],
 };
 const groups = {authorship:["R02","R03","R04"],disclosure:["R06"],compare:["R07"],writing:["R01","R04","R05","R08"],extensions:["R09","R10","R11","R12"]};
-const fields = {experiment:"실험 ID",protocol:"프로토콜",area:"연구 영역",role:"작성 역할",arm:"A/B 집단",
+const fields = {experiment:"실험 ID",variant:"변형",protocol:"프로토콜",area:"연구 영역",role:"작성 역할",arm:"A/B 집단",
   from:"시작일",through:"종료일",participant:"참가자",session:"세션",chapter:"글뭉치",model:"모델",mode:"Mock / 실모델",validation:"검증 상태",stratum:"비교 코호트"};
 const mappingLabels={ORIGINAL:"원본 존재",SCHEMA_ONLY:"스키마 존재 · 확인된 관측 없음",NO_SCHEMA:"스키마 없음",
   VALIDATION_FAILED:"검증 실패",TRANSFORMED:"검증 · 분석 변환",PROXY_INVALID:"해석상 대체 불가능"};
@@ -91,7 +92,7 @@ function showFilters(target,query) {
 }
 
 function heading(target, query) {
-  const research = target === "area" ? report.areas.find(area=>area.id === query.get("area")) : null;
+  const research = target === "area" ? [...report.areas,...(report.teamAreas ?? [])].find(area=>area.id === query.get("area")) : null;
   const [title,description] = research ? [research.name,research.question] : pages[target] ?? ["세션 상세","선택한 세션의 원본 근거입니다."];
   return node("section",{class:"head"},
     research ? p(research.id,"eyebrow") : null,node("h1",{},title),p(description,"lead"),
@@ -111,7 +112,7 @@ function dataNotice() {
 }
 
 function visibleAreas(query,ids) {
-  return report.areas.filter(area=>(!ids || ids.includes(area.id)) && (!query.get("area") || query.get("area") === area.id));
+  return [...report.areas,...(report.teamAreas ?? [])].filter(area=>(!ids || ids.includes(area.id)) && (!query.get("area") || query.get("area") === area.id));
 }
 
 function coverage(query) {
@@ -128,6 +129,23 @@ function coverage(query) {
       dl([["확보된 증거",area.evidence.join(" · ") || "이 범위에서 확인된 관측 없음"],["구현 확인",area.instrumented],["없는 데이터",area.missing],
         ["이유",area.why],["필요 설계",area.designRequirements[0]],["다음 작업",area.next]]),
       node("footer",{},link("연구 상세",areaRoute(area.id),"button"),link("관련 근거",area.source))))),
+  ];
+}
+
+
+function team() {
+  return [
+    node("section",{class:"panel"},
+      node("h2",{},"팀 공동 개발 · rubric-copyright"),
+      p("승우님의 K1-K7 아이디어를 팀장이 PR #64에서 구현했습니다. R01-R12의 Chapter/Judge 실험과 다른 연구 조건입니다.","lead"),
+      p("검증된 창작 세션을 보려면 변형 필터를 rubric-copyright로 설정하고 비교 코호트를 선택하세요. 저작권 안내서 잠정 인정 범위, K1-K7 코더 결과와 AI 단독 글의 겹침은 이 버전에서 미연결 상태로 표시합니다.","note"),
+      link("개발 근거 PR #64","https://github.com/whomadethis-ysai/whomadethis/pull/64")),
+    node("div",{class:"cards"},(report.teamAreas ?? []).map(a=>node("article",{class:"card","data-area":a.id},
+      node("header",{},node("h3",{},node("span",{class:"area-id"},a.id),a.name)),
+      p(a.question,"question"),node("div",{class:"badges"},a.statuses.map(status=>badge(status))),
+      dl([["구현",a.instrumented],["확보된 증거",a.evidence.join(" · ") || "선택 코호트에 확인된 관측 없음"],
+        ["남은 검증",a.missing],["이유",a.why],["다음 단계",a.next]]),
+      node("footer",{},link("상세",areaRoute(a.id),"button"),link("근거",a.source))))),
   ];
 }
 
@@ -176,16 +194,16 @@ function totals() {
 }
 function overview(query) {
   return [totals(),node("section",{class:"panel"},node("h2",{},"실험 및 프로토콜"),
-    p("필터의 비교 코호트에서 실험 ID, 프로토콜, 화면 버전 및 공개 범위를 구분합니다.","lead"),
-    table(["분석 단위","실험 · 프로토콜 · 화면 · 공개 범위"],report.strata.map((value,i)=>[`코호트 ${i+1}`,formatCohort(value)]))),
+    p("실험 ID, 변형, 프로토콜, 화면·공개 범위, 분석·루브릭·과제 버전을 구분합니다.","lead"),
+    table(["분석 단위","실험 · 변형 · 프로토콜 · 화면 · 공개 범위 · 연구 버전"],report.strata.map((value,i)=>[`코호트 ${i+1}`,formatCohort(value)]))),
     node("section",{class:"panel"},node("h2",{},"연구 영역별 측정 범위"),table(["영역","현재 분석 상태","확인된 관측","미해결 항목"],
       visibleAreas(query).map(area=>[link(area.id+" "+area.name,areaRoute(area.id)),badge(area.data),area.evidence.join(" · ") || "없음",area.missing])))];
 }
 function explorer() {
   const rows = report.sessions.filter(row=>row.integrity === "AVAILABLE");
   return [totals(),node("section",{class:"panel"},node("h2",{},"검증된 세션"),
-    rows.length ? table(["참가자","세션","역할","집단","프로토콜","POST"],rows.map(s=>[s.participant,link(s.session,refRoute(s.key)),
-      s.role,s.arm || "—",s.protocol,s.ready ? "완료" : s.reason]))
+    rows.length ? table(["참가자","세션","변형","역할","집단","프로토콜","POST"],rows.map(s=>[s.participant,link(s.session,refRoute(s.key)),
+      s.variant,s.role,s.arm || "—",s.protocol,s.ready ? "완료" : s.reason]))
       : p("현재 필터에 맞는 검증된 세션이 없습니다.","notice"))];
 }
 function audit() {
@@ -307,11 +325,11 @@ function exportsFor(kind) {
       [["area","chart","label","value","unit","synthetic"],...aggregates.map(row=>[...Object.values(row),source.synthetic])]
         .map(row=>row.map(escape).join(",")).join("\r\n")+"\r\n");
   }
-  if(kind === "coverage") return json("research-coverage",{...base,areas:report.areas.map(area=>({
+  if(kind === "coverage") return json("research-coverage",{...base,teamAreas:report.teamAreas,areas:report.areas.map(area=>({
     id:area.id,question:area.question,evidence:area.evidence,data:area.data,design:area.design,approval:area.approval,
     validation:area.validation,unresolved:area.missing,source:area.source,
   }))});
-  if(kind === "gaps") return json("research-design-gaps",{...base,areas:report.areas.map(area=>({
+  if(kind === "gaps") return json("research-design-gaps",{...base,teamAreas:report.teamAreas,areas:report.areas.map(area=>({
     id:area.id,question:area.question,missing:area.missing,why:area.why,requirements:area.designRequirements,design:area.design,
     approval:area.approval,dependencies:area.dependencies,next:area.next,source:area.source,mappings:area.mappingStatus,
   }))});
@@ -341,7 +359,7 @@ async function render() {
     report=result;
     document.querySelector("#source-label").textContent=report.source.synthetic ? "합성 Fixture" : report.labels[report.source.integrity];
     const content = target === "coverage" ? coverage(query) : target === "overview" ? overview(query)
-      : target === "audit" ? audit() : target === "explorer" ? explorer() : target === "detail" ? detail(session)
+      : target === "team" ? team() : target === "audit" ? audit() : target === "explorer" ? explorer() : target === "detail" ? detail(session)
       : visibleAreas(query,groups[target]).map(researchArea);
     const judgeNotice = target === "disclosure" || target === "compare"
       ? (report.judgeError ? node("div",{class:"notice bad"},report.judgeError) : null) : null;
