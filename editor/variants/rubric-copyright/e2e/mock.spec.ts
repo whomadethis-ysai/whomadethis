@@ -299,8 +299,9 @@ test.describe("mock: phone width (390px)", () => {
   });
 });
 
-// Pilot model picker (SDK <ModelPicker>): the chosen model goes with the chat request.
-test("mock: model picker — the chosen model goes with the chat request", async ({ page }) => {
+// Pilot model picker (SDK <ModelPicker>): the chosen model goes with the chat request, and the
+// AI solo draft after PRE uses the same model (SDK sessionModel).
+test("mock: model picker — the chosen model goes with the chat request and the solo draft", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   const select = page.getByRole("combobox", { name: "AI 모델" });
@@ -309,6 +310,15 @@ test("mock: model picker — the chosen model goes with the chat request", async
   await page.getByRole("option", { name: /Mock B/ }).click();
   await expect(select).toContainText("Mock B");
   await askChat(page);
-  const sent = await page.evaluate(() => (globalThis as { __cowriteMockAiModels?: (string | null)[] }).__cowriteMockAiModels);
-  expect(sent).toEqual(["mock-b"]);
+  const sentModels = () => page.evaluate(() => (globalThis as { __cowriteMockAiModels?: (string | null)[] }).__cowriteMockAiModels);
+  expect(await sentModels()).toEqual(["mock-b"]);
+
+  await write(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+  await page.getByLabel(SCREEN.preReason).fill("모델 확인");
+  await answerCopyright(page, "일부 인정", 4);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expectSoloDraft(page, "바닷가 여행");
+  expect(await sentModels()).toEqual(["mock-b", "mock-b"]);
 });

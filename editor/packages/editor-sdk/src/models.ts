@@ -70,3 +70,24 @@ export function withModel<T extends object>(body: T, models: ModelOption[], mode
 export function regionLabel(region: string): string {
   return region === "ap-northeast-2" ? "서울" : region === "us-east-1" ? "미국 동부" : region;
 }
+
+/**
+ * The model this session's writer chose, for a request made after writing (a `phase: review`
+ * button such as rubric-copyright's AI solo draft): the model of the last writing-phase AI request
+ * of the session if the server still offers it, else the picker's current choice in this browser
+ * (`initialModel`). null when the picker is off (no model is named, the server default answers,
+ * exactly as before). What was used is recorded by the server per request (`model_choice`).
+ */
+export async function sessionModel(sid: string): Promise<string | null> {
+  const list = await loadModels();
+  if (!list.models.length) return null;
+  const offered = (id: string | null | undefined): id is string => !!id && list.models.some((m) => m.id === id);
+  let records: Awaited<ReturnType<typeof api.listAI>> = [];
+  try {
+    records = await api.listAI(sid);
+  } catch {
+    /* no history: the picker's choice */
+  }
+  const used = records.filter((r) => r.phase !== "review" && offered(r.model_id)).at(-1)?.model_id;
+  return offered(used) ? used : initialModel(list, storedModel());
+}

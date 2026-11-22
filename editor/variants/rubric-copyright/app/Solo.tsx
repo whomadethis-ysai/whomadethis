@@ -7,12 +7,13 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { api, editorSchema, errorMessage, replay, reviewAI, type Suggestion } from "@whomade/editor-sdk";
+import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, type Suggestion } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 
 /*
  * AI solo draft (E4): after PRE, the AI writes its own short story on the same topic and task
- * wording only (buttons.yaml `solo`, phase review; the server refuses it while writing). Shown
+ * wording only (buttons.yaml `solo`, phase review; the server refuses it while writing), with the
+ * model the writer chose (SDK `sessionModel`; none named when the picker is off). Shown
  * next to the participant's final text. The overlap score is for the coder sheet only, never here.
  */
 
@@ -25,7 +26,8 @@ function soloDraft(sessionId: string): Promise<Suggestion> {
   const p = api.getButtons(sessionId).then((buttons) => {
     const solo = buttons.find((b) => b.phase === "review");
     if (!solo) throw new Error("no review button");
-    return reviewAI(sessionId, solo);
+    // The same model the writer chose for writing (pilot picker), so both texts come from one model.
+    return sessionModel(sessionId).then((model) => reviewAI(sessionId, solo, { model }));
   });
   pending.set(sessionId, p);
   p.catch(() => pending.delete(sessionId)); // a failed try can be asked again

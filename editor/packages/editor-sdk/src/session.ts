@@ -216,7 +216,11 @@ function surveyItems(v: { registrationGuess?: RegistrationGuess; ownership?: num
  * instead of asking again, and a retry after a lost response reuses the same request_id
  * (kept in this tab), so the server never stores two.
  */
-export async function reviewAI(sid: string, button: Pick<Button, "id" | "phase">): Promise<Suggestion> {
+export async function reviewAI(
+  sid: string,
+  button: Pick<Button, "id" | "phase">,
+  opts: { model?: string | null } = {},
+): Promise<Suggestion> {
   if (button.phase !== "review") throw new Error(`button ${button.id} is not a review button`);
   const done = (await api.listAI(sid)).find((r) => r.phase === "review" && r.button_id === button.id && r.status === "panel" && r.suggestion);
   if (done?.suggestion) return done.suggestion;
@@ -237,7 +241,7 @@ export async function reviewAI(sid: string, button: Pick<Button, "id" | "phase">
   }
   const { last_seq } = await api.getSession(sid);
   try {
-    return await api.requestReviewAI(sid, { request_id: requestId, client_id: tabClientId(sid), button_id: button.id, base_seq: last_seq });
+    return await api.requestReviewAI(sid, { request_id: requestId, client_id: tabClientId(sid), button_id: button.id, base_seq: last_seq, ...(opts.model ? { model: opts.model } : {}) });
   } catch (e) {
     // A settled failure (e.g. 502 llm_error) repeats for the same id: the next try gets a new
     // one. A lost response (NetworkError) or a request still running keeps it.

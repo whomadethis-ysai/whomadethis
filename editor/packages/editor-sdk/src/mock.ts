@@ -654,6 +654,9 @@ function reviewAnswer(s: MockSession, body: Record<string, unknown>): unknown {
   if (body.model !== undefined && body.model !== null && !MOCK_MODELS.models.some((m) => m.id === body.model)) {
     throw new MockError(400, "invalid_request");
   }
+  // Mock only: the "model" each new AI request named (null = none), for the E2E picker test.
+  const seen = globalThis as { __cowriteMockAiModels?: (string | null)[] };
+  (seen.__cowriteMockAiModels ??= []).push(typeof body.model === "string" ? body.model : null);
   const proposed = mockReviewPanel(st.topic);
   const response = {
     suggestion_id: id,

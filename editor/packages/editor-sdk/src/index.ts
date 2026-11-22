@@ -48,7 +48,7 @@ export type {
 } from "./types";
 export { EditorContent } from "@tiptap/react";
 export { ACCEPT_SHORTCUT } from "./suggestion";
-export { regionLabel } from "./models";
+export { regionLabel, sessionModel } from "./models";
 export {
   ModelPicker,
   PercentField,
