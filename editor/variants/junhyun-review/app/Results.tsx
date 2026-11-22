@@ -145,7 +145,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
   const [judgeError, setJudgeError] = useState(false);
   const [judgeAttempt, setJudgeAttempt] = useState(0);
   const [confirmedDisplay, setConfirmedDisplay] = useState<{ session: string; hash: string }>();
-  const exposure = judge?.arm && judge.status !== "unavailable" ? judge : null;
+  const exposure = judge?.arm ? judge : null;
   const displayConfirmed = !exposure
     || (confirmedDisplay?.session === sessionId && confirmedDisplay.hash === exposure.display_sha256);
   const retryJudge = () => setJudgeAttempt(n => n + 1);
@@ -306,7 +306,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 
         {chapter ? <ChapterReview sessionId={sessionId} /> : seeded ? <AdoptionReview sessionId={sessionId} /> : <Review sessionId={sessionId} />}
 
-        {judge?.arm === "B" && <JudgeResultsPanel result={judge} ratings={judgeRatings} onRetry={retryJudge} />}
+        {judge?.arm === "B" && <JudgeResultsPanel result={judge} ratings={judgeRatings} />}
         {judgeError && <Banner status="error" title="공개 결과를 확인하지 못했어요."
           endContent={<Button label="다시 확인" onClick={retryJudge} />} />}
         <div className="jr-results-next">
@@ -315,7 +315,7 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            isDisabled={!displayConfirmed || judgeError || (chapter && (!judge || judge.arm === "B" && judge.status === "unavailable"))}
+            isDisabled={!displayConfirmed || judgeError || (chapter && !judge)}
             onClick={openPost}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>
@@ -358,5 +358,5 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   if(review === "chapter") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(review === "adoption") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  return <OfficialResults {...props} seeded={kind !== null} chapter={kind === "chapter"}/>;
+  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"}/>;
 }

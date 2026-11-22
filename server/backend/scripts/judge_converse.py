@@ -6,7 +6,7 @@ import sys
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 MODELS = {
     "global.amazon.nova-2-lite-v1:0": "ap-northeast-2",
@@ -34,6 +34,10 @@ def main():
         result = converse(json.load(sys.stdin))
     except ClientError as exc:
         result = exc.response
+    except BotoCoreError as exc:
+        # Preserve the failure type without logging request content, endpoints or credentials.
+        print("judge_converse_error:" + type(exc).__name__, file=sys.stderr)
+        raise SystemExit(1) from None
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 

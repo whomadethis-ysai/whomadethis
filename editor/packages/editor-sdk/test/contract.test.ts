@@ -8,7 +8,22 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chapterManifest } from "../src/chapter-analysis";
 import { sha256Json, sha256Text } from "../src/hash";
-import { mockRequest } from "../src/mock";
+import { JUDGE_RESULTS_UI_VERSION } from "../src/judge-results";
+
+// The mock's buttons come from NEXT_PUBLIC_BUTTONS at import time: the template's five plus the
+// instruction buttons of server tests/fixtures/buttons_instruction.yaml (scenario writing_instruction).
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_BUTTONS = JSON.stringify([
+    { id: "outline", label: "개요 제안", stage: "idea", input: "topic", output: "panel" },
+    { id: "storyline", label: "스토리라인 변경", stage: "structure", input: "selection", output: "replace" },
+    { id: "expand", label: "문장으로 풀어쓰기", stage: "sentence", input: "selection", output: "replace" },
+    { id: "logic", label: "논리 검토", stage: "revision", input: "selection", output: "replace" },
+    { id: "vocab", label: "어휘 변경", stage: "revision", input: "selection", output: "replace" },
+    { id: "ask", label: "AI에게 묻기", stage: "idea", input: "document", output: "panel", instruction: true },
+    { id: "polish", label: "이 부분 다듬기", stage: "revision", input: "selection", output: "replace", instruction: true },
+    { id: "solo", label: "AI 혼자 쓴 글", stage: "idea", input: "topic", output: "panel", phase: "review" },
+  ]);
+});
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 interface Case {
@@ -36,7 +51,8 @@ afterAll(() => { vi.useRealTimers(); });
 
 type Outcome = { status: number; code: string | null; details: Record<string, unknown>; body?: unknown };
 async function call(method: string, path: string, body?: unknown): Promise<Outcome> {
-  const settled = mockRequest(method, path, body ?? {}).then(
+  const { mockRequest: request } = await import("../src/mock");
+  const settled = request(method, path, body ?? {}).then(
     (r) => ({ status: 200, code: null, details: {}, body: r }),
     (e: { status: number; code: string; details?: Record<string, unknown> }) => ({ status: e.status, code: e.code, details: e.details ?? {} }),
   );
@@ -106,6 +122,16 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     s = await start({});
     if (scenario !== "writing") await submit(s, finalDoc);
     if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+  } else if (scenario === "writing_instruction") {
+    s = await start({ variant: "contract-instruction" });
+  } else if (scenario.endsWith("_instruction")) {
+    s = await start({ variant: "contract-instruction" });
+    await submit(s, finalDoc);
+    if (scenario !== "submitted_instruction") await pre(s);
+    if (scenario === "revealed_instruction" || scenario === "post_done_instruction") await ok("GET", `${s.url}/metrics`);
+    if (scenario === "post_done_instruction") {
+      await ok("POST", `${s.url}/survey/post`, { changed: false, new_pct: 50, reason: "", liked: "", disliked: "" });
+    }
   } else if (scenario === "writing_review_no_baseline") {
     s = await start({ review_enabled: true });
   } else if (scenario === "pre_done_adoption") {
@@ -117,10 +143,13 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
       steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
     await submit(s, finalDoc);
     await pre(s);
-  } else if (scenario.endsWith("_chapter_v2")) {
+  } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2")) {
+    const judge = scenario.startsWith("judge_");
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
-      results_ui_version: "results-test-v1", keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
+      results_ui_version: judge ? JUDGE_RESULTS_UI_VERSION : "results-test-v1",
+      ...(judge ? { judge_disclosure_consent: true } : {}), keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
     finalDoc = textDoc(CHAPTER_TEXT);
+    if (scenario === "judge_writing") return { $sid: s.sid };
     await submit(s, finalDoc);
     if (scenario !== "submitted_chapter_v2") {
       await ok("POST", `${s.url}/survey/pre`, { self_pct: 0, reason: "판단", author_claim: "yes" });
@@ -128,14 +157,21 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     const manifest = chapterManifest(finalDoc, s.lastSeq);
     const values = chapterValues(manifest, s.lastSeq);
     extra = values;
-    if (scenario === "rated_chapter_v2" || scenario === "revealed_chapter_v2") {
+    if (judge || scenario === "rated_chapter_v2" || scenario === "revealed_chapter_v2") {
       await ok("POST", `${s.url}/chapters`, { manifest, evidence_schema: "chapter-evidence-v2", evidence_sha256: "c".repeat(64), coverage: values.$coverage });
       for (const { chapter_id } of manifest.chapters) {
         await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
           rubric_version: "chapter-contribution-v1", ratings: { content: "3", structure: "3", expression: "3", word: "3" },
           ownership: 3, reason: "판단" });
       }
-      if (scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
+      if (judge || scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
+      if (judge) {
+        const view = await ok("GET", `${s.url}/judge-results`);
+        extra.$judge_digest = view.display_sha256;
+        if (scenario === "judge_acknowledged") {
+          await ok("POST", `${s.url}/judge-exposure`, { display_sha256: view.display_sha256, status: view.status });
+        }
+      }
     }
   } else if (scenario === "pre_done_chapter" || scenario === "pre_done_chapter_frozen") {
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700, keyword_seed: { ...SEED, protocol: "keyword-chapter-v1" } });
@@ -175,6 +211,23 @@ function resolve(value: Json | undefined, values: Record<string, unknown>): unkn
 
 describe("contract table (mock)", () => {
   it.each(MOCK_CASES.map((c) => [c.id, c] as const))("%s", async (_id, c) => {
+    const judge = c.scenario.startsWith("judge_");
+    if (judge) {
+      vi.resetModules();
+      vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+      vi.spyOn(Math, "random").mockReturnValue(c.scenario === "judge_facts_only" ? 0.25 : 0.75);
+    } else {
+      vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "0");
+    }
+    try {
+      await check(c);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  async function check(c: Case) {
     const values = await build(c.scenario);
     const path = c.request.path.replace("$sid", String(values.$sid));
     const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values));
@@ -182,7 +235,7 @@ describe("contract table (mock)", () => {
     if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);
     if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
-  });
+  }
 });
 
 describe("contract table is well formed", () => {
@@ -205,7 +258,13 @@ describe("contract table is well formed", () => {
       if (c.scenario !== "none") expect(c.request.path, c.id).toContain("$sid");
     }
   });
-  it("runs every scenario on the mock side", () => {
-    expect(new Set(MOCK_CASES.map((c) => c.scenario))).toEqual(new Set(Object.keys(TABLE.scenarios)));
+  it("declares a case for every scenario and runs every applicable mock case", () => {
+    expect(new Set(TABLE.cases.map((c) => c.scenario))).toEqual(new Set(Object.keys(TABLE.scenarios)));
+    for (const scenario of Object.keys(TABLE.scenarios)) {
+      const cases = TABLE.cases.filter((c) => c.scenario === scenario);
+      if (!cases.some(c => c.targets.includes("mock"))) {
+        expect(cases.every(c => c.targets.length === 1 && c.targets[0] === "server" && c.reason?.trim())).toBe(true);
+      }
+    }
   });
 });

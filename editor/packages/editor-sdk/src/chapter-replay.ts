@@ -159,9 +159,19 @@ function project(doc: PMNode, ranges: Range[], letters: Map<number, Letter>) {
 function earlierRanges(ranges: Range[], { map, before }: StepFrame): Range[] | null {
   let ambiguous = false;
   map.forEach((oldFrom, oldTo, from, to) => {
-    if (oldFrom === oldTo || !before.textBetween(oldFrom, oldTo)) return;
-    // A deletion exactly at a boundary or a replacement spanning it has
-    // no unique old boundary. A replacement ending there maps to its old endpoint.
+    if (oldFrom === oldTo) return;
+    const removed = before.textBetween(oldFrom, oldTo);
+    if (!removed) return;
+    if (from === to && Array.from(removed).length === 1) {
+      const start = before.resolve(oldFrom), end = before.resolve(oldTo);
+      // A single character at a textblock edge cannot straddle the boundary
+      // between two Chapters. Inverse mapping keeps the removed text outside a
+      // range that only touches the deletion.
+      if (start.sameParent(end) && start.parent.isTextblock
+        && (start.parentOffset === 0 || end.parentOffset === end.parent.content.size)) return;
+    }
+    // An interior deletion at a Chapter boundary can hide text on either
+    // side of the old boundary, as can a replacement spanning the boundary.
     const ambiguousAt = (pos: number) => from === to ? from === pos : from < pos && pos < to;
     if (ranges.some(r => ambiguousAt(r.from) || ambiguousAt(r.to))) {
       ambiguous = true;

@@ -7,7 +7,7 @@ import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app import blobs, channel
 from app.adoption import KeywordSeed
@@ -16,9 +16,15 @@ from app.chapter_study import PILOT_REPLAY_UI_VERSION, study_meta
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
-from app.hashing import INITIAL_DOC, json_sha256
+from app.hashing import INITIAL_DOC, json_sha256, str_sha256
 from app.judge_disclosure import SLOT_UI_VERSION, disclosure_meta
-from app.protocols import baseline_missing, check_create, protocol_of, submit_range
+from app.protocols import (
+    baseline_missing,
+    check_create,
+    doc_char_count,
+    protocol_of,
+    submit_range,
+)
 from app.reveal import session_results_locked_by
 from app.store import (
     add_flag,
@@ -54,6 +60,10 @@ MAX_FINAL_TEXT = 8 * 1024
 # <owner>-<idea>: lowercase letters/digits, at least one hyphen. The folder must also exist
 # (editor/variants/<variant>/buttons.yaml), otherwise session creation fails with 422.
 VARIANT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
+# Version ids sent at creation (results_ui_version, analysis_version, ...): lowercase
+# letters and digits in hyphen-separated groups, at most 64 characters.
+VERSION_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+TASK_TEXT_MAX = 500
 
 
 def _uuid(v: str) -> str:
@@ -67,12 +77,16 @@ class CreateSessionRequest(BaseModel):
     review_enabled: bool = False
     keyword_seed: KeywordSeed | None = None
     # Explicit per-session experiment policy; an absent field preserves the old 120-200 contract.
-    submit_min_chars: Literal[180, 400] | None = None
+    submit_min_chars: Literal[120, 180, 400] | None = None
     submit_max_chars: Literal[700] | None = None
     judge_disclosure_consent: bool = Field(default=False, strict=True)
-    results_ui_version: str | None = Field(
-        default=None, max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"
-    )
+    results_ui_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
+    # Study version ids and the shown task wording (contract 2.15.0, all optional). Stored in
+    # META only when sent, so they reach the export's meta.json; never shown back.
+    analysis_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
+    rubric_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
+    task_version: str | None = Field(default=None, max_length=64, pattern=VERSION_PATTERN)
+    task_text: str | None = Field(default=None, max_length=TASK_TEXT_MAX)
     variant: str
     topic: str = Field(max_length=100)
     sdk_version: str = Field(max_length=100)
@@ -86,6 +100,22 @@ class CreateSessionRequest(BaseModel):
         if not v:
             raise ValueError("topic is required")
         return v
+
+    @field_validator("task_text")
+    @classmethod
+    def strip_task_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("task_text must not be blank")
+        return v
+
+    @model_validator(mode="after")
+    def task_pair(self) -> CreateSessionRequest:
+        if (self.task_text is None) != (self.task_version is None):
+            raise ValueError("task_text and task_version go together")
+        return self
 
     @field_validator("variant")
     @classmethod
@@ -120,8 +150,13 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     env = get_settings().app_env
     pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
+    if body.judge_disclosure_consent != (body.results_ui_version == SLOT_UI_VERSION):
+        raise ApiError(
+            400, "invalid_request", "Judge consent requires the current Judge UI version"
+        )
     if body.judge_disclosure_consent and (
-        body.keyword_seed is None
+        body.variant != "junhyun-review"
+        or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
         or not get_settings().judge_disclosure_enabled
         or not pilot_allowed
@@ -157,7 +192,17 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
     if body.judge_disclosure_consent:
-        study.update(disclosure_meta(member_id, site, body.results_ui_version))
+        study.update(disclosure_meta(member_id, site))
+    # Chapter v2 keeps results_ui_version in its study META (above); any other session
+    # stores the sent ids as they are.
+    versions = {
+        name: s(value)
+        for name in ("results_ui_version", "analysis_version", "rubric_version", "task_version")
+        if (value := getattr(body, name)) is not None and name not in study
+    }
+    if body.task_text is not None:
+        versions["task_text"] = s(body.task_text)
+        versions["task_text_sha256"] = s(str_sha256(body.task_text))
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
     doc_sha = json_sha256(INITIAL_DOC)
@@ -174,6 +219,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         "channel": s(site),
                         **study,
                         **({"pilot_button_prompts": {"BOOL": True}} if pilot_context else {}),
+                        **versions,
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}
@@ -434,15 +480,6 @@ def post_snapshot(sid: str, body: SnapshotRequest, member_id: str = Depends(curr
             409, "seq_conflict", "a different snapshot is stored at this seq", {"seq": body.seq}
         ) from e
     return {"ok": True}
-
-
-def doc_char_count(doc: dict) -> int:
-    """Characters in the document's text nodes (code points, spaces included)."""
-    if doc.get("type") == "text":
-        return len(doc.get("text", ""))
-    return sum(
-        doc_char_count(child) for child in doc.get("content") or [] if isinstance(child, dict)
-    )
 
 
 class SubmitRequest(BaseModel):

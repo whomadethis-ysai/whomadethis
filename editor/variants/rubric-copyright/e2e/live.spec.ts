@@ -1,0 +1,483 @@
+import { execFileSync } from "node:child_process";
+import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  TEXT,
+  acceptRefine,
+  answerCopyright,
+  askChat,
+  editor,
+  expectQuadrantResult,
+  expectVerdict,
+  finishResearchFlow,
+  insertCard,
+  login,
+  selectStart,
+  sessionId,
+  startWriting,
+  waitSaved,
+  write,
+} from "./helpers";
+import { FIXED, SCREEN } from "./labels";
+
+// Live tests against the local backend (SPEC 9 Playwright "live", V2). The local API answers
+// with its mock AI (three fixed sentences per chat request, "[다듬음]" for a refine request).
+const repo = join(__dirname, "..", "..", "..", "..");
+const backend = join(repo, "server", "backend");
+const API = "http://localhost:8010/api/v1";
+
+async function serverSession(page: Page, sid: string) {
+  const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
+  const resp = await page.request.get(`${API}/sessions/${sid}`, { headers: { Authorization: `Bearer ${token}` } });
+  return resp.json();
+}
+
+/** GET /sessions/{sid}/survey/post (contract 2.16.0): status and body. */
+async function serverPostSurvey(page: Page, sid: string) {
+  const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
+  const resp = await page.request.get(`${API}/sessions/${sid}/survey/post`, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: resp.status(), body: await resp.json() };
+}
+
+/** Export every session (scripts.export), then replay them (pnpm verify-sessions). */
+function exportAndVerify() {
+  const exportDir = mkdtempSync(join(tmpdir(), "cowrite-export-"));
+  const resultDir = mkdtempSync(join(tmpdir(), "cowrite-verify-"));
+  execFileSync("uv", ["run", "python", "-m", "scripts.export", "--out", exportDir], { cwd: backend });
+  execFileSync("pnpm", ["-s", "verify-sessions", "--input", exportDir, "--output", resultDir], {
+    cwd: join(repo, "editor"),
+  });
+  return { exportDir, resultDir };
+}
+
+/** The submit length rule (server protocols.doc_char_count, SDK doc.textContent): text-node code points. */
+type DocNode = { type?: string; text?: string; content?: DocNode[] };
+const docChars = (node: DocNode): number =>
+  node.type === "text" ? Array.from(node.text ?? "").length : (node.content ?? []).reduce((sum, c) => sum + docChars(c), 0);
+
+const readJsonl = (path: string) =>
+  readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+
+test("live: chat card insert, refine, copyright survey items — saved, replayed (verify-sessions) and in the coder sheet", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "검증 흐름");
+  await write(page);
+  const cards = await askChat(page, "저녁 풍경을 그리는 문장을 써 줘");
+  expect(cards.length).toBeGreaterThanOrEqual(2);
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await insertCard(page, 1);
+  await expect(editor(page)).toContainText(cards[1]);
+  await acceptRefine(page, 3, "더 담백하게");
+  // An off-topic request gets the fixed refusal (server mock: MOCK_REFUSE_MARKER): no cards, and it
+  // stays out of the solo prompt's {{instructions}}.
+  const refused = await askChat(page, "[mock-refuse] 오늘 날씨 알려 줘");
+  expect(refused).toEqual([]);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  // 5 sentences: 3 typed, 1 AI card, 1 typed then polished → 60%–80% (server mock AI).
+  await finishResearchFlow(page, /최소 60% – 최대 80%/, async () => expectVerdict(page, "mine", "60–80%"));
+
+  // Done: picked aligned_high; POST ownership 3 with the range 60–80% → computed under_attribution.
+  await expectQuadrantResult(page, "aligned_high", "under_attribution");
+  const stored = await serverPostSurvey(page, sid);
+  expect(stored.status).toBe(200);
+  expect(stored.body).toMatchObject({ self_quadrant: "aligned_high", ownership: 3, new_pct: 75, solo_difference: 4 });
+  // A refresh keeps the done screen: everything comes back from the server.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  await expectQuadrantResult(page, "aligned_high", "under_attribution");
+
+  const { exportDir, resultDir } = exportAndVerify();
+  const result = JSON.parse(readFileSync(join(resultDir, `${sid}.json`), "utf8"));
+  expect(result.status).toBe("verified");
+  const dir = join(exportDir, "member3", sid);
+
+  // The free prompt is stored with each request (contract 2.15.0), with the server guard version.
+  const ai = readJsonl(join(dir, "ai.jsonl"));
+  const reqs = ai.filter((r) => r.SK?.endsWith("#REQ"));
+  const chat = reqs.find((r) => r.button_id === "chat" && !r.instruction.includes("[mock-refuse]"));
+  const refine = reqs.find((r) => r.button_id === "refine");
+  expect(chat.instruction).toBe("저녁 풍경을 그리는 문장을 써 줘");
+  expect(refine.instruction).toBe("더 담백하게");
+  expect(chat.instruction_guard).toBe("instruction-guard-v1");
+  expect(chat.instruction_sha256).toMatch(/^[0-9a-f]{64}$/);
+
+  // One card went in: outline_copy with part_index / part_count.
+  const events = readJsonl(join(dir, "events.jsonl"));
+  const copy = events.find((e) => e.type === "outline_copy");
+  expect(copy.payload.part_index).toBe(1);
+  expect(copy.payload.part_count).toBe(cards.length);
+  expect(copy.payload.text).toBe(cards[1]);
+
+  // PRE/POST copyright items and the computed change, plus the moments of SPEC 7.8.
+  const surveys = JSON.parse(readFileSync(join(dir, "surveys.json"), "utf8"));
+  expect(surveys.pre).toMatchObject({ self_pct: 80, registration_guess: "partial", ownership: 4 });
+  expect(surveys.post).toMatchObject({
+    new_pct: 75,
+    registration_guess: "none",
+    ownership: 3,
+    registration_guess_changed_computed: true,
+    ownership_changed_computed: true,
+  });
+  expect(surveys.post.results_shown_at).toBeTruthy();
+  expect(surveys.post.self_quadrant).toBe("aligned_high");
+  expect(surveys.post).not.toHaveProperty("self_quadrant_changed_computed");
+  expect(surveys.pre).not.toHaveProperty("self_quadrant");
+  expect(surveys.post.post_opened_at).toBeTruthy();
+
+  // The coder sheet picks the session up with the same provisional categories.
+  const sheetDir = mkdtempSync(join(tmpdir(), "cowrite-sheet-"));
+  execFileSync("pnpm", ["-s", "copyright-sheet", "--input", exportDir, "--output", sheetDir], { cwd: join(repo, "editor") });
+  const sheet = readFileSync(join(sheetDir, "copyright-sheet.csv"), "utf8");
+  const rows = sheet.split("\r\n").filter((l) => l.includes(sid));
+  expect(rows).toHaveLength(5);
+  expect(rows.filter((l) => l.includes("ai_verbatim"))).toHaveLength(1);
+  expect(rows.filter((l) => l.includes("human_polished"))).toHaveLength(1);
+
+  // E1/E3: the study versions and the exact task wording, kept in META at creation (meta.json).
+  const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+  expect(meta).toMatchObject({
+    variant: "rubric-copyright",
+    results_ui_version: "rubric-copyright-results-v5",
+    analysis_version: "copyright-analysis-v3",
+    rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
+    task_version: "creative-free-v1",
+    submit_min_chars: 120,
+    submit_max_chars: 700,
+    task_text: SCREEN.taskText,
+  });
+  expect(meta.task_text_sha256).toMatch(/^[0-9a-f]{64}$/);
+
+  // E4: one AI solo draft, asked after PRE (phase review), from the topic, my own requests while
+  // writing ({{instructions}}: request text only, in order, the refused one left out, behind the
+  // instruction guard) and the length of the submitted text ({{text_chars}}, contract 2.17.0): the
+  // number only, never the text. Its form and point of view ({{form}}, contract 2.19.0) come from the
+  // server's form probe (form-probe-v1) on the final text: only the validated values reach the
+  // prompt (the local mock model answers 이야기, 1인칭), with an audit record on the same REQ.
+  const solo = reqs.filter((r) => r.button_id === "solo");
+  expect(solo).toHaveLength(1);
+  expect(solo[0].phase).toBe("review");
+  expect(solo[0].instruction).toBeUndefined();
+  expect(solo[0].instruction_guard).toBe("solo-guard-v1");
+  expect(solo[0].rendered_prompt).toContain("검증 흐름");
+  expect(solo[0].rendered_prompt).toContain(
+    '[참가자 요청 시작]\n{"instructions": ["저녁 풍경을 그리는 문장을 써 줘", "더 담백하게"]}\n[참가자 요청 끝]',
+  );
+  expect(solo[0].rendered_prompt).not.toContain("[mock-refuse]");
+  expect(solo[0].rendered_prompt).not.toContain("날씨");
+  expect(JSON.stringify(reqs.find((r) => r.instruction === "[mock-refuse] 오늘 날씨 알려 줘")?.response)).toContain("이 요청은 이 글쓰기와 관련된 것만 도울 수 있어요.");
+  const finalDoc = JSON.parse(readFileSync(join(dir, "snapshots", `${meta.final_seq}.json`), "utf8"));
+  const chars = docChars(finalDoc);
+  expect(chars).toBeGreaterThanOrEqual(120);
+  expect(chars).toBeLessThanOrEqual(700);
+  expect(solo[0].rendered_prompt).toContain(`${chars}자 안팎(공백 포함)으로 쓰세요.`);
+  expect(solo[0].rendered_prompt).not.toContain("{{");
+  expect(solo[0].rendered_prompt).not.toContain(TEXT.slice(0, 20));
+  expect(solo[0].rendered_prompt).not.toContain(cards[1]);
+  expect(solo[0].rendered_prompt).not.toContain("[다듬음]");
+  expect(solo[0].rendered_prompt).toContain("참가자 글의 형식: 이야기, 1인칭\n");
+  expect(solo[0]).toMatchObject({
+    form_probe: "form-probe-v1",
+    form_probe_status: "ok",
+    form_probe_form: "이야기",
+    form_probe_pov: "1인칭",
+    form_probe_model_id: "mock",
+  });
+  expect(JSON.parse(String(solo[0].form_probe_raw))).toEqual({ form: "이야기", pov: "1인칭" });
+  expect(surveys.post.solo_difference).toBe(4);
+
+  // Coder sheet: overlap with the solo draft and the provisional cells (analysis only).
+  const sessions = readFileSync(join(sheetDir, "copyright-sessions.csv"), "utf8");
+  const [head, ...lines] = sessions.replace(/^\uFEFF/, "").split("\r\n").filter(Boolean);
+  const cols = head.split(",");
+  const line = lines.find((l) => l.includes(sid))!;
+  expect(line).toBeTruthy();
+  for (const c of ["overlap_char3_jaccard", "overlap_lcs_ratio", "solo_form", "solo_pov", "solo_form_probe", "cell_pre_provisional", "cell_post_provisional", "self_quadrant", "quadrant_match", "task_version"]) {
+    expect(cols).toContain(c);
+  }
+  const cell = (name: string) => line.split(",")[cols.indexOf(name)];
+  expect([cell("cell_post_provisional"), cell("self_quadrant"), cell("quadrant_match")]).toEqual(["under_attribution", "aligned_high", "false"]);
+  expect(line).toContain("overlap-char3-jaccard-lcs-v1");
+  expect([cell("solo_form"), cell("solo_pov"), cell("solo_form_probe")]).toEqual(["이야기", "1인칭", "form-probe-v1/ok"]);
+  expect(line).toContain("creative-free-v1");
+
+  const s = await serverSession(page, sid);
+  expect(s.status).toBe("post_done");
+  expect(s.integrity_flags).toEqual([]);
+});
+
+test("live: back from PRE to writing is saved, and the records replay (verify-sessions)", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "다시 고치기");
+  await write(page);
+  await acceptRefine(page);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  // Before POST the stored POST survey cannot be read (contract 2.16.0: 409 conflict with the status).
+  const early = await serverPostSurvey(page, sid);
+  expect(early.status).toBe(409);
+  expect(early.body.error).toMatchObject({ code: "conflict", details: { status: "submitted" } });
+  await page.getByRole("button", { name: SCREEN.preBack }).click();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 끝.");
+  await waitSaved(page);
+  await finishResearchFlow(page);
+
+  const { exportDir, resultDir } = exportAndVerify();
+  const result = JSON.parse(readFileSync(join(resultDir, `${sid}.json`), "utf8"));
+  expect(result.status).toBe("verified");
+  const meta = JSON.parse(readFileSync(join(exportDir, "member3", sid, "meta.json"), "utf8"));
+  expect(meta.reopen_count).toBe(1);
+  expect(meta.reopens).toHaveLength(1);
+  expect(meta.reopens[0].via).toBe("button");
+  expect(meta.final_seq).toBeGreaterThan(meta.reopens[0].final_seq);
+  expect(meta.final_text).toContain("끝.");
+
+  const s = await serverSession(page, sid);
+  expect(s.status).toBe("post_done");
+  expect(s.reopen_count).toBe(1);
+  expect(s.integrity_flags).toEqual([]);
+});
+
+// The solo sentence follows the results UI version stored with the session (older sessions'
+// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5). The server stores v5 for
+// new sessions; the screen's reading of an older version is checked by answering the version lookup
+// as v4 or v3.
+for (const [older, note] of [
+  ["rubric-copyright-results-v4", SCREEN.soloNoteV4],
+  ["rubric-copyright-results-v3", SCREEN.soloNoteOld],
+] as const) {
+  test(`live: a session stored as ${older} keeps its solo sentence`, async ({ page }) => {
+    await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
+      const resp = await route.fetch();
+      const body = await resp.json();
+      expect(body.results_ui_version).toBe("rubric-copyright-results-v5");
+      await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
+    });
+    await login(page, "dev-member3");
+    await startWriting(page, "예전 세션");
+    await write(page);
+    await waitSaved(page);
+    await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+    await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("90");
+    await page.getByLabel(SCREEN.preReason).fill("직접 썼다");
+    await answerCopyright(page, "전체 인정", 5);
+    await page.getByRole("button", { name: SCREEN.preDone }).click();
+    const solo = page.getByRole("region", { name: SCREEN.soloHeading });
+    await expect(solo).toContainText(note, { timeout: 15_000 });
+    await expect(solo).not.toContainText(SCREEN.soloNote);
+    await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible();
+    await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toHaveCount(0);
+  });
+}
+
+test("live: a second tab is read-only", async ({ page, context }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "두 탭");
+  await write(page, "첫 탭에서 쓰는 중이다.");
+  await waitSaved(page);
+
+  const second = await context.newPage(); // same storage, its own sessionStorage = its own writer id
+  await second.goto(page.url());
+  await expect(second.getByText(SCREEN.readonlyNotice)).toBeVisible();
+  await expect(editor(second)).toHaveAttribute("contenteditable", "false");
+  await expect(second.locator(".tiptap")).toContainText("첫 탭에서 쓰는 중이다.");
+});
+
+test("live: refresh keeps the text and the chat history (prompts and cards), and the sequence continues", async ({ page }) => {
+  await login(page, "dev-member4");
+  await startWriting(page, "새로고침");
+  await write(page, "새로고침 전에 쓴 글.");
+  const cards = await askChat(page, "새로고침 전에 보낸 요청");
+  await waitSaved(page);
+
+  // The first lease request after the refresh fails on the network: editing waits.
+  let failed = 0;
+  await page.route("**/api/v1/sessions/*/lease", (route) => (failed++ === 0 ? route.abort() : route.continue()));
+  await page.reload();
+  await expect(editor(page)).toContainText("새로고침 전에 쓴 글.");
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+  // The answer cards and the participant's own request come back from the server.
+  const answer = page.getByRole("article").last();
+  await expect(answer).toContainText("새로고침 전에 보낸 요청");
+  await expect(answer.locator("li p")).toHaveText(cards);
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+  expect(failed).toBeGreaterThanOrEqual(2);
+  await page.unroute("**/api/v1/sessions/*/lease");
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await insertCard(page, 2);
+  await expect(editor(page)).toContainText(cards[2]);
+  await waitSaved(page);
+
+  const s = await serverSession(page, sessionId(page));
+  expect(s.integrity_flags).toEqual([]);
+  expect(s.last_seq).toBeGreaterThanOrEqual(2);
+});
+
+test("live: events written offline are all saved after the connection returns", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "오프라인");
+  await page.route("**/api/v1/sessions/*/events", (route) => route.abort());
+  await write(page, "연결이 끊긴 동안 쓴 글이다.");
+  await expect(page.locator(".cw-sync")).toHaveText(FIXED.offline, { timeout: 15_000 });
+  await page.unroute("**/api/v1/sessions/*/events");
+  await waitSaved(page);
+
+  const title = await page.locator(".cw-sync").getAttribute("title");
+  const [acked, made] = (title ?? "").match(/\d+/g)!.map(Number);
+  expect(acked).toBe(made);
+  const s = await serverSession(page, sessionId(page));
+  expect(s.last_seq).toBe(made);
+});
+
+test("live: a lost AI response is retried with the same request id", async ({ page }) => {
+  await login(page, "dev-member2");
+  await startWriting(page, "AI 재시도");
+  await write(page, TEXT);
+  await waitSaved(page);
+
+  let first = true;
+  const ids: string[] = [];
+  await page.route("**/api/v1/sessions/*/ai", async (route) => {
+    ids.push(JSON.parse(route.request().postData() ?? "{}").request_id);
+    if (first) {
+      first = false;
+      await route.abort(); // the response never arrives (like a backend restart)
+    } else {
+      await route.continue();
+    }
+  });
+  await page.getByLabel(SCREEN.promptBox).fill("다시 보내질 요청");
+  await page.getByRole("button", { name: SCREEN.sendButton }).click();
+  await expect(page.getByRole("article")).toHaveCount(1, { timeout: 20_000 });
+  expect(ids.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(ids).size).toBe(1);
+});
+
+test("live: a suggestion left open by a refresh is cleaned up and AI works again", async ({ page }) => {
+  await login(page, "dev-member1");
+  await startWriting(page, "남은 제안");
+  await write(page, TEXT);
+  await waitSaved(page);
+  await selectStart(page, 3);
+  await page.getByLabel(SCREEN.refineBox).fill("짧게");
+  await page.getByRole("button", { name: SCREEN.refineButton, exact: true }).click();
+  await expect(page.locator(".cw-diff-ins")).toContainText("[다듬음]");
+  const sid = sessionId(page);
+  expect((await serverSession(page, sid)).active_suggestion?.status).toBe("pending");
+
+  await page.reload();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+  await waitSaved(page);
+  expect((await serverSession(page, sid)).active_suggestion).toBeNull();
+
+  await acceptRefine(page); // a new request is accepted
+  await waitSaved(page);
+  expect((await serverSession(page, sid)).integrity_flags).toEqual([]);
+});
+
+// Slow (the lease is 60 s): run with E2E_SLOW=1 pnpm e2e rubric-copyright. Codex review, lease gap.
+test("live (slow): a lease regained after another tab wrote restarts from the server's text", async ({
+  page,
+  context,
+}) => {
+  test.skip(!process.env.E2E_SLOW, "set E2E_SLOW=1 to run (about 3 minutes)");
+  test.setTimeout(300_000);
+  await login(page, "dev-member3");
+  await startWriting(page, "lease 공백");
+  await write(page, "첫 탭에서 쓴 글.");
+  await waitSaved(page);
+
+  // Tab A: after a refresh its lease requests keep failing on the network.
+  await page.route("**/api/v1/sessions/*/lease", (route) => route.abort());
+  await page.reload();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+
+  // Tab B takes over once A's old lease runs out, writes, and closes.
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
+  await editor(other).click();
+  await other.keyboard.press(DOC_END);
+  await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
+  await waitSaved(other);
+  await other.close();
+  await page.waitForTimeout(65_000); // B's lease runs out
+
+  // A gets the lease back: it must notice B's events and start again from the server's text.
+  await page.unroute("**/api/v1/sessions/*/lease");
+  await expect(editor(page)).toContainText("둘째 탭에서 쓴 글.", { timeout: 30_000 });
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 다시 첫 탭.");
+  await waitSaved(page);
+  const s = await serverSession(page, sessionId(page));
+  expect(s.integrity_flags).toEqual([]);
+});
+
+// Slow: run with E2E_SLOW=1. Codex review: offline edits must not be spliced onto another tab's text.
+test("live (slow): edits made offline while another device wrote are dropped and flagged, not spliced", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!process.env.E2E_SLOW, "set E2E_SLOW=1 to run (about 3 minutes)");
+  test.setTimeout(360_000);
+  await login(page, "dev-member3");
+  await startWriting(page, "오프라인 분기");
+  await write(page, "처음 글.");
+  await waitSaved(page);
+
+  // Tab A goes offline (events and lease), keeps typing: these events stay unsent.
+  await page.route("**/api/v1/sessions/*/events", (route) => route.abort());
+  await page.route("**/api/v1/sessions/*/lease", (route) => route.abort());
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 오프라인에서 쓴 글.");
+  await expect(page.locator(".cw-sync")).toHaveText(FIXED.offline, { timeout: 15_000 });
+
+  // Device B (its own browser storage, so A's unsent events stay on A) takes over after A's
+  // lease runs out, writes the same seq numbers, and closes. (A second tab in the same browser
+  // would pick up A's unsent events from the shared storage instead, which is fine.)
+  const device = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "ko-KR" });
+  const other = await device.newPage();
+  await login(other, "dev-member3");
+  await other.goto(page.url());
+  await expect(editor(other)).toHaveAttribute("contenteditable", "true", { timeout: 120_000 });
+  await expect(editor(other)).not.toContainText("오프라인에서 쓴 글.");
+  await editor(other).click();
+  await other.keyboard.press(DOC_END);
+  await other.keyboard.insertText(" 둘째 탭에서 쓴 글.");
+  await waitSaved(other);
+  await device.close();
+  await page.waitForTimeout(65_000);
+
+  // A comes back: it starts again from the server's text (B's), not A's offline steps on top of it.
+  // The first lease after A's reload fails too: the recovery note must still reach the server.
+  await page.unroute("**/api/v1/sessions/*/events");
+  await page.unroute("**/api/v1/sessions/*/lease");
+  let leases = 0;
+  await page.route("**/api/v1/sessions/*/lease", (route) => (++leases === 2 ? route.abort() : route.continue()));
+  await expect(editor(page)).toContainText("둘째 탭에서 쓴 글.", { timeout: 60_000 });
+  await expect(editor(page)).not.toContainText("오프라인에서 쓴 글.");
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+  await editor(page).click();
+  await page.keyboard.press(DOC_END);
+  await page.keyboard.insertText(" 다시 첫 탭.");
+  await waitSaved(page);
+  const s = await serverSession(page, sessionId(page));
+  expect(leases).toBeGreaterThanOrEqual(3);
+  expect(s.integrity_flags).toEqual(["client_recovery"]); // the dropped offline edits, no seq_conflict
+});

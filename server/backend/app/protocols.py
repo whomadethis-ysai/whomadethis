@@ -42,6 +42,10 @@ class SubmitPolicy:
 
 
 LEGACY_SUBMIT = SubmitPolicy(None, None)
+RC = frozenset({"rubric-copyright"})
+# Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
+# longer 120–700 story (stored, so earlier rubric-copyright sessions keep 120–200).
+NO_SEED_SUBMIT = (LEGACY_SUBMIT, SubmitPolicy(120, 700, RC))
 
 
 def validate_chapter_document(doc: dict) -> None:
@@ -147,6 +151,31 @@ def submit_range(meta: dict) -> tuple[int, int]:
     return low, high
 
 
+def doc_char_count(doc: dict) -> int:
+    """Characters in the document's text nodes (code points, spaces included; paragraph
+    breaks are not characters). The one count for the submit length check and the review
+    prompt variable {{text_chars}}; the SDK counts the same (doc.textContent code points)."""
+    if doc.get("type") == "text":
+        return len(doc.get("text", ""))
+    return sum(
+        doc_char_count(child) for child in doc.get("content") or [] if isinstance(child, dict)
+    )
+
+
+def doc_text(doc: dict) -> str:
+    """The document's plain text: top-level blocks joined by "\n", hard breaks as "\n". Used
+    only as the form probe's input (app/form_probe.py); lengths use doc_char_count."""
+
+    def inline(node: dict) -> str:
+        if node.get("type") == "text":
+            return node.get("text", "")
+        if node.get("type") in ("hardBreak", "hard_break"):
+            return "\n"
+        return "".join(inline(c) for c in node.get("content") or [] if isinstance(c, dict))
+
+    return "\n".join(inline(c) for c in doc.get("content") or [] if isinstance(c, dict))
+
+
 def check_create(
     variant: str,
     review_enabled: bool,
@@ -160,7 +189,7 @@ def check_create(
     protocol = PROTOCOLS[protocol_id] if protocol_id is not None else None
     if protocol is not None and not protocol.creatable:
         raise ApiError(400, "invalid_request", f"{protocol_id} sessions can no longer be created")
-    policies = protocol.submit_policies if protocol else (LEGACY_SUBMIT,)
+    policies = protocol.submit_policies if protocol else NO_SEED_SUBMIT
     if not any(p.allows(variant, min_chars, max_chars) for p in policies):
         raise ApiError(
             400,

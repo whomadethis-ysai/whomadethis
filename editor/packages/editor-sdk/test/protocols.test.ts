@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { mockRequest } from "../src/mock";
-import { PROTOCOLS, baselineMissing, protocolOf, reviewMode, submitRange } from "../src/protocols";
+import { creationAllowed, PROTOCOLS, baselineMissing, protocolOf, reviewMode, submitRange } from "../src/protocols";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "../src/types";
 import { mockSubmit } from "./mock-submit";
 
@@ -108,5 +108,20 @@ describe("mock review gates per mode", () => {
     await expect(mockRequest("GET", `${keyword}/review`, {})).resolves.toHaveProperty("adoption");
     // Like the server's enabled_meta (contract/cases.json review-get-plain); the mock used to say conflict.
     await expect(mockRequest("GET", `${none}/review`, {})).rejects.toMatchObject({ code: "review_disabled" });
+  });
+});
+
+describe("submit range without a keyword seed", () => {
+  const body = (variant: string, min?: number, max?: number) => ({
+    variant,
+    ...(min !== undefined ? { submit_min_chars: min } : {}),
+    ...(max !== undefined ? { submit_max_chars: max } : {}),
+  });
+  it("only rubric-copyright may store 120–700 (server NO_SEED_SUBMIT)", () => {
+    expect(creationAllowed(body("rubric-copyright", 120, 700))).toBe(true);
+    expect(creationAllowed(body("rubric-copyright"))).toBe(true);
+    expect(creationAllowed(body("_template", 120, 700))).toBe(false);
+    expect(creationAllowed(body("junhyun-review", 120, 700))).toBe(false);
+    expect(creationAllowed(body("rubric-copyright", 120, 699))).toBe(false);
   });
 });

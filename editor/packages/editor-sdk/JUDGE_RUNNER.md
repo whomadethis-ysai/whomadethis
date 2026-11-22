@@ -65,12 +65,12 @@ pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
 
 ## 참가자 공개용 산출물과 분석
 
-Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. 권한이 있는 실험 담당자가 Runner에서 신뢰한 파일 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 같은 해시의 재전송은 멱등이며 다른 결과로 덮어쓸 수 없다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
+Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. Runner는 파일의 SHA-256을 출력과 `judge/participant-import-sha256.json`에 기록한다. 권한이 있는 실험 담당자가 이 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 게시에는 세션별 성공 슬롯이 하나 이상 필요하다. 같은 해시의 재전송은 멱등이며 최초 게시 시각, 실행 ID, 투영과 원본 파일 SHA를 보존한다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
 
-Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개를 따로 센다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
+Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개·공개 불가를 따로 센다. 공개 불가 영수증은 이후 게시와 독립적으로 유지된다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
 
 ## 유료 실행 전 확인
 
-별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`, `input_token_upper_bound`를 넣고, `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. 승인된 모델별 검증 요금표와 확인된 입력 상한, 설정된 출력 상한, 자동 재시도 0이 필요하다. 상한과 요금으로 계산한 예상 총액이 예산을 넘으면 호출 전에 중단한다. 계산값은 실제 청구 보장이 아니다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
+별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`를 넣고 `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. Runner는 실제 Converse 요청의 UTF-8 바이트와 요청 형식 여유분, 설정된 최대 출력 토큰으로 각 호출의 예산을 잡는다. 선택 항목 `input_token_upper_bound`로 이 예비 입력량을 더 제한할 수 있다. 검증 요금표와 자동 재시도 0이 필요하다. 입력량이나 예상 총액이 상한을 넘으면 호출 전에 중단하고 `judge/budget.json`에 이유를 남긴다. 이 추정은 토크나이저 실측이나 청구 보장이 아니다. 전송 오류의 안전한 진단 분류는 감사 시도 기록에 남긴다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
 
 계정 승인 이후에는 실제 usage·캐시·추론 토큰, 모델 버전과 오류 영수증을 대사한다. 반복 견고성과 근거의 의미적 관련성은 인간 코더를 포함한 별도 품질 검증 대상이다.

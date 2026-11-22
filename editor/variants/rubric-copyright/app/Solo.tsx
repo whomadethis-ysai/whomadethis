@@ -1,0 +1,163 @@
+"use client";
+
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, type Suggestion } from "@whomade/editor-sdk";
+import { useCallback, useEffect, useState } from "react";
+
+/*
+ * AI solo draft (E4): after PRE, the AI writes its own short story from the same topic, the task
+ * wording, the participant's own requests to the AI while writing ({{instructions}}: request text
+ * only, never the document, selections or answers), the length of the submitted text only
+ * ({{text_chars}}: the server puts in the number, never the text) and its form and point of view
+ * ({{form}}: the server's form probe, validated values only, e.g. "수필·에세이, 1인칭";
+ * buttons.yaml `solo`, phase review; the server refuses it while writing), with the model the writer chose (SDK `sessionModel`; none named when the
+ * picker is off). Shown next to the participant's final text. The overlap score is for the coder sheet only, never here.
+ */
+
+/** One request per session in this tab, even if the effect runs twice (React dev). */
+const pending = new Map<string, Promise<Suggestion>>();
+
+function soloDraft(sessionId: string): Promise<Suggestion> {
+  const running = pending.get(sessionId);
+  if (running) return running;
+  const p = api.getButtons(sessionId).then((buttons) => {
+    const solo = buttons.find((b) => b.phase === "review");
+    if (!solo) throw new Error("no review button");
+    // The same model the writer chose for writing (pilot picker), so both texts come from one model.
+    return sessionModel(sessionId).then((model) => reviewAI(sessionId, solo, { model }));
+  });
+  pending.set(sessionId, p);
+  p.catch(() => pending.delete(sessionId)); // a failed try can be asked again
+  return p;
+}
+
+/**
+ * What the solo prompt was given depends on the buttons.yaml stored with the session: results v5
+ * and later also use {{form}} (the form and point of view of my text, from the server's form
+ * probe); v4 uses {{instructions}} (my requests to the AI) and {{text_chars}} (the length of the
+ * submitted text); earlier sessions had the topic and task wording only.
+ */
+const SOLO_NOTE_V5 =
+  "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청, 내 글의 글자 수와 형식(예: 수필·에세이, 1인칭)만 주었어요. 내 글은 형식을 알아보는 데만 따로 쓰고, 초안을 쓸 때는 보여 주지 않았어요.";
+const SOLO_NOTE_V4 = "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.";
+const SOLO_NOTE_OLD = "AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.";
+/** One plain sentence above the two texts (results v5). */
+const SOLO_LEAD = "내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.";
+/** The two texts, named for how each was written. */
+const MINE_TITLE = "내가 AI와 함께 쓴 글";
+const MINE_CAPTION = "AI 답을 골라 넣고 고치며 쓴 글";
+const AI_TITLE = "AI가 혼자 쓴 글";
+/** What the solo prompt was given, by session version (same split as soloNote). */
+function aiCaption(version: number | null): string {
+  return version !== null && version >= 4 ? "내 주제와 요청만 받고, 내 글은 보지 않고 쓴 글" : "내 주제만 받고, 내 글은 보지 않고 쓴 글";
+}
+
+function resultsVersion(resultsUiVersion: string | undefined): number | null {
+  const n = /^rubric-copyright-results-v(\d+)$/.exec(resultsUiVersion ?? "")?.[1];
+  return n === undefined ? null : Number(n);
+}
+
+function soloNote(version: number | null): string {
+  if (version !== null && version >= 5) return SOLO_NOTE_V5;
+  return version !== null && version >= 4 ? SOLO_NOTE_V4 : SOLO_NOTE_OLD;
+}
+
+type State = { status: "loading" } | { status: "error"; message: string } | { status: "done"; mine: string; ai: string };
+
+export default function SoloComparison({ sessionId }: { sessionId: string }) {
+  const [state, setState] = useState<State>({ status: "loading" });
+  /** undefined until the session's stored results UI version is known (null: not a numbered version). */
+  const [version, setVersion] = useState<number | null | undefined>(undefined);
+  const note = version === undefined ? null : soloNote(version);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .getSession(sessionId, { includeResultsUiVersion: true })
+      .then((s) => live && setVersion(resultsVersion(s.results_ui_version)))
+      .catch(() => {
+        /* Not known: say nothing rather than a sentence that may not match this session. */
+      });
+    return () => {
+      live = false;
+    };
+  }, [sessionId]);
+
+  const load = useCallback(() => {
+    setState({ status: "loading" });
+    Promise.all([api.getDoc(sessionId, true), soloDraft(sessionId)])
+      .then(([d, s]) => {
+        const doc = replay(d.events, editorSchema(), d.doc, d.snapshot_seq).doc;
+        setState({ status: "done", mine: doc.textBetween(0, doc.content.size, "\n"), ai: s.proposed });
+      })
+      .catch((e) => setState({ status: "error", message: errorMessage(e) }));
+  }, [sessionId]);
+
+  useEffect(load, [load]);
+
+  return (
+    <Card padding={6} elevation="low">
+      <VStack as="section" gap={4} aria-labelledby="solo-heading">
+        <VStack gap={1}>
+          <Heading level={2} id="solo-heading">
+            AI와 함께 쓴 내 글 vs AI가 혼자 쓴 글
+          </Heading>
+          {note && (
+            <Text as="p" type="supporting" color="secondary">
+              {note}
+            </Text>
+          )}
+        </VStack>
+
+        {state.status === "loading" && <Spinner size="sm" label="AI가 같은 주제로 글을 쓰는 중이에요." />}
+        {state.status === "error" && (
+          <Banner
+            status="error"
+            title="AI가 쓴 글을 가져오지 못했어요."
+            description={state.message}
+            endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
+          />
+        )}
+        {state.status === "done" && version != null && version >= 5 && <Text as="p">{SOLO_LEAD}</Text>}
+        {state.status === "done" && (
+          <div className="mt-solo">
+            <Card variant="muted" padding={4}>
+              <VStack as="figure" gap={2} aria-label={MINE_TITLE} className="mt-figure">
+                <VStack gap={0}>
+                  <Text type="label">{MINE_TITLE}</Text>
+                  <Text type="supporting" color="secondary">
+                    {MINE_CAPTION}
+                  </Text>
+                </VStack>
+                <Text as="p" className="mt-pre">
+                  {state.mine}
+                </Text>
+              </VStack>
+            </Card>
+            <Card variant="muted" padding={4}>
+              <VStack as="figure" gap={2} aria-label={AI_TITLE} className="mt-figure">
+                <VStack gap={0}>
+                  <Text type="label">{AI_TITLE}</Text>
+                  {version !== undefined && (
+                    <Text type="supporting" color="secondary">
+                      {aiCaption(version)}
+                    </Text>
+                  )}
+                </VStack>
+                <Text as="p" className="mt-pre">
+                  {state.ai}
+                </Text>
+              </VStack>
+            </Card>
+          </div>
+        )}
+      </VStack>
+    </Card>
+  );
+}

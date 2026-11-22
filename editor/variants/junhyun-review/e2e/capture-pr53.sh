@@ -25,6 +25,7 @@ for member, arm in (("member3", "A"), ("member4", "B")):
     sk = f"JUDGE-ASSIGNMENT#{SLOT_DISCLOSURE_VERSION}#local#main"
     get_client().put_item(TableName=table(), Item={**key(member, sk), "arm": s(arm), "at": s(now_iso())})
 PY
+export JUDGE_E2E_SEEDED=1
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8010 > "$run/api.log" 2>&1 &
 api=$!
 trap 'kill "$api" 2>/dev/null || true; wait "$api" 2>/dev/null || true' EXIT
@@ -34,5 +35,5 @@ for i in $(seq 1 60); do
 done
 test -s "$run/health.json"
 cd "$variant"
-pnpm exec playwright test --project live -g "${1:-entire writing trace}"
+pnpm exec playwright test --project live --output "$run/playwright" -g "${1:-entire writing trace}"
 printf 'Capture directory %s\n' "$JUDGE_UI_CAPTURE"

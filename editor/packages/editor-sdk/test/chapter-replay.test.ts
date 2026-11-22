@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type Node as PMNode } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 import { buildChapterReplay, verifiedReplayCandidates, type ChapterReplayTurn } from "../src/chapter-replay";
-import { chapterManifest } from "../src/chapter-analysis";
+import { chapterEvidence, chapterManifest } from "../src/chapter-analysis";
 import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
 import { editorSchema, INITIAL_DOC } from "../src/schema";
 import type { AiRecord, CowriteEvent } from "../src/types";
@@ -181,6 +181,57 @@ describe("cumulative Chapter replay", () => {
     const [left, right] = run.replay();
     expect(left.turns.map(t => t.text)).toEqual([a]);
     expect(right.turns.map(t => t.text)).toEqual([b, "이 " + b]);
+  });
+
+  it.each([false, true])("plays a paragraph-end Backspace with continued writing = %s", continued => {
+    const run = trace();
+    const first = "가".repeat(137) + ". ";
+    const second = "나".repeat(137) + ". ";
+    const third = "다".repeat(137) + ".";
+    const atEnd = () => run.doc.content.size - 1;
+    run.change("human_input", tr => tr.insert(atEnd(), text(first + second)));
+    // The recorder stores composition updates as ordinary ProseMirror ReplaceSteps.
+    run.change("human_input", tr => tr.insert(atEnd(), text(third)));
+    run.change("human_input", tr => tr.insert(atEnd(), text("ㅎ")));
+    run.change("human_input", tr => tr.replaceWith(atEnd() - 1, atEnd(), text("한")));
+    run.change("human_input", tr => tr.delete(atEnd() - 1, atEnd()), { chars: { inserted: 0, deleted: 1 } });
+    expect(run.events.at(-1)?.payload.steps).toEqual([
+      { stepType: "replace", from: atEnd(), to: atEnd() + 1 },
+    ]);
+    if (continued) {
+      run.change("human_input", tr => tr.insert(atEnd(), text(" 이어 썼다.")));
+      run.accept(" AI가 제안했다.", atEnd());
+    }
+    const manifest = run.manifest;
+    expect(manifest.chapters).toHaveLength(3);
+    const playback = run.replay();
+    expect(playback.every(unit => unit.ambiguousSeq === null)).toBe(true);
+    expect(playback.map(unit => unit.turns.at(-1)?.text)).toEqual(manifest.chapters.map(unit => unit.text));
+    expect(playback.flatMap(unit => unit.turns).every(turn => !turn.text.includes("한"))).toBe(true);
+    expect(playback.slice(0, 2).map(unit => unit.turns.map(turn => turn.text))).toEqual([["", first], ["", second]]);
+    if (continued) expect(blue(playback[2].turns.at(-1)!)).toEqual(["AI가", "제안했다."]);
+    const frozen = chapterEvidence(run.events, run.requests, run.doc.toJSON(), run.events.length);
+    expect(frozen.manifest).toEqual(manifest);
+    expect(frozen.coverage.missing_ids).toEqual([]);
+    expect(run.replay()).toEqual(playback);
+    expect(chapterEvidence(run.events, run.requests, run.doc.toJSON(), run.events.length)).toEqual(frozen);
+  });
+
+  it("keeps a deletion through two finished Chapters ambiguous and a third playable", () => {
+    const a = "가".repeat(136) + ". ", b = "나".repeat(136) + ". ", c = "다".repeat(136) + ".";
+    const run = trace(multi(a + "앞. 뒤" + b, c));
+    const from = 1 + a.length;
+    run.change("human_input", tr => tr.delete(from, from + "앞. 뒤".length));
+    expect(run.manifest.chapters.map(chapter => chapter.text)).toEqual([a, b, c]);
+    expect(run.replay().map(result => result.ambiguousSeq)).toEqual([1, 1, null]);
+  });
+
+  it("keeps a multi-character tail deletion ambiguous when it can erase an earlier boundary", () => {
+    const a = "가".repeat(137) + ". ", b = "나".repeat(137) + ".", c = "다".repeat(137) + ".";
+    const run = trace(multi(a + b, c));
+    run.change("human_input", tr => tr.delete(1 + a.length - 1, 1 + a.length + b.length));
+    expect(run.manifest.chapters).toHaveLength(2);
+    expect(run.replay().map(unit => unit.ambiguousSeq)).toEqual([1, null]);
   });
 
   it("reports an ambiguous deletion touching a Chapter boundary instead of guessing an owner", () => {

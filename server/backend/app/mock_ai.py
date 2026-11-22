@@ -2,6 +2,13 @@
 
 import re
 
+from app.buttons import INSTRUCTION_REFUSAL
+
+# A request containing this marker gets the fixed refusal (INSTRUCTION_REFUSAL), as a real
+# model does for an off-topic request under the instruction guard. Local tests use it to make
+# a refused request (the SDK mock does the same: src/mock.ts MOCK_REFUSE_MARKER).
+MOCK_REFUSE_MARKER = "[mock-refuse]"
+
 
 def mock_suggestion(stage: str, selection: str, topic: str = "") -> str:
     if stage == "revision":
@@ -58,3 +65,30 @@ def mock_panel(stage: str, text: str, topic: str = "") -> str:
     start = len(text) % len(_CONTINUATIONS)
     size = len(_CONTINUATIONS)
     return f"{_CONTINUATIONS[start]} {_CONTINUATIONS[(start + 1) % size]}"
+
+
+def mock_instruction_panel(instruction: str) -> str:
+    """Answer of a panel button with a participant instruction (free prompt): three short
+    Korean sentences, picked by the instruction length so the same request repeats."""
+    if MOCK_REFUSE_MARKER in instruction:
+        return INSTRUCTION_REFUSAL
+    size = len(_CONTINUATIONS)
+    start = len(instruction) % size
+    return " ".join(_CONTINUATIONS[(start + i) % size] for i in range(3))
+
+
+def mock_instruction_rewrite(selection: str, instruction: str) -> str:
+    """Rewrite of the selection for a replace button with an instruction ("이 부분 다듬기")."""
+    if MOCK_REFUSE_MARKER in instruction:
+        return INSTRUCTION_REFUSAL
+    # Otherwise the mock does not follow it; the answer only has to differ.
+    return re.sub(r"\S+", lambda m: "[다듬음]" + m.group(0), selection, count=1)
+
+
+def mock_review_panel(topic: str) -> str:
+    """Answer of a `phase: review` button (AI solo draft on the topic, after PRE): one
+    opening sentence with the topic and three fixed sentences picked by the topic length."""
+    size = len(_CONTINUATIONS)
+    start = len(topic) % size
+    rest = " ".join(_CONTINUATIONS[(start + i) % size] for i in range(3))
+    return f"[mock] {topic}에 대한 짧은 이야기. {rest}"

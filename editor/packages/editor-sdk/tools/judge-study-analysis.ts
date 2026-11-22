@@ -3,7 +3,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
-import { judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import { JUDGE_RESULTS_UI_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
 import type { ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
@@ -50,24 +50,41 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     const identity = { participant_id: meta.member_id, session_id: meta.session_id, arm: meta.judge_arm,
       scope: meta.judge_disclosure_scope, study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
       started_at: meta.created_at };
-    const core = (value: Record<string, unknown> | undefined, key: string) => value
-      ? { contribution: Number(value[key]), author_claim: value.author_claim, reason: value.reason } : null;
+    const core = (value: Record<string, unknown> | undefined, key: string) => {
+      const contribution = value?.[key];
+      return typeof contribution === "number" && Number.isInteger(contribution) && contribution >= 0 && contribution <= 100
+        ? { contribution, author_claim: value?.author_claim, reason: value?.reason } : null;
+    };
     const pre = core(surveys.pre, "self_pct"), post = core(surveys.post, "new_pct");
     const projection = disclosure.RESULT ? JSON.parse(disclosure.RESULT.projection) : null;
     const receipt = disclosure.EXPOSURE ?? null;
-    const offeredCalls: JudgeCallView[] = receipt?.arm === "B"
+    const publication = projection ? {
+      mode: projection.mode,
+      run_id: disclosure.RESULT.run_id ?? null,
+      published_at: disclosure.RESULT.published_at ?? null,
+      source_sha256: disclosure.RESULT.source_sha256 ?? null,
+      observed_attempted_slots: projection.chapters.reduce((total: number, chapter: {calls: JudgeCallView[]}) =>
+        total + chapter.calls.filter(call => call.status !== "missing").length, 0),
+    } : null;
+    const offeredCalls: JudgeCallView[] = receipt?.arm === "B" && receipt.status === "available"
       ? projection?.chapters.flatMap((chapter: { calls: JudgeCallView[] }) => chapter.calls) ?? [] : [];
-    const exposure = receipt ? { ...receipt, mode: receipt.arm === "B" ? projection?.mode : "facts_only",
-      judged_slots: offeredCalls.filter(call => call.status === "succeeded" && call.judgment).length,
+    const judgedCalls = offeredCalls.filter(call => call.status === "succeeded" && call.judgment);
+    const numericSlots = judgedCalls.filter(call => DIMENSIONS.some(axis => {
+      const value = call.judgment?.ratings[axis];
+      return judgeScoreDifference(value, value) === 0;
+    })).length;
+    const exposure = receipt ? { ...receipt, mode: receipt.status === "unavailable" ? "unavailable" : receipt.arm === "B" ? projection?.mode : "facts_only",
+      judged_slots: judgedCalls.length,
+      numeric_slots: numericSlots,
       planned_slots: offeredCalls.length,
     } : null;
-    if (receipt && (receipt.arm !== identity.arm || (receipt.arm === "B" && !projection))) {
+    if (receipt && (receipt.arm !== identity.arm || (receipt.arm === "B" && receipt.status !== "unavailable" && !projection))) {
       throw Error("inconsistent exposure receipt");
     }
     const claimYesDelta = pre?.author_claim != null && post?.author_claim != null
       ? Number(post.author_claim === "yes") - Number(pre.author_claim === "yes") : null;
     participants.push({...identity, pre, post, delta: pre && post ? post.contribution - pre.contribution : null,
-      author_claim_yes_delta: claimYesDelta, exposure});
+      author_claim_yes_delta: claimYesDelta, publication, exposure});
     if (projection && sha256Json(projection) !== disclosure.RESULT.projection_sha256) throw Error("Judge projection hash mismatch");
     const chapterManifest = read(folder, "chapter_manifest.json");
     if (projection && (projection.manifest_sha256 !== chapterManifest?.manifest_sha256
@@ -78,10 +95,11 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const presentation = meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v2" ? "ordinal-v2"
+    const presentation = meta.results_ui_version === JUDGE_RESULTS_UI_VERSION ? "ordinal-v2"
       : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
       const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
+        : receipt.status === "unavailable" ? {arm: "B", status: "unavailable"}
         : presentation ? {
           arm: "B", status: "available", presentation, is_demo: projection.mode === "mock",
           chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
@@ -122,7 +140,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       const score = (key: JudgeCallView["model_key"], repeat: 1 | 2, axis: keyof NonNullable<typeof human>) =>
         calls.find(call => call.model_key === key && call.repeat_index === repeat)?.judgment?.ratings[axis];
       const differences = Object.fromEntries(DIMENSIONS.map(axis => {
-        const stratum = `${identity.scope}/${projection?.mode ?? "no_run"}/${axis}`;
+        const stratum = `${identity.scope}/${projection?.mode ?? "unpublished"}/${axis}`;
         const first = score("nova", 1, axis), second = score("nova", 2, axis);
         const third = score("deepseek", 1, axis), fourth = score("deepseek", 2, axis);
         compare(stratum + "/nova_repeat", first, second);
@@ -131,7 +149,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
         for (const a of [first, second]) for (const b of [third, fourth]) compare(stratum + "/between_models", a, b);
         for (const call of calls) {
           const value = call.judgment?.ratings[axis];
-          count(`${stratum}/${call.model_key}/${value ?? call.status}`);
+          count(`${stratum}/${call.model_key}/${value ?? (projection ? call.status : "unpublished")}`);
           compare(`${stratum}/human_${call.model_key}`, human?.[axis], value);
         }
         return [axis, calls.map(call => ({
@@ -154,14 +172,18 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     const arm = (label: string) => {
       const rows = [...first.values()].filter(row => row.scope === scope && row.arm === label);
       const realPanels = rows.filter(row => row.exposure?.mode === "bedrock");
-      const exposed = realPanels.filter(row => row.exposure.judged_slots > 0).length;
+      const exposed = realPanels.filter(row => row.exposure.numeric_slots > 0).length;
       return {...group(rows.flatMap(row => row.delta === null ? [] : [row.delta]), rows.length, exposed),
         claim_yes: group(rows.flatMap(row => row.author_claim_yes_delta === null ? [] : [row.author_claim_yes_delta]),
           rows.length, exposed),
+        pre_completed: rows.filter(row => row.pre !== null).length,
+        post_completed: rows.filter(row => row.post !== null).length,
+        mock_scores_exposed: rows.filter(row => row.exposure?.mode === "mock" && row.exposure.numeric_slots > 0).length,
         real_panels_confirmed: realPanels.length,
         real_complete_panels: realPanels.filter(row => row.exposure.planned_slots > 0
           && row.exposure.judged_slots === row.exposure.planned_slots).length,
         mock_exposed: rows.filter(row => row.exposure?.mode === "mock").length,
+        unavailable_exposed: rows.filter(row => row.exposure?.mode === "unavailable").length,
         author_claim_pairs: rows.filter(row => row.pre?.author_claim != null && row.post?.author_claim != null).length,
         author_claim_transitions: rows.flatMap(row => row.pre?.author_claim != null && row.post?.author_claim != null
           ? [{ from: row.pre.author_claim, to: row.post.author_claim }] : []),
@@ -177,9 +199,26 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     };
     return [scope, { A, B, ...compareArms(A, B), claim_yes: compareArms(A.claim_yes, B.claim_yes) }];
   }));
+  const sessionCounts = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
+    const countSessions = (arm: "A" | "B") => {
+      const rows = participants.filter(row => row.scope === scope && row.arm === arm);
+      return {
+        assigned: rows.length,
+        published: rows.filter(row => row.publication !== null).length,
+        execution_observed_in_export: rows.filter(row => row.publication && row.publication.observed_attempted_slots > 0).length,
+        execution_unknown_in_export: rows.filter(row => row.publication === null).length,
+        real_scores_exposed: rows.filter(row => row.exposure?.mode === "bedrock" && row.exposure.numeric_slots > 0).length,
+        mock_scores_exposed: rows.filter(row => row.exposure?.mode === "mock" && row.exposure.numeric_slots > 0).length,
+        unavailable_exposed: rows.filter(row => row.exposure?.mode === "unavailable").length,
+        post_completed: rows.filter(row => row.post !== null).length,
+      };
+    };
+    return [scope, { A: countSessions("A"), B: countSessions("B") }];
+  }));
   return {
     schema: "chapter-judge-disclosure-analysis-v1",
-    interpretation: "Assigned-arm complete pairs; first enrolled session per participant and scope. Approximate normal interval. Missingness and exposure require separate interpretation.",
+    sessions_by_scope: sessionCounts,
+    interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
     participant_sessions: participants, rq1, rq2: { chapters, score_status_counts: Object.fromEntries(statuses),
       agreement: Object.fromEntries([...comparisons].map(([key, value]) => [key, {
         total_pairs: value.total, numeric_pairs: value.differences.length,

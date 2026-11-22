@@ -1,9 +1,10 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
-export { MAX_CHARS, docText, useCowriteEditor } from "./editor";
+export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
+export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";
-export type { AiState, CowriteEditor, LoadState } from "./editor";
+export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
 export { eventContentHash, sha256Json, sha256Text } from "./hash";
 export { computeMetrics, provenanceCounts } from "./metrics";
 export { MOCK_MODE } from "./mock";
@@ -24,8 +25,10 @@ export {
   markOnce,
   restoreLogin,
   setCurrentSessionId,
+  reviewAI,
   survey,
 } from "./session";
+export type { StudyVersions } from "./session";
 export type {
   AiRecord,
   Button,
@@ -34,8 +37,11 @@ export type {
   ModelList,
   ResultsLock,
   ModelOption,
+  RegistrationGuess,
+  SelfQuadrant,
   SessionState,
   SessionStatus,
+  StoredPostSurvey,
   Stage,
   Suggestion,
   SyncState,
@@ -44,7 +50,7 @@ export type {
 } from "./types";
 export { EditorContent } from "@tiptap/react";
 export { ACCEPT_SHORTCUT } from "./suggestion";
-export { regionLabel } from "./models";
+export { regionLabel, sessionModel } from "./models";
 export {
   ModelPicker,
   PercentField,
@@ -82,3 +88,26 @@ export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterStat
 
 export { judgeScoreDifference } from "./judge-results";
 export type { JudgeResults, JudgeCallView, JudgeScoreView } from "./judge-results";
+// Copyright-rubric analysis (variant rubric-copyright): provisional, coders decide.
+export {
+  COPYRIGHT_ANALYSIS_SCHEMA,
+  COPYRIGHT_ANALYSIS_VERSION,
+  COPYRIGHT_CATEGORIES,
+  COPYRIGHT_CATEGORY_LABELS_KO,
+  COPYRIGHT_DISCLAIMER_KO,
+  COPYRIGHT_GUIDE,
+  COPYRIGHT_GUIDE_PAGES_CHECKED,
+  COPYRIGHT_GUIDE_SOURCE_KO,
+  COPYRIGHT_RUBRIC_VERSION,
+  COPYRIGHT_STUDY_VERSIONS,
+  COPYRIGHT_TASK,
+  GUIDE_HIGH_MIDPOINT,
+  OWNERSHIP_HIGH_MIN,
+  TEXT_OVERLAP_METHOD,
+  copyrightAnalysis,
+  ownershipCell,
+  OWNERSHIP_CELLS,
+  soloDraftOf,
+  textOverlap,
+} from "./copyright-analysis";
+export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";

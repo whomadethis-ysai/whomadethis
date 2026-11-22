@@ -15,6 +15,9 @@ export function readVerifiedExport(root: string, expectedManifestHash: string) {
   const manifest = JSON.parse(manifestBytes.toString("utf8")) as {files: Record<string, string>};
   const files = new Map<string, string>();
   for (const [name, hash] of Object.entries(manifest.files)) {
+    if (name.includes("\\") || name.split("/").some(part => part === "" || part === "." || part === "..")) {
+      throw Error("unsafe export path");
+    }
     const path = realpathSync(resolve(base, name));
     const rel = relative(base, path);
     if (rel === ".." || rel.startsWith(`..${sep}`) || resolve(base, name) !== path) throw Error("unsafe export path");

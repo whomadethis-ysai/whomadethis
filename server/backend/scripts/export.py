@@ -85,12 +85,6 @@ def export(out: Path) -> dict[str, str]:
             if entry.applies(meta):
                 entry.write(base, meta, by_kind, write)
 
-        if meta.get("judge_arm"):
-            judge = {
-                item["SK"]["S"].split("#")[3]: item_json(item) for item in by_kind.get("JUDGE", [])
-            }
-            write(f"{base}/judge_disclosure.json", dump(judge) + "\n")
-
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")

@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, SessionState, Suggestion } from "./types";
+import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.14.0";
+export const CONTRACT_VERSION = "2.20.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -89,7 +89,7 @@ async function request<T>(
 export const api = {
   getJudgeResults: (sid: string) =>
     request<import("./judge-results").JudgeResults>("GET", `/sessions/${sid}/judge-results`),
-  confirmJudgeExposure: (sid: string, body: { display_sha256: string; status: "facts_only" | "available" }) =>
+  confirmJudgeExposure: (sid: string, body: { display_sha256: string; status: "facts_only" | "available" | "unavailable" }) =>
     request<{ confirmed_at: string }>("POST", `/sessions/${sid}/judge-exposure`, body),
   getBaseline: (sid: string) => request<import("./review").BaselineState>("GET", `/sessions/${sid}/baseline`),
   freezeBaseline: (sid: string, body: { client_id: string; seq: number; doc: unknown; doc_sha256: string; intent: string }) =>
@@ -112,10 +112,15 @@ export const api = {
     topic: string;
     review_enabled?: boolean;
     keyword_seed?: import("./adoption").KeywordSeed;
-    submit_min_chars?: 180 | 400;
+    submit_min_chars?: 120 | 180 | 400;
     submit_max_chars?: 700;
     results_ui_version?: string;
     judge_disclosure_consent?: true;
+    /** Optional study version ids and the shown task wording (contract 2.15.0), stored in META. */
+    analysis_version?: string;
+    rubric_version?: string;
+    task_version?: string;
+    task_text?: string;
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;
@@ -159,7 +164,14 @@ export const api = {
       document: string;
       /** Only when the server offers models (GET /models); omitted otherwise. */
       model?: string;
+      /** Instruction buttons only (required there, 1–500 characters); never sent otherwise. */
+      instruction?: string;
     },
+  ) => request<Suggestion>("POST", `/sessions/${sid}/ai`, body),
+  /** A review button (`phase: "review"`, contract 2.15.0): only at pre_done/revealed, topic only. */
+  requestReviewAI: (
+    sid: string,
+    body: { request_id: string; client_id: string; button_id: string; base_seq: number; model?: string },
   ) => request<Suggestion>("POST", `/sessions/${sid}/ai`, body),
   /** This session's AI requests, oldest first (prompt history). */
   listAI: async (sid: string) =>
@@ -171,7 +183,18 @@ export const api = {
   /** Self-assessment back to writing (`submitted` → `writing`), before PRE is saved. */
   reopen: (sid: string, via: "button" | "browser") =>
     request<{ status: string }>("POST", `/sessions/${sid}/reopen`, { via }),
-  surveyPre: (sid: string, body: { self_pct: number; reason: string; author_claim?: "yes" | "no" | "unsure" }) =>
+  surveyPre: (
+    sid: string,
+    body: {
+      self_pct: number;
+      reason: string;
+      author_claim?: "yes" | "no" | "unsure";
+      /** Optional (contract 2.15.0). */
+      registration_guess?: RegistrationGuess;
+      /** Optional 1–5 integer, "이 글은 내 글이다" (contract 2.15.0). */
+      ownership?: number;
+    },
+  ) =>
     request<{ status: string }>("POST", `/sessions/${sid}/survey/pre`, body),
   metrics: (sid: string) => request<Metrics>("GET", `/sessions/${sid}/metrics`),
   surveyPost: (
@@ -185,8 +208,16 @@ export const api = {
       disliked: string;
       results_shown_at?: string;
       post_opened_at?: string;
+      registration_guess?: RegistrationGuess;
+      ownership?: number;
+      /** Optional 1–5 integer, POST only: "두 글이 얼마나 다르다고 느끼나요?" (contract 2.15.0). */
+      solo_difference?: number;
+      /** Optional, POST only: the four-cell grid cell the participant picks (contract 2.16.0). */
+      self_quadrant?: SelfQuadrant;
     },
   ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
+  /** The stored POST survey (contract 2.16.0). Only once the session is `post_done`, else 409 conflict. */
+  getSurveyPost: (sid: string) => request<StoredPostSurvey>("GET", `/sessions/${sid}/survey/post`),
 };
 
 /** GET /models (pilot-only model picker). Throws like every API call; `useCowriteEditor` treats a failure as "off". */

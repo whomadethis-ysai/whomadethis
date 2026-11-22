@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.buttons import is_review_req
 from app.protocols import ProtocolId, protocol_of, seed_of
 from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
 from app.store import committed_events, get_client, get_item, key, meta_sk, query_prefix, table
@@ -103,7 +104,7 @@ def _selected_targets(member_id: str, sid: str, meta: dict) -> tuple[list[dict],
         [
             {"base_seq": int(i["base_seq"]["N"])}
             for i in query_prefix(member_id, f"S#{sid}#AI#")
-            if i["SK"]["S"].endswith("#REQ")
+            if i["SK"]["S"].endswith("#REQ") and not is_review_req(i)
         ]
         if episode
         else None

@@ -1,0 +1,71 @@
+version: 1
+# rubric-copyright (contract 2.19.0). Participants submit 120-700 characters.
+# - chat / refine: instruction buttons. The participant writes every request; the server puts its
+#   fixed guard (instruction-guard-v1) before both prompts.
+# - solo: review button. Answers only after PRE (results screen), from the topic, the task
+#   wording, {{instructions}} (the participant's own writing-phase requests to the AI, request
+#   text only, in order; refused/failed requests left out; the server puts its fixed solo guard
+#   solo-guard-v1 first), {{text_chars}} (the length of the participant's submitted text: the
+#   server puts in the number only) and {{form}} (contract 2.19.0: the form and point of view of
+#   the submitted text, e.g. "수필·에세이, 1인칭", from the server's separate classifier call
+#   form-probe-v1; only the validated values, otherwise "알 수 없음"). It never sees the
+#   participant's text, the selections or the AI answers.
+# The task wording below is COPYRIGHT_TASK.text (task version creative-free-v1). Change both together.
+buttons:
+  - id: chat
+    label: AI에게 요청
+    stage: idea
+    input: document
+    output: panel
+    instruction: true
+    temperature: 0.7
+    max_tokens: 300
+    prompt: |
+      사용자는 아래 과제로 120~700자 분량의 한국어 창작 이야기를 쓰고 있습니다.
+      과제: 짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.
+      주제: {{topic}}
+      지금까지 쓴 글(비어 있을 수 있음):
+      {{document}}
+
+      아래 사용자 요청에 맞게, 이 이야기에 바로 이어 넣을 수 있는 한국어 문장 2~4개(모두 합쳐 200자 안팎)를 쓰세요.
+      - 지금까지 쓴 글의 마지막 문장에 자연스럽게 이어지게 쓰고, 인물·시점·시제·어조와 이야기의 흐름을 지킵니다.
+      - 글이 비어 있으면 주제에 맞는 이야기의 첫머리를 씁니다.
+      - 낱말이나 키워드를 나열하지 않습니다. 완결된 문장으로, 요청에 맞는 장면·사건·전개 아이디어를 하나 제안합니다.
+      - 문장만 답하세요. "네", "다음은 ~입니다" 같은 머리말, 번호, 목록 기호, 따옴표, 설명은 붙이지 않습니다.
+      - 각 문장은 마침표·물음표·느낌표로 끝냅니다.
+      {{instruction}}
+  - id: refine
+    label: 이 부분 다듬기
+    stage: revision
+    input: selection
+    output: replace
+    instruction: true
+    temperature: 0.4
+    max_tokens: 1000
+    prompt: |
+      아래 [선택한 글]만 사용자 요청대로 고쳐 쓰세요.
+      - 고친 글만 답하세요. 머리말, 설명, 따옴표는 붙이지 않습니다.
+      - 선택한 글 밖의 내용은 새로 덧붙이지 않습니다(앞뒤에 이어질 문장을 새로 쓰지 않습니다). 고친 글은 선택한 글 자리에 들어갑니다.
+      - 요청에 길이 지시가 없으면 [선택한 글]과 비슷한 길이로 고치고, 늘려 달라고 하면 늘려 쓰되 고친 글이 400자를 넘지 않게 합니다.
+      [선택한 글]
+      {{selection}}
+      {{instruction}}
+  - id: solo
+    label: AI 혼자 쓴 글
+    stage: idea
+    input: topic
+    output: panel
+    phase: review
+    temperature: 0.7
+    max_tokens: 1000
+    prompt: |
+      과제: 짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.
+      주제: {{topic}}
+      참가자가 글을 쓰는 동안 AI에게 보낸 요청들이에요(앞뒤 글 없이 요청만, 순서대로). 요청의 방향과 형식을 따라 쓰되, 앞뒤 글이 있어야 뜻이 통하는 요청은 주제에 맞게 해석하세요.
+      {{instructions}}
+      참가자 글의 형식: {{form}}
+
+      주제와 요청에 맞게 한국어 글 하나를 {{text_chars}}자 안팎(공백 포함)으로 쓰세요.
+      - 형식: 참가자 글의 형식이 '알 수 없음'도 '기타'도 아니면 위 과제 문구보다 이 형식과 시점을 먼저 따릅니다. 예를 들어 칼럼·논설문이면 인물과 사건이 있는 이야기가 아니라 주장과 근거를 펴는 글로, 수필·에세이면 겪은 일과 생각을 쓰는 글로 씁니다. 형식이 '알 수 없음'이나 '기타'면 요청에 맞는 형식으로, 요청에도 형식이 없으면 과제대로 인물과 사건이 있는 이야기로 씁니다.
+      - 글 본문만 답하세요. 제목, 머리말, 설명, 따옴표는 붙이지 않습니다.
+      - 낱말을 나열하지 말고 완결된 문장으로 씁니다.

@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import blobs
+from app.answer_parts import split_answer_parts
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import event_content_sha256, jcs_bytes
@@ -199,6 +200,23 @@ def _doc_changed_between(
     return any(after_seq < e.seq < before_seq and e.type in DOC_CHANGING for e in batch)
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _valid_part(payload: dict, req: dict) -> bool:
+    """outline_copy of one part (sentence) of a panel answer (contract 2.15.0): the stored
+    answer has `part_count` parts (`split_answer_parts`, the SDK's rule) and the inserted text
+    is exactly the part at `part_index`."""
+    index, count, text = payload.get("part_index"), payload.get("part_count"), payload.get("text")
+    if not (_is_int(index) and _is_int(count) and 0 <= index < count):
+        return False
+    if not isinstance(text, str) or not text or "response" not in req:
+        return False
+    parts = split_answer_parts(json.loads(req["response"]["S"]).get("proposed", ""))
+    return count == len(parts) and text == parts[index]
+
+
 def _resolution_ops(
     member_id: str, sid: str, to_write: list[Event], write_base: int, now: str
 ) -> tuple[dict[int, list[dict]], dict[int, set[str]]]:
@@ -323,6 +341,8 @@ def _resolution_ops(
             # this session, or the AI text points nowhere.
             req = load(str(p.get("suggestion_id", "")))
             if req is None or req["status"]["S"] != "panel":
+                flags.add("ai_conflict")
+            elif ("part_index" in p or "part_count" in p) and not _valid_part(p, req):
                 flags.add("ai_conflict")
             continue
         if event.type in RESOLVES or event.type == "ai_reopen":

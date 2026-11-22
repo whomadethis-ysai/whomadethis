@@ -13,7 +13,7 @@ import {approvedInstructions, DEFAULT_SETTINGS, DIMENSIONS, MODEL_DEFAULTS, vali
 import {aggregateCosts, estimateCost, PROVISIONAL_PRICES, UNKNOWN_USAGE, sumUsd, type Usage} from "../src/offline/judge-cost";
 import {BedrockJudgeProvider, MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
 import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type JudgeUnit, type ProviderReply, type ProviderRequest, type AttemptRecord, type AuditRecord} from "../src/offline/judge-runner";
-import {verifiedJudgeExport} from "../tools/chapter-judge-runner";
+import {budgetJudgeCalls, verifiedJudgeExport} from "../tools/chapter-judge-runner";
 
 const prompt = readFileSync(new URL("../../../scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8");
 const options = () => ({run_id: "synthetic-reproducible-run", prompt_source: prompt,
@@ -352,4 +352,25 @@ describe("verified export handoff", () => {
       expect(() => verifiedJudgeExport(root, sha256Text(duplicateManifest), units.map(u => u.packet.unit_id))).toThrow("ambiguous unit ID");
     } finally {rmSync(root, {recursive: true});} // Only this test's new synthetic fixture.
   });
+});
+
+it("reserves from the exact UTF-8 transport payloads for each planned call", async () => {
+  const units = documentUnits().slice(0, 1);
+  const plan = planJudges(units, options());
+  const verifiedPrices = PROVISIONAL_PRICES.map(card => ({...card, status:"verified" as const,
+    source:"synthetic price-card fixture", verified_on:"2026-11-22", official_effective_date:"2026-11-22"}));
+  const budget = budgetJudgeCalls(plan, units, prompt, verifiedPrices);
+  const observed = new Map<string, number>();
+  const provider = new MockJudgeProvider(async request => {
+    observed.set(request.independent_call_id, Buffer.byteLength(JSON.stringify(bedrockConverseRequest(request).body), "utf8"));
+    return reply();
+  });
+  await runJudges(units, {...options(),provider});
+  expect(budget.calls).toHaveLength(4);
+  expect(Number(budget.reserved_usd)).toBeGreaterThan(0);
+  for (const call of budget.calls) {
+    expect(call.payload_bytes).toBe(observed.get(call.call_id));
+    expect(call.input_token_reserve).toBeGreaterThan(call.payload_bytes);
+  }
+  expect(budgetJudgeCalls(plan, units, prompt).reserved_usd).toBeNull();
 });

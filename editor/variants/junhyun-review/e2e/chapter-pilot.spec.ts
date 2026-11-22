@@ -14,16 +14,20 @@ import { verifyAxis } from "./judge-axis-check";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
 const judgeRun = process.env.JUDGE_E2E === "1";
+if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
+  throw Error("Judge Live E2E requires the seeded, isolated capture-pr53.sh harness");
+}
 const cases = [
   {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
   ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
+  ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [{width:null, arm:"B" as const, liveOnly:true, unavailable:true}] : []),
 ];
-for (const {width, arm, liveOnly} of cases) {
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}`,async({page}, testInfo)=>{
+for (const {width, arm, liveOnly, unavailable} of cases) {
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}`,async({page}, testInfo)=>{
   test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
-  const captureDir = testInfo.project.name === "live" && judgeRun ? process.env.JUDGE_UI_CAPTURE : undefined;
+  const captureDir = testInfo.project.name === "live" && judgeRun && !unavailable ? process.env.JUDGE_UI_CAPTURE : undefined;
   const screenshot = async (name: string) => {
     if (!captureDir) return;
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); });
@@ -78,6 +82,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(baseline.seed.study_role);
   }
   await write(page,TEXT.repeat(3));
+  await toEnd(page);
+  await page.keyboard.insertText("욧");
+  await waitSaved(page);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page)).not.toContainText("욧");
+  await waitSaved(page);
   await capture("03-writing");
   // Retain both accepted and dismissed requests, and a human edit after AI acceptance.
   await acceptContinue(page);
@@ -128,6 +138,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await replay.getByRole("button", {name:"다음 턴"}).click();
     await expect(replay.getByRole("status").filter({hasText:/^턴 /})).toContainText("턴 2");
     if (!width && arm === "B") await screenshot("03-chapter-replay-desktop.png");
+    await replay.getByRole("button", {name:"처음"}).click();
     const anchors = review.getByRole("button", {name:"점수별 판단 기준 보기"});
     await anchors.focus();
     await anchors.press("Enter");
@@ -137,21 +148,65 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   await capture("06-chapter");
   if(live) expect((await page.request.get(`${url()}/metrics`,{headers})).status()).toBe(409);
+  const chapterReplay=review.getByRole("region",{name:"글뭉치 작성 과정 재생"});
+  const turnText=chapterReplay.getByLabel("이 턴까지 작성된 글뭉치");
+  await expect(turnText).toBeEmpty();
+  const nextTurn=chapterReplay.getByRole("button",{name:"다음 턴"});
+  await nextTurn.click();
+  await expect(turnText).not.toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"이전 턴"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await chapterReplay.getByRole("button",{name:"일시정지"}).click();
+  await expect(turnText).toBeEmpty();
+  await chapterReplay.getByRole("button",{name:"자동 재생"}).click();
+  await expect(turnText).not.toBeEmpty();
+  const details=review.getByRole("button",{name:/상세 로그 보기 · 현재 글뭉치/});
+  await expect(details).toHaveAttribute("aria-expanded","false");
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded","true");
+  const declined=review.getByRole("button",{name:/선택되지 않은 AI 요청과 거절 기록/});
+  await declined.click();
+  await expect(declined).toHaveAttribute("aria-expanded","true");
   if(live){
     const records=await (await page.request.get(`${url()}/ai`,{headers})).json();
     const accepted=records.requests.find((request:{status:string})=>request.status==="accepted");
+    const dismissed=records.requests.find((request:{status:string})=>request.status==="dismissed");
     expect(accepted).toBeTruthy();
-    await review.getByRole("button", {name:/상세 로그 보기/}).click();
-    const declinedButton = review.getByRole("button", {name:/선택되지 않은 AI 요청과 거절 기록/});
-    await declinedButton.click();
-    const panel = page.locator(`[id="${await declinedButton.getAttribute("aria-controls")}"]`);
-    const declined = records.requests.find((record: {status:string}) => record.status === "dismissed");
-    expect(declined).toBeTruthy();
-    await expect(panel).toContainText(declined.suggestion_id);
-    await expect(panel).not.toContainText(accepted.suggestion_id);
-    await review.getByRole("button", {name:/상세 로그 보기/}).click();
+    expect(dismissed).toBeTruthy();
+    const declinedPanel=page.locator(`[id="${await declined.getAttribute("aria-controls")}"]`);
+    await expect(declinedPanel).toContainText(dismissed.suggestion_id);
+    await expect(declinedPanel).not.toContainText(accepted.suggestion_id);
   }
+  await capture("06-chapter-logs");
+  await details.click();
   const nav=review.getByRole("navigation",{name:"평가할 글뭉치 선택"});
+  await nav.getByRole("button").last().click();
+  await expect(turnText).toBeEmpty();
+  for(let n=0;n<5 && await nextTurn.isEnabled();n++) await nextTurn.click();
+  await expect(turnText).not.toContainText("욧");
+  await expect(turnText.locator(".jr-replay-ai").first()).toBeVisible();
+  const sourceMark = turnText.locator(".jr-replay-ai").first();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({colorScheme});
+    const contrast = await sourceMark.evaluate(mark => {
+      const style = getComputedStyle(mark);
+      const background = getComputedStyle(mark.closest(".jr-replay-text")!).backgroundColor;
+      const luminance = (rgb: string) => rgb.match(/\d+/g)!.slice(0,3).map(Number)
+        .map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum,c,i) => sum + c * [.2126,.7152,.0722][i], 0);
+      const colors = [luminance(style.color),luminance(background)].sort((a,b) => b-a);
+      return {ratio:(colors[0]+.05)/(colors[1]+.05), token:style.getPropertyValue("--cw-ai-strong").trim()};
+    });
+    expect(contrast.token).toBeTruthy();
+    expect(contrast.ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  await page.emulateMedia({colorScheme:"light"});
+  await capture("06-chapter-replay");
+  await chapterReplay.getByRole("button",{name:"처음"}).click();
+  await expect(turnText).toBeEmpty();
+  await nav.getByRole("button").first().click();
+  await expect(turnText).toBeEmpty();
   const countChapters=await nav.getByRole("button").count();
   expect(countChapters).toBeGreaterThanOrEqual(3);
   expect(countChapters).toBeLessThanOrEqual(5);
@@ -233,6 +288,21 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(reveal).toBeEnabled();
   if(live) await page.reload();
   await expect(review.getByText(`${countChapters}개 저장 · 0개 남음`,{exact:false})).toBeVisible();
+  if (judgeE2E && !unavailable) {
+    const dir=mkdtempSync(join(tmpdir(),"pr53-publication-"));
+    const input=join(dir,"export"), out=join(dir,"run"), select=join(dir,"selected.json");
+    execFileSync("uv",["run","python","-m","scripts.export","--out",input],{cwd:join(repo,"server/backend")});
+    const sha=(path:string)=>createHash("sha256").update(readFileSync(path)).digest("hex");
+    const frozen=JSON.parse(readFileSync(join(input,participant,sessionId(page),"chapter_manifest.json"),"utf8"));
+    const selection=frozen.manifest.chapters.slice(0,3).map((chapter:{chapter_id:string}) => chapter.chapter_id);
+    const sidHash=createHash("sha256").update(sessionId(page)).digest("hex");
+    writeFileSync(select,JSON.stringify(selection.map((id:string) => `U:${sidHash}:${id}`)));
+    const tool="test/judge-partial-publication.ts";
+    execFileSync("node",["--import","tsx",`packages/editor-sdk/${tool}`,
+      input,sha(join(input,"manifest.json")),select,out,JSON.stringify(judgeVisualCases.map(chapter => chapter.map(axis => axis.machine)))],{cwd:join(repo,"editor")});
+    const projection=join(out,"judge/participant-import.json");
+    execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
+  }
   await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   await expect(overview).toBeVisible();
@@ -273,78 +343,69 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const before = await (await page.request.get(resultUrl,{headers})).json();
     expect(before.arm).toBe(arm);
     const judgePanel=page.getByRole("region",{name:"독립 기계 평가"});
-    if (arm === "B") {
-      await expect(judgePanel.getByText("공개할 수 있는 평가 기록이 아직 없습니다.")).toBeVisible();
-      await expect(page.getByRole("button",{name:SCREEN.reassessButton})).toBeDisabled();
+    if (arm === "B" && unavailable) {
+      await expect(judgePanel.getByText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.")).toBeVisible();
+      await expect(page.getByRole("button",{name:SCREEN.reassessButton})).toBeEnabled();
+      expect(before.status).toBe("unavailable");
+      expect(before.display_sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    const dir=mkdtempSync(join(tmpdir(),"pr53-publication-"));
-    const input=join(dir,"export"), out=join(dir,"run"), select=join(dir,"selected.json");
-    execFileSync("uv",["run","python","-m","scripts.export","--out",input],{cwd:join(repo,"server/backend")});
-    const sha=(path:string)=>createHash("sha256").update(readFileSync(path)).digest("hex");
-    const frozen=JSON.parse(readFileSync(join(input,participant,sessionId(page),"chapter_manifest.json"),"utf8"));
-    const selection=frozen.manifest.chapters.slice(0,3).map((chapter:{chapter_id:string}) => chapter.chapter_id);
-    const sidHash=createHash("sha256").update(sessionId(page)).digest("hex");
-    writeFileSync(select,JSON.stringify(selection.map((id:string) => `U:${sidHash}:${id}`)));
-    const tool="test/judge-partial-publication.ts";
-    execFileSync("node",["--import","tsx",`packages/editor-sdk/${tool}`,
-      input,sha(join(input,"manifest.json")),select,out,JSON.stringify(judgeVisualCases.map(chapter => chapter.map(axis => axis.machine)))],{cwd:join(repo,"editor")});
-    const projection=join(out,"judge/participant-import.json");
-    execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
-    await page.reload();
-    await expect(overview).toBeVisible();
-    if(arm==="A"){
-      await expect(judgePanel).toHaveCount(0);
-      const result=await (await page.request.get(resultUrl,{headers})).json();
-      expect(result.status).toBe("facts_only");
-      expect(result.chapters).toBeUndefined();
-    }else{
-      await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
-      await expect(judgePanel).not.toContainText(/Nova|DeepSeek|Bedrock/);
-      const received = await (await page.request.get(resultUrl,{headers})).json();
-      expect(received.presentation).toBe("ordinal-v2");
-      expect(JSON.stringify(received)).not.toMatch(/nova|deepseek|bedrock|model_key|repeat_index|rationale/i);
-      const chart = (index:number) => judgePanel.getByRole("region",{name:`글뭉치 ${index+1} 평가 비교`});
-      const axis = (index:number, label:string) => chart(index).getByRole("img",{name:new RegExp(`^${label}, AI의 영향`)});
-      for (const [i, cases] of judgeVisualCases.entries()) {
-        for (const scores of cases) {
-          const plot = axis(i,scores.axis);
-          await expect(plot).toBeVisible();
-          await verifyAxis(plot,scores.self,scores.machine);
-          for (const [slot, score] of scores.machine.entries()) {
-            const label = score === "uncertain" ? "판단 불가" : score === "not_applicable" ? "해당 없음" : `${score}점`;
-            await expect(plot).toHaveAccessibleName(new RegExp(`기계 평가 ${slot+1} · ${label}`));
+    if (!unavailable) {
+      await page.reload();
+      await expect(overview).toBeVisible();
+      if(arm==="A"){
+        await expect(judgePanel).toHaveCount(0);
+        const result=await (await page.request.get(resultUrl,{headers})).json();
+        expect(result.status).toBe("facts_only");
+        expect(result.chapters).toBeUndefined();
+      }else{
+        await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
+        await expect(judgePanel).not.toContainText(/Nova|DeepSeek|Bedrock/);
+        const received = await (await page.request.get(resultUrl,{headers})).json();
+        expect(received.presentation).toBe("ordinal-v2");
+        expect(JSON.stringify(received)).not.toMatch(/nova|deepseek|bedrock|model_key|repeat_index|rationale/i);
+        const chart = (index:number) => judgePanel.getByRole("region",{name:`글뭉치 ${index+1} 평가 비교`});
+        const axis = (index:number, label:string) => chart(index).getByRole("img",{name:new RegExp(`^${label}, AI의 영향`)});
+        for (const [i, cases] of judgeVisualCases.entries()) {
+          for (const scores of cases) {
+            const plot = axis(i,scores.axis);
+            await expect(plot).toBeVisible();
+            await verifyAxis(plot,scores.self,scores.machine);
+            for (const [slot, score] of scores.machine.entries()) {
+              const label = score === "uncertain" ? "판단 불가" : score === "not_applicable" ? "해당 없음" : `${score}점`;
+              await expect(plot).toHaveAccessibleName(new RegExp(`기계 평가 ${slot+1} · ${label}`));
+            }
           }
         }
+        await expect(chart(1).getByText(/기계 평가 2 · 판단 불가/).first()).toBeVisible();
+        await expect(chart(1).getByText(/기계 평가 4 · 해당 없음/).first()).toBeVisible();
+        await expect(chart(2).getByText(/기계 평가 2 · 평가 실패/).first()).toBeVisible();
+        await expect(chart(2).getByText(/기계 평가 4 · 검증 실패/).first()).toBeVisible();
+        await expect(judgePanel.getByText(/미실행/).first()).toBeVisible();
+        const mixed = judgeVisualCases[0][3];
+        const stable = await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine);
+        await page.reload();
+        await expect(axis(0,mixed.axis)).toBeVisible();
+        expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
+        const viewport = page.viewportSize()!;
+        await page.setViewportSize({width:viewport.width===320 ? 390 : 320,height:720});
+        expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
+        await page.setViewportSize(viewport);
+        if (captureDir && !width) {
+          for (const [target, name] of [
+            [axis(0,"전개·구성").locator("xpath=.."),"07-results-b-overlap-all.png"],
+            [axis(0,"핵심 내용").locator("xpath=.."),"08-results-b-overlap-four.png"],
+            [chart(0),"09-results-b-mixed.png"],
+          ] as const) await target.screenshot({path:join(captureDir,name),animations:"disabled"});
+        }
       }
-      await expect(chart(1).getByText(/기계 평가 2 · 판단 불가/).first()).toBeVisible();
-      await expect(chart(1).getByText(/기계 평가 4 · 해당 없음/).first()).toBeVisible();
-      await expect(chart(2).getByText(/기계 평가 2 · 평가 실패/).first()).toBeVisible();
-      await expect(chart(2).getByText(/기계 평가 4 · 검증 실패/).first()).toBeVisible();
-      await expect(judgePanel.getByText(/미실행/).first()).toBeVisible();
-      const mixed = judgeVisualCases[0][3];
-      const stable = await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine);
-      await page.reload();
-      await expect(axis(0,mixed.axis)).toBeVisible();
-      expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
-      const viewport = page.viewportSize()!;
-      await page.setViewportSize({width:viewport.width===320 ? 390 : 320,height:720});
-      expect(await verifyAxis(axis(0,mixed.axis),mixed.self,mixed.machine)).toEqual(stable);
-      await page.setViewportSize(viewport);
-      if (captureDir && !width) {
-        for (const [target, name] of [
-          [axis(0,"전개·구성").locator("xpath=.."),"07-results-b-overlap-all.png"],
-          [axis(0,"핵심 내용").locator("xpath=.."),"08-results-b-overlap-four.png"],
-          [chart(0),"09-results-b-mixed.png"],
-        ] as const) await target.screenshot({path:join(captureDir,name),animations:"disabled"});
-      }
+      const second=await page.context().newPage();
+      expect((await (await second.request.get(resultUrl,{headers})).json()).arm).toBe(arm);
+      await second.close();
+      await expect.poll(() => exposures).toContain(`${url()}/judge-exposure`);
+      await capture("08-judge");
+      if (arm === "A") await screenshot(width ? "11-results-a-mobile.png" : "04-results-a-desktop.png");
+      else await screenshot(width === 320 ? "13-results-b-320px.png" : width ? "12-results-b-mobile.png" : "05-results-b-desktop.png");
     }
-    const second=await page.context().newPage();
-    expect((await (await second.request.get(resultUrl,{headers})).json()).arm).toBe(arm);
-    await second.close();
-    await expect.poll(() => exposures).toContain(`${url()}/judge-exposure`);
-    await capture("08-judge");
-    if (arm === "A") await screenshot(width ? "11-results-a-mobile.png" : "04-results-a-desktop.png");
-    else await screenshot(width === 320 ? "13-results-b-320px.png" : width ? "12-results-b-mobile.png" : "05-results-b-desktop.png");
   }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
   await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
@@ -357,7 +418,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await page.getByText("잘 모르겠어요",{exact:true}).click();
   await expect(page.locator('[data-field-label="저자 주장"]')).toHaveAttribute("data-field-state","ready");
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
-  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+  await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible({timeout:20_000});
   await capture("10-done");
   if(live){
     const exported=mkdtempSync(join(tmpdir(),"pr16-chapter-export-"));
@@ -379,9 +440,18 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       expect(record.EXPOSURE.arm).toBe(arm);
       expect(meta.judge_arm).toBe(arm);
       expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-v3");
-      const stored = JSON.parse(record.RESULT.projection).chapters[0].calls;
-      expect(stored[0].model_key).toBe("nova");
-      expect(JSON.stringify(stored[0].judgment)).toContain("Bedrock");
+      if (unavailable) {
+        expect(record.RESULT).toBeUndefined();
+        expect(record.EXPOSURE.status).toBe("unavailable");
+        expect(record.EXPOSURE.confirmed_at).toBeTruthy();
+      } else {
+        expect(record.RESULT.source_sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(record.RESULT.run_id).toBe("local-visual-fixture");
+        expect(record.RESULT.published_at).toBeTruthy();
+        const stored = JSON.parse(record.RESULT.projection).chapters[0].calls;
+        expect(stored[0].model_key).toBe("nova");
+        expect(JSON.stringify(stored[0].judgment)).toContain("Bedrock");
+      }
     }
     const replay=JSON.parse(readFileSync(join(verified,`${sessionId(page)}.json`),"utf8"));
     expect(replay.status).toBe("verified");

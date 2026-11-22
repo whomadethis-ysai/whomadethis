@@ -26,6 +26,12 @@ export interface Protocol {
 
 const LEGACY: SubmitPolicy = { min_chars: null, max_chars: null, variants: null };
 const JR = ["junhyun-review"] as const;
+/**
+ * Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
+ * longer 120–700 story (stored, so earlier rubric-copyright sessions keep 120–200). Same as the
+ * server's NO_SEED_SUBMIT.
+ */
+export const NO_SEED_SUBMIT: readonly SubmitPolicy[] = [LEGACY, { min_chars: 120, max_chars: 700, variants: ["rubric-copyright"] }];
 
 export const PROTOCOLS = {
   "keyword-adoption-v1": {
@@ -89,7 +95,7 @@ export function baselineMissing(state: { reviewEnabled: boolean; seed: unknown; 
 export function creationAllowed(body: { variant?: unknown; review_enabled?: unknown; keyword_seed?: unknown; submit_min_chars?: unknown; submit_max_chars?: unknown }): boolean {
   const seed = body.keyword_seed as { protocol?: unknown } | null | undefined;
   if (seed != null && body.review_enabled !== true) return false;
-  let policies: readonly SubmitPolicy[] = [LEGACY];
+  let policies: readonly SubmitPolicy[] = NO_SEED_SUBMIT;
   if (seed != null) {
     if (!isProtocolId(seed.protocol)) return false;
     const protocol: Protocol = PROTOCOLS[seed.protocol];

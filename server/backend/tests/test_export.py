@@ -178,11 +178,20 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
         for path in new.glob("*/*/seed.json")
         if json.loads(path.read_text())["protocol"] == "keyword-chapter-v2"
     }
-    assert added == {
-        f"{directory}/{name}"
-        for directory in v2_dirs
-        for name in ("chapter_manifest.json", "chapter_reviews.json")
+    judge_files = {
+        str(path.parent.relative_to(new) / "judge_disclosure.json")
+        for path in new.glob("*/*/meta.json")
+        if json.loads(path.read_text()).get("judge_arm")
     }
+    assert (
+        added
+        == {
+            f"{directory}/{name}"
+            for directory in v2_dirs
+            for name in ("chapter_manifest.json", "chapter_reviews.json")
+        }
+        | judge_files
+    )
     assert {rel: digest for rel, digest in files.items() if rel not in added} == legacy_files
     assert json.loads((new / "manifest.json").read_text())["files"] == files
     for rel in legacy_files:

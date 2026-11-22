@@ -8,13 +8,11 @@ import pytest
 from app.config import get_settings
 from app.hashing import json_sha256
 from app.judge_disclosure import (
-    ORDINAL_DISCLOSURE_VERSION,
-    ORDINAL_UI_VERSION,
     SLOT_DISCLOSURE_VERSION,
     SLOT_UI_VERSION,
     disclosure_meta,
 )
-from app.store import get_item, meta_sk, opt_s
+from app.store import get_client, get_item, key, meta_sk, opt_s, s, table
 from scripts.export import export
 from scripts.judge_converse import converse
 from scripts.publish_judge import approved_hashes, publish
@@ -47,15 +45,47 @@ def test_default_off_and_legacy_read(client):
         variant="junhyun-review",
         review_enabled=True,
         keyword_seed=V2,
-        results_ui_version="results-test-v1",
+        results_ui_version=SLOT_UI_VERSION,
         submit_min_chars=400,
         submit_max_chars=700,
         judge_disclosure_consent=True,
     )
     assert client.post("/api/v1/sessions", json=data).status_code == 400
     del data["judge_disclosure_consent"]
+    assert client.post("/api/v1/sessions", json=data).status_code == 400
+    data["results_ui_version"] = "results-test-v1"
     response = client.post("/api/v1/sessions", json=data)
     sid = response.json()["session_id"]
+    assert client.get(f"/api/v1/sessions/{sid}/judge-results").json() == {"arm": None}
+
+
+def test_consent_requires_the_same_ui_version_on_each_new_session(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    data = session_body(
+        variant="junhyun-review",
+        review_enabled=True,
+        keyword_seed=V2,
+        results_ui_version=SLOT_UI_VERSION,
+        submit_min_chars=400,
+        submit_max_chars=700,
+        judge_disclosure_consent=True,
+    )
+    accepted = client.post("/api/v1/sessions", json=data)
+    assert accepted.status_code == 200
+    assert opt_s(get_item("member1", meta_sk(accepted.json()["session_id"])), "judge_arm") in (
+        "A",
+        "B",
+    )
+    denied = {**data, "judge_disclosure_consent": False}
+    changed = {**data, "results_ui_version": SLOT_UI_VERSION + "-changed"}
+    for request in (denied, changed):
+        assert client.post("/api/v1/sessions", json=request).status_code == 400
+    legacy = client.post(
+        "/api/v1/sessions",
+        json={**denied, "results_ui_version": "results-test-v1"},
+    )
+    assert legacy.status_code == 200
+    sid = legacy.json()["session_id"]
     assert client.get(f"/api/v1/sessions/{sid}/judge-results").json() == {"arm": None}
 
 
@@ -80,17 +110,60 @@ def test_study_cannot_start_pilot_judge_even_when_switch_is_enabled(monkeypatch)
         create_session(body, "member1")
 
 
+def test_legacy_disclosure_metadata_never_reopens_nonordinal_output(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    session, manifest = chapter_setup(
+        client, seed=V2, pre_claim="yes", judge_consent=True, ui_version=SLOT_UI_VERSION
+    )
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
+    for chapter in manifest["chapters"]:
+        assert (
+            client.post(
+                f"{session.url}/chapter-reviews",
+                json=rating(chapter["chapter_id"], frozen["manifest_sha256"]),
+            ).status_code
+            == 200
+        )
+    assert client.get(f"{session.url}/metrics").status_code == 200
+    get_client().update_item(
+        TableName=table(),
+        Key=key("member1", meta_sk(session.sid)),
+        UpdateExpression="SET results_ui_version = :ui, judge_disclosure_version = :version",
+        ExpressionAttributeValues={
+            ":ui": s("junhyun-review-replay-judge-v1"),
+            ":version": s("chapter-judge-disclosure-v1"),
+        },
+    )
+    assert client.get(f"{session.url}/judge-results").json() == {"arm": None}
+    assert (
+        client.post(
+            f"{session.url}/judge-exposure",
+            json={"status": "facts_only", "display_sha256": "0" * 64},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"{session.url}/survey/post",
+            json={
+                "new_pct": 45,
+                "author_claim": "no",
+                "changed": True,
+                "reason": "다시 판단",
+                "liked": "",
+                "disliked": "",
+            },
+        ).status_code
+        == 200
+    )
+
+
 @pytest.mark.parametrize(
-    ("arm", "ui_version"),
-    [
-        ("A", ORDINAL_UI_VERSION),
-        ("B", ORDINAL_UI_VERSION),
-        ("B", "results-test-v1"),
-        ("A", SLOT_UI_VERSION),
-        ("B", SLOT_UI_VERSION),
-    ],
+    ("arm", "publication"), [("A", "before"), ("B", "before"), ("B", "during"), ("B", "after")]
 )
-def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui_version):
+def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, publication):
+    publish_before = publication == "before"
+    ui_version = SLOT_UI_VERSION
     participant = "member3" if arm == "A" else "member4"
     client.headers["Authorization"] = f"Bearer dev-{participant}"
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
@@ -102,6 +175,7 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui
     exposure = f"{session.url}/judge-exposure"
     assert client.get(results).status_code == 409
     assert anon.get(results).status_code == 401
+    assert client.get(results, headers={"Authorization": "Bearer dev-member2"}).status_code == 404
     frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
     prompt_hash, rubric_hash = approved_hashes()
     projection = {
@@ -136,8 +210,32 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui
         "projection": projection,
         "projection_sha256": json_sha256(projection),
     }
+    with pytest.raises(ValueError, match="at least one successful"):
+        publish(entry, "a" * 64)
+    chapter = projection["chapters"][0]
+    slot = chapter["calls"][1]
+    sealed = {
+        "unit_id": "fixture:" + chapter["chapter_id"],
+        "packet_sha256": "b" * 64,
+        "repeat_index": slot["repeat_index"],
+        "ratings": dict.fromkeys(("content", "structure", "expression", "word"), "uncertain"),
+        "rationale": {
+            axis: {"evidence_id": None, "quote": None, "explanation": "독립 감사용"}
+            for axis in ("content", "structure", "expression", "word")
+        },
+    }
+    slot.update(
+        status="succeeded",
+        judgment={**sealed, "response_sha256": json_sha256(sealed)},
+        model_id="global.amazon.nova-2-lite-v1:0",
+        region="ap-northeast-2",
+        packet_sha256="b" * 64,
+        attempt_id="attempt",
+        independent_call_id="call",
+    )
+    entry["projection_sha256"] = json_sha256(projection)
     if arm == "A":
-        publish(entry)
+        publish(entry, "a" * 64)
     assert client.get(results).status_code == 409
     for ch in manifest["chapters"]:
         assert (
@@ -160,44 +258,56 @@ def test_results_and_post_are_gated(client, anon, monkeypatch, tmp_path, arm, ui
     assert client.post(f"{session.url}/survey/post", json=post).json()["error"]["code"] == (
         "judge_exposure_required"
     )
+    before = client.get(results).json()
     if arm == "B":
-        assert client.get(results).json() == {"arm": "B", "status": "unavailable"}
-        publish(entry)
-        publish(entry)
+        assert before["status"] == "unavailable"
+        assert len(before["display_sha256"]) == 64
+        if publish_before:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: publish(entry, "a" * 64), range(2)))
     shown = client.get(results).json()
     assert shown["arm"] == arm
     if arm == "A":
-        assert shown["status"] == "facts_only" and "chapters" not in shown
-    else:
+        assert set(shown) == {"arm", "status", "display_sha256"}
+        assert shown["status"] == "facts_only"
+    elif publish_before:
         assert shown["status"] == "available"
-        assert shown["chapters"][0]["calls"][0]["status"] == "missing"
-        if ui_version in (ORDINAL_UI_VERSION, SLOT_UI_VERSION):
-            assert shown["presentation"] == (
-                "ordinal-v2" if ui_version == SLOT_UI_VERSION else "ordinal-v1"
-            )
-            assert shown["is_demo"] is True
-            assert shown["chapters"][0]["calls"] == [{"status": "missing", "ratings": None}] * 4
-        else:
-            assert shown["chapters"][0]["calls"][0]["model_key"] == "nova"
+        assert shown["presentation"] == "ordinal-v2" and shown["is_demo"] is True
+        calls = shown["chapters"][0]["calls"]
+        assert calls[0] == {"status": "missing", "ratings": None}
+        assert calls[1] == {"status": "succeeded", "ratings": sealed["ratings"]}
+        assert "독립 감사용" not in json.dumps(shown, ensure_ascii=False)
+    else:
+        assert shown == before
     ack = {key: shown[key] for key in ("display_sha256", "status")}
     assert client.post(exposure, json={**ack, "display_sha256": "0" * 64}).status_code == 409
-    receipt = client.post(exposure, json=ack).json()
+    if publication == "during":
+        publish(entry, "a" * 64)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        confirmed, duplicate = list(pool.map(lambda _: client.post(exposure, json=ack), range(2)))
+    assert confirmed.status_code == duplicate.status_code == 200, confirmed.text
+    receipt = confirmed.json()
+    assert duplicate.json() == receipt
     assert client.post(exposure, json=ack).json() == receipt
     assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
+    if not publish_before:
+        publish(entry, "a" * 64)
+        assert client.get(results).json() == before
+        assert client.post(exposure, json=ack).json() == receipt
     meta = get_item(participant, meta_sk(session.sid))
     assert opt_s(meta, "judge_arm") == arm
     assert (
         client.get(f"{session.url}?include_results_ui_version=true").json()["results_ui_version"]
         == ui_version
     )
-    if ui_version == ORDINAL_UI_VERSION:
-        assert opt_s(meta, "judge_disclosure_version") == ORDINAL_DISCLOSURE_VERSION
-    if ui_version == SLOT_UI_VERSION:
-        assert opt_s(meta, "judge_disclosure_version") == SLOT_DISCLOSURE_VERSION
+    assert opt_s(meta, "judge_disclosure_version") == SLOT_DISCLOSURE_VERSION
     export(tmp_path)
     data = json.loads((tmp_path / participant / session.sid / "judge_disclosure.json").read_text())
     assert data["EXPOSURE"]["confirmed_at"] == receipt["confirmed_at"]
+    assert data["EXPOSURE"]["status"] == shown["status"]
     assert data["RESULT"]["projection_sha256"] == entry["projection_sha256"]
+    assert data["RESULT"]["run_id"] == "fixture"
+    assert data["RESULT"]["published_at"] and data["RESULT"]["source_sha256"] == "a" * 64
 
 
 def test_boto_converse_stub_enforces_models_regions_and_one_attempt():
@@ -214,3 +324,21 @@ def test_boto_converse_stub_enforces_models_regions_and_one_attempt():
     with pytest.raises(ValueError):
         converse({"region": "ap-northeast-2", "body": body}, factory)
     assert len(seen) == 1
+
+
+def test_transport_preserves_safe_credential_failure(monkeypatch, capsys):
+    from botocore.exceptions import NoCredentialsError
+
+    from scripts import judge_converse
+
+    def fail(_):
+        raise NoCredentialsError()
+
+    monkeypatch.setenv("COWRITE_JUDGE_BILLABLE_TRANSPORT", "explicitly-approved")
+    monkeypatch.setattr(judge_converse.json, "load", lambda _: {})
+    monkeypatch.setattr(judge_converse, "converse", fail)
+    with pytest.raises(SystemExit) as exc:
+        judge_converse.main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.err == "judge_converse_error:NoCredentialsError\n" and not captured.out
