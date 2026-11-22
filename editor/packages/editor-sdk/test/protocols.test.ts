@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { mockRequest } from "../src/mock";
-import { creationAllowed, PROTOCOLS, baselineMissing, protocolOf, reviewMode, submitRange } from "../src/protocols";
+import { COPYRIGHT_VARIANTS, NO_SEED_SUBMIT, creationAllowed, PROTOCOLS, baselineMissing, isCopyrightVariant, protocolOf, reviewMode, submitRange } from "../src/protocols";
 import { SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "../src/types";
 import { mockSubmit } from "./mock-submit";
 
@@ -60,6 +60,15 @@ describe("protocol table", () => {
     expect({ min: SUBMIT_MIN_CHARS, max: SUBMIT_MAX_CHARS }).toEqual(fixture.default_submit);
     expect(Object.values(PROTOCOLS)).toEqual(fixture.protocols);
     expect(Object.keys(PROTOCOLS)).toEqual(IDS);
+    expect([...COPYRIGHT_VARIANTS].sort()).toEqual(fixture.copyright_variants);
+    expect(NO_SEED_SUBMIT.map((p) => ({ ...p, variants: p.variants ? [...p.variants].sort() : null }))).toEqual(fixture.no_seed_submit);
+  });
+
+  it("knows the copyright variants", () => {
+    expect(isCopyrightVariant("rubric-copyright")).toBe(true);
+    expect(isCopyrightVariant("seungwoo-rubric-copyright")).toBe(true);
+    expect(isCopyrightVariant("_template")).toBe(false);
+    expect(isCopyrightVariant(undefined)).toBe(false);
   });
 
   it("finds a seed's protocol and refuses an unknown one", () => {
@@ -117,11 +126,14 @@ describe("submit range without a keyword seed", () => {
     ...(min !== undefined ? { submit_min_chars: min } : {}),
     ...(max !== undefined ? { submit_max_chars: max } : {}),
   });
-  it("only rubric-copyright may store 120–700 (server NO_SEED_SUBMIT)", () => {
+  it("only the copyright variants may store 120–700 (server NO_SEED_SUBMIT)", () => {
     expect(creationAllowed(body("rubric-copyright", 120, 700))).toBe(true);
     expect(creationAllowed(body("rubric-copyright"))).toBe(true);
     expect(creationAllowed(body("_template", 120, 700))).toBe(false);
     expect(creationAllowed(body("junhyun-review", 120, 700))).toBe(false);
     expect(creationAllowed(body("rubric-copyright", 120, 699))).toBe(false);
+    expect(creationAllowed(body("seungwoo-rubric-copyright", 120, 700))).toBe(true);
+    expect(creationAllowed(body("seungwoo-rubric-copyright"))).toBe(true);
+    expect(creationAllowed(body("seungwoo-rubric-copyright", 120, 699))).toBe(false);
   });
 });

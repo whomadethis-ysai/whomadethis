@@ -1,7 +1,7 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
 export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
-export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS } from "./types";
+export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";
 export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
@@ -28,7 +28,7 @@ export {
   reviewAI,
   survey,
 } from "./session";
-export type { StudyVersions } from "./session";
+export type { ReasonValues, StudyVersions } from "./session";
 export type {
   AiRecord,
   Button,
@@ -37,11 +37,14 @@ export type {
   ModelList,
   ResultsLock,
   ModelOption,
+  ReasonItems,
+  ReasonTag,
   RegistrationGuess,
   SelfQuadrant,
   SessionState,
   SessionStatus,
   StoredPostSurvey,
+  StoredPreSurvey,
   Stage,
   Suggestion,
   SyncState,
@@ -63,14 +66,14 @@ export { CowriteProviders } from "./ui/providers";
 export { TEXT_REVISION, revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";
 
-export { PROTOCOLS, RESULTS_LOCK, isChapterSession, protocolOf, reviewMode, submitRange } from "./protocols";
+export { COPYRIGHT_VARIANTS, PROTOCOLS, RESULTS_LOCK, isChapterSession, isCopyrightVariant, protocolOf, reviewMode, submitRange } from "./protocols";
 export { buildSubmitChecks, lengthReason, submitBlockReasonOf } from "./submit-checks";
 export type { SubmitCheck, SubmitCheckId, SubmitCheckInput } from "./submit-checks";
 export { ERROR_FALLBACK_KO, ERROR_MESSAGES_KO, NETWORK_ERROR_KO, errorMessage } from "./errors";
 export type { ErrorMessageOptions } from "./errors";
 export { revealGateOf, useRevealGate } from "./reveal";
 export type { RevealGate } from "./reveal";
-export type { Protocol, ProtocolId, ReviewMode, SubmitPolicy } from "./protocols";
+export type { CopyrightVariant, Protocol, ProtocolId, ReviewMode, SubmitPolicy } from "./protocols";
 
 export { SEED_QUESTION, ADOPTION_RUBRIC, ADOPTION_OPTIONS, adoptionTargets, validAdoption } from "./adoption";
 export type { KeywordSeed, AdoptionState, AdoptionResponse, AdoptionRating, AdoptionDimension } from "./adoption";
@@ -86,7 +89,7 @@ export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubri
 export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";
 
-// Copyright-rubric analysis (variant rubric-copyright): provisional, coders decide.
+// Copyright-rubric analysis (COPYRIGHT_VARIANTS): provisional, coders decide.
 export {
   COPYRIGHT_ANALYSIS_SCHEMA,
   COPYRIGHT_ANALYSIS_VERSION,
@@ -109,4 +112,15 @@ export {
   soloDraftOf,
   textOverlap,
 } from "./copyright-analysis";
+// seungwoo-rubric-copyright results screen: pure comparisons (no AI call).
+export {
+  UNIQUE_WORDS_MAX,
+  UNIQUE_WORDS_METHOD,
+  UNIQUE_WORD_SUFFIXES,
+  rangePercent,
+  registrationByRange,
+  selfVsRange,
+  uniqueWords,
+  wordStem,
+} from "./copyright-compare";
 export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightEdit, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";

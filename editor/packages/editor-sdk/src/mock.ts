@@ -12,7 +12,7 @@ import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
 import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode, submitRange } from "./protocols";
-import { CUSTOM_EVENT_TYPE, EVENT_TYPES } from "./types";
+import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
 import { chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
@@ -206,22 +206,80 @@ function instructionOf(button: Button, body: Record<string, unknown>): string | 
   return text;
 }
 
-/** Server surveys PreSurvey/PostSurvey optional items (contract 2.15.0). */
+/** Server surveys PreSurvey/PostSurvey optional items (contracts 2.15.0 and 2.21.0). */
 function validateSurveyItems(body: Record<string, unknown>) {
   const guess = body.registration_guess;
   if (guess != null && guess !== "full" && guess !== "partial" && guess !== "none") throw new MockError(400, "invalid_request");
   const own = body.ownership;
   if (own != null && !likert(own)) throw new MockError(400, "invalid_request");
+  validateReasonItems(body);
+}
+
+/**
+ * Server surveys._check_reason_items (contract 2.21.0): ai_pct a strict 0–100 integer, coauthor 1–5,
+ * reason_tags 1–7 unique known codes, reason_other (1–200 code points after trimReasonOther) iff "other".
+ */
+function validateReasonItems(body: Record<string, unknown>) {
+  const bad = () => new MockError(400, "invalid_request");
+  const pct = body.ai_pct;
+  if (pct != null && !(typeof pct === "number" && Number.isInteger(pct) && pct >= 0 && pct <= 100)) throw bad();
+  if (body.coauthor != null && !likert(body.coauthor)) throw bad();
+  const tags = body.reason_tags;
+  if (tags != null) {
+    if (!Array.isArray(tags) || tags.length < 1 || tags.length > REASON_TAGS.length) throw bad();
+    if (!tags.every((t) => (REASON_TAGS as readonly unknown[]).includes(t)) || new Set(tags).size !== tags.length) throw bad();
+  }
+  const other = body.reason_other;
+  if (other != null && typeof other !== "string") throw bad();
+  if ((Array.isArray(tags) && tags.includes("other")) !== (other != null)) throw bad();
+  if (typeof other === "string") {
+    const n = Array.from(trimReasonOther(other)).length;
+    if (n < 1 || n > REASON_OTHER_MAX_CHARS) throw bad();
+  }
+}
+
+/** Server PreSurvey: `reason` may be empty only with reason_tags (contract 2.21.0). A missing reason is not checked here. */
+function validatePreReason(body: Record<string, unknown>) {
+  const tags = body.reason_tags;
+  if (body.reason === "" && !(Array.isArray(tags) && tags.length > 0)) throw new MockError(400, "invalid_request");
+}
+
+/** The contract 2.21.0 items, in the server's field order, null = not sent; reason_other trimmed. */
+function reasonItems(body: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ai_pct: body.ai_pct ?? null,
+    coauthor: body.coauthor ?? null,
+    reason_tags: body.reason_tags ?? null,
+    reason_other: typeof body.reason_other === "string" ? trimReasonOther(body.reason_other) : null,
+  };
+}
+
+/** Server surveys.survey_pre: the PRE survey JSON as stored (server field order, unsent items left out). */
+function storedPre(s: MockSession, body: Record<string, unknown>): Record<string, unknown> {
+  const data = dropUnsent({
+    self_pct: body.self_pct,
+    reason: body.reason,
+    author_claim: body.author_claim ?? null,
+    registration_guess: body.registration_guess ?? null,
+    ownership: body.ownership ?? null,
+    ...reasonItems(body),
+  });
+  if (s.seed?.protocol !== "keyword-chapter-v2" || body.author_claim == null) delete data.author_claim;
+  for (const name of Object.keys(data)) if (data[name] === undefined) delete data[name];
+  return data;
 }
 
 /** Server surveys.SelfQuadrant (contract 2.16.0): the SDK OwnershipCell strings. */
 const SELF_QUADRANTS: readonly unknown[] = ["aligned_high", "over_attribution", "under_attribution", "aligned_low"];
 const OPTIONAL_ITEMS = ["registration_guess", "ownership"] as const;
 const POST_ONLY_ITEMS = ["solo_difference", "self_quadrant"] as const;
+const REASON_ITEMS = ["ai_pct", "coauthor", "reason_tags", "reason_other"] as const;
+/** Server surveys.CHANGE_TRACKED: items with a PRE → POST <name>_changed_computed flag. */
+const CHANGE_TRACKED = [...OPTIONAL_ITEMS, "ai_pct", "coauthor"] as const;
 
 /** Server surveys._drop_unsent: optional items are stored only when sent. */
 function dropUnsent(payload: Record<string, unknown>): Record<string, unknown> {
-  for (const name of [...OPTIONAL_ITEMS, ...POST_ONLY_ITEMS]) if (payload[name] == null) delete payload[name];
+  for (const name of [...OPTIONAL_ITEMS, ...POST_ONLY_ITEMS, ...REASON_ITEMS]) if (payload[name] == null) delete payload[name];
   return payload;
 }
 
@@ -241,12 +299,13 @@ function storedPost(s: MockSession, body: Record<string, unknown>): Record<strin
     ownership: body.ownership ?? null,
     solo_difference: body.solo_difference ?? null,
     self_quadrant: body.self_quadrant ?? null,
+    ...reasonItems(body),
   });
   const pre = s.pre ?? {};
   if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
   else delete data.author_claim;
   data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
-  for (const name of OPTIONAL_ITEMS) {
+  for (const name of CHANGE_TRACKED) {
     if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
   }
   return data;
@@ -652,11 +711,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "POST survey/pre":
       validateAuthorClaimValue(body.author_claim);
       validateSurveyItems(body);
+      validatePreReason(body);
       // POST only (the server's PreSurvey forbids extra fields).
       if (body.solo_difference !== undefined || body.self_quadrant !== undefined) throw new MockError(400, "invalid_request");
       requireStatus(s, "submitted");
       requireVersionedAuthorClaim(s, body.author_claim);
-      s.pre = dropUnsent({ ...body });
+      s.pre = storedPre(s, body);
       st.status = "pre_done";
       st.pre_submitted_at = now();
       return { status: "pre_done" };
@@ -685,6 +745,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       st.status = "post_done";
       st.post_submitted_at = now();
       return { status: "post_done" };
+    case "GET survey/pre":
+      // Server surveys.get_survey_pre (contract 2.21.0): status first, read-only.
+      requireStatus(s, "pre_done", "revealed", "post_done");
+      if (!s.pre) throw new MockError(404, "not_found");
+      return structuredClone(s.pre);
     case "GET survey/post":
       // Server surveys.get_survey_post (contract 2.16.0): status first, read-only.
       requireStatus(s, "post_done");

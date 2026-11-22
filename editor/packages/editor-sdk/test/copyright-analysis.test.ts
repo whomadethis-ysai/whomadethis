@@ -475,9 +475,11 @@ describe("coder sheet", () => {
     expect(COPYRIGHT_GUIDE.map((g) => g.code)).toEqual(["K1", "K1-p", "K2", "K3", "K4", "K5", "K6", "K7"]);
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
-    // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v4,,,,,`);
-    expect(summary[0].split(",")).toHaveLength(53);
+    // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
+    // the contract 2.21.0 columns (variant from meta, survey items), empty here.
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v4,,,,,${",".repeat(11)}`);
+    expect(summary[0].split(",")).toHaveLength(64);
+    expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
     const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
     expect(copyrightSheetRows([{ member: "m", session: "s", analysis: edited.analysis(), records: edited.records }])[2]).toBe(
@@ -527,6 +529,12 @@ describe("coder sheet", () => {
     });
     exportSession("member1", "s-other", "_template", new Session().type("다른 변형."));
     exportSession("member2", "s-bad", "rubric-copyright", new Session().type("깨진 기록."), true);
+    exportSession("member3", "s-sw", "seungwoo-rubric-copyright", new Session().type("내가 쓴 문장."), false, {
+      surveys: {
+        pre: { self_pct: 60, reason: "", ai_pct: 30, coauthor: 2, reason_tags: ["wrote_most", "other"], reason_other: "내 기억, 내 말" },
+        post: { new_pct: 50, ai_pct: 40, coauthor: 3, reason_tags: ["edited_ai"] },
+      },
+    });
     writeFileSync(join(root, "manifest.json"), JSON.stringify({ files }));
 
     const out = join(root, "out");
@@ -549,9 +557,10 @@ describe("coder sheet", () => {
     expect(lines.slice(2)).toEqual([
       "member1,s-ok,0,0,둘이다.,ai_verbatim,AI 그대로,p1,두 문장,,,",
       "member1,s-ok,1,0,내가 직접 썼다.,human_polished,내 글을 AI가 다듬음,r1,강조,,,",
+      "member3,s-sw,0,0,내가 쓴 문장.,human,직접 씀,,,,,",
     ]);
     const sessions = readFileSync(join(out, "copyright-sessions.csv"), "utf8").trimEnd().split("\r\n");
-    expect(sessions).toHaveLength(2);
+    expect(sessions).toHaveLength(3);
     // The solo draft is not a card (k4 offered stays 2). Range midpoint 0.25 < 0.5: guide low,
     // so ownership 4 (PRE) is over_attribution and 2 (POST) aligned_low.
     expect(sessions[1]).toBe(
@@ -560,8 +569,14 @@ describe("coder sheet", () => {
       "칼럼·논설문,1인칭,form-probe-v1/ok," +
       "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v4,' +
-      "quote-strip-v1,2,1,0,31",
+      "quote-strip-v1,2,1,0,31," +
+      // Contract 2.21.0 columns: empty for rubric-copyright surveys without them.
+      "rubric-copyright,,,,,,,,,,",
     );
+    // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
+    const sw = sessions[2];
+    expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
+    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90')).toBe(true);
   });
 });
 

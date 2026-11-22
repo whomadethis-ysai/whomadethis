@@ -392,6 +392,8 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await page.keyboard.press(DOC_END);
   await insertCard(page, 0);
   await insertCard(page, 1);
+  // Both cards are in the text before the cursor moves (the insert lands asynchronously).
+  await expect(editor(page)).toContainText(`${cards[0]} ${cards[1]}`);
   // Delete the first word of the second card (the teammate's case: "꿈속에서 만난 " removed).
   const cut = cards[1].split(" ")[0] + " ";
   await editor(page).click();

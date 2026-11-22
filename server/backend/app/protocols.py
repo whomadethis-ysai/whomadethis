@@ -42,10 +42,13 @@ class SubmitPolicy:
 
 
 LEGACY_SUBMIT = SubmitPolicy(None, None)
-RC = frozenset({"rubric-copyright"})
-# Sessions without a keyword seed: the 120–200 default (nothing stored), or rubric-copyright's
-# longer 120–700 story (stored, so earlier rubric-copyright sessions keep 120–200).
-NO_SEED_SUBMIT = (LEGACY_SUBMIT, SubmitPolicy(120, 700, RC))
+# The copyright-rubric variants: one list for every place that special-cases them (the SDK has the
+# same list, COPYRIGHT_VARIANTS in editor/packages/editor-sdk/src/protocols.ts).
+# seungwoo-rubric-copyright is a copy of rubric-copyright with its own survey and results screen.
+COPYRIGHT_VARIANTS = frozenset({"rubric-copyright", "seungwoo-rubric-copyright"})
+# Sessions without a keyword seed: the 120–200 default (nothing stored), or the copyright
+# variants' longer 120–700 text (stored, so earlier rubric-copyright sessions keep 120–200).
+NO_SEED_SUBMIT = (LEGACY_SUBMIT, SubmitPolicy(120, 700, COPYRIGHT_VARIANTS))
 
 
 def validate_chapter_document(doc: dict) -> None:

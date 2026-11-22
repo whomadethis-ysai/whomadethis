@@ -1,5 +1,6 @@
 /**
- * Copyright-rubric analysis of a submitted session (variant rubric-copyright, contract 2.15.0).
+ * Copyright-rubric analysis of a submitted session (COPYRIGHT_VARIANTS: rubric-copyright and
+ * seungwoo-rubric-copyright, contract 2.15.0).
  *
  * Splits the final text into sentences (the same rules as `splitAnswerParts`, and a paragraph
  * or line break also ends a sentence) and sorts each sentence by the recorded provenance of
@@ -823,6 +824,11 @@ export function formProbeFromExportRow(row: Record<string, unknown>): SoloFormPr
   return { version: row.form_probe, status: str(row.form_probe_status), form: str(row.form_probe_form), pov: str(row.form_probe_pov) };
 }
 
+/** Reason codes as one space-separated cell, in the order the participant's answer stored them. */
+const tags = (v: unknown): string | null =>
+  Array.isArray(v) && v.every((t) => typeof t === "string") ? v.join(" ") : null;
+const sum = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b);
+
 /** Survey answers and the provisional four cells of a session (coder sheet). */
 export function copyrightSurveyCells(s: Pick<CopyrightSheetSession, "analysis" | "surveys">) {
   const pre = s.surveys?.pre ?? null;
@@ -843,8 +849,21 @@ export function copyrightSurveyCells(s: Pick<CopyrightSheetSession, "analysis" |
     // POST self-placement (contract 2.16.0) and whether it is the computed POST cell (null when either is missing).
     self_quadrant: selfQuadrant,
     quadrant_match: selfQuadrant && cellPost ? selfQuadrant === cellPost : null,
+    // Contract 2.21.0 items (seungwoo-rubric-copyright); null when the survey lacks them.
+    ai_pct_pre: num(pre?.ai_pct),
+    ai_pct_post: num(post?.ai_pct),
+    coauthor_pre: num(pre?.coauthor),
+    coauthor_post: num(post?.coauthor),
+    reason_tags_pre: tags(pre?.reason_tags),
+    reason_tags_post: tags(post?.reason_tags),
+    reason_other_pre: str(pre?.reason_other),
+    reason_other_post: str(post?.reason_other),
+    // Own share + AI share as the participant gave them (PRE self_pct, POST new_pct): 100 = consistent.
+    pct_sum_pre: sum(num(pre?.self_pct), num(pre?.ai_pct)),
+    pct_sum_post: sum(num(post?.new_pct), num(post?.ai_pct)),
   };
 }
+
 
 export const COPYRIGHT_SHEET_COLUMNS = [
   "member",
@@ -868,7 +887,7 @@ export const COPYRIGHT_SHEET_README =
   (COPYRIGHT_GUIDE_PAGES_CHECKED
     ? ` (쪽 번호 확인: ${COPYRIGHT_GUIDE_PAGES_CHECKED.by}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.date}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.edition})`
     : " (쪽 번호는 아직 PDF와 대조하지 않았어요)") +
-  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로). 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
+  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로). rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요. 문장은 변형과 상관없이 같은 기준으로 코딩해요. 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
 
 function csvCell(value: string | number): string {
   const s = String(value);
@@ -971,6 +990,21 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "solo_instructions_quoted",
   "solo_instructions_dropped",
   "solo_instructions_stripped_chars",
+  // Contract 2.21.0: the variant (from meta.json, filled for every session, so the two copyright
+  // variants can be split), then the seungwoo-rubric-copyright items, empty for rubric-copyright
+  // sessions: the felt AI share and the co-author item, the reason codes (space-separated) and the
+  // "other" text, and self share + AI share (PRE self_pct + ai_pct, POST new_pct + ai_pct; 100 = they add up).
+  "variant",
+  "ai_pct_pre",
+  "ai_pct_post",
+  "coauthor_pre",
+  "coauthor_post",
+  "reason_tags_pre",
+  "reason_tags_post",
+  "reason_other_pre",
+  "reason_other_post",
+  "pct_sum_pre",
+  "pct_sum_post",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1038,6 +1072,17 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         quotes?.quoted ?? "",
         quotes?.dropped ?? "",
         quotes?.stripped_chars ?? "",
+        metaText("variant"),
+        cells.ai_pct_pre ?? "",
+        cells.ai_pct_post ?? "",
+        cells.coauthor_pre ?? "",
+        cells.coauthor_post ?? "",
+        cells.reason_tags_pre ?? "",
+        cells.reason_tags_post ?? "",
+        cells.reason_other_pre ?? "",
+        cells.reason_other_post ?? "",
+        cells.pct_sum_pre ?? "",
+        cells.pct_sum_post ?? "",
       ]
         .map(csvCell)
         .join(",");
