@@ -234,7 +234,7 @@ export default function Writer({
               <VStack gap={1}>
                 <Heading level={2}>AI와 대화</Heading>
                 <Text as="p" type="supporting" color="secondary">
-                  하고 싶은 말을 쓰면 AI가 문장 몇 개로 답해요. 각 문장 카드의 &quot;본문에 넣기&quot;로 본문에 넣을 수 있어요.
+                  요청을 쓰면 AI가 넣을 만한 문장을 몇 개 제안해요. 각 문장 카드의 &quot;본문에 넣기&quot;로 본문에 넣을 수 있어요.
                 </Text>
               </VStack>
               <ModelPicker cw={cw} />
