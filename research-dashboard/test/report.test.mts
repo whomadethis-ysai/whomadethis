@@ -134,6 +134,27 @@ test("copyright writing variant and task version have a separate cohort",t=>{
   assert.equal(report.teamAreas.length,5);
 });
 
+test("team copyright answers remain separate and preserve unavailable K1-K7 coding",t=>{
+  const f=fixture();t.after(f.dispose);
+  const dataset=loadDataset(f.root,f.anchor);
+  const original=dataset.sessions[0];
+  const creative={...original,variant:"rubric-copyright",protocol:"none",arm:"",scope:"",judge:null,
+    taskVersion:"creative-free-v1",analysisVersion:"copyright-analysis-v2",
+    rubricVersion:"kr-guide-2025-06-rubric-2026-11-14",
+    surveys:{pre:{...original.surveys.pre,registration_guess:"full",ownership:4},
+      post:{...original.surveys.post,registration_guess:"partial",ownership:3,solo_difference:5}},
+    fields:[...original.fields,"registration","ownershipSurvey","soloDifference","studyVersions"],
+    stratum:JSON.stringify([original.experiment,"rubric-copyright","none",original.ui,"",
+      "copyright-analysis-v2","kr-guide-2025-06-rubric-2026-11-14","creative-free-v1"])};
+  const report=makeReport({...dataset,sessions:[...dataset.sessions,creative]},new URLSearchParams({variant:"rubric-copyright"}));
+  assert.equal(report.totals.complete,1);
+  assert.equal(report.areas.length,12);
+  assert.equal(report.teamAreas.find(a=>a.id==="T03")!.charts.find(c=>c.id==="teamRegistration")!.rows.length,2);
+  assert.equal(report.teamAreas.find(a=>a.id==="T03")!.charts.find(c=>c.id==="teamOwnership")!.rows.length,2);
+  assert.equal(report.teamAreas.find(a=>a.id==="T05")!.charts.find(c=>c.id==="teamSolo")!.rows[0].value,1);
+  assert.equal(report.teamAreas.find(a=>a.id==="T04")!.charts.find(c=>c.id==="teamGuide")!.rows.length,0);
+});
+
 test("duplicate session IDs do not inflate participation or completion",t=>{
   const f=fixture();t.after(f.dispose);
   const target=join(f.root,"u09","synthetic-01");
