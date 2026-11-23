@@ -151,8 +151,8 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v6",
-    analysis_version: "copyright-analysis-v4",
+    results_ui_version: "rubric-copyright-results-v7",
+    analysis_version: "copyright-analysis-v5",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
     submit_min_chars: 120,
@@ -280,7 +280,7 @@ for (const [older, note] of [
     await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
       const resp = await route.fetch();
       const body = await resp.json();
-      expect(body.results_ui_version).toBe("rubric-copyright-results-v6");
+      expect(body.results_ui_version).toBe("rubric-copyright-results-v7");
       await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
     });
     await login(page, "dev-member3");

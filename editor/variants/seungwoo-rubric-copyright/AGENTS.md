@@ -2,7 +2,7 @@
 
 > 작업 규칙과 안내: `editor/variants/AGENTS.md` (바꿔도 되는 것, 꼭 지킬 연구 조건, 막혔을 때). 이 파일은 내 변형의 노트입니다.
 
-`rubric-copyright`(결과 v6)를 복사해 만든 새 변형입니다. `rubric-copyright`는 그대로 두고, 팀원 의견(팀장 승인)을 이 변형에만 넣었습니다. 글쓰기 화면·버튼(`chat`·`refine`·`solo`)·프롬프트·형식 분류(`{{form}}`)·인용 빼기(`quote-strip-v1`)·분석 `copyright-analysis-v4`·120–700자·모델 선택·완료 화면(4분면)은 `rubric-copyright`와 같습니다.
+`rubric-copyright`(결과 v6)를 복사해 만든 새 변형입니다. `rubric-copyright`는 그대로 두고, 팀원 의견(팀장 승인)을 이 변형에만 넣었습니다. 글쓰기 화면·버튼(`chat`·`refine`·`solo`)·프롬프트·형식 분류(`{{form}}`)·인용 빼기(`quote-strip-v1`)·분석 `copyright-analysis-v5`(아래)·120–700자·모델 선택·완료 화면(4분면)은 `rubric-copyright`와 같습니다.
 
 ## 아이디어 (한두 줄)
 
@@ -42,7 +42,8 @@ Astryx 0.7.10(neutral) 컴포넌트로 만듭니다(`editor/variants/AGENTS.md` 
 
 - 결과 v1(이 변형의 첫 버전): `rubric-copyright` 결과 v6에서 위 표의 PRE·POST 항목과 결과 화면 ①–⑤를 바꿈. 버튼·프롬프트·분석은 그대로.
 - 화면 파일: `Surveys.tsx`(새 항목, 이유 선택), `Results.tsx`(①–⑤ 배치, 분석과 PRE를 한 번씩 불러옴), `Copyright.tsx`(① `VerdictSummary`, ④ `CopyrightDetails`), `Compare.tsx`(②, 새 파일), `Solo.tsx`(③), `Topic.tsx`(버전). `Writer.tsx`·`Quadrant.tsx`·`buttons.yaml`(첫 줄 주석만)은 `rubric-copyright`와 같음.
-- 결과 화면을 바꾸면 `Topic.tsx`의 `RESULTS_UI_VERSION`을 올리고, `Solo.tsx`의 `resultsVersion`이 새 버전을 읽는지 확인합니다.
+- 분석 `copyright-analysis-v5`(팀장 승인, `rubric-copyright`와 같이. 결과 화면 버전 `seungwoo-rubric-copyright-results-v1`은 그대로): 다듬기가 내 글을 늘려 새로 쓴 문장(내 원래 글이 남지 않은 문장)은 "내 글을 AI가 다듬음"이 아니라 "AI 그대로", ④ 문장 표의 이유는 "AI가 다듬으면서 새로 쓴 문장이에요."(직접 친 글자가 있으면 AI를 고침). ①의 범위·결론과 ②의 비교도 이 분류로 계산. 규칙과 기준값은 `rubric-copyright/AGENTS.md`의 같은 줄, 코더 시트 `provisional_detail`의 `ai_new_in_polish`.
+- 결과 화면을 바꾸면 `Topic.tsx`의 `RESULTS_UI_VERSION`을 올리고, `Solo.tsx`의 `resultsVersion`이 새 버전을 읽는지 확인합니다. 예외: 이 변형이 `main`에 합쳐지기 전(미리보기 `preview/seungwoo-rubric-copyright/<버전>`만 있는 동안)에는 결과 v1을 다듬는 중이므로 올리지 않습니다. 그동안의 세션은 미리보기 버전과 META `analysis_version`으로 구분합니다(분석 v5의 새 이유 문구가 이 경우). 합친 뒤에 결과 화면을 바꾸면 반드시 올립니다.
 
 ## 써본 소감
 

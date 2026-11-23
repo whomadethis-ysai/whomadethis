@@ -187,7 +187,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   expect(meta).toMatchObject({
     variant: "seungwoo-rubric-copyright",
     results_ui_version: "seungwoo-rubric-copyright-results-v1",
-    analysis_version: "copyright-analysis-v4",
+    analysis_version: "copyright-analysis-v5",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
     submit_min_chars: 120,

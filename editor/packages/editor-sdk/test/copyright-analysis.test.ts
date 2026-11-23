@@ -19,6 +19,7 @@ import {
   COPYRIGHT_STUDY_VERSIONS,
   GUIDE_HIGH_MIDPOINT,
   OWNERSHIP_HIGH_MIN,
+  POLISH_RETENTION_METHOD,
   TEXT_OVERLAP_METHOD,
   copyrightAnalysis,
   ownershipCell,
@@ -232,6 +233,101 @@ describe("copyrightAnalysis categories", () => {
     const s = new Session().ask(p).insert(p, 0).accept(r3);
     expect(cats(s)).toEqual([["바다는 참 넓다.", "ai_verbatim"]]);
     expect(s.analysis().polished_suggestion_ids).toEqual([]);
+  });
+
+  it("a polish that fills two sentences out into four keeps only the rewrite; the new ones are AI 그대로 (copyright-analysis-v5)", () => {
+    // The lead's report: "기승전결로 살 붙여줘" on two short sentences gave four, all 다듬음 → 0–100% 반반.
+    const fill = record("r1", "replace", "철수는 아침 일찍 학교에 갔다. 하늘은 잿빛이었다. 우산이 없었다. 결국 옷이 다 젖었다.", {
+      context: "철수는 학교에 갔다. 비가 왔다.",
+      instruction: "기승전결로 살 붙여줘",
+    });
+    const s = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill);
+    const a = s.analysis();
+    expect(a.sentences.map((x) => [x.text, x.category, x.new_in_polish, x.edits])).toEqual([
+      ["철수는 아침 일찍 학교에 갔다.", "human_polished", false, []],
+      ["하늘은 잿빛이었다.", "ai_verbatim", true, []],
+      ["우산이 없었다.", "ai_verbatim", true, []],
+      // Its "다." is the writer's (the end the accept kept), and goes with the AI text.
+      ["결국 옷이 다 젖었다.", "ai_verbatim", true, []],
+    ]);
+    expect(a.counts).toEqual({ human: 0, ai_verbatim: 3, ai_edited: 0, human_polished: 1 });
+    expect(a.range).toEqual({ min_ratio: 0, max_ratio: 0.25 });
+    expect(a.polished_suggestion_ids).toEqual(["r1"]);
+    expect(a.sentences[0].polish_retention).toEqual({ method: POLISH_RETENTION_METHOD, lcs_chars: 5, share3: 0.4, closest: true, around_chars: 0, retained: true });
+    expect(a.sentences[1].polish_retention).toMatchObject({ share3: 0, closest: false, retained: false });
+
+    // Typed into a new sentence: AI를 고침 (typed); trimmed: AI를 고침 (deleted).
+    const typed = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill).editAi("잿빛", "짙은 ", "r1");
+    expect(typed.analysis().sentences[1]).toMatchObject({ category: "ai_edited", edits: ["typed"], new_in_polish: true });
+    const cut = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill).remove("결국 ");
+    expect(cut.analysis().sentences[3]).toMatchObject({ category: "ai_edited", edits: ["deleted"], new_in_polish: true });
+
+    // Polishing the new text again does not make it the writer's: compared with the writer's original.
+    const again = record("r2", "replace", "하늘은 온통 잿빛이었다.", { context: "하늘은 잿빛이었다.", instruction: "강조" });
+    const b = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill).accept(again).analysis();
+    expect(b.polished_suggestion_ids).toEqual(["r1", "r2"]);
+    expect(b.sentences[1]).toMatchObject({ text: "하늘은 온통 잿빛이었다.", category: "ai_verbatim", new_in_polish: true });
+    expect(b.range).toEqual({ min_ratio: 0, max_ratio: 0.25 });
+  });
+
+  it("polished sentences that keep the writer's text stay 내 글을 AI가 다듬음 (short notes, one sentence split in two)", () => {
+    // A short note rewritten into a full sentence: little text in common, but it is the note's rewrite.
+    const note = record("r1", "replace", "오늘은 날씨가 정말 맑았다.", { context: "오늘 날씨 맑음.", instruction: "자연스럽게" });
+    const a = new Session().type("오늘 날씨 맑음.").accept(note).analysis();
+    expect(a.sentences[0]).toMatchObject({ category: "human_polished", new_in_polish: false });
+    expect(a.sentences[0].polish_retention).toMatchObject({ lcs_chars: 2, share3: 0, closest: true, retained: true });
+    // One sentence split into two: both keep the writer's words.
+    const split = record("r2", "replace", "나는 학교에 갔다. 그곳에서 친구를 만났다.", { context: "나는 학교에 가서 친구를 만났다.", instruction: "나눠" });
+    expect(cats(new Session().type("나는 학교에 가서 친구를 만났다.").accept(split))).toEqual([
+      ["나는 학교에 갔다.", "human_polished"],
+      ["그곳에서 친구를 만났다.", "human_polished"],
+    ]);
+    // A sentence of text typed by the writer next to new polish text is not checked again: other
+    // categories carry no retention check.
+    expect(new Session().type("내 글.").analysis().sentences[0]).toMatchObject({ new_in_polish: false, polish_retention: null });
+  });
+
+  it("polishing a word or phrase inside the writer's own sentence stays 내 글을 AI가 다듬음 (copyright-analysis-v5)", () => {
+    // The selection shares no letters with its rewrite, but the writer's words around it remain.
+    const word = record("r1", "replace", "훌륭하다", { context: "좋다", instruction: "멋지게" });
+    const a = new Session().type("날씨가 정말 좋다.").accept(word).analysis();
+    expect(a.sentences.map((x) => [x.text, x.category, x.new_in_polish, x.edits])).toEqual([["날씨가 정말 훌륭하다.", "human_polished", false, []]]);
+    expect(a.sentences[0].polish_retention).toMatchObject({ lcs_chars: 1, share3: 0, closest: false, around_chars: 5, retained: true });
+    const phrase = record("r2", "replace", "등교했다", { context: "학교에 갔다", instruction: "짧게" });
+    const b = new Session().type("나는 아침에 밥을 먹고 학교에 갔다.").accept(phrase).analysis();
+    expect(b.sentences[0]).toMatchObject({ category: "human_polished", new_in_polish: false, edits: [] });
+    expect(b.sentences[0].polish_retention?.around_chars).toBeGreaterThan(0);
+    // A phrase polish that adds a new sentence: the new one holds none of the writer's words.
+    const grow = record("r3", "replace", "학교에 갔다. 교문 앞에는 벚꽃이 피어 있었다", { context: "학교에 갔다", instruction: "장면 더해" });
+    expect(cats(new Session().type("나는 학교에 갔다.").accept(grow))).toEqual([
+      ["나는 학교에 갔다.", "human_polished"],
+      ["교문 앞에는 벚꽃이 피어 있었다.", "ai_verbatim"],
+    ]);
+  });
+
+  it("a writer's sentence the polish kept unchanged claims no new sentence as its rewrite (copyright-analysis-v5)", () => {
+    const fill = record("r1", "replace", "철수는 아침 일찍 학교에 갔다. 먹구름이 몰려 비가 쏟아졌었다. 비가 왔다.", {
+      context: "철수는 학교에 갔다. 비가 왔다.",
+      instruction: "살 붙여줘",
+    });
+    const a = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill).analysis();
+    expect(a.sentences.map((x) => [x.text, x.category, x.new_in_polish])).toEqual([
+      ["철수는 아침 일찍 학교에 갔다.", "human_polished", false],
+      ["먹구름이 몰려 비가 쏟아졌었다.", "ai_verbatim", true],
+      ["비가 왔다.", "human", false],
+    ]);
+    expect(a.sentences[1].polish_retention).toMatchObject({ lcs_chars: 2, share3: 0, closest: false, retained: false });
+    expect(a.range).toEqual({ min_ratio: 1 / 3, max_ratio: 2 / 3 });
+  });
+
+  it("in new polish text only the writer's characters next to it that the accept kept go with it (copyright-analysis-v5)", () => {
+    const fill = record("r1", "replace", "철수는 아침 일찍 학교에 갔다. 하늘은 잿빛이었다. 우산이 없었다. 결국 옷이 다 젖었다.", {
+      context: "철수는 학교에 갔다. 비가 왔다.",
+      instruction: "기승전결로 살 붙여줘",
+    });
+    // "다" typed into a new sentence is also in the original, but not the kept start or end: typed.
+    const s = new Session().type("철수는 학교에 갔다. 비가 왔다.").accept(fill).editAi("없었다", "다", "r1");
+    expect(s.analysis().sentences[2]).toMatchObject({ text: "우산이 다없었다.", category: "ai_edited", edits: ["typed"], new_in_polish: true });
   });
 
   it("a sentence mixing polished and verbatim AI text is AI를 고침", () => {
@@ -477,7 +573,7 @@ describe("coder sheet", () => {
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
     // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
     // the contract 2.21.0 columns (variant from meta, survey items), empty here.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v4,,,,,${",".repeat(11)}`);
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)}`);
     expect(summary[0].split(",")).toHaveLength(64);
     expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
@@ -486,6 +582,15 @@ describe("coder sheet", () => {
       'm,s,0,0,"""넓다"".",ai_edited,AI를 고침,p1,"바다를, 묘사",,,deleted',
     );
     expect(rows[0]).toContain("ai_edited=AI를 고침(일부를 지운 것 포함)");
+    // New text a polish wrote (copyright-analysis-v5): AI 그대로 with ai_new_in_polish, after any edits.
+    const fill = record("r1", "replace", "철수는 아침 일찍 학교에 갔다. 하늘은 잿빛이었다.", { context: "철수는 학교에 갔다.", instruction: "살 붙여줘" });
+    const grown = new Session().type("철수는 학교에 갔다.").accept(fill);
+    expect(copyrightSheetRows([{ member: "m", session: "s", analysis: grown.analysis(), records: grown.records }]).slice(2)).toEqual([
+      "m,s,0,0,철수는 아침 일찍 학교에 갔다.,human_polished,내 글을 AI가 다듬음,r1,살 붙여줘,,,",
+      "m,s,1,0,하늘은 잿빛이었다.,ai_verbatim,AI 그대로,r1,살 붙여줘,,,ai_new_in_polish",
+    ]);
+    expect(rows[0]).toContain("ai_new_in_polish=내 글을 AI가 다듬으면서 새로 쓴 문장");
+    expect(rows[0]).toContain("polish-retention-v1: 원래 문장과 같은 글자가 이어서 6자 이상, 문장의 3글자 묶음 중 30% 이상");
   });
 
   it("pnpm copyright-sheet reads an export and writes the CSVs", () => {
@@ -568,7 +673,7 @@ describe("coder sheet", () => {
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
       "칼럼·논설문,1인칭,form-probe-v1/ok," +
       "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
-      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v4,' +
+      'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v5,' +
       "quote-strip-v1,2,1,0,31," +
       // Contract 2.21.0 columns: empty for rubric-copyright surveys without them.
       "rubric-copyright,,,,,,,,,,",
@@ -657,7 +762,7 @@ describe("solo draft, overlap and four cells", () => {
 
   it("study versions for createSession", () => {
     expect(COPYRIGHT_STUDY_VERSIONS).toEqual({
-      analysisVersion: "copyright-analysis-v4",
+      analysisVersion: "copyright-analysis-v5",
       rubricVersion: "kr-guide-2025-06-rubric-2026-11-14",
       task: { version: "creative-free-v1", text: "짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요." },
     });

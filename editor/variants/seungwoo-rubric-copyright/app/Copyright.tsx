@@ -44,6 +44,10 @@ import {
  * Results v6 (analysis copyright-analysis-v4): deleting part of an AI sentence counts as editing
  * it. A sentence only trimmed that way gets a small "일부 지움" next to its badges and its own
  * reason; one part of which another AI suggestion rewrote says so (the sentence's `edits`).
+ *
+ * Analysis copyright-analysis-v5: a polish (이 부분 다듬기) that wrote new sentences out of the
+ * writer's text (e.g. two sentences filled out into four) leaves those without the writer's
+ * expression; they are AI 그대로 with their own reason (the sentence's `new_in_polish`).
  */
 
 /** Fixed disclaimer (research design): one SDK constant, also in the coder sheet README. */
@@ -113,12 +117,15 @@ const SENTENCE_VERDICT: Record<CopyrightCategory, { label: string; badge: BadgeV
 
 /** Small note next to the badges of an AI sentence the writer only trimmed (results v6). */
 const DELETED_ONLY_NOTE = "일부 지움";
+/** Reason of an AI 그대로 sentence a polish of the writer's text wrote new (analysis v5). */
+const NEW_IN_POLISH_REASON = "AI가 다듬으면서 새로 쓴 문장이에요.";
 
 /** The verdict reason of one sentence: ai_edited ones by what was edited (results v6). */
 function sentenceReason(s: CopyrightSentence): string {
   if (s.category === "ai_edited") {
     if (s.edits.length === 1 && s.edits[0] === "deleted") return "AI 문장에서 일부를 지웠어요. 지운 것도 고친 것으로 봐요. 얼마나 바꿨는지에 따라 달라져요.";
   }
+  if (s.category === "ai_verbatim" && s.new_in_polish) return NEW_IN_POLISH_REASON;
   return SENTENCE_VERDICT[s.category].reason;
 }
 

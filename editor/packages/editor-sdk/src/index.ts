@@ -105,6 +105,11 @@ export {
   COPYRIGHT_TASK,
   GUIDE_HIGH_MIDPOINT,
   OWNERSHIP_HIGH_MIN,
+  POLISH_CLAIM_MIN_LCS,
+  POLISH_KEEP_LCS,
+  POLISH_KEEP_SHARE3,
+  POLISH_MIN_PIECE_LETTERS,
+  POLISH_RETENTION_METHOD,
   TEXT_OVERLAP_METHOD,
   copyrightAnalysis,
   ownershipCell,
@@ -123,4 +128,4 @@ export {
   uniqueWords,
   wordStem,
 } from "./copyright-compare";
-export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightEdit, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, SoloComparison, TextOverlap } from "./copyright-analysis";
+export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightEdit, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, PolishRetention, SoloComparison, TextOverlap } from "./copyright-analysis";

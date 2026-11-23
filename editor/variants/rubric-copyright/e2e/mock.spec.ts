@@ -439,6 +439,30 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await expect(table.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toHaveCount(1);
 });
 
+test("mock: a polish that leaves none of my text is AI 그대로 with its own reason (analysis v5)", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  // "와!" has one letter: the mock polish "[다듬음]와!" keeps nothing of the writer's expression.
+  await write(page, `와! ${TEXT}`);
+  await acceptRefine(page, 2);
+  await expect(editor(page)).toContainText("[다듬음]와!");
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+  await page.getByLabel(SCREEN.preReason).fill("AI가 감탄사를 다듬었다");
+  await answerCopyright(page, "일부 인정", 4);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  // 5 sentences: 4 typed, 1 new AI text of a polish → min 80%, max 80%.
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 80% – 최대 80%/);
+  const table = page.getByRole("table", { name: SCREEN.sentenceTable });
+  const added = table.getByRole("row").filter({ hasText: "[다듬음]와!" });
+  await expect(added).toContainText("AI 그대로");
+  await expect(added).toContainText(SCREEN.sentenceVerdicts.ai_verbatim[0]);
+  await expect(added.getByText(SCREEN.sentenceNewInPolishReason, { exact: true })).toBeVisible();
+  await expect(added.getByText(SCREEN.sentenceVerdicts.ai_verbatim[1], { exact: true })).toHaveCount(0);
+  await expect(table.getByText(SCREEN.sentenceNewInPolishReason, { exact: true })).toHaveCount(1);
+  await expect(table.getByText("직접 씀")).toHaveCount(4);
+});
+
 test("mock: going back — PRE to writing, POST to results keeps the copyright answers", async ({ page }) => {
   const results = page.getByRole("heading", { name: FIXED.resultsTitle });
   await login(page, "anything");
