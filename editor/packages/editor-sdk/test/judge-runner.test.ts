@@ -1,3 +1,4 @@
+import { judgeTransportDiagnostic } from "../tools/judge-bedrock";
 import {describe, expect, it, vi} from "vitest";
 import {readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
@@ -11,9 +12,9 @@ import type {CowriteEvent} from "../src/types";
 import {buildBlindChapterPackets, packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import {approvedInstructions, DEFAULT_SETTINGS, DIMENSIONS, MODEL_DEFAULTS, validateJudgment, type Judgment} from "../src/offline/judge-contract";
 import {aggregateCosts, estimateCost, PROVISIONAL_PRICES, UNKNOWN_USAGE, sumUsd, type Usage} from "../src/offline/judge-cost";
-import {MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
+import {BedrockJudgeProvider, MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
 import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type JudgeUnit, type ProviderReply, type ProviderRequest, type AttemptRecord, type AuditRecord} from "../src/offline/judge-runner";
-import {verifiedJudgeExport} from "../tools/chapter-judge-runner";
+import {budgetJudgeCalls, verifiedJudgeExport} from "../tools/chapter-judge-runner";
 
 const prompt = readFileSync(new URL("../../../scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8");
 const options = () => ({run_id: "synthetic-reproducible-run", prompt_source: prompt,
@@ -288,6 +289,21 @@ describe("Bedrock adapter design, no network", () => {
     expect(attempts(offline.records).every(r => r.provider_metadata.network_calls === 0)).toBe(true);
   });
 
+  it("runs four independent Stub transports and retains invalid percentage output", async () => {
+    const unit = documentUnits()[0];
+    const transport = vi.fn(async () => {
+      const result = scored(unit.packet);
+      if (transport.mock.calls.length === 2) result.rationale.word.explanation = "50%";
+      return {output: {message: {content: [{text: JSON.stringify(result)}]}}, stopReason: "end_turn",
+        usage: {inputTokens: 20, outputTokens: 30, totalTokens: 50}};
+    });
+    const run = await runJudges([unit], {...options(), provider: new BedrockJudgeProvider(transport)});
+    expect(transport).toHaveBeenCalledTimes(4);
+    expect(run.final.map(row => row.status)).toEqual(["succeeded","invalid_response","succeeded","succeeded"]);
+    expect(new Set(run.final.map(row => row.attempt_id)).size).toBe(4);
+    expect(attempts(run.records)[1].validation.errors).toContain("word:percentage_output");
+  });
+
   it("preserves full receipts, token/reasoning/billing metadata and rejects incomplete responses", () => {
     const raw = {output: {message: {role: "assistant", content: [{text: "{}"}, {reasoningContent: {text: "opaque reasoning"}}]}}, stopReason: "end_turn",
       usage: {inputTokens: 10, outputTokens: 20, totalTokens: 30, cacheReadInputTokens: 5, reasoningTokens: 7},
@@ -337,4 +353,37 @@ describe("verified export handoff", () => {
       expect(() => verifiedJudgeExport(root, sha256Text(duplicateManifest), units.map(u => u.packet.unit_id))).toThrow("ambiguous unit ID");
     } finally {rmSync(root, {recursive: true});} // Only this test's new synthetic fixture.
   });
+});
+
+it("reserves from the exact UTF-8 transport payloads for each planned call", async () => {
+  const units = documentUnits().slice(0, 1);
+  const plan = planJudges(units, options());
+  const verifiedPrices = PROVISIONAL_PRICES.map(card => ({...card, status:"verified" as const,
+    source:"synthetic price-card fixture", verified_on:"2026-11-22", official_effective_date:"2026-11-22"}));
+  const budget = budgetJudgeCalls(plan, units, prompt, verifiedPrices);
+  const observed = new Map<string, number>();
+  const provider = new MockJudgeProvider(async request => {
+    observed.set(request.independent_call_id, Buffer.byteLength(JSON.stringify(bedrockConverseRequest(request).body), "utf8"));
+    return reply();
+  });
+  await runJudges(units, {...options(),provider});
+  expect(budget.calls).toHaveLength(4);
+  expect(Number(budget.reserved_usd)).toBeGreaterThan(0);
+  for (const call of budget.calls) {
+    expect(call.payload_bytes).toBe(observed.get(call.call_id));
+    expect(call.input_token_reserve).toBeGreaterThan(call.payload_bytes);
+  }
+  expect(budgetJudgeCalls(plan, units, prompt).reserved_usd).toBeNull();
+});
+
+
+it("classifies stderr failures without copying free-form text to an attempt", () => {
+  expect(judgeTransportDiagnostic("judge_converse_error:NoCredentialsError")).toBe("NoCredentialsError");
+  expect(judgeTransportDiagnostic("Traceback:\nValueError: unapproved Judge model or region")).toBe("unapproved_model_or_region");
+  expect(judgeTransportDiagnostic("ModuleNotFoundError: private-workspace-text")).toBe("python_import_failed");
+  expect(judgeTransportDiagnostic("error: shell output with a credential")).toBe("uv_startup_failed");
+  expect(judgeTransportDiagnostic("billable Judge transport is disabled")).toBe("billable_transport_disabled");
+  expect(judgeTransportDiagnostic("other stderr with unclassified content")).toBe("unclassified");
+  expect(judgeTransportDiagnostic("traceback with private path\nRuntimeError: private value")).toBe("unclassified:RuntimeError");
+  expect(judgeTransportDiagnostic("SecretLookingClass: /private/path")).toBe("unclassified");
 });

@@ -10,6 +10,7 @@ from app import blobs
 from app.buttons import is_review_req
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
+from app.judge_disclosure import exposure_required
 from app.metrics import compute_metrics
 from app.protocols import seed_of
 from app.reveal import require_results_open
@@ -264,6 +265,7 @@ def get_metrics(sid: str, member_id: str = Depends(current_member)):
 def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "revealed")
+    exposure_required(member_id, sid, meta)
     v2 = _author_claim_v2(meta, body.author_claim)
     pre = get_item(member_id, survey_sk(sid, "PRE"))
     self_pct = int(pre["self_pct"]["N"]) if pre else None

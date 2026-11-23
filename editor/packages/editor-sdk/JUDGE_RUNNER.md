@@ -1,10 +1,10 @@
-# 32-B1: 독립 Multi-LLM Judge Runner (Mock 실행 전용)
+# 독립 2×2 Chapter Judge Runner
 
-새 코드는 SDK의 `src/offline/`, `tools/`, `test/` 안에만 있다. 일반 SDK 진입점과 참가자 화면에서는 import하지 않는다. 32-A Packet 계약·원본 이벤트/해시·연구 프로토콜·기존 팀장 관리 스크립트는 변경하지 않는다. 실제 Bedrock 연결·유료 호출은 없다.
+새 코드는 SDK의 `src/offline/`, `tools/`, `test/` 안에만 있다. 일반 SDK 진입점과 참가자 화면에서는 import하지 않는다. 32-A Packet 계약·원본 이벤트/해시·연구 프로토콜·기존 팀장 관리 스크립트는 변경하지 않는다. CLI 기본값은 Mock이며, 이번 PR의 Bedrock 전송은 Stub으로만 검증한다.
 
 ## 실행 조건과 독립성
 
-- 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 리전을 바꾸면 그 리전의 요금표가 없을 때 비용은 unknown이다. 실제 지원 여부는 B2에서 확인한다.
+- 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 두 모델의 리전을 고정한다. 실제 모델 권한과 요금은 승인 이후 별도 검증한다.
 - 각 Chapter × 두 모델 × 각각 두 번 = 네 개의 독립 호출이다. 12 Chapter는 48개 호출이다. 과거 보호 문서의 단일 모델·3회 계획과 구분되며 이번 사용자 지시가 실행 설정의 기준이다. 모델별 생성 응답이나 이전 반복을 다음 입력에 넣지 않는다. 호출마다 system 하나와 user Packet 하나만 구성한다.
 - `JUDGE_PROMPT_V1.md`의 승인된 바이트 SHA를 고정했다. 지시/루브릭 부분을 그대로 추출해 두 모델에 똑같이 제공하고 원본·추출 Prompt·루브릭 해시를 기록한다. 프롬프트가 바뀌면 실행을 거절한다.
 - Runner는 32-A `verifyBlindChapterPacket`으로 모든 선택 Packet과 원본을 먼저 검증한다. 검증 실패가 하나라도 있으면 모델 호출 전 중단한다. 검증한 입력을 복사해 고정하고 외부 콜백이 원본을 바꿔도 평가 payload는 바뀌지 않는다.
@@ -28,7 +28,7 @@ Mock 실행에서 `provider=scripted-mock`, `actual_model_id=null`, `execution_m
 
 ## Bedrock 어댑터 설계
 
-`bedrockConverseRequest`가 모델 ID/리전을 그대로 사용해 동일한 단일 대화와 inferenceConfig를 만든다. `decodeBedrockConverse`는 원본 영수증 전체, 토큰, reasoning/cache 사용량 및 추가 반환 필드, request ID·stopReason·성능/청구 관련 메타데이터를 보존한다. 잘린 응답·도구 호출·필터링을 성공으로 처리하지 않는다. `UnconnectedBedrockProvider`는 네트워크 코드가 없으며 항상 연결 미구현을 기록한다. CLI에는 Mock Provider만 연결했다. 새 AWS 의존성이나 인증 코드도 없다.
+`bedrockConverseRequest`가 승인된 모델 ID와 리전으로 단일 대화와 추론 설정을 만든다. Node CLI는 승인된 실행에서만 기존 Python boto3를 호출하며, 자동 재시도를 끈다. 원본 영수증, 오류, 토큰과 누락된 과금 정보는 감사에 남긴다. 연결 어댑터는 로컬 Stub으로 확인했고 실제 계정 호출은 승인 이후 검증한다.
 
 공식 구조 참고: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html . 이 참고는 두 ID의 실제 계정/리전 지원을 확인했다는 뜻이 아니다.
 
@@ -63,6 +63,31 @@ pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
 
 선택 파일은 검증된 unit_id 문자열 배열이다. 연구 표본을 자동 선정하지 않으며 연구 파일럿에는 명시적으로 승인된 12개 ID를 제공한다. config는 run_id, 정확한 두 models, settings, prices, max_retries, mock_tokens(input/output)를 선택 설정한다. 출력은 Git 작업 트리 밖의 새 폴더에 쓰고, `packets/`, `private-source-audit/`, `judge/`로 분리한다. private-source-audit는 모델 입력 금지다. 실행 기록의 시각·실행 ID는 실제 실행을 구분한다. 동일 ID/입력/Mock 응답/주입 시계를 쓰는 테스트에서는 전체 결과가 재현된다. temperature=0 자체는 실제 모델 결정론의 증거가 아니다.
 
-## 32-B2에 남긴 작업
+## 참가자 공개용 산출물과 분석
 
-명시적 호출 승인·예산 이후 계정별 모델/리전/추론 프로필 지원과 IAM 확인, 공식 가격 재확인 및 요금 버전 갱신, AWS SDK 전송/인증·서비스 자체 자동 재시도 비활성화·deadline/취소/늦은 청구 영수증 대사, 실제 usage/추론 토큰·캐시·추가 청구 의미 확인, 실제 모델 버전/설정/오류 기록, 모델별 반복·견고성·의미적 인용 관련성·인간 코더 검증이 필요하다. 참가자 공개 UI나 새로운 연구 조건은 이번 단계에서 구현하지 않았다.
+Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. Runner는 파일의 SHA-256을 출력과 `judge/participant-import-sha256.json`에 기록한다. 권한이 있는 실험 담당자가 이 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 게시에는 세션별 성공 슬롯이 하나 이상 필요하다. 같은 해시의 재전송은 멱등이며 최초 게시 시각, 실행 ID, 투영과 원본 파일 SHA를 보존한다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
+
+Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개·공개 불가를 따로 센다. 공개 불가 영수증은 이후 게시와 독립적으로 유지된다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
+
+## 유료 실행 전 확인
+
+별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`를 넣고 `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. Runner는 실제 Converse 요청의 UTF-8 바이트와 요청 형식 여유분, 설정된 최대 출력 토큰으로 각 호출의 예산을 잡는다. 선택 항목 `input_token_upper_bound`로 이 예비 입력량을 더 제한할 수 있다. 검증 요금표와 자동 재시도 0이 필요하다. 입력량이나 예상 총액이 상한을 넘으면 호출 전에 중단하고 `judge/budget.json`에 이유를 남긴다. 이 추정은 토크나이저 실측이나 청구 보장이 아니다. 전송 오류의 안전한 진단 분류는 감사 시도 기록에 남긴다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
+
+계정 승인 이후에는 실제 usage·캐시·추론 토큰, 모델 버전과 오류 영수증을 대사한다. 반복 견고성과 근거의 의미적 관련성은 인간 코더를 포함한 별도 품질 검증 대상이다.
+
+## 파일럿 공개 활성화와 운영 승인
+
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.22.0 후보다. 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 로컬 또는 파일럿 Preview의 지정 Chapter v2 세션만 서버에서 동의와 배정이 유효하다. 일반 파일럿 페이지와 본 실험에서는 동의를 받지 않는다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+
+   ```bash
+   # server/backend
+   uv run --offline --frozen python -c 'from app.config import CONTRACT_VERSION, get_settings; s = get_settings(); print(CONTRACT_VERSION, s.app_env, s.judge_disclosure_enabled)'
+   ```
+
+2. **변형을 그다음 빌드한다.** 승인된 로컬·파일럿 Preview 빌드에만 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`을 주면 Chapter v2 동의 체크박스가 나타난다. 빌드 시 번들에 포함되는 값이므로 기존 정적 번들에는 런타임 값을 바꿔도 적용되지 않는다. 참가자 Results는 저장된 동의·UI 버전·배정으로 Backend가 계산한 baseline의 `judge_disclosure_active`를 따른다. 신규 참여가 비활성화되거나 동의하지 않으면 기존 Chapter 평가와 POST 흐름이 동작한다. 이미 동의한 세션의 배정과 공개 영수증은 저장된 자극의 일부다.
+
+3. **Runner로 검증된 내보내기를 사용한다.** 원본 Export의 승인된 Manifest SHA와 파일 SHA, Chapter evidence, 선택된 unit ID를 확인한다. `scripts.judge_converse`는 Runner의 비공개 표준입력 어댑터다. 직접 사용 가능한 CLI 옵션은 없다. 유료 승인 없이 실행하면 종료한다. 유료 실행 전 계정의 모델·리전·IAM 가용성, 추론 설정, 확인된 요금표, 상한, 각 호출 1회와 자동 재시도 0을 검증한다. 위 Bedrock 절의 Runner 설정과 `COWRITE_JUDGE_BILLABLE_TRANSPORT` 가드가 모두 필요하다. 실패·비용 불명·검증 실패는 시도별로 구분한다. 전송자의 stderr 마지막 4 KiB에서 인식한 실패 유형만 남기며 원문·경로·인증정보는 감사 시도 오류에 복사하지 않는다.
+
+4. **게시 전 대상과 파일을 대조한다.** 담당자는 승인된 Backend와 같은 `APP_ENV`, `DDB_TABLE`, `DDB_ENDPOINT_URL`, `JUDGE_DISCLOSURE_ENABLED` 설정과 해당 테이블에 필요한 권한을 확인한다. 로컬 Mock 투영은 로컬에만 게시할 수 있다. `uv run python -m scripts.publish_judge --help`에서 확인한 인자는 `source`와 신뢰된 `sha256`이다. 위 게시 명령으로 원본 Import SHA를 검사하면 게시기가 저장 세션의 동의, 동결된 Manifest·Evidence·최종 문서 지문, 성공 슬롯을 확인한 뒤 `RESULT`를 조건부로 한 번 쓴다. 같은 투영의 재시도는 최초 게시 정보를 유지한다. 오류가 나면 실행 ID·Import SHA·대상 세션을 읽기 전용 Export로 확인한다. 일부 세션이 먼저 게시됐을 수 있고, 다른 투영으로 덮어쓰거나 기존 `RESULT`를 자동 철회하는 기능은 없다. 참가자가 먼저 확인한 `unavailable` 영수증도 이후 게시로 바뀌지 않는다.
+
+코드 병합, 파일럿 기능 활성화, 유료 Bedrock 실행, 11월 24일 실험 적용은 각각 별도의 팀장 결정이다. 배포 워크플로와 서버 운영 설정은 팀장이 관리한다.

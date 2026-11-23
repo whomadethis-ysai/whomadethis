@@ -19,6 +19,7 @@ from tests.helpers import Session, doc_of, prov, resolution, session_body
 from tests.test_chapter_review import SEED as CHAPTER_SEED
 from tests.test_chapter_review import chapter_setup, freeze_body, rating
 from tests.test_chapter_segment import shifted_manifest
+from tests.test_judge_disclosure import synthetic_publication
 
 CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
 TABLE = json.loads(CASES_FILE.read_text(encoding="utf-8"))
@@ -242,8 +243,64 @@ def is_subset(sub, full) -> bool:
 
 
 @pytest.mark.parametrize("case", SERVER_CASES, ids=[c["id"] for c in SERVER_CASES])
-def test_contract_case(client, case):
-    values = build(case["scenario"], client)
+def test_contract_case(client, case, monkeypatch):
+    scenario = case["scenario"]
+    if scenario.startswith("judge_"):
+        from app.config import get_settings
+        from app.judge_disclosure import SLOT_UI_VERSION
+        from scripts.publish_judge import publish
+
+        monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+        arm = "A" if scenario == "judge_facts_only" else "B"
+        client.headers["Referer"] = (
+            f"http://localhost:3000/p/junhyun-review/judge-contract-{arm.lower()}/"
+        )
+        monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
+        seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2"}
+        if scenario == "judge_writing":
+            session = _start(
+                client,
+                variant=JR,
+                review_enabled=True,
+                keyword_seed=seed,
+                results_ui_version=SLOT_UI_VERSION,
+                judge_disclosure_consent=True,
+                submit_min_chars=400,
+                submit_max_chars=700,
+            )
+            values = {"$sid": session.sid}
+        else:
+            session, manifest = chapter_setup(
+                client, seed=seed, pre_claim="yes", judge_consent=True, ui_version=SLOT_UI_VERSION
+            )
+            frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest))
+            assert frozen.status_code == 200, frozen.text
+            for chapter in manifest["chapters"]:
+                response = client.post(
+                    f"{session.url}/chapter-reviews",
+                    json=rating(chapter["chapter_id"], frozen.json()["manifest_sha256"]),
+                )
+                assert response.status_code == 200, response.text
+            assert client.get(f"{session.url}/metrics").status_code == 200
+            shown = client.get(f"{session.url}/judge-results").json()
+            assert shown["status"] == ("facts_only" if arm == "A" else "unavailable")
+            if scenario == "judge_acknowledged":
+                ack = {k: shown[k] for k in ("display_sha256", "status")}
+                assert client.post(f"{session.url}/judge-exposure", json=ack).status_code == 200
+            values = {"$sid": session.sid, "$judge_digest": shown["display_sha256"]}
+            if scenario in ("judge_published", "judge_frozen_unavailable"):
+                publish(
+                    synthetic_publication("member1", session.sid, manifest, frozen.json()),
+                    "a" * 64,
+                )
+                available = client.get(f"{session.url}/judge-results").json()
+                assert available["status"] == "available"
+                values["$judge_available_digest"] = available["display_sha256"]
+                if scenario == "judge_frozen_unavailable":
+                    ack = {k: shown[k] for k in ("display_sha256", "status")}
+                    assert client.post(f"{session.url}/judge-exposure", json=ack).status_code == 200
+    else:
+        values = build(scenario, client)
     req = case["request"]
     path = "/api/v1" + req["path"].replace("$sid", values.get("$sid", "$sid"))
     body = resolve(req.get("body"), values) if "body" in req else None

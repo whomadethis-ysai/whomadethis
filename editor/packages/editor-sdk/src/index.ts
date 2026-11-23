@@ -89,6 +89,9 @@ export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubri
 export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";
 
+export { judgeScoreDifference } from "./judge-results";
+export type { JudgeResults, JudgeCallView, JudgeScoreView } from "./judge-results";
+
 // Copyright-rubric analysis (COPYRIGHT_VARIANTS): provisional, coders decide.
 export {
   COPYRIGHT_ANALYSIS_SCHEMA,

@@ -23,16 +23,17 @@ SEED = {
 }
 
 
-def chapter_setup(client, seed=SEED, pre_claim=None):
+def chapter_setup(
+    client, seed=SEED, pre_claim=None, *, judge_consent=False, ui_version="results-test-v1"
+):
     created = client.post(
         "/api/v1/sessions",
         json=session_body(
             variant="junhyun-review",
             review_enabled=True,
             keyword_seed=seed,
-            results_ui_version="results-test-v1"
-            if seed["protocol"] == "keyword-chapter-v2"
-            else None,
+            judge_disclosure_consent=judge_consent,
+            results_ui_version=ui_version if seed["protocol"] == "keyword-chapter-v2" else None,
             submit_min_chars=400,
             submit_max_chars=700,
         ),

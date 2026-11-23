@@ -27,7 +27,7 @@ export interface ProviderReply {
   error?: {type: string; message: string; retryable: boolean};
 }
 export interface JudgeProvider {
-  mode: "mock" | "bedrock-unconnected";
+  mode: "mock" | "bedrock-unconnected" | "bedrock";
   invoke(request: ProviderRequest, signal: AbortSignal): Promise<ProviderReply>;
 }
 export interface AttemptRecord {

@@ -1,5 +1,7 @@
 "use client";
 
+import { JudgeResultsPanel } from "./JudgeResults";
+import type { JudgeResults, ChapterResponse } from "@whomade/editor-sdk";
 import Review from "./Review";
 import AdoptionReview from "./AdoptionReview";
 import ChapterReview from "./ChapterReview";
@@ -13,6 +15,7 @@ import { Table, TableBody, TableCell, TableHeaderCell, TableRow } from "@astryxd
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
+  ApiError,
   ProvenanceLegend,
   ProvenanceText,
   VerificationBadge,
@@ -121,7 +124,22 @@ function ResultsOverview({ metrics, rate }: { metrics: Metrics; rate: string | n
   );
 }
 
-function OfficialResults({ sessionId, onReassess, seeded = false, chapter = false }: { sessionId: string; onReassess: () => void; seeded?: boolean; chapter?:boolean }) {
+type JudgeDisplay = Exclude<JudgeResults, { arm: null }>;
+type JudgeReceipt = Pick<JudgeDisplay, "status" | "display_sha256">;
+type JudgeFailure = "load" | "receipt" | "conflict" | "storage";
+
+function savedJudgeReceipt(key: string): JudgeReceipt | null {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return null;
+  const receipt = JSON.parse(raw);
+  if (!receipt || !["facts_only", "available", "unavailable"].includes(receipt.status)
+    || typeof receipt.display_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(receipt.display_sha256)) {
+    throw Error("Invalid saved Judge receipt");
+  }
+  return { status: receipt.status, display_sha256: receipt.display_sha256 };
+}
+
+function OfficialResults({ sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -137,6 +155,77 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
   }, [sessionId]);
 
   useEffect(load, [load]);
+
+  const [judge, setJudge] = useState<JudgeDisplay | null>(null);
+  const [judgeRatings, setJudgeRatings] = useState<ChapterResponse[]>([]);
+  const [judgeFailure, setJudgeFailure] = useState<JudgeFailure | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [receiptAttempt, setReceiptAttempt] = useState(0);
+  const [displayConfirmed, setDisplayConfirmed] = useState(false);
+
+  useEffect(() => {
+    if (!judgeActive || !m || judge) return;
+    let current = true;
+    const key = `cowrite:judge-first-display:${sessionId}`;
+    setJudgeFailure(null);
+    async function loadJudge() {
+      let saved: JudgeReceipt | null;
+      try {
+        saved = savedJudgeReceipt(key);
+      } catch {
+        if (current) setJudgeFailure("storage");
+        return;
+      }
+      // Reloading an unavailable view must never replace it with a later publication.
+      const result: JudgeResults = saved?.status === "unavailable"
+        ? { arm: "B", status: saved.status, display_sha256: saved.display_sha256 }
+        : saved?.status === "facts_only"
+          ? { arm: "A", status: saved.status, display_sha256: saved.display_sha256 }
+          : await api.getJudgeResults(sessionId);
+      if (!result.arm || (saved && (result.status !== saved.status || result.display_sha256 !== saved.display_sha256))) {
+        if (current) setJudgeFailure("conflict");
+        return;
+      }
+      const ratings = result.status === "available" ? (await api.getChapters(sessionId)).responses : [];
+      if (!current) return;
+      try {
+        // Store the selected display before making it visible. A failed write must not
+        // expose a view that cannot be recovered after reload.
+        const receipt: JudgeReceipt = { status: result.status, display_sha256: result.display_sha256 };
+        const latest = savedJudgeReceipt(key);
+        if (latest && (latest.status !== receipt.status || latest.display_sha256 !== receipt.display_sha256)) {
+          setJudgeFailure("conflict");
+          return;
+        }
+        if (!latest) localStorage.setItem(key, JSON.stringify(receipt));
+      } catch {
+        setJudgeFailure("storage");
+        return;
+      }
+      setJudgeRatings(ratings);
+      setJudge(result);
+    }
+    void loadJudge().catch(() => { if (current) setJudgeFailure("load"); });
+    return () => { current = false; };
+  }, [judgeActive, m, sessionId, judge, loadAttempt]);
+
+  useEffect(() => {
+    if (!judge || displayConfirmed) return;
+    let current = true;
+    setJudgeFailure(null);
+    const receipt: JudgeReceipt = { display_sha256: judge.display_sha256, status: judge.status };
+    api.confirmJudgeExposure(sessionId, receipt)
+      .then(() => { if (current) setDisplayConfirmed(true); })
+      .catch(error => {
+        if (current) setJudgeFailure(error instanceof ApiError && error.status === 409 ? "conflict" : "receipt");
+      });
+    return () => { current = false; };
+  }, [judge, displayConfirmed, sessionId, receiptAttempt]);
+
+  function openPost() {
+    markOnce(`cowrite:post_opened:${sessionId}`);
+    onReassess();
+  }
 
   // The variant's own metrics (hooks.ts), from the final document and every recorded event.
   useEffect(() => {
@@ -264,16 +353,21 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 
         {chapter ? <ChapterReview sessionId={sessionId} /> : seeded ? <AdoptionReview sessionId={sessionId} /> : <Review sessionId={sessionId} />}
 
+        {judge?.arm === "B" && <JudgeResultsPanel result={judge} ratings={judgeRatings} />}
+        {judgeFailure === "load" && <Banner status="error" title="공개 결과를 불러오지 못했어요."
+          endContent={<Button label="결과 다시 불러오기" onClick={() => setLoadAttempt(n => n + 1)} />} />}
+        {judgeFailure === "receipt" && <Banner status="error" title="공개 확인 기록을 저장하지 못했어요."
+          endContent={<Button label="공개 확인 다시 저장" onClick={() => setReceiptAttempt(n => n + 1)} />} />}
+        {judgeFailure === "conflict" && <Banner status="error" title="최초 공개 화면과 저장된 기록을 대조할 수 없어요." />}
+        {judgeFailure === "storage" && <Banner status="error" title="최초 공개 화면을 브라우저에 보존할 수 없어요." />}
         <div className="jr-results-next">
           <Button
             label="재평가하기"
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            onClick={() => {
-              markOnce(`cowrite:post_opened:${sessionId}`);
-              onReassess();
-            }}
+            isDisabled={judgeActive && !displayConfirmed}
+            onClick={openPost}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>
         </div>
@@ -287,7 +381,9 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   const gate = useRevealGate(props.sessionId);
   // Which review this session has: shown before results even once every rating is saved,
   // so the writer opens the results with the review screen's button.
-  const [kind, setKind] = useState<"adoption" | "chapter" | null | undefined>(undefined);
+  const [baseline, setBaseline] = useState<{ sessionId: string; kind: "adoption" | "chapter" | null; judgeActive: boolean }>();
+  const current = baseline?.sessionId === props.sessionId ? baseline : undefined;
+  const kind = current?.kind;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
@@ -295,7 +391,10 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
     let live=true;
     setFailed(false);
     api.getBaseline(props.sessionId)
-      .then((base) => {if(live) setKind(protocolOf(base.seed)?.review_kind ?? null);})
+      .then((base) => {
+        if (live) setBaseline({ sessionId: props.sessionId, kind: protocolOf(base.seed)?.review_kind ?? null,
+          judgeActive: base.judge_disclosure_active === true });
+      })
       .catch(() => {if(live) setFailed(true);});
     return () => {live=false;};
   },[props.sessionId, attempt]);
@@ -315,5 +414,5 @@ export default function Results(props: {sessionId:string; onReassess:()=>void}) 
   if(review === "chapter") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(review === "adoption") return <><Header/><main className="mt-results"><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></main></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  return <OfficialResults {...props} seeded={kind !== null} chapter={kind === "chapter"}/>;
+  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={kind === "chapter" && current?.judgeActive === true}/>;
 }

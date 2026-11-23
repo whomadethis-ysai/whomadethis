@@ -13,6 +13,7 @@ import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
 import { LEGACY_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
+import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
@@ -35,6 +36,7 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [chapterPilot,setChapterPilot]=useState(false);
+  const [judgeConsent,setJudgeConsent]=useState(false);
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -52,7 +54,8 @@ export default function Topic({
     setError(null);
     try {
       const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
-  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : LEGACY_RESULTS_UI_VERSION} : {submitMinChars:180 as const}),
+  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:judgeConsent ? JUDGE_RESULTS_UI_VERSION : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : LEGACY_RESULTS_UI_VERSION,
+    ...(judgeConsent ? {judgeDisclosureConsent:true as const} : {})} : {submitMinChars:180 as const}),
   keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
       onStart(sessionId);
     } catch {
@@ -158,6 +161,11 @@ export default function Topic({
                   </p>
                 )}
               </div>
+              {chapterPilot && PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && <>
+                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
+                <CheckboxInput
+                label="기계 평가 공개 연구에 참여합니다"
+                value={judgeConsent} onChange={setJudgeConsent} /></>}
             </VStack>
           </form>
         </Card>
