@@ -3,6 +3,8 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Slider } from "@astryxdesign/core/Slider";
+import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
@@ -12,7 +14,7 @@ import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
-  CHAPTER_RUBRIC, CHAPTER_OPTIONS,
+  CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, usesPilotChapterUI, INVERSE_OWNERSHIP_RUBRIC,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
 } from "@whomade/editor-sdk";
@@ -24,7 +26,11 @@ const errorMessage=(error:unknown)=>sdkErrorMessage(error,{
 });
 const ratingLabel=(value:ChapterRatingValue)=>CHAPTER_OPTIONS.find(option=>option.value===value)?.label??"판단을 확인할 수 없어요";
 const requestStatusLabel=(status:string)=>({processing:"응답 처리 중",pending:"제안 대기",accepted:"수락",rejected:"거절",dismissed:"닫음",abandoned:"종료",failed:"실패",empty:"후보 없음",stale:"만료",panel:"답변"}[status]??"기록된 상태");
-const ownershipLabel=(value:number)=>value===1?"1 · 전혀 내 글 같지 않다":value===5?"5 · 완전히 내 글 같다":String(value);
+function ownershipLabel(value: number, inverse = false) {
+  if (value === 1) return inverse ? "1 · 완전히 내 글 같다" : "1 · 전혀 내 글 같지 않다";
+  if (value === 5) return inverse ? "5 · 전혀 내 글 같지 않다" : "5 · 완전히 내 글 같다";
+  return String(value);
+}
 
 type Draft = {
   ratings: Partial<Record<ChapterDimension, ChapterRatingValue>>;
@@ -51,6 +57,8 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [requests,setRequests]=useState<AiRecord[]>([]);
   const [selectedCandidates,setSelectedCandidates]=useState<Map<string,number>>(new Map());
   const [showReplay,setShowReplay]=useState(false);
+  const [rubricVersion,setRubricVersion]=useState(chapterRubricVersion(undefined));
+  const updatedUI = rubricVersion === INVERSE_OWNERSHIP_RUBRIC;
   const [showRatingAnchors,setShowRatingAnchors]=useState(false);
   const [timelines,setTimelines]=useState<ReturnType<typeof buildChapterReplay>|null>(null);
   const [replayStep,setReplayStep]=useState(0);
@@ -65,6 +73,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [error,setError]=useState<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [loadAttempt,setLoadAttempt]=useState(0);
+  const advanceOnRetry = useRef(false);
   const [retryAction,setRetryAction]=useState<"load"|"save"|"reveal">("load");
 
   useEffect(()=>{
@@ -95,14 +104,16 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       // Display-only projection: keep verified evidence and rating available if
       // a historical Chapter boundary cannot be mapped without guessing.
       let timelines:ReturnType<typeof buildChapterReplay>|null=null;
-      const enabled = PILOT_REPLAY_AVAILABLE && (
+      const modern = usesPilotChapterUI(session.results_ui_version);
+      const enabled = modern || (PILOT_REPLAY_AVAILABLE && (
         hasJudgeRatingGuide(session.results_ui_version) || session.results_ui_version === RESULTS_UI_VERSION
-      );
+      ));
       try{if(enabled)timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
       catch{/* full immutable evidence remains accessible below */}
       if(live){
         setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
-        setShowRatingAnchors(enabled && hasJudgeRatingGuide(session.results_ui_version));
+        setRubricVersion(chapterRubricVersion(session.results_ui_version));
+        setShowRatingAnchors(modern || (enabled && hasJudgeRatingGuide(session.results_ui_version)));
         setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
       }
     }
@@ -125,6 +136,10 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     const id=window.setTimeout(()=>setReplayStep(n=>Math.min(n+1,activeTurns.length-1)),1250);
     return ()=>window.clearTimeout(id);
   },[activeChapterId,replayPlaying,replayStep,activeTurns.length]);
+  function seekReplay(step: number) {
+    setReplayPlaying(false);
+    setReplayStep(Math.max(0, Math.min(step, activeTurns.length - 1)));
+  }
   const chapter=state?.manifest?.chapters[index];
   const replayFrame=activeTurns[Math.min(replayStep,Math.max(0,activeTurns.length-1))];
   const draftKey=chapter && state?.manifest_sha256
@@ -178,11 +193,17 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     setError(null);
   }
 
-  async function save(){
+  function moveChapter(i: number) {
+    focusChapter.current = true;
+    openChapter(i);
+  }
+
+  async function save(advance = false){
     if(!chapter||!state?.manifest_sha256||!ready||pending.current||saved||state.revealed)return;
     pending.current=true;setBusy(true);setError(null);setNotice("");
+    advanceOnRetry.current=advance;
     const response:ChapterResponse={chapter_id:chapter.chapter_id,manifest_sha256:state.manifest_sha256,
-      rubric_version:"chapter-contribution-v1",ratings:ratings as ChapterResponse["ratings"],ownership:Number(ownership),reason:reason.trim()};
+      rubric_version:rubricVersion,ratings:ratings as ChapterResponse["ratings"],ownership:Number(ownership),reason:reason.trim()};
     function confirm(updated: ChapterState){
       setState(updated);
       setDrafts(previous=>{
@@ -191,6 +212,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         return copy;
       });
       setNotice(`글뭉치 ${index+1} 평가를 저장했어요.`);
+      if (advance && index + 1 < (updated.manifest?.chapters.length ?? 0)) moveChapter(index + 1);
     }
     try{
       const receipt=await api.saveChapterReview(sessionId,response);
@@ -215,7 +237,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     finally{pending.current=false;setBusy(false);}
   }
   function retry(){
-    if(retryAction==="save")void save();
+    if(retryAction==="save")void save(advanceOnRetry.current);
     else if(retryAction==="reveal")void reveal();
     else setLoadAttempt(value=>value+1);
   }
@@ -231,7 +253,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     <Heading level={2}>글뭉치별 기여 평가</Heading>
     {showReplay ? <>
     <p>선택한 글뭉치가 완성되는 과정을 재생해 평가해 주세요. 파란색은 수정 없이 남은 AI 제안 단어이며, 창작 기여도 판단은 아닙니다.</p>
-    <p>현재 글뭉치의 누적 작성 과정을 먼저 보여드립니다. 전체 사건과 연결 불확실성은 접힌 상세 로그에 보존합니다.</p>
+    {!updatedUI && <p>현재 글뭉치의 누적 작성 과정을 먼저 보여드립니다. 전체 사건과 연결 불확실성은 접힌 상세 로그에 보존합니다.</p>}
     </> : <>
     <p>전체 작성 기록과 완성된 글을 보고 평가해 주세요. 글자의 출처가 곧 창작 기여도라는 뜻은 아니에요.</p>
     <p>모든 기록: {report.coverage.events_accounted}개 편집·동작 사건, {report.coverage.ai_requests_accounted}개 AI 요청.
@@ -249,7 +271,8 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
           const complete=state.responses.some(response=>response.chapter_id===c.chapter_id);
           return <Button key={c.chapter_id} label={`글뭉치 ${i+1} · ${complete?"저장됨":"미완료"}`}
             type="button" isDisabled={busy} aria-current={index===i?"step":undefined}
-            variant={index===i?"primary":"secondary"} size="sm" onClick={()=>openChapter(i)}/>;
+            className={updatedUI ? "jr-chapter-tab" : undefined} data-complete={updatedUI && complete ? "true" : undefined}
+            variant={updatedUI ? "secondary" : index===i?"primary":"secondary"} size="sm" onClick={()=>openChapter(i)}/>;
         })}
       </nav>
     </div>
@@ -269,7 +292,23 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
             {replayFrame.parts.map((part,i)=><span key={i} className={part.ai?"jr-replay-ai":undefined} title={part.ai?"출처가 확인된 AI 단어":undefined}>{part.text}</span>)}
           </p>
           <p className="mt-hint">파란 밑줄: 수락 이후 그대로 남은 것으로 확인한 AI 단어 · 일반 글자색: 그 밖의 단어</p>
-          <div className="jr-replay-controls">
+          {updatedUI ? <div className="jr-replay-timeline">
+            <div className="jr-replay-seek">
+              <Button label="←" aria-label="이전 턴" size="sm"
+                variant="secondary" isDisabled={replayStep===0} onClick={()=>seekReplay(replayStep-1)} />
+              <Slider label="작성 과정 재생 위치" isLabelHidden min={0} max={Math.max(1, activeTurns.length-1)}
+                step={1} value={replayStep} onChange={seekReplay} isDisabled={activeTurns.length<=1}
+                marks={activeTurns.map((_,i)=>({value:i}))} valueDisplay="none"
+                formatValue={i=>`턴 ${i+1} / ${activeTurns.length}`} />
+              <Button label="→" aria-label="다음 턴" size="sm"
+                variant="secondary" isDisabled={replayStep>=activeTurns.length-1} onClick={()=>seekReplay(replayStep+1)} />
+            </div>
+            <Button label={replayPlaying?"일시정지":"전체 재생"} size="sm" variant="secondary"
+              isDisabled={activeTurns.length<=1} onClick={()=>{
+                if (replayPlaying) setReplayPlaying(false);
+                else { setReplayStep(0);setReplayPlaying(true); }
+              }} />
+          </div> : <div className="jr-replay-controls">
             <Button label="처음" size="sm" variant="secondary" isDisabled={replayStep===0}
               onClick={()=>{setReplayPlaying(false);setReplayStep(0);}} />
             <Button label="이전 턴" size="sm" variant="secondary" isDisabled={replayStep===0}
@@ -278,7 +317,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
               onClick={()=>{if(!replayPlaying&&replayStep>=activeTurns.length-1)setReplayStep(0);setReplayPlaying(v=>!v);}} />
             <Button label="다음 턴" size="sm" variant="secondary" isDisabled={replayStep>=activeTurns.length-1}
               onClick={()=>{setReplayPlaying(false);setReplayStep(x=>Math.min(activeTurns.length-1,x+1));}} />
-          </div>
+          </div>}
         </> : <p role="status">{timeline?.failure === "final_text_mismatch"
           ? `최종 글뭉치의 텍스트를 검증하지 못했어요. 마지막 기록 ${timeline.ambiguousSeq ?? 0}과 상세 로그에서 근거를 확인할 수 있어요.`
           : timeline?.ambiguousSeq
@@ -287,7 +326,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       </section>
       <section className="jr-evidence" aria-label="작성 기록">
         <Collapsible key={activeChapterId} className="jr-review-details" defaultIsOpen={false}
-          trigger={`상세 로그 보기 · 현재 글뭉치 ${related.length}건`}>
+          trigger={updatedUI ? "작성 근거 상세 보기" : `상세 로그 보기 · 현재 글뭉치 ${related.length}건`}>
           {ambiguousEntry && <Collapsible trigger={`재생 경계를 확인할 수 없는 기록 ${ambiguousEntry.seq}`} defaultIsOpen={false}>
             {evidenceText(ambiguousEntry)}
           </Collapsible>}
@@ -338,11 +377,11 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       {saved?<FieldState label="저장된 평가" ready saved><div className="jr-saved"><h4>저장된 평가</h4>
         <dl className="jr-saved-answers">
           {CHAPTER_RUBRIC.map(x=><div key={x.id}><dt>{x.label}</dt><dd>{ratingLabel(saved.ratings[x.id])}</dd></div>)}
-          <div><dt>내 글이라는 느낌</dt><dd>{ownershipLabel(saved.ownership)} / 5</dd></div>
+          <div><dt>내 글이라는 느낌</dt><dd>{ownershipLabel(saved.ownership, saved.rubric_version === INVERSE_OWNERSHIP_RUBRIC)} / 5</dd></div>
           <div><dt>판단한 이유</dt><dd>{saved.reason}</dd></div>
         </dl>
         {!state.revealed && <p className="mt-hint">서버에서 저장을 확인했어요. 저장한 응답은 수정할 수 없어요.</p>}
-      </div></FieldState>:<form onSubmit={e=>{e.preventDefault();void save();}}>
+      </div></FieldState>:<form onSubmit={e=>{e.preventDefault();void save(updatedUI);}}>
         <fieldset disabled={busy||state.revealed} className="jr-chapter-questions">
           <legend>이 글뭉치에 대한 AI의 기여·영향 인식</legend>
           <div>
@@ -354,6 +393,24 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
             <dl className="jr-rating-anchors">{CHAPTER_OPTIONS.map(({value,label}) =>
               <div key={value}><dt>{label}</dt><dd>{ratingAnchors[value]}</dd></div>)}</dl>
           </Collapsible>}
+          {updatedUI ? <>
+            {CHAPTER_RUBRIC.map(x=><div key={x.id} className="jr-ordinal-field">
+              <p>{x.hint}</p>
+              <RadioList label={x.label} orientation="horizontal" value={ratings[x.id]??""}
+                onChange={value=>updateDraft(previous=>({...previous,ratings:{...previous.ratings,[x.id]:value as ChapterRatingValue}}))}>
+                {CHAPTER_OPTIONS.map(({value,label})=><RadioListItem key={value} value={value} label={label.split(" · ")[0]}
+                  aria-label={label} />)}
+              </RadioList>
+            </div>)}
+            <div className="jr-ordinal-field">
+              <p>1 완전히 내 글 같다 · 5 전혀 내 글 같지 않다</p>
+              <RadioList label="내 글이라는 느낌" orientation="horizontal" value={ownership}
+                onChange={value=>updateDraft(previous=>({...previous,ownership:value}))}>
+                {[1,2,3,4,5].map(value=><RadioListItem key={value} value={String(value)} label={String(value)}
+                  aria-label={ownershipLabel(value,true)} />)}
+              </RadioList>
+            </div>
+          </> : <>
           {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={ratings[x.id]!==undefined}>
             <Selector label={x.label} description={x.hint} placeholder="선택해 주세요" presentation="bottom-sheet" options={chapterOptions}
               value={ratings[x.id]} isDisabled={busy||state.revealed}
@@ -364,6 +421,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
               placeholder="선택해 주세요" presentation="bottom-sheet" value={ownership||undefined} isDisabled={busy||state.revealed}
               onChange={value=>updateDraft(previous=>({...previous,ownership:value}))}/>
           </FieldState>
+          </>}
           <FieldState label="그렇게 판단한 이유" help="선택한 응답의 이유를 적어 주세요." ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}>
             <TextArea label="그렇게 판단한 이유" rows={4} value={reason} isRequired isDisabled={busy||state.revealed}
               ref={input=>{if(input)input.maxLength=2000;}}
@@ -371,12 +429,19 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
           </FieldState>
         </fieldset>
         <div className="jr-review-actions">
-          <Button type="submit" label="평가 저장" variant="primary" isDisabled={!ready||busy||state.revealed}
+          {updatedUI && <Button type="button" label="돌아가기" variant="secondary" isDisabled={busy||index===0}
+            onClick={()=>moveChapter(index-1)} />}
+          <Button type="submit" label={updatedUI ? index===total-1 ? "마지막 평가 저장" : "다음 글뭉치 평가" : "평가 저장"} variant="primary" isDisabled={!ready||busy||state.revealed}
             isLoading={busy} aria-describedby={missing.length?"chapter-missing":undefined}/>
           {missing.length>0&&<p id="chapter-missing" className="mt-hint">남은 응답: {missing.join(", ")}</p>}
         </div>
       </form>}
-      {saved&&next&&!state.revealed&&<Button label="다음 미완료 글뭉치" variant="primary" onClick={()=>{
+      {updatedUI && saved && !state.revealed && <div className="jr-review-actions">
+        <Button label="돌아가기" variant="secondary" isDisabled={index===0||busy} onClick={()=>moveChapter(index-1)} />
+        {index+1<total ? <Button label="다음 글뭉치 평가" variant="primary" onClick={()=>moveChapter(index+1)} />
+          : !state.complete && <p className="mt-hint">위에서 미완료 글뭉치를 골라 평가하면 결과를 볼 수 있어요.</p>}
+      </div>}
+      {!updatedUI&&saved&&next&&!state.revealed&&<Button label="다음 미완료 글뭉치" variant="primary" onClick={()=>{
         const nextIndex=state.manifest?.chapters.indexOf(next);
         if(nextIndex!==undefined){
           focusChapter.current=true;
@@ -387,7 +452,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
     {notice&&<p role="status" className="jr-save-confirmation">{notice}</p>}
     {errorView}
     {!state.revealed&&<div className="jr-review-actions">
-      <Button label="모든 글뭉치 평가를 마치고 결과 보기" variant={state.complete?"primary":"secondary"}
+      <Button label={updatedUI && state.complete ? "평가 완료 · 결과 보기" : "모든 글뭉치 평가를 마치고 결과 보기"} variant={state.complete?"primary":"secondary"}
         isDisabled={!state.complete||busy} aria-describedby={!state.complete?"chapter-reveal-hint":undefined} onClick={()=>void reveal()}/>
       {!state.complete&&<p id="chapter-reveal-hint" className="mt-hint">글뭉치 {remaining.length}개의 평가를 더 저장하면 결과를 볼 수 있어요.</p>}
     </div>}

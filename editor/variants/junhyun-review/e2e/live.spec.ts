@@ -84,6 +84,7 @@ test("live: Chapter v1 fixture resumes with model selection, blind review and a 
     body.keyword_seed.protocol="keyword-chapter-v1";
     delete body.keyword_seed.study_role;
     delete body.results_ui_version;
+    delete body.rubric_version;
     delete body.task_version;
     delete body.task_text;
     await route.continue({postData:JSON.stringify(body)});

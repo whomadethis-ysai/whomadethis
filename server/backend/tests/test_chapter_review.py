@@ -24,7 +24,13 @@ SEED = {
 
 
 def chapter_setup(
-    client, seed=SEED, pre_claim=None, *, judge_consent=False, ui_version="results-test-v1"
+    client,
+    seed=SEED,
+    pre_claim=None,
+    *,
+    judge_consent=False,
+    ui_version="results-test-v1",
+    rubric_version=None,
 ):
     created = client.post(
         "/api/v1/sessions",
@@ -34,6 +40,7 @@ def chapter_setup(
             keyword_seed=seed,
             judge_disclosure_consent=judge_consent,
             results_ui_version=ui_version if seed["protocol"] == "keyword-chapter-v2" else None,
+            rubric_version=rubric_version,
             submit_min_chars=400,
             submit_max_chars=700,
         ),

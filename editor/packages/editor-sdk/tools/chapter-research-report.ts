@@ -1,3 +1,4 @@
+import { chapterOwnershipStrength, chapterRubricVersion } from "../src/chapter-review";
 import {mkdirSync, realpathSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve, sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -119,12 +120,12 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
         try {
           const h = JSON.parse(record.response);
           if (record.response_sha256 !== sha256Json(h) || h.manifest_sha256 !== manifest_sha256) reasons.push("human_hash_mismatch");
-          else if (h.rubric_version !== judge.plan.rubric_version) reasons.push("human_rubric_mismatch");
+          else if (h.rubric_version !== chapterRubricVersion(meta.results_ui_version)) reasons.push("human_rubric_mismatch");
           else if (h.chapter_id !== chapter_id || record.PK !== meta.PK || !h.ratings || Object.keys(h.ratings).length !== DIMENSIONS.length
             || !DIMENSIONS.every(d => rating(h.ratings[d])) || !Number.isInteger(h.ownership)
             || h.ownership < 1 || h.ownership > 5 || typeof h.reason !== "string") reasons.push("human_invalid");
           else {
-            human = {ratings: h.ratings, ownership: h.ownership, reason: h.reason, response_sha256: record.response_sha256};
+            human = {ratings: h.ratings, ownership: chapterOwnershipStrength(h), reason: h.reason, response_sha256: record.response_sha256};
             for (const d of DIMENSIONS) if (!numeric(human.ratings[d])) reasons.push(`human_${human.ratings[d]}:${d}`);
           }
         } catch {reasons.push("human_invalid");}

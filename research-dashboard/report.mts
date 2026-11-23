@@ -5,6 +5,9 @@ import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-stu
 import { DIMENSIONS, MODEL_DEFAULTS } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
 import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
 
+import { chapterOwnershipStrength } from "../editor/packages/editor-sdk/src/chapter-review.ts";
+import { SINGLE_ARM_DISCLOSURE_VERSION } from "../editor/packages/editor-sdk/src/judge-results.ts";
+
 export const AXES = {content:"내용",structure:"구성",expression:"표현",word:"단어"};
 export type Datum = { label: string; value: number | null; detail?: string; reference?: string };
 type JudgeAnalysis = ReturnType<typeof analyzeJudgeStudy>;
@@ -211,8 +214,8 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
     claims: count(ready.filter(claim).map(s => `${s.surveys.pre.author_claim} → ${s.surveys.post.author_claim}`)),
     claimBands: count(ready.filter(claim).map(s => `${band(pre(s))}% · ${s.surveys.pre.author_claim}`)),
     dimensions: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} · ${answer.ratings[axis]}`))),
-    ownership: count(answers.map(answer => `${answer.ownership}점`)),
-    ownerDimension: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} ${answer.ratings[axis]} × 소유감 ${answer.ownership}`))),
+    ownership: count(answers.map(answer => `${chapterOwnershipStrength(answer)}점`)),
+    ownerDimension: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} ${answer.ratings[axis]} × 소유감 ${chapterOwnershipStrength(answer)}`))),
     roles: distinct(ready.map(s => s.role).filter(role => role !== "미기록")).flatMap(role => {
       const rows = ready.filter(s => s.role === role);
       const roleAnswers = answersFor(rows);
@@ -220,7 +223,7 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
       return [output(`${role} · 입력·수정`, rows.flatMap(s => s.events).filter(ev => ev.type === "human_input").length,
         `세션 ${rows.length} · 역할 프롬프트 ${prompts || "미기록"}`),
       output(`${role} · AI 수락`, rows.flatMap(s => s.events).filter(ev => ev.type === "ai_accept").length),
-      output(`${role} · 소유감 평균`, mean(roleAnswers.map(answer => answer.ownership)), `글뭉치 ${roleAnswers.length}`),
+      output(`${role} · 소유감 평균`, mean(roleAnswers.map(chapterOwnershipStrength)), `글뭉치 ${roleAnswers.length}`),
       output(`${role} · 기여율 변화 평균`, mean(rows.map(s => post(s) - pre(s))), `쌍 ${rows.length}`),
       output(`${role} · POST 저자 주장`, rows.filter(s => s.surveys.post.author_claim === "yes").length,
         `응답 ${rows.filter(s => s.surveys.post.author_claim).length}`), ...count(roleAnswers.flatMap(answer =>
@@ -307,14 +310,15 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const judgeEnrolled = assigned.map(s => ready.includes(s) ? s : {...s, ready:false});
   const {plots,rq1,error} = chartsFor(ready,judgeEnrolled,cohort,filters);
   const modeSet = new Set(assigned.filter(s => s.arm === "B" && s.disclosure === "available").map(s => s.judgeExposure?.mode));
+  const singleArm = cohort.some(s => s.scope?.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#"));
   const rq1Restricted = ["role","arm","from","through","participant","session","chapter","model","mode","validation","disclosure","progress"].some(key => val(filters,key));
-  const judgeError = error || (modeSet.size > 1 ? "공개 범위에 Mock과 실모델이 함께 들어 있어 RQ1 집단 간 비교를 차단했습니다."
+  const judgeError = error || (singleArm ? "신규 B 단일군의 PRE/POST는 기술통계로 확인할 수 있습니다. 집단 간 효과 비교는 적용되지 않습니다." : modeSet.size > 1 ? "공개 범위에 Mock과 실모델이 함께 들어 있어 RQ1 집단 간 비교를 차단했습니다."
     : assigned.some(s => !s.judgeRQ1 || s.integrity === "VALIDATION_FAILED")
       ? "일부 배정을 집계에서 검증하지 못했습니다. 데이터 품질의 전체 배정자 수와 확인된 배정 분모를 함께 확인하세요."
       : assigned.some(s=>s.judgeReceiptError)
         ? "검증에 실패한 최초 영수증은 공개 분모에서 제외했습니다. 유효한 배정과 PRE/POST는 유지합니다."
         : rq1Restricted ? "세부 필터를 적용한 기술통계입니다. 전체 비교 코호트에서 A/B 변화량 차이를 확인할 수 있습니다." : "");
-  if (rq1Restricted || modeSet.size > 1) plots.rq1 = [];
+  if (singleArm || rq1Restricted || modeSet.size > 1) plots.rq1 = [];
   if (rq1Restricted) plots.armAudit = [];
   if (modeSet.size > 1) plots.rq1People = [];
   const mixedJudge = ready.some(s => s.judgeError || s.judge?.rq2.chapters.some(ch =>
@@ -333,7 +337,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
         chart.gap ?? (dataset.integrity === "UNKNOWN" ? "UNKNOWN" : "NOT_COLLECTED");
       if (chart.id === "rq1" && rows.length && rows.find(row => row.label.startsWith("B − A"))?.value == null) state = "INSUFFICIENT_SAMPLE";
       if (chart.id === "agreement" && rows.length && rows.every(row => row.value === null)) state = "INSUFFICIENT_SAMPLE";
-      if (chart.id === "rq1" && rq1Restricted || chart.id === "agreement" && val(filters,"chapter")) state = "NOT_APPLICABLE";
+      if (chart.id === "rq1" && (singleArm || rq1Restricted) || chart.id === "agreement" && val(filters,"chapter")) state = "NOT_APPLICABLE";
       if (area.id.startsWith("T") && ready.length && !active.length) state = "NOT_APPLICABLE";
       if (chart.id === "teamCoder" && dataset.coder?.error) state = "VALIDATION_FAILED";
       if (["teamAiShare","teamCoauthor","teamReasons"].includes(chart.id) && !rows.length &&
@@ -351,7 +355,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
         : chart.unit === "글뭉치" ? `평가 글뭉치 ${active.flatMap(s=>s.chapters).filter(ch=>ch.answer).length}개`
         : `검증된 완료 세션 ${active.length}건`;
       return {...chart, rows, state, denominator,
-        missingReason: chart.id === "teamCoder" ? dataset.coder?.error ||
+        missingReason: chart.id === "rq1" && singleArm ? "기계평가 공개에 동의한 B 단일군에는 비교 집단이 없습니다." : chart.id === "teamCoder" ? dataset.coder?.error ||
           (dataset.coder ? "선택 코호트의 코더 입력 셀 부재" : "공식 시트의 코더 입력 코드 부재") : "",
         version:area.id.startsWith("T") ? distinct(active.map(s=>s.copyright?.analysis.schema ?? s.analysisVersion)).join(", ")
           : area.id==="R06" || area.id==="R07" ? "chapter-judge-disclosure-analysis-v1" : REGISTRY_VERSION};
@@ -390,7 +394,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const participantCount = (sessions: Session[]) => new Set(sessions.map(s => s.member)).size;
   return {
     schema: REGISTRY_VERSION, source: {integrity:dataset.integrity,anchor:dataset.anchor,message:dataset.message,synthetic:dataset.synthetic,coder:dataset.coder},
-    strata, chosen, options, areas, teamAreas, rq1: plots.rq1.length ? rq1 : {}, judgeError,
+    strata, chosen, options, areas, teamAreas, rq1: plots.rq1.length || (singleArm && !rq1Restricted && modeSet.size <= 1) ? rq1 : {}, judgeError,
     judgeStatuses: judgeRows(cohort.filter(s => s.integrity !== "VALIDATION_FAILED")
       .flatMap(s => s.judge?.rq2.chapters ?? []).filter(ch => !val(filters,"chapter") || ch.chapter_id === val(filters,"chapter")),
       val(filters,"model")).judgeStatus,

@@ -16,6 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import blobs
 from app.buttons import is_review_req
 from app.chapter_segment import POLICY, SegmentationError, chapter_manifest
+from app.chapter_study import (
+    INVERSE_OWNERSHIP_RUBRIC,
+    LEGACY_CHAPTER_RUBRIC,
+    MAIN_REPLAY_UI_VERSIONS,
+)
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
@@ -109,7 +114,7 @@ class ChapterRating(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chapter_id: str = Field(pattern=r"^C[0-9]{2}$")
     manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    rubric_version: Literal["chapter-contribution-v1"]
+    rubric_version: Literal["chapter-contribution-v1", "chapter-contribution-ownership-inverse-v2"]
     ratings: FourLevelRatings
     ownership: Ownership
     reason: Reason
@@ -390,6 +395,13 @@ def save_chapter_review(sid: str, body: ChapterRating, member_id: str = Depends(
     manifest = json.loads(manifest_item["manifest"]["S"])
     if body.chapter_id not in {ch["chapter_id"] for ch in manifest["chapters"]}:
         raise ApiError(400, "invalid_chapter", "not a manifest Chapter")
+    expected_rubric = (
+        INVERSE_OWNERSHIP_RUBRIC
+        if opt_s(meta, "results_ui_version") in MAIN_REPLAY_UI_VERSIONS
+        else LEGACY_CHAPTER_RUBRIC
+    )
+    if body.rubric_version != expected_rubric:
+        raise ApiError(400, "invalid_request", "Chapter rubric does not match the session")
     value = body.model_dump()
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
     sk = rating_sk(sid, body.chapter_id)

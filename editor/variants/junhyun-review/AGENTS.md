@@ -100,3 +100,11 @@
 - 승인된 로컬·파일럿 Preview에서 계약 2.22.0 Backend의 `JUDGE_DISCLOSURE_ENABLED`와 변형 빌드의 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이 모두 필요합니다. 동의하지 않은 참가자의 기존 Chapter와 POST 흐름은 Judge API에 의존하지 않습니다.
 - 모델명은 참가자 화면에서 숨깁니다. 슬롯 위치가 고정되어 모델군을 위치로 추정할 수 있습니다. 슬롯 무작위화 여부는 팀장 연구 결정입니다.
 - [서버 확인, Runner, 비가역적 게시 및 승인 절차](../../packages/editor-sdk/JUDGE_RUNNER.md#파일럿-공개-활성화와-운영-승인)를 따릅니다. 코드 병합, 파일럿 공개 활성화, 유료 모델 실행, 11월 24일 실험 포함은 각각 승인받습니다.
+
+## 일반 파일럿 Chapter v2 후속 후보
+
+- 계약 2.23.0의 서버를 먼저 배포한 뒤 일반 파일럿 /v 채널에서 신규 세션을 확인합니다. 팀장 승인 후에 적용합니다.
+- 신규 과제 junhyun-review-chapter-creative-v1은 저작권 변형과 같은 창작 이야기 문구를 표시하고 META에 문구와 해시를 남깁니다. 주제·키워드·의도, 기존 작성 역할 및 400–700자 제출 정책은 유지합니다.
+- 신규 일반 파일럿 UI junhyun-review-pilot-chapter-v4는 PRE 뒤 검증된 글뭉치 Replay를 표시합니다. chapter-contribution-ownership-inverse-v2는 소유감 응답 1이 완전히 내 글 같음을 의미합니다. Export는 원본 점수와 버전을 보존하고, 공통 방향의 분석에는 해당 버전에만 6 − 응답값을 적용합니다.
+- Judge 공개는 빌드와 서버 설정을 모두 켜고 참가자가 동의한 경우에만 적용합니다. 동의 세션은 junhyun-review-pilot-chapter-judge-b-v4 및 chapter-judge-disclosure-b-only-v1로 구분하고 전원 B를 배정합니다. 공개 준비가 되면 기존 익명 점수·영수증을 사용합니다. 결과가 준비되지 않은 상태도 최초 노출로 기록하고 POST를 허용합니다.
+- 새 코호트는 A/B 무작위 비교를 포기합니다. PRE/POST 변화와 사람·LLM 비교는 계속 기술할 수 있습니다. Dashboard R06의 집단 간 효과 추정은 이 코호트에 적용되지 않습니다. 이전 UI, 루브릭 및 A/B 영수증은 저장된 버전대로 해석합니다.

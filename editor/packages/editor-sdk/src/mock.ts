@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, MAIN_JUDGE_UI_VERSION, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
@@ -431,18 +431,21 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
       throw new MockError(400, "invalid_request");
     }
+    const modern = usesPilotChapterUI(version);
+    if ((modern && (body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+      || modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC)) throw new MockError(400, "invalid_request");
     const consent = body.judge_disclosure_consent;
     if ((consent !== undefined && typeof consent !== "boolean") ||
-        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION) ||
+        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || version === MAIN_JUDGE_UI_VERSION) ||
         (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
           body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
       throw new MockError(400, "invalid_request");
     }
-    if (consent) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
+    if (consent && version !== MAIN_JUDGE_UI_VERSION) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      ...(consent ? { judgeArm } : {}),
+      ...(consent ? { judgeArm: version === MAIN_JUDGE_UI_VERSION ? "B" : judgeArm } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
@@ -559,12 +562,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const rating=body as unknown as ChapterResponse;
       // Server order: body validation, protocol and status, manifest, then the chapter id.
       if(Object.keys(body).length!==6 || !validRubricAnswer(rating) || typeof rating.chapter_id!=="string"
-        || typeof rating.manifest_sha256!=="string" || rating.rubric_version!=="chapter-contribution-v1")throw new MockError(400,"invalid_request");
+        || typeof rating.manifest_sha256!=="string" || ![LEGACY_CHAPTER_RUBRIC, INVERSE_OWNERSHIP_RUBRIC].includes(rating.rubric_version))throw new MockError(400,"invalid_request");
       requireChapter(s);
       if(st.status!=="pre_done")throw new MockError(409,"conflict");
       // No manifest yet, or a different one, is 409 manifest_missing.
       if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
       if(!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_chapter");
+      if (rating.rubric_version !== chapterRubricVersion(s.resultsUiVersion)) throw new MockError(400,"invalid_request");
       rating.reason=rating.reason.trim();
       const previous=s.chapterResponses.find(r=>r.chapter_id===rating.chapter_id);
       if(previous&&sha256Json(previous)!==sha256Json(rating))throw new MockError(409,"review_conflict");

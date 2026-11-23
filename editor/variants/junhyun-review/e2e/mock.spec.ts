@@ -1,3 +1,4 @@
+import { CHAPTER_TASK, MAIN_REPLAY_UI_VERSION } from "./pilot-versions";
 import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeChapter, saveChapter, chooseAuthorClaim, TEXT, fitForSubmission } from "./helpers";
@@ -5,7 +6,6 @@ import { FIXED, SCREEN, literal } from "./labels";
 import { acceptContinue, completeAdoption, sessionId, waitSaved } from "./helpers";
 import { installCompatMock, startCompatMock } from "./compat-mock";
 import { watchBrowserErrors } from "./browser-errors";
-import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
 // CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
@@ -298,7 +298,7 @@ test.describe("mock compatibility across reloads", () => {
     const console = watchBrowserErrors(page);
     const mock = await installCompatMock(page, sdkMock, console.expectInjectedError);
     await login(page);
-    const guidance = await page.getByRole("region", {name:"작성 방식"}).locator("p").allTextContents();
+    await expect(page.getByText(CHAPTER_TASK.text, { exact:true })).toBeVisible();
     await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
     await page.getByLabel(SCREEN.keywordsLabel).fill("여행, 바다");
     await page.getByLabel(SCREEN.intentLabel).fill("여행을 돌아봅니다.");
@@ -312,11 +312,11 @@ test.describe("mock compatibility across reloads", () => {
       keyword_seed: {protocol:"keyword-chapter-v2"},
       submit_min_chars:400,
       submit_max_chars:700,
-      results_ui_version:RESULTS_UI_VERSION,
+      results_ui_version:MAIN_REPLAY_UI_VERSION,
       task_version:CHAPTER_TASK.version,
-      task_text:guidance.join("\n"),
+      task_text:CHAPTER_TASK.text,
+      rubric_version:"chapter-contribution-ownership-inverse-v2",
     });
-    expect(guidance.join("\n")).toBe(CHAPTER_TASK.text);
     expect(console.errors).toEqual([]);
   });
 });

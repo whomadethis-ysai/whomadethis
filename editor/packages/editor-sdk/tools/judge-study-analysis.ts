@@ -3,8 +3,8 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
-import { JUDGE_RESULTS_UI_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
-import type { ChapterResponse } from "../src/chapter-review";
+import { JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import { MAIN_JUDGE_UI_VERSION, type ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
 import { privateOutputPath } from "./private-output";
@@ -43,6 +43,11 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     const meta = JSON.parse(text);
     if (!meta.judge_disclosure_version) continue;
     if (meta.judge_arm !== "A" && meta.judge_arm !== "B") throw Error("invalid disclosure assignment");
+    const singleArm = meta.judge_disclosure_version === SINGLE_ARM_DISCLOSURE_VERSION;
+    if (singleArm !== (meta.results_ui_version === MAIN_JUDGE_UI_VERSION)
+      || (singleArm && (meta.judge_arm !== "B" || !meta.judge_disclosure_scope?.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#")))) {
+      throw Error("inconsistent single-arm disclosure scope");
+    }
     const folder = path.slice(0, -"meta.json".length);
     const surveys = read(folder, "surveys.json") ?? {};
     const disclosure = read(folder, "judge_disclosure.json");
@@ -95,7 +100,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const presentation = meta.results_ui_version === JUDGE_RESULTS_UI_VERSION ? "ordinal-v2"
+    const presentation = (meta.results_ui_version === JUDGE_RESULTS_UI_VERSION || singleArm) ? "ordinal-v2"
       : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
       const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
@@ -197,7 +202,10 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       return { difference_of_mean_deltas: estimate,
         approximate_95_interval: estimate === null || margin === null ? null : [estimate - margin, estimate + margin] };
     };
-    return [scope, { A, B, ...compareArms(A, B), claim_yes: compareArms(A.claim_yes, B.claim_yes) }];
+    const singleArm = scope.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#");
+    const effect = { difference_of_mean_deltas: null, approximate_95_interval: null };
+    return [scope, { A, B, ...(singleArm ? effect : compareArms(A, B)),
+      claim_yes: singleArm ? effect : compareArms(A.claim_yes, B.claim_yes) }];
   }));
   const sessionCounts = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
     const countSessions = (arm: "A" | "B") => {
@@ -218,7 +226,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   return {
     schema: "chapter-judge-disclosure-analysis-v1",
     sessions_by_scope: sessionCounts,
-    interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
+    interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Single-arm B scopes provide descriptive pairs only and no A/B effect. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
     participant_sessions: participants, rq1, rq2: { chapters, score_status_counts: Object.fromEntries(statuses),
       agreement: Object.fromEntries([...comparisons].map(([key, value]) => [key, {
         total_pairs: value.total, numeric_pairs: value.differences.length,

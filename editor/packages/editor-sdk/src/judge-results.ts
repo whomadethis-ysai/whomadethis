@@ -1,5 +1,6 @@
 import type { ChapterDimension, ChapterRatingValue } from "./chapter-review";
 
+export const SINGLE_ARM_DISCLOSURE_VERSION = "chapter-judge-disclosure-b-only-v1";
 export const JUDGE_RESULTS_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2";
 
 export interface JudgeCallView {

@@ -10,6 +10,11 @@ from app.hashing import str_sha256
 from app.store import cancel_codes, get_client, get_item, is_cancelled, key, n, s, table
 
 PILOT_REPLAY_UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2"
+MAIN_REPLAY_UI_VERSION = "junhyun-review-pilot-chapter-v4"
+MAIN_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-b-v4"
+MAIN_REPLAY_UI_VERSIONS = {MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION}
+INVERSE_OWNERSHIP_RUBRIC = "chapter-contribution-ownership-inverse-v2"
+LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1"
 PILOT_IDEA_PRIORITY = (
     "이 역할의 새 아이디어·관점·전개 탐색은 공통 이어쓰기의 문맥 유지 지시보다 우선합니다."
 )

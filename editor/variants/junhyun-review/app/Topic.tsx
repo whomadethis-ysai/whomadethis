@@ -6,11 +6,10 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession } from "@whomade/editor-sdk";
+import { VARIANT, createSession, MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
-import { CHAPTER_TASK, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
+import { CHAPTER_TASK } from "./results-ui-version";
 
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
 
@@ -32,7 +31,7 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
-  const canOfferJudgeConsent = PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
+  const canOfferJudgeConsent = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -56,9 +55,8 @@ export default function Topic({
         reviewEnabled: true,
         submitMinChars: 400,
         submitMaxChars: 700,
-        studyVersions: { task: CHAPTER_TASK },
-        resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
-          : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
+        studyVersions: { task: CHAPTER_TASK, rubricVersion: INVERSE_OWNERSHIP_RUBRIC },
+        resultsUiVersion: consented ? MAIN_JUDGE_UI_VERSION : MAIN_REPLAY_UI_VERSION,
         ...(consented ? { judgeDisclosureConsent: true } : {}),
         keywordSeed: { protocol: "keyword-chapter-v2", question: CHAPTER_TASK.text, keywords: words, intent: intent.trim() },
       });
@@ -84,13 +82,13 @@ export default function Topic({
                 status={keywords.length > 0 && !keywordsValid
                   ? {type:"error",message:"쉼표로 구분해 중복 없이 1–8개, 각 100자 이내로 입력해 주세요."} : undefined}
                 ref={input => { if (input) input.maxLength = 808; }} />
-              <TextArea label={INTENT_LABEL} value={intent} onChange={setIntent} rows={2} isRequired
+              <TextArea label={INTENT_LABEL} value={intent} onChange={setIntent} rows={2} placeholder="예: 여행에서 용기를 낸 순간" isRequired
                 ref={input => { if (input) input.maxLength = 1000; }} />
               <p className="mt-hint jr-task-length">400–700자로 쓰고, 배정된 역할에 따라 AI와 함께 작성해요.</p>
               {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
-                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
+                <p>원하면 글뭉치 기록에 기반한 독립 기계평가 공개 연구에 참여할 수 있어요. 동의하면 평가가 준비된 경우 결과를 볼 수 있어요.</p>
                 <CheckboxInput
-                label="기계 평가 공개 연구에 참여합니다"
+                label="기계 평가 공개에 동의합니다"
                 value={judgeConsent} onChange={setJudgeConsent} /></section>}
               {error && <Banner role="alert" status="error" title={error} />}
               <div className="jr-topic-actions">

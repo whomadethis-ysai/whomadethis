@@ -12,12 +12,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
-from app.chapter_study import PILOT_REPLAY_UI_VERSION, study_meta
+from app.chapter_study import (
+    INVERSE_OWNERSHIP_RUBRIC,
+    MAIN_JUDGE_UI_VERSION,
+    MAIN_REPLAY_UI_VERSIONS,
+    PILOT_REPLAY_UI_VERSION,
+    study_meta,
+)
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256, str_sha256
-from app.judge_disclosure import SLOT_UI_VERSION, disclosure_meta
+from app.judge_disclosure import DISCLOSURE_BY_UI, SLOT_UI_VERSION, disclosure_meta
 from app.protocols import (
     baseline_missing,
     check_create,
@@ -150,7 +156,19 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     env = get_settings().app_env
     pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
-    if body.judge_disclosure_consent != (body.results_ui_version == SLOT_UI_VERSION):
+    modern_replay = body.results_ui_version in MAIN_REPLAY_UI_VERSIONS
+    judge_version = DISCLOSURE_BY_UI.get(body.results_ui_version or "")
+    if modern_replay and (
+        env not in ("local", "pilot")
+        or body.variant != "junhyun-review"
+        or protocol != "keyword-chapter-v2"
+    ):
+        raise ApiError(
+            400, "invalid_request", "this Chapter UI requires junhyun-review on pilot or local"
+        )
+    if modern_replay != (body.rubric_version == INVERSE_OWNERSHIP_RUBRIC):
+        raise ApiError(400, "invalid_request", "Chapter ownership rubric does not match the UI")
+    if body.judge_disclosure_consent != bool(judge_version):
         raise ApiError(
             400, "invalid_request", "Judge consent requires the current Judge UI version"
         )
@@ -159,7 +177,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
         or not get_settings().judge_disclosure_enabled
-        or not pilot_allowed
+        or not (pilot_allowed or body.results_ui_version == MAIN_JUDGE_UI_VERSION)
     ):
         raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
@@ -191,8 +209,8 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         study = study_meta(member_id, site, body.results_ui_version, pilot_context=pilot_context)
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
-    if body.judge_disclosure_consent:
-        study.update(disclosure_meta(member_id, site))
+    if judge_version and body.judge_disclosure_consent:
+        study.update(disclosure_meta(member_id, site, judge_version))
     # Chapter v2 keeps results_ui_version in its study META (above); any other session
     # stores the sent ids as they are.
     versions = {

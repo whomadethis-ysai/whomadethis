@@ -426,3 +426,30 @@ test("coder audit prioritizes an analysis error over unfinished survey progress"
   assert.deepEqual(result.excluded,[{member:unfinished.member,session:unfinished.sid,reason:"공식 저작권 분석 Replay 실패",rows:4}]);
   assert.deepEqual(result.matches.get(JSON.stringify([ended.member,ended.sid])),[{sentence:0,coder1:"K1",coder2:"K2"}]);
 });
+
+test("the standard-pilot Judge B-only cohort keeps paired PRE/POST without an A/B effect", t => {
+  const f = fixture("rich"); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-b-only-v1#pilot#main";
+  const ui = "junhyun-review-pilot-chapter-judge-b-v4";
+  const folder = join(f.root, "u02", "synthetic-02");
+  const metaPath = join(folder, "meta.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  writeFileSync(metaPath, JSON.stringify({
+    ...meta, judge_arm: "B", results_ui_version: ui,
+    judge_disclosure_version: "chapter-judge-disclosure-b-only-v1",
+    judge_disclosure_scope: scope,
+  }));
+  editDisclosure(f.root, "u02", "synthetic-02", rows => { delete rows.EXPOSURE; });
+  const anchor = anchorFor(f.root);
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, anchor));
+  const data = loadDataset(f.root, anchor);
+  const single = data.sessions.find(s => s.sid === "synthetic-02")!;
+  assert.equal(official.rq1[scope].B.paired, 1);
+  assert.equal(official.rq1[scope].difference_of_mean_deltas, null);
+  const report = makeReport(data, new URLSearchParams({ stratum: single.stratum }));
+  const chart = area(report, "R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(chart.state, "NOT_APPLICABLE");
+  assert.equal(chart.rows.length, 0);
+  assert.deepEqual(report.rq1[scope], official.rq1[scope]);
+  assert.ok(sessionDetail(single).judge.length > 0);
+});

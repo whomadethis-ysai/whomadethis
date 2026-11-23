@@ -1,6 +1,26 @@
 /** Opt-in document-grounded assessment, separate from per-acceptance `adoption-v1`. */
 import type { ChapterManifest, ChapterEvidenceSchema } from "./chapter-analysis";
 import type { RatingValue, RubricAnswer } from "./rubric";
+export const MAIN_REPLAY_UI_VERSION = "junhyun-review-pilot-chapter-v4";
+export const MAIN_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-b-v4";
+export const INVERSE_OWNERSHIP_RUBRIC = "chapter-contribution-ownership-inverse-v2";
+export const LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1";
+
+export function usesPilotChapterUI(version: unknown): boolean {
+  return version === MAIN_REPLAY_UI_VERSION || version === MAIN_JUDGE_UI_VERSION;
+}
+
+export type ChapterRubricVersion = typeof INVERSE_OWNERSHIP_RUBRIC | typeof LEGACY_CHAPTER_RUBRIC;
+
+export function chapterRubricVersion(ui: unknown): ChapterRubricVersion {
+  return usesPilotChapterUI(ui) ? INVERSE_OWNERSHIP_RUBRIC : LEGACY_CHAPTER_RUBRIC;
+}
+
+/** Common analysis direction: higher values indicate greater perceived ownership. */
+export function chapterOwnershipStrength(answer: ChapterResponse): number {
+  return answer.rubric_version === INVERSE_OWNERSHIP_RUBRIC ? 6 - answer.ownership : answer.ownership;
+}
+
 export const CHAPTER_RUBRIC = [
   {id:"content", label:"핵심 내용", hint:"이 글뭉치의 관점·근거·주제에 AI가 끼친 영향"},
   {id:"structure", label:"전개·구성", hint:"이 글뭉치가 조직되고 전체 글과 연결되는 방식에 끼친 영향"},
@@ -18,7 +38,7 @@ export const CHAPTER_OPTIONS: ReadonlyArray<{value:ChapterRatingValue;label:stri
 export interface ChapterResponse extends RubricAnswer<ChapterDimension> {
   chapter_id:string;
   manifest_sha256:string;
-  rubric_version:"chapter-contribution-v1";
+  rubric_version:ReturnType<typeof chapterRubricVersion>;
 }
 export interface ChapterState {
   manifest:ChapterManifest|null;

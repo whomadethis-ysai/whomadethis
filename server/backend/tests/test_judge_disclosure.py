@@ -5,9 +5,16 @@ from uuid import uuid4
 
 import pytest
 
+from app.auth import token_hash
+from app.chapter_study import (
+    INVERSE_OWNERSHIP_RUBRIC,
+    MAIN_JUDGE_UI_VERSION,
+    MAIN_REPLAY_UI_VERSION,
+)
 from app.config import get_settings
 from app.hashing import json_sha256
 from app.judge_disclosure import (
+    SINGLE_ARM_DISCLOSURE_VERSION,
     SLOT_DISCLOSURE_VERSION,
     SLOT_UI_VERSION,
     disclosure_meta,
@@ -159,11 +166,11 @@ def test_legacy_disclosure_metadata_never_reopens_nonordinal_output(client, monk
     )
 
 
-def synthetic_publication(participant, sid, manifest, frozen):
+def synthetic_publication(participant, sid, manifest, frozen, *, mode="mock"):
     prompt_hash, rubric_hash = approved_hashes()
     projection = {
         "schema": "chapter-judge-projection-v1",
-        "mode": "mock",
+        "mode": mode,
         "run_id": "fixture",
         "prompt_sha256": prompt_hash,
         "rubric_sha256": rubric_hash,
@@ -349,3 +356,86 @@ def test_transport_preserves_safe_credential_failure(monkeypatch, capsys):
     assert exc.value.code == 1
     captured = capsys.readouterr()
     assert captured.err == "judge_converse_error:NoCredentialsError\n" and not captured.out
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_main_pilot_pins_new_rubric_and_uses_single_arm_only_with_consent(
+    client, monkeypatch, published
+):
+    monkeypatch.setattr(get_settings(), "app_env", "pilot")
+    monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
+    client.headers["x-origin-verify"] = "isolated-test-origin"
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
+    base = session_body(
+        variant="junhyun-review",
+        review_enabled=True,
+        keyword_seed=V2,
+        submit_min_chars=400,
+        submit_max_chars=700,
+        results_ui_version=MAIN_REPLAY_UI_VERSION,
+        rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+    )
+    for extra in (
+        {"rubric_version": None},
+        {"judge_disclosure_consent": True},
+        {"results_ui_version": MAIN_JUDGE_UI_VERSION},
+    ):
+        assert client.post("/api/v1/sessions", json={**base, **extra}).status_code == 400
+
+    ordinary = client.post("/api/v1/sessions", json=base)
+    assert ordinary.status_code == 200, ordinary.text
+    sid = ordinary.json()["session_id"]
+    assert client.get(f"/api/v1/sessions/{sid}/judge-results").json() == {"arm": None}
+
+    session, manifest = chapter_setup(
+        client,
+        seed=V2,
+        pre_claim="yes",
+        judge_consent=True,
+        ui_version=MAIN_JUDGE_UI_VERSION,
+        rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+    )
+    meta = get_item("member1", meta_sk(session.sid))
+    assert opt_s(meta, "judge_arm") == "B"
+    assert opt_s(meta, "judge_disclosure_scope") == f"{SINGLE_ARM_DISCLOSURE_VERSION}#pilot#main"
+    assert opt_s(meta, "rubric_version") == INVERSE_OWNERSHIP_RUBRIC
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
+    for chapter in manifest["chapters"]:
+        body = rating(chapter["chapter_id"], frozen["manifest_sha256"])
+        assert client.post(f"{session.url}/chapter-reviews", json=body).status_code == 400
+        body.update(rubric_version=INVERSE_OWNERSHIP_RUBRIC, ownership=1)
+        saved = client.post(f"{session.url}/chapter-reviews", json=body)
+        assert saved.status_code == 200, saved.text
+    state = client.get(f"{session.url}/chapters").json()
+    assert all(row["ownership"] == 1 for row in state["responses"])
+    assert client.get(f"{session.url}/metrics").status_code == 200
+    result_url = f"{session.url}/judge-results"
+    if published:
+        # A synthetic projection exercises pilot publication without calling a model.
+        entry = synthetic_publication("member1", session.sid, manifest, frozen, mode="bedrock")
+        mock = {**entry["projection"], "mode": "mock"}
+        with pytest.raises(ValueError, match="mock"):
+            publish({**entry, "projection": mock, "projection_sha256": json_sha256(mock)}, "a" * 64)
+        publish(entry, "a" * 64)
+    result = client.get(result_url)
+    shown = result.json()
+    assert shown["status"] == ("available" if published else "unavailable"), result.text
+    assert shown["arm"] == "B"
+    if published:
+        assert shown["presentation"] == "ordinal-v2"
+        assert shown["is_demo"] is False
+        assert "model_key" not in json.dumps(shown)
+    ack = {field: shown[field] for field in ("display_sha256", "status")}
+    saved = client.post(f"{session.url}/judge-exposure", json=ack)
+    assert saved.status_code == 200, saved.text
+    assert client.post(f"{session.url}/judge-exposure", json=ack).json() == saved.json()
+    post = {
+        "new_pct": 45,
+        "author_claim": "no",
+        "changed": True,
+        "reason": "다시 판단",
+        "liked": "",
+        "disliked": "",
+    }
+    assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
