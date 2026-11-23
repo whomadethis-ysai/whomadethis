@@ -33,7 +33,7 @@
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
 - 변형은 Next.js 정적 파일로 빌드합니다. 모든 API 호출은 공용 백엔드(`/api/v1`)로 가고, Next.js용 서버는 두지 않습니다. 빌드 결과를 S3에 올려 CloudFront로 제공하는 것은 배포 단계입니다.
 - 팀원끼리 변형을 써 보고 같은 형식의 기록을 비교해 최종 실험 에디터를 고릅니다.
-- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안).
+- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안. 새 세션은 120–700자, 7.1), `junhyun-review`(키워드로 시작하는 이어쓰기 + PRE 뒤 결과 공개 전에 평가 단계가 있는 다른 연구 조건. 새 세션은 모두 Chapter v2(`keyword-chapter-v2`, 400–700자)이고 화면의 과제 문구를 `task_version`·`task_text`로 남김. 로컬 개발·미리보기 빌드에서는 PRE 뒤 글뭉치 누적 재생이 있고, Judge 공개 빌드(`NEXT_PUBLIC_JUDGE_DISCLOSURE=1`)에서는 주제 화면에서 Judge 공개 동의를 받음, server 5.6·5.13). `seungwoo-rubric-copyright`(`rubric-copyright` 복사본, 저작권 변형 목록 `COPYRIGHT_VARIANTS`에 들어 있음)는 미리보기(8.7)로만 배포되고 `main`에는 폴더가 없습니다.
 
 **범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
 
@@ -57,7 +57,9 @@ editor/
 │   ├── dev-all.mjs              # pnpm dev:all <변형> [--mock]: DynamoDB Local + API + 변형을 한 번에 (5.12, 9장)
 │   ├── check-rules.mjs          # [연구] 조건, 정적 export 금지 항목, next.config, buttons.yaml 검사 (8.1)
 │   ├── sdk-hash.mjs             # packages/editor-sdk 트리 해시 계산
-│   └── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
+│   ├── copyright-sheet.mts      # 저작권 변형 세션의 코더 시트 (5.9, tsx로 실행)
+│   ├── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
+│   └── verify-export-session.mts # 연구 대시보드용 export 세션 검증 (9장)
 ├── packages/
 │   └── editor-sdk/              # 공통 SDK `@whomade/editor-sdk` (팀장만 수정)
 │       ├── package.json         # exports: "." (src/index.ts), "./ui.css", "./testing", "./build"
@@ -78,10 +80,16 @@ editor/
 │       │   ├── hash.ts          # RFC 8785 정규화 JSON + SHA-256 (@noble/hashes, canonicalize)
 │       │   ├── replay.ts        # 이벤트 → 문서 재생 (복구와 verify-sessions가 사용)
 │       │   ├── metrics.ts       # 7.6 계산(표시·비교·mock용), provenanceCounts
+│       │   ├── copyright-analysis.ts # 저작권 변형의 문장별 출처 분류·잠정 범위·코더 시트 행 (5.1)
+│       │   ├── copyright-compare.ts  # seungwoo-rubric-copyright 결과 화면용 비교 (5.1)
+│       │   ├── chapter-replay.ts # 글뭉치 누적 재생(표시용, 5.1, server 5.6)
+│       │   ├── judge-results.ts # Judge 결과 화면 타입·점수 차 (server 5.13)
+│       │   ├── models.ts        # 모델 선택(sessionModel 등, 5.1)
 │       │   ├── mock.ts          # mock 모드 메모리 서버 (5.12)
 │       │   ├── testing.ts       # 변형 E2E용 [연구] 검사 expectProvenanceHidden (8.1)
 │       │   └── ui/              # components.tsx(공통 UI), styles.css(--cw-* 토큰) (5.14)
-│       └── test/                # Vitest (sdk.test.ts, queue.test.ts, lease.test.ts, fixtures/: 서버가 만든 지표 기대값)
+│       ├── tools/               # 연구 도구: chapter-judge-runner.ts, judge-study-analysis.ts 등 (server 5.13)
+│       └── test/                # Vitest (sdk·queue·lease·prov-edits·copyright-analysis·chapter-replay·survey-reasons 등, fixtures/: 서버가 만든 기대값)
 └── variants/
     ├── AGENTS.md                # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
     ├── _template/               # 기본 틀 (팀장 관리, Astryx). pnpm new-variant가 복사
@@ -97,6 +105,7 @@ editor/
 
 - `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
 - 팀원 시작 안내는 `editor/README.md` 대신 `variants/AGENTS.md`가 맡습니다. 사람용 소개는 저장소 루트 `README.md`입니다.
+- 저장소 루트의 `research-dashboard/`는 연구자 PC에서만 띄우는 읽기 전용 연구 대시보드입니다. `editor/`의 의존성을 쓰며 `editor/`에서 `node --import tsx ../research-dashboard/server.mts [<export 폴더> <manifest SHA-256>]`로 실행합니다(기본 `127.0.0.1:4175`). 검증한 export로 연구 질문별 집계, Judge 공개 영수증, 코더 시트를 보여 줄 뿐 연구 데이터를 쓰거나 서버로 보내지 않습니다. 사용법은 `research-dashboard/README.md`, CI는 9장.
 - 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR과 `main` push 모두 바뀐 곳만. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
 
 ## 3. 기술 스택과 버전
@@ -181,16 +190,20 @@ useResearchFlow(): {
 
 // 세션 (session.ts)
 VARIANT: string                                       // NEXT_PUBLIC_VARIANT (폴더 이름)
-createSession(opts: { variant: string; topic: string; resultsUiVersion?; studyVersions?: { analysisVersion?, rubricVersion?, task?: { version, text } } }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사). 연구 버전은 META에만(2.15.0, server 5.6)
-reviewAI(sid, button): Promise<Suggestion>            // phase: review 버튼(2.15.0): PRE 뒤 주제만으로 답. 세션에 이미 답이 있으면 그것을, 응답을 잃으면 같은 request_id로. useCowriteEditor().requestAI는 review 버튼을 무시
+createSession(opts: { variant: string; topic: string; reviewEnabled?; keywordSeed?; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?; studyVersions?: { analysisVersion?, rubricVersion?, task?: { version, text } }; judgeDisclosureConsent?: true }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사). 연구 버전은 META에만(2.15.0), 글자 수 범위는 정해진 조합만(7.1), Judge 동의는 2.22.0(server 5.6, 5.13)
+reviewAI(sid, button, { model? }?): Promise<Suggestion>  // phase: review 버튼(2.15.0): PRE 뒤 참가자 글 없이 답(주제, 프롬프트에 쓰면 글자 수·글쓰기 중 요청·글의 형식. 2.17.0·2.19.0, server 5.7.3). 세션에 이미 답이 있으면 그것을, 응답을 잃으면 같은 request_id로(오류로 끝나면 다음 요청은 새 id). model: 고른 모델(주지 않으면 보내지 않음). useCowriteEditor().requestAI는 review 버튼을 무시
+sessionModel(sid): Promise<string | null>  // review 요청에 쓸 모델(models.ts): 이 세션 마지막 글쓰기 요청의 모델(서버가 아직 제공할 때), 없으면 선택 칸 값, 선택이 꺼져 있으면 null
+INSTRUCTION_REFUSAL, isInstructionRefusal(text)        // instruction 버튼의 고정 거절 문장(서버 app/buttons.py와 같음, 앞뒤 공백을 지운 뒤 같을 때만). 거절 답은 문장 카드가 아님(answer-parts.ts)
 getCurrentSessionId() / setCurrentSessionId(sid | null)  // localStorage cowrite:current_sid:<변형>
 cleanupOldQueues(keepSid): void
 markOnce(key: string): string                         // sessionStorage에 처음 시각만 기록 (cowrite:shown:<sid>, cowrite:post_opened:<sid>)
-survey.submitPre(sid, { selfPct, reason, registrationGuess?, ownership? })   // 선택 항목(2.15.0): "full"|"partial"|"none", 1~5 정수. 보낸 것만 전송
+survey.submitPre(sid, { selfPct, reason, authorClaim?, registrationGuess?, ownership?, aiPct?, coauthor?, reasonTags?, reasonOther? })   // authorClaim: "yes"|"no"|"unsure", `keyword-chapter-v2` 세션만, 그 세션에서는 필수(없거나 다른 세션에 보내면 400, server 5.13). 선택 항목(2.15.0): "full"|"partial"|"none", 1–5 정수. 2.21.0: aiPct 0–100, coauthor 1–5, reasonTags(REASON_TAGS 코드 1–7개, 있으면 reason은 빈칸 가능), reasonOther(reasonTags에 "other"가 있을 때만, trimReasonOther 뒤 1–200자). 보낸 것만 전송 (server 5.13)
 survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
-survey.submitPost(sid, { changed, newPct, reason, liked, disliked, registrationGuess?, ownership?, soloDifference? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임
+survey.submitPost(sid, { changed, newPct, reason, liked, disliked, authorClaim?, registrationGuess?, ownership?, soloDifference?, selfQuadrant?, aiPct?, coauthor?, reasonTags?, reasonOther? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임. authorClaim은 submitPre와 같은 규칙. selfQuadrant(2.16.0): SelfQuadrant 네 칸 중 하나
+survey.getPost(sid): Promise<StoredPostSurvey>        // 저장된 POST 설문(2.16.0). post_done에서만, 그 밖은 409 conflict
+survey.getPre(sid): Promise<StoredPreSurvey>          // 저장된 PRE 설문(2.21.0). pre_done·revealed·post_done에서만. 변형은 PRE_SHOWN_ON_RESULTS에 있을 때만 씀(8.1)
 api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
-                                                      //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, metrics, surveyPost
+                                                      //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
 ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
 
@@ -213,23 +226,42 @@ useCowriteEditor(opts: { sessionId: string; hooks?: VariantHooks; continueButton
   selectText(text): boolean;   // 문서에서 처음 나오는 text를 선택 (같은 맥락으로 다시 묻기 등)
   docVersion: number;          // 문서(글·표시)가 바뀔 때마다 증가 (실시간 표시용)
   onEvent(listener): () => void;  // 기록되는 모든 이벤트 구독 (타임라인용)
+  submitRange: { min; max };   // 이 세션의 제출 글자 수 범위(저장된 값, 없으면 120–200, 7.1)
+  submitChecks; submitBlockReason: string | null;  // 제출 조건(글자 수 → 연결 → AI 진행 중 → 글뭉치 문단(Chapter만) → 초안 확정 → 기록 준비)과 첫 막힌 이유(없으면 null)
   submit(): Promise<{ ok: true } | { ok: false; message }>;  // 큐 비우기 → 제출 (5.7)
   submitting: boolean;
   notice: string | null;       // 수락·거절·넣기 뒤 잠깐 보이는 안내
   logEvent(name, payload): void;  // type = "x_" + name, name ^[a-z0-9_]{1,40}$, 8 KB 이하
 }
-MAX_CHARS (2000), SUBMIT_MIN_CHARS (120), SUBMIT_MAX_CHARS (200), docText(doc, from?, to?), ACCEPT_SHORTCUT ("⌘↵" / "Ctrl+Enter")
+MAX_CHARS (2000), SUBMIT_MIN_CHARS (120), SUBMIT_MAX_CHARS (200)(저장된 범위가 없을 때의 기본값), docText(doc, from?, to?), ACCEPT_SHORTCUT ("⌘↵" / "Ctrl+Enter")
+submitRange(session), COPYRIGHT_VARIANTS, isCopyrightVariant(variant), PROTOCOLS, protocolOf(seed), isChapterSession(...)   // 제출 범위·프로토콜 표 (protocols.ts, 서버 app/protocols.py와 같음, 7.1)
 
 // 공통 UI (ui/components.tsx, 5.14) + CSS: import "@whomade/editor-sdk/ui.css"
 SyncStatus, ProvenanceText, ProvenanceLegend, VerificationBadge, PercentField, EditorContent
 
 // 기록·검증 도구
 replay(events, schema, start?, startSeq?), editorSchema(), baseExtensions(), INITIAL_DOC, schemaVersion()
+buildChapterReplay(events, initialDoc, requests, manifest), verifiedReplayCandidates(events, requests)   // 글뭉치 누적 재생: 표시용 계산, 기록하지 않음(server 5.6)
+judgeScoreDifference(a, b)                            // Judge 결과 화면용 점수 차(judge-results.ts, server 5.13)
 Prov, Influence (mark 정의), sha256Text, sha256Json, eventContentHash
 
 // 표시·비교용 (서버와 같은 식, 서버가 만든 fixture로 테스트)
 computeMetrics(doc, events, reqStatuses?: string[], verification?): Metrics   // 7.6 전체 모양. AI 제안 수는 reqStatuses가 있을 때만(mock)
 provenanceCounts(doc): { human; ai; influenced; total }                       // 쓰는 동안 출처 비율 (공백 제외)
+
+// 저작권 루브릭 분석 (copyright-analysis.ts, copyright-compare.ts): 순수 함수, node:fs 없음. 결과 화면과 코더 시트(5.9)가 같은 코드를 씀
+COPYRIGHT_VARIANTS, isCopyrightVariant(variant)       // protocols.ts: "rubric-copyright", "seungwoo-rubric-copyright". 서버 app/protocols.py에 같은 목록(test/fixtures/protocols.json으로 확인)
+copyrightAnalysis(doc, events, records): CopyrightAnalysis   // 최종 글의 문장별 출처 분류(human·ai_verbatim·ai_edited·human_polished), 잠정 범위, K4 힌트, AI 단독 초안 겹침.
+                                                      //   안내서 기준의 연구용 잠정 계산이며 저작권을 판정하지 않음(코더가 K1–K7을 정함)
+                                                      //   분석 copyright-analysis-v5(COPYRIGHT_ANALYSIS_VERSION, 세션 생성 때 COPYRIGHT_STUDY_VERSIONS로 META에 기록).
+                                                      //   v3: instruction 거절 답(isInstructionRefusal)은 K4 받은 카드에서 빼고 k4.refusals·k4.refusal_inserts로 셈
+                                                      //   v4: AI 문장 일부를 지운 것도 ai_edited, 문장마다 edits(typed·polished·deleted)
+                                                      //   v5: 내 글을 다듬은 문장은 내 원래 글이 남아 있을 때만 human_polished(polish-retention-v1: 원래 문장과 이어진 같은 글자
+                                                      //   POLISH_KEEP_LCS(6)자 이상, 3글자 묶음 POLISH_KEEP_SHARE3(30%) 이상, 원래 문장과 가장 가까운 문장(POLISH_CLAIM_MIN_LCS 2자 이상),
+                                                      //   또는 낱말·구절만 다듬음. 원래 조각이 POLISH_MIN_PIECE_LETTERS(2)자 미만이면 뺌). 아니면 new_in_polish로 AI 글로 셈
+textOverlap(a, b), soloDraftOf(records)              // AI 단독 초안(첫 review 답)과 최종 글의 겹침(overlap-char3-jaccard-lcs-v1)
+ownershipCell(ownership, range), OWNERSHIP_CELLS    // 네 칸: 소유감 ≥ 4(OWNERSHIP_HIGH_MIN) × 범위 가운데 ≥ 0.5(GUIDE_HIGH_MIDPOINT). POST self_quadrant와 같은 문자열
+registrationByRange(range), selfVsRange(selfPct, range), uniqueWords(mine, solo, topic)   // copyright-compare.ts: seungwoo-rubric-copyright 결과 화면용 비교, AI 호출 없음
 
 // 타입: AiRecord, Button, CowriteEvent, Metrics, SessionState, SessionStatus, Stage, Suggestion, SyncState, VariantHooks,
 //       WordOrigin, AiState, CowriteEditor, LoadState, FlowView, Screen, ProvAttrs, QueueStatus
@@ -243,7 +275,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.1.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.22.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -266,7 +298,13 @@ interface VariantHooks {
 
 - 7.5 규칙을 TipTap mark(`prov.ts`의 `Prov`) + ProseMirror 플러그인으로 구현합니다.
 - `prov`는 `inclusive: true`입니다. 사람 글 뒤에 이어 친 글자는 표시를 물려받아 추가 step이 없습니다(한 글자당 step 1개).
-- 사람 입력은 `appendTransaction`에서 새로 들어간 범위를 `origin: human`으로 고치고(AI 글 옆에 쳐서 AI mark를 물려받은 경우 포함), 입력 위치가 AI 구간 안이나 경계면 `after_ai: true`와 해당 AI 구간 `edited: true`를 설정합니다. 삭제 위치에 붙은 AI 구간도 `edited: true`. undo/redo와 SDK가 만든 트랜잭션(수락·넣기·내부 붙여넣기)은 건드리지 않습니다.
+- 사람 편집은 `appendTransaction`에서 고칩니다(루트 `AGENTS.md` 7.3, 테스트 `test/prov-edits.test.ts`). mark 고침은 원인이 된 편집과 같은 이벤트에 step으로 기록되므로 재생하면 같은 mark가 됩니다.
+  - 바뀐 부분만 봅니다: 기존 글자를 새 글로 바꾸는 replace step은 옛 글과 새 글의 앞뒤 공통 부분(서로게이트 쌍은 나누지 않음)을 빼고 가운데만 넣은·지운 글자로 봅니다. 빼낸 공통 부분에는 옛 문서의 mark를 다시 씌웁니다. 브라우저가 조합 중인 한글 글자 노드를 통째로 다시 읽어도 AI 글이 새로 넣은 사람 글이 되지 않게 하기 위해서입니다(다시 읽은 조각의 mark는 낡았을 수 있음). 같은 글자로 덮어쓰면 바뀐 것이 없습니다.
+  - 같은 글자가 이어져 있어 넣거나 지운 자리가 여러 곳으로 맞으면 바뀌기 전 커서 자리로 정합니다: 지운 글자는 커서 바로 앞 → 바로 뒤 → 가장 가까운 곳, 넣은 글자는 커서 자리(조합 중이던 `바`가 사라질 때 옆의 AI `바`를 지운 것으로 보지 않게).
+  - 새로 넣은 범위(바뀐 가운데)는 `origin: human`으로 고치고(AI 글 옆에 쳐서 AI mark를 물려받은 경우 포함), AI 글자 바로 앞·뒤이거나 AI 구간 안이면 `after_ai: true`로 합니다.
+  - `edited: true`는 AI 글자가 바뀌었을 때만 붙입니다(7.5). 붙이는 범위는 바뀐 자리에서 이어진 같은 제안의 글자(같은 문단 안)뿐이고, 문서 전체의 같은 제안 글자에 퍼뜨리지 않습니다.
+  - 붙여넣기(`paste_internal`, 끌어서 옮기기·복사 포함)는 붙여넣은 글자의 mark를 그대로 두고(7.5 사례 9) 위 `edited` 규칙만 따릅니다. 붙여넣은 글자는 그 제안의 남은 글로 세지 않습니다.
+  - undo/redo와 SDK가 만든 트랜잭션(`COWRITE_META`: 수락·카드 넣기·AI 영향 표시)은 건드리지 않습니다.
 - AI 수락 시 원문과 적용할 글의 앞뒤 공통 부분을 빼고(서로게이트 쌍은 나누지 않음) 바뀐 가운데 부분에만 AI mark를 붙입니다(같은 트랜잭션). 글자 단위 diff 전체가 아니라 공통 접두·접미 기준입니다.
 - 작가가 정하는 "AI 영향" 표시는 `prov`와 별개인 `influence` mark입니다(7.5.1).
 - 모든 문서 변경 트랜잭션을 이벤트로 기록합니다(`recorder.ts`): 사람 입력은 300ms 단위로 묶은 `human_input`, 그 밖에는 `undo`/`redo`/`paste_internal`/`ai_accept`/`outline_copy`/`label_mark`. 플러그인이 덧붙인 트랜잭션의 step은 원인이 된 이벤트에 함께 넣습니다. **mark 변경도 step에 포함되므로 재생하면 mark까지 재현됩니다.**
@@ -421,7 +459,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 2. 큐를 모두 보내 `ackedSeq === localSeq`가 될 때까지 기다림(최대 30초, 실패 시 "저장되지 않은 기록이 있어 제출할 수 없습니다" 표시 후 잠금 해제).
 3. `POST /submit {client_id, final_seq: localSeq, doc, doc_sha256, text}`. 성공하면 큐 전송을 멈추고 그 세션의 큐 키를 지운 뒤 `{ok: true}`를 돌려줍니다. 화면은 `useResearchFlow().submitted()`로 PRE로 갑니다.
 4. `409 unsynced_events`면 2로 돌아감(1회), 그래도 실패하면 오류 표시.
-5. 제출 글자 수는 120~200자입니다(7.1). 변형 화면(기본 틀 `Writer.tsx`의 `MIN`·`MAX`)이 범위 밖이면 제출 버튼을 비활성으로 두고, SDK `submit()`도 같은 범위(`SUBMIT_MIN_CHARS`·`SUBMIT_MAX_CHARS`)를 검사해 범위 밖이면 보내지 않고 안내 문구를 돌려주며, 서버도 제출 때 다시 검사합니다. 입력 상한은 SDK가 2000자(`MAX_CHARS`, 공백 포함 코드 포인트)로 강제합니다(5.10).
+5. 제출 글자 수는 세션에 저장된 범위이고, 없으면 120–200자입니다(7.1). 변형 화면은 `useCowriteEditor().submitRange`로 범위를 읽고(기본 틀 `Writer.tsx`), 첫 막힌 이유 `submitBlockReason`이 있으면 제출 버튼을 비활성으로 둡니다. SDK `submit()`도 같은 범위를 검사해 범위 밖이면 보내지 않고 안내 문구를 돌려주며, 서버도 제출 때 다시 검사합니다(server 5.10). 입력 상한은 SDK가 2000자(`MAX_CHARS`, 공백 포함 코드 포인트)로 강제합니다(5.10).
 6. 제출은 이 탭이 기록 중일 때(lease와 서버 확인 완료)만 됩니다(5.5).
 
 ### 5.8 스냅샷
@@ -433,6 +471,9 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - `replay(events, schema, start = INITIAL_DOC, startSeq = 0)` → `{doc, failedSeq, error}`: 시작 문서(초기 문서 7.1 또는 스냅샷)에서 `startSeq` 다음 이벤트의 step을 `seq` 순서대로 적용합니다. 대상 타입은 `DOC_CHANGING`(`human_input`, `undo`, `redo`, `paste_internal`, `ai_accept`, `outline_copy`, `label_mark`). seq가 비면 그 seq를 `failedSeq`로 돌려줍니다. 에디터 복구(5.4)와 결과 화면의 변형 자체 지표(5.2)도 이 함수를 씁니다.
 - `pnpm verify-sessions --input <export 폴더> --output <결과 폴더>`(`scripts/verify-sessions.mts`, tsx): 입력은 server `scripts/export.py` 형식(`<member>/<session>/meta.json`·`events.jsonl`·`snapshots/<seq>.json`, server SPEC 5.11). `manifest.json` 파일 해시부터 확인한 뒤, 제출된 세션(`final_doc_sha256` 있음)마다 초기 문서에서 재생하며 → 각 이벤트의 `content_sha256` 재계산 → 각 스냅샷 seq에서 문서 해시 비교 → `ai_accept.applied_sha256`이 `proposed_sha256`(continue는 `candidate_sha256`)과 같은지(세션에 `x_postprocess`가 있으면 건너뜀) → 마지막 seq = `final_seq` → 최종 문서 해시 = `final_doc_sha256`. 결과는 세션마다 `<결과 폴더>/<session_id>.json` `{session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason}`. 하나라도 `failed`면 종료 코드 1.
 - seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(server SPEC 5.11).
+- `pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>`(`scripts/copyright-sheet.mts`, tsx): 저작권 변형(`COPYRIGHT_VARIANTS`) 세션의 코더 시트. 제출된 세션마다 재생해 최종 문서 해시가 `final_doc_sha256`과 같을 때만 `copyrightAnalysis`를 돌리고(다르면 빼고 종료 코드 1), UTF-8(BOM) CSV 두 개를 씁니다.
+  - `copyright-sheet.csv`: README 줄, 머리줄, 문장마다 한 줄(임시 분류, 연결된 AI 요청 글, 비어 있는 `coder1_code`·`coder2_code`(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 `typed`·`polished`·`deleted`, 다듬기가 내 원래 글 없이 새로 쓴 문장이면 `ai_new_in_polish`).
+  - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸).
 
 ### 5.10 입력 가드
 
@@ -493,7 +534,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 |---|---|---|
 | 1. 토큰 입력 | 로그인 안 됨 | `login` |
 | 2. 주제 입력 | URL `?sid=`도, localStorage `cowrite:current_sid:<변형>`도 없음(또는 다른 변형의 세션) | 주제 한 줄(1~100자) → `createSession({ variant: VARIANT, topic })` → URL `?sid=` |
-| 3. 글쓰기 | `writing` | 에디터(최대 2000자 입력), 글자 수(제출 120~200, 막대 눈금 220), 버튼(`api.getButtons`), 답 카드(panel), 저장 상태(`SyncStatus`), [제출하기]. 출처 색 **표시 안 함**(예외: `PROVENANCE_VISIBLE` 변형, 8.1) |
+| 3. 글쓰기 | `writing` | 에디터(최대 2000자 입력), 글자 수(제출 범위는 `cw.submitRange`, 기본 120–200, 막대 눈금 220), 버튼(`api.getButtons`), 답 카드(panel), 저장 상태(`SyncStatus`), [제출하기]. 출처 색 **표시 안 함**(예외: `PROVENANCE_VISIBLE` 변형, 8.1) |
 | 4. 자기평가(PRE) | `submitted` | 본인 기여도 0~100 슬라이더 + 이유(필수). `back`이 있으면 [← 글 다시 고치기] → 3(같은 글을 이어서 고치고 다시 제출, 5.13) |
 | 5. 결과 공개 | `pre_done` 또는 `revealed` | `survey.getMetrics` → 어절별 출처 표시, 지표 카드(아래), 변형 자체 지표(훅이 있을 때, 5.2), [재평가하기] 버튼. 지표 카드가 처음 그려진 시각을 `markOnce("cowrite:shown:<sid>")`로 sessionStorage에 보관. 이미 값이 있으면 덮어쓰지 않음 |
 | 6. 재평가(POST) | `revealed`에서 5의 버튼으로만 진입(버튼에서 `markOnce("cowrite:post_opened:<sid>")`, 덮어쓰지 않음) | 생각이 바뀌었는지, 바뀐 %, 이유, 좋았던 점, 불편했던 점. 새로고침하면 5로 돌아감(입력 중인 값은 sessionStorage `cowrite:post_draft:<sid>`에 임시 보관). [← 결과 다시 보기] → 5(입력 중인 값은 그대로) |
@@ -521,7 +562,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 7.0 버전
 
-- 계약 버전은 **2.1.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.22.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -540,7 +581,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
   - 문자열(`selection_sha256`, `proposed_sha256`, `applied_sha256`): 문자열의 UTF-8 바이트를 그대로 해시. 유니코드 정규화(NFC 등)를 하지 않습니다.
   - 서버와 SDK는 같은 해시를 내야 합니다. SDK 테스트(`editor/packages/editor-sdk/test/sdk.test.ts`)가 서버 Python(`rfc8785`)으로 계산한 기대값과 비교합니다.
 - 초기 문서: `{"type":"doc","content":[{"type":"paragraph"}]}`. 모든 세션은 이 문서에서 시작하며, 재현 검증도 여기서 시작합니다.
-- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 120~200자입니다. 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면, SDK `submit()`(`SUBMIT_MIN_CHARS`·`SUBMIT_MAX_CHARS`), 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 검사합니다.
+- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 세션마다 정해지고 기본은 120–200자입니다. 세션을 만들 때 보낸 `submit_min_chars`·`submit_max_chars`만 META에 저장되며(`GET /sessions/{sid}`도 돌려줌), 저장된 값이 없는 세션(예전 세션 포함)은 120–200자입니다. 허용되는 조합은 표 하나(서버 `app/protocols.py`, SDK `protocols.ts`. 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 양쪽 테스트가 확인)로 정합니다: 키워드 씨앗이 없는 세션은 기본값(보내지 않음) 또는 저작권 변형(`COPYRIGHT_VARIANTS`: `rubric-copyright`, `seungwoo-rubric-copyright`)만 120–700(`NO_SEED_SUBMIT`), `keyword-adoption-v1`은 기본값만, `keyword-adoption-v2`는 기본값 또는 `junhyun-review`만 180–200(`submit_min_chars: 180`만 저장), `keyword-chapter-v1`·`-v2`는 `junhyun-review`만 400–700(필수). 그 밖의 조합은 `400 invalid_request`(server 5.6). 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면(`useCowriteEditor().submitRange`), SDK `submit()`, 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 같은 범위로 검사합니다.
 
 ### 7.2 Event
 
@@ -625,12 +666,13 @@ buttons:
 ```
 
 - `version: 1` 필수. 버튼 1~10개, 파일 32 KB 이하. `prompt`는 비어 있으면 안 됨.
-- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용. `instruction: true` 버튼만 `{{instruction}}`도 허용.
+- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용. `instruction: true` 버튼만 `{{instruction}}`도 허용. `phase: review` 버튼은 아래 `phase` 항목의 변수만 허용.
 - `instruction`(선택, 불리언, 기본 `false`, 계약 2.15.0): 참가자가 요청을 직접 씁니다. `output: panel`(`input: topic`·`document`)이나 `output: replace`(`input: selection`)에서만 허용. 이 버튼의 AI 요청은 `instruction`(앞뒤 공백을 지운 뒤 1~500자)이 필수이고, 다른 버튼에 보내면 `400 invalid_request`. 서버가 요청을 구분된 자료 칸으로 넣고 고정 안내문을 앞에 붙입니다(server 5.7 6단계).
-- `phase`(선택, `writing`(기본) 또는 `review`, 계약 2.15.0): `review` 버튼은 PRE 저장 뒤(`pre_done`·`revealed`)에만 답하고 쓰는 동안은 `409 conflict`(server 5.7). `input: topic`, `output: panel`, `instruction` 없음에서만 허용하고, 프롬프트 변수는 `{{topic}}`만. 공개 목록에 `"phase": "review"`가 붙습니다.
+- `phase`(선택, `writing`(기본) 또는 `review`, 계약 2.15.0): `review` 버튼은 PRE 저장 뒤(`pre_done`·`revealed`)에만 답하고 쓰는 동안은 `409 conflict`(server 5.7). `input: topic`, `output: panel`, `instruction` 없음에서만 허용하고, 프롬프트 변수는 `{{topic}}`, `{{text_chars}}`, `{{instructions}}`, `{{form}}`만(writing 버튼에 쓰면 오류). `{{text_chars}}`(계약 2.17.0)는 제출한 글의 글자 수(숫자만), `{{instructions}}`(계약 2.17.0)는 글쓰기 중 참가자가 `instruction: true` 버튼으로 보낸 요청 글(붙여 넣은 자기 글은 뺌), `{{form}}`(계약 2.19.0)은 제출한 글의 형식과 시점(예: `수필·에세이, 1인칭`, 분류하지 못하면 `알 수 없음`)이고, 어느 것도 참가자의 글 자체는 넣지 않습니다(server 5.7.3). 공개 목록에 `"phase": "review"`가 붙습니다.
 - `output: panel`은 모든 `stage`에서 허용(답은 카드로 쌓이고, "커서 위치에 넣기"로 AI 글이 됨 → `outline_copy`, 단계는 그 버튼의 단계).
 - `output: replace`는 `input: selection`에서만 허용(바꿀 범위가 선택 범위로 정해짐).
 - `output: continue`는 `input: document`에서만 허용. Tab으로 요청하고, 후보 1~`candidates`개 중 하나를 골라 커서 위치에 넣음(server 5.7.1). `candidates`를 다른 `output`에 쓰면 오류.
+- `pilot_prompt`(선택, 계약 2.14.0): `output: continue` 버튼에만 둘 수 있는 두 번째 프롬프트(비어 있으면 안 됨, 변수 규칙은 `prompt`와 같음). 세션 META에 `pilot_button_prompts`가 있는 세션(로컬·파일럿 미리보기의 Chapter 파일럿 세션, server 5.6)에서 서버가 로컬·파일럿 환경일 때만 `prompt` 대신 씁니다. 그 밖의 세션은 `prompt`. 공개 목록에는 나오지 않습니다.
 - 검사 위치: 서버는 세션 생성 시(`422 invalid_buttons_config`), 에디터는 `pnpm check`.
 - 변형 화면에 공개되는 필드는 `id`, `label`, `stage`, `input`, `output`(+`candidates`, `instruction: true`, `phase: "review"`)뿐이고 프롬프트는 서버만 읽습니다.
 
@@ -656,8 +698,10 @@ buttons:
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
+| 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
+| 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
 | 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |
 | 409 | `seq_gap` | `details.expected_base_seq` |
@@ -665,9 +709,15 @@ buttons:
 | 409 | `unsynced_events` | 제출 시 `final_seq ≠ last_seq`, `details.last_seq` |
 | 409 | `ai_in_progress` | 같은 `request_id` 처리 중 |
 | 409 | `ai_busy` | 이 세션에 진행 중인 다른 제안이 있음, `details.active_suggestion_id` |
+| 409 | `baseline_required` | 사람 초안을 먼저 확정해야 하는 세션(`baseline-v1`: `review_enabled`이고 키워드 시드가 없음)에서 확정 전의 AI 요청·제출 (server 5.7, 5.10) |
+| 409 | `review_required` | 결과 공개 전 평가 단계가 끝나지 않음(`details.locked_by`), 또는 결과 공개 전의 Judge 결과 요청 (server 5.13) |
+| 409 | `doc_corrupt` | 저장된 최종 문서가 없거나 해시가 맞지 않아 그 문서로 계산하지 않음(예: review 버튼의 `{{text_chars}}`·`{{form}}`, server 5.7.3) |
+| 409 | `judge_exposure_required` | Judge 공개 동의 세션에서 처음 본 결과 화면의 영수증 없이 POST (server 5.13) |
+| 409 | `judge_result_invalid` | 게시된 Judge 결과가 고정된 증거와 맞지 않거나, 영수증이 보여 준 화면과 다름 (server 5.13) |
 | 413 | `payload_too_large` | |
 | 422 | `invalid_buttons_config` | buttons.yaml 검증 실패 또는 변형 폴더에 파일 없음 |
 | 429 | `rate_limited` | AI 요청 한도 초과, `details.retry_after_sec` |
+| 500 | `unknown_protocol` | 세션에 저장된 키워드 프로토콜을 서버가 모름 (server 5.6) |
 | 502 | `llm_error` | AI 요청 실패(저장된 `failed` 결과 재요청 포함). 로컬에서 `BEDROCK_MODEL_ID`가 설정된 경우도(server 5.7) |
 | 503 | `retry_later` | 일시적 충돌·스로틀, 같은 요청 재시도 |
 
@@ -684,10 +734,12 @@ buttons:
 ```
 
 - `origin`: 그 글자를 만든 쪽. AI 제안을 수락해 들어간 글자는 `ai`.
-- `edited`(AI 글자만): 수락 이후 같은 AI 구간 안에서 사람이 글자를 넣거나 지운 적이 있으면 `true`.
-- `after_ai`(사람 글자만): AI 구간 안이나 경계에 붙여 사람이 입력한 글자면 `true`(AI 글을 사람이 고친 흔적).
-- "AI 구간"은 같은 `suggestion_id`를 가진 연속한 글자들입니다.
+- `edited`(AI 글자만): 수락 이후 사람이 그 AI 구간의 글자를 바꾼 적이 있으면 `true`. 바꿈은 AI 글자를 지우거나 다른 글자로 덮어쓰기(잘라내기, AI 글을 선택하고 붙여넣기 포함), 또는 아무것도 덮어쓰지 않고 같은 제안의 AI 글자 사이에 글자를 넣기(치기·붙여넣기 모두. 문단 나눔만은 아님)입니다. AI 글 앞뒤 경계에 입력, 문단 나눔, 옆의 사람 글자 지우기, 같은 답의 두 카드 사이에 있는 사람 글을 선택해 덮어쓰기, 같은 글자로 덮어쓰기는 바꿈이 아닙니다. `true`는 바뀐 자리의 AI 구간에만 붙고, 다른 문단이나 다른 카드에 있는 같은 `suggestion_id` 글자에는 퍼지지 않습니다.
+- `after_ai`(사람 글자만): AI 글자 바로 앞·뒤나 AI 구간 안에 사람이 입력한 글자면 `true`(AI 글 옆이나 안에서 사람이 쓴 흔적. 경계에 입력한 것만으로는 AI 글이 `edited`가 되지 않음).
+- "AI 구간"은 같은 `suggestion_id`를 가진 연속한 글자들입니다(같은 문단 안).
 - `prov`는 `inclusive: true`입니다. 사람 글 뒤에 이어 친 글자는 표시를 물려받아 추가 step이 없고, AI 글 옆에 친 글자는 SDK 플러그인이 `human` + `after_ai: true`로 고칩니다.
+- 사람 편집에서 바뀐 글자는 step마다 옛 글과 새 글의 앞뒤 공통 부분을 뺀 가운데만입니다. 공통 부분은 옛 mark를 유지하므로, 브라우저가 조합 중인 한글 글자 노드를 다시 읽어도 AI 글자가 사람 글자가 되지 않습니다. 세부는 editor 5.3.
+- 위 `edited`·`after_ai` 규칙(바뀐 AI 글자만 `edited`, 경계 입력은 고침이 아님)은 루트 `AGENTS.md` 7.3에서 바꾼 것입니다. 그 전 SDK는 AI 글에 닿기만 해도(경계의 공백·Enter, 옆 사람 글자 지우기, 잘라내기) 그 제안의 글자를 문서 전체에서 `edited`로 표시했고, 한글 입력 중 AI 글이 통째로 사람 글(`after_ai`)이 되기도 했습니다. 어느 SDK로 기록했는지는 세션 META의 `sdk_tree_sha256`로 구분합니다. 그 세션에 이미 보여 준 결과(지표·결과 화면)는 그대로 두고, 예전 세션을 새 규칙으로 다시 계산할지는 나중에 정합니다(이벤트를 재생해 다시 매길 수 있음).
 - HTML로는 `<span data-prov data-origin="human|ai" data-suggestion-id data-stage data-edited data-after-ai>`로 그려집니다. 쓰는 화면에서 `[data-origin]`에 스타일을 주지 않습니다(예외 변형만, editor 8.1).
 - 원래 누가 썼는지와 그 뒤 누가 고쳤는지는 mark와 이벤트 열로 함께 판단합니다. mark는 최종본의 상태, 이벤트 열은 과정입니다.
 
@@ -695,18 +747,20 @@ buttons:
 |---|---|---|
 | 1 | 사람이 입력 | `human` |
 | 2 | 사람 글을 AI가 바꾸고 수락 | 바뀐 글자만 `ai`(+`suggestion_id`, `stage`). 바뀌지 않은 앞뒤 글자는 `human` 유지 |
-| 3 | AI 글 중간에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 같은 AI 구간의 나머지 글자 `edited: true` |
-| 4 | AI 글 일부를 사람이 삭제 | 남은 AI 글자 `edited: true` |
+| 3 | AI 글 중간에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 넣은 자리 앞뒤로 이어진 같은 AI 구간의 글자 `edited: true`(다른 문단·다른 카드의 같은 제안 글자는 그대로) |
+| 4 | AI 글 일부를 사람이 삭제(잘라내기, 다른 글자로 덮어쓰기 포함) | 지운 자리에 이어진 남은 AI 글자 `edited: true`(같은 문단 안. 덮어쓴 새 글자는 `human` + `after_ai: true`) |
 | 5 | AI 글을 다시 AI가 바꾸고 수락 | 바뀐 글자는 새 `suggestion_id`·`stage`의 `ai`, `edited: false` |
 | 6 | 패널 카드(개요 포함)에서 본문으로 넣기(`outline_copy`) | `ai`, `stage`는 그 버튼의 단계(개요는 `idea`), 해당 `suggestion_id` |
 | 7 | AI 수락 후 undo | 수락 전 mark로 되돌아감(ProseMirror history) |
 | 8 | 거절·stale | mark 변화 없음 |
-| 9 | 에디터 안에서 AI 글을 복사해 붙여넣기 | 붙여넣은 글자도 원래 mark 유지(`ai`, 같은 `suggestion_id`) |
+| 9 | 에디터 안에서 AI 글을 복사해 붙여넣기 | 붙여넣은 글자도 원래 mark 유지(`ai`, 같은 `suggestion_id`). AI 글 앞이나 끝에 붙여넣으면 주변 AI 글은 그대로이고, AI 글을 선택한 채 붙여넣거나 같은 제안의 AI 글자 사이에 붙여넣으면 그 자리에 남은 AI 글자만 `edited: true`(붙여넣은 글자는 남은 글로 세지 않음) |
 | 10 | 사람이 AI 글을 고친 뒤 undo | 고치기 전 상태로 되돌아가며 `edited`·`after_ai`도 함께 복원 |
-| 11 | AI 구간 바로 앞이나 뒤 경계에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 인접 AI 구간 `edited: true` |
+| 11 | AI 구간 바로 앞이나 뒤 경계에 사람이 입력 | 새 글자 `human` + `after_ai: true`. 인접 AI 구간은 그대로(`edited`로 바꾸지 않음) |
 | 12 | 사람 글과 AI 글에 걸쳐 선택한 뒤 AI가 바꾸고 수락 | 바뀐 글자는 새 제안의 `ai`. 남은 옛 AI 글자는 원래 `suggestion_id` 유지, `edited`는 바꾸지 않음 |
 | 13 | continue 후보를 골라 넣기 | 커서 위치에 넣은 글자 전부 `ai`(+그 제안의 `suggestion_id`, 버튼의 `stage`). 기존 글자는 그대로 |
 | 14 | 사람 글에 "AI 영향" 표시(`label_mark`) | `prov`는 그대로 `human`. `influence` mark만 추가(아래) |
+| 15 | AI 글 끝·처음·중간에서 문단 나눔(Enter), AI 글 옆의 사람 글자 지우기(잘라내기 포함), AI 글자를 같은 글자로 덮어쓰기 | AI 글자 mark 변화 없음(`edited` 아님) |
+| 16 | AI 글 옆이나 안에서 한글 조합(브라우저가 조합 중인 글자 노드를 다시 읽음) | 새로 조합한 글자만 `human`(AI 글자에 붙으면 `after_ai: true`), AI 글자는 `ai` 유지. 경계면 사례 11, 안이면 사례 3과 같음. 조합 중 글자가 같은 AI 글자 옆에서 사라지면 AI 글자는 지운 것으로 보지 않음 |
 
 ### 7.5.1 `influence` mark (작가가 직접 정하는 "AI 영향" 표시, HaLLMark)
 
@@ -814,11 +868,14 @@ processing ──> pending ──ai_accept(후보 선택)──> accepted
 
 ```text
 writing ──submit──> submitted ──PRE──> pre_done ──GET metrics──> revealed ──POST──> post_done
+   ^                    │
+   └──────reopen────────┘   (PRE 저장 전, 다시 고치기. 본 연구 study에서는 기본으로 꺼짐)
 ```
 
 | 필드 | 기록 시점 |
 |---|---|
-| `submitted_at` | 제출 성공 |
+| `submitted_at` | 제출 성공 (다시 고치기 뒤에는 마지막 제출) |
+| `reopens[].at` | 다시 고치기(`reopen`) 성공 |
 | `pre_submitted_at` | PRE 저장 |
 | `metrics_first_served_at` | 지표 첫 조회(→ `revealed`) |
 | `results_shown_at`(클라이언트, 선택) | 지표 카드가 **처음** 화면에 그려진 시각, POST 본문으로 전달 |
@@ -841,6 +898,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
   - 필수(브라우저): `e2e/mock.spec.ts`에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`). 에디터 옆에 SDK가 그리는 출처별 span(사람, AI, AI 고침, AI 뒤 사람, AI 영향 표시)을 같은 CSS 아래 그려 색·투명도·굵기·밑줄·테두리·필터·`::before/::after` 등 보이는 스타일을 비교합니다. 코드 검사를 피하는 우회(CSS 이스케이프, JS로 붙인 클래스 등)도 잡습니다.
   - 패키지: 기본 틀에 없는 의존성은 고정 버전이어야 하고(아니면 오류), 고정 버전이어도 "팀장 승인 확인" 경고.
   - **출처 표시 예외:** `check-rules.mjs`의 `PROVENANCE_VISIBLE`(팀장만 추가, `seung-hallmark`만)에 있는 변형은 출처 속성 금지와 `expectProvenanceHidden` 필수를 건너뜁니다. 이 변형의 자기평가는 "출처를 보고 쓴" 다른 조건이므로 분석 때 다른 변형과 따로 봅니다.
+  - **PRE 다시 보이기 예외:** 저장된 PRE를 읽는 SDK 함수(`survey.getPre`, `api.getSurveyPre`, 계약 2.21.0)는 `check-rules.mjs`의 `PRE_SHOWN_ON_RESULTS`(팀장만 추가, 지금은 `seungwoo-rubric-copyright`만)에 있는 변형만 쓸 수 있고, 다른 변형의 `app/` 코드에 있으면 오류입니다. 결과 화면에서 PRE 답을 다시 보여 주면 재평가(POST)가 그 값에 끌릴 수 있기 때문입니다. 이 변형의 PRE·POST는 다른 조건이므로 분석 때 다른 저작권 변형과 합치지 않습니다.
 
 ### 8.2 변형 만들기
 
@@ -959,41 +1017,43 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 |---|---|
 | `pnpm check` | `pnpm typecheck`(모든 패키지 `tsc --noEmit`) → `pnpm test` → `pnpm check-rules` → `pnpm build`(모든 변형 정적 빌드) → `pnpm check-rules --built`. 올리기 전에 항상 |
 | `pnpm check <변형>` | 그 변형만: SDK·변형 타입 검사 → `pnpm test` → `check-rules --only` → 그 변형 빌드 → 빌드 결과 검사 (약 10초) |
-| `pnpm test` | SDK Vitest 45개(`packages/editor-sdk/test/sdk.test.ts`, `queue.test.ts`, `lease.test.ts`) |
+| `pnpm test` | SDK Vitest(`packages/editor-sdk/test/*.test.ts`, 개수는 루트 AGENTS.md) |
 | `pnpm e2e [<변형>] [--mock]` | 그 변형의 Playwright E2E(기본 `_template`). `--mock`은 mock 프로젝트만, 개발 서버도 3001번만 띄움(`E2E_ONLY=mock`) |
 | `pnpm check-setup` | 준비물 확인(Node 24, pnpm 12, git 사용자, Chrome, 패키지 설치, gh 로그인, Docker, uv). `node scripts/check-setup.mjs`로도 |
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
+| `pnpm copyright-sheet` | 저작권 변형 세션의 코더 시트(5.9). 입력은 서버 `scripts.export` 결과 |
 | `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
 
 CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main` push는 그 push가 바꾼 파일(`before`..`sha`, 모르면 전체)로 범위를 정합니다(`.github/scripts/ci-scope.sh`). 범위 안에서 `pnpm check`, 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest를 돌립니다. 설치는 공통 action `.github/actions/editor-setup`(pnpm store와 변형별 Next 빌드 캐시, 서버는 uv 캐시)을 씁니다.
 
 | PR에서 바뀐 것 | 돌리는 것 |
 |---|---|
-| 문서만(`*.md`, `docs/`) | 없음 |
+| 문서만(`*.md`, `docs/`) | 없음. 예외: Judge 지시문 `editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md`는 SDK·서버·대시보드가 데이터로 읽으므로 editor 전체, 서버, 대시보드 |
 | `editor/variants/<변형>/`만 | 그 변형의 `pnpm check <변형>`, `pnpm e2e <변형> --mock` |
 | 그 밖의 `editor/`(SDK, 스크립트, lock 파일), 지운 변형 | editor 전체 |
 | `server/`(`server/infra/` 제외) | 서버 ruff·pytest |
+| `research-dashboard/`, `editor/scripts/verify-export-session.mts` | 대시보드 검사(SDK·`editor/package.json`·lock 파일·`contract/`·`_template/package.json`이 바뀌어도 함께) |
 | `.github/`, 루트 파일, 처음 보는 경로 | 전부 |
 
-작업은 `changes`(범위 정하기), `editor`, `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 셋입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
+작업은 `changes`(범위 정하기), `editor`, `dashboard`(연구 대시보드 타입 검사와 단위 테스트), `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 넷입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
 
-**Vitest 45개**
+**Vitest (주요 항목)**
 
 - lease(`lease.test.ts`): 첫 lease는 항상 서버 확인, 한 번에 한 시도, 실패 뒤 서버 확인, 짧은 갱신은 확인 없음, 긴 공백 뒤 새 탭 ID는 공백당 한 번(확인·lease 재시도는 같은 ID), 이벤트 저장도 lease 연장으로 셈, 늦은 응답은 보낸 시각 기준, 늦게 성공한 첫 lease도 확인, 확인 중 기록·편집 멈춤, 답 없는 확인은 시간 제한 후 재시도, 다른 탭이 썼으면 새로고침, 실패 시 전송 멈춤 유지, 겹친 갱신의 늦은 응답 무시.
 - 큐와 복구(`queue.test.ts`): 저장 공간 초과(한 번만 기록하고 반복되지 않음, 편집은 멈추고 메모리 기록은 보냄, 메모리에만 남은 미전송 이벤트 알림, 보내기가 완전히 실패하면 멈춤), 저장된 큐와 서버 기록이 갈라진 seq 찾기(`firstDivergence`), 복구 사유 보관(서버 저장 확인 뒤에만 삭제, 저장소가 차면 sessionStorage).
 - 해시: 서버와 같음(이벤트 내용 해시: 한글·이모지·중첩·null·bool / 문서 해시 키 순서 무관 / 문자열 해시는 정규화 없는 UTF-8).
-- 출처: 입력은 human, AI 글 안 입력 = 사례 3, 일부 삭제 = 사례 4, undo 복원 = 사례 10.
-- 기록과 재생: 모으는 중인 입력은 문서에는 있지만 seq가 없음(스냅샷 조건), lease 없는 기록기·비활성(읽기 전용) 기록기는 기록 안 함, 이어 치기는 글자당 step 1개, AI 글 바로 뒤 입력은 human+after_ai, 기록 재생 = 같은 문서·mark, `payload.chars` 계산, seq 누락·잘못된 step은 재생 실패.
+- 출처: 입력은 human, AI 글 안 입력 = 사례 3, 일부 삭제 = 사례 4, undo 복원 = 사례 10. 실제 에디터와 기록기로 돌리는 `prov-edits.test.ts`: 경계 입력·문단 나눔·옆 사람 글자 지우기·같은 글자 덮어쓰기는 `edited` 아님(사례 11, 15), 바뀐 AI 글자는 그 자리의 이어진 글자만 `edited`, AI 글 위 붙여넣기(사례 9), 한글 조합 다시 읽기(AI 글 유지, 같은 글자가 이어지면 커서로 자리 정함, 사례 16), 흐름마다 기록 재생 결과가 같음.
+- 기록과 재생: 모으는 중인 입력은 문서에는 있지만 seq가 없음(스냅샷 조건), lease 없는 기록기·비활성(읽기 전용) 기록기는 기록 안 함, 이어 치기는 글자당 step 1개, AI 글 바로 뒤 입력은 human+after_ai(AI 글은 `edited` 아님), 기록 재생 = 같은 문서·mark, `payload.chars` 계산, seq 누락·잘못된 step은 재생 실패.
 - `computeMetrics` = 서버 지표(실제 기록 세션 1개 + fixture 사례들).
 - AI 영향 표시: `influence`는 별도 mark, origin 유지, 끝에 이어 쳐도 늘어나지 않음, 재생으로 재현, `provenanceCounts`.
 
-**E2E (변형마다 10개 = mock 4 + live 6)**
+**E2E (변형마다 mock + live)**
 
-모든 변형(`_template`, `seung-wmt`, `seung-meta-template`, `seung-coauthor`, `seung-hallmark`)이 같은 구조의 `e2e/`를 가집니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
+모든 변형(`_template`, `seung-wmt`, `seung-meta-template`, `seung-coauthor`, `seung-hallmark`, `rubric-copyright`, `junhyun-review`)이 `e2e/`에 `mock.spec.ts`·`live.spec.ts`를 가집니다. 아래 mock·live 목록은 기본 구성(mock 4 + live 6, `seung-*` 변형이 이 구성)입니다. `_template`은 여기에 테스트가 더 있고, `rubric-copyright`·`junhyun-review`는 자기 기능에 맞춘 테스트 세트를 따로 가집니다(예: `rubric-copyright`의 `ime-mock.spec.ts`는 AI 글 옆 한글 조합 입력(7.5 사례 16), `junhyun-review`의 `chapter-pilot.spec.ts`는 글뭉치 누적 재생과 Judge 공개). 변형별 개수는 루트 AGENTS.md를 봅니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
 
 - mock: 전체 흐름(입력 → AI 수락 중 편집 잠금 → 제출 → PRE → 결과 → POST, 출처 숨김 `expectProvenanceHidden` 포함) / 단축키(Esc 그대로 두기, ⌘·Ctrl+Enter 바꾸기, 포커스가 [바꾸기]에서 시작) / 기여도 입력은 값 없이 시작하고 방향키로 값이 정해지지 않음 / 모든 화면의 역할·접근성 이름
 - live: 전체 흐름 후 `verify-sessions` = `verified` / 두 번째 탭은 읽기 전용 / 도중 새로고침 후 글과 seq 이어짐 / 오프라인 중 기록이 연결 복구 후 모두 저장 / 잃어버린 AI 응답을 같은 `request_id`로 재시도 / 새로고침으로 남은 제안 정리 후 AI 다시 사용 가능
-- 각 변형은 자기 기능 테스트를 이 10개 안에서 바꿔 넣습니다(예: `seung-coauthor`는 Tab 이어쓰기, `seung-hallmark`는 답 카드·AI 영향 표시).
+- 기본 구성 변형은 자기 기능 테스트를 이 10개 안에서 바꿔 넣습니다(예: `seung-coauthor`는 Tab 이어쓰기, `seung-hallmark`는 답 카드·AI 영향 표시).
 - `_template`의 live에는 느린 테스트 2개가 더 있고 `E2E_SLOW=1`일 때만 돕니다(약 3분): 다른 탭이 쓴 뒤 lease를 다시 얻으면 서버 문서로 다시 시작 / 다른 기기가 쓰는 동안 오프라인으로 쓴 편집은 이어 붙이지 않고 버리며 표시.
 
 **아직 없는 테스트 (계획)**

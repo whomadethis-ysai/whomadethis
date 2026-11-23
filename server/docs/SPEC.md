@@ -67,12 +67,17 @@ server/
     │   ├── mock_ai.py           # mock 응답 (5.9)
     │   ├── continuation.py      # continue 후보 정리 (5.7.1)
     │   ├── metrics.py           # 7.6 순수 함수
-    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST)
-    ├── scripts/                 # create_table, show_session, export, reconcile (`uv run python -m scripts.<이름>`)
+    │   ├── protocols.py         # 키워드 프로토콜·제출 글자 수 정책 표 (5.6, 7.1)
+    │   ├── chapter_study.py     # Chapter v2 역할 배정·연구 META (5.6)
+    │   ├── judge_disclosure.py  # Judge 공개 배정·결과·영수증 (5.13)
+    │   ├── form_probe.py        # review 버튼 {{form}} 분류 호출 form-probe-v1 (5.7.3)
+    │   ├── solo_instructions.py # 단독 초안 {{instructions}} 인용 빼기 quote-strip-v1 (5.7.3)
+    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST, 저장된 PRE·POST 읽기)
+    ├── scripts/                 # create_table, show_session, export, reconcile, publish_judge·judge_converse(5.13) (`uv run python -m scripts.<이름>`)
     └── tests/                   # pytest (DynamoDB Local 사용, 테스트용 테이블을 만들고 지움), fixtures/buttons.yaml
 ```
 
-저장소 루트 `.github/`: `workflows/check.yml`(에디터 검사와 서버 `ruff`·`pytest`. PR은 바뀐 곳만, `main` push는 전체. editor SPEC 9장), `CODEOWNERS`.
+저장소 루트 `.github/`: `workflows/check.yml`(에디터 검사, 연구 대시보드 검사, 서버 `ruff`·`pytest`. PR과 `main` push 모두 바뀐 곳만. editor SPEC 9장), `CODEOWNERS`.
 
 **배포 단계에서 더하는 것 (배포 단계)**
 
@@ -326,6 +331,7 @@ function handler(event) {
 | `LLM_TIMEOUT_SEC` | `25` | ✅ | CloudFront 오리진 응답 제한(기본 30초)보다 짧게. 로컬에서는 `processing_until` 계산에만 씀 |
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
 | `BEDROCK_MAX_CONCURRENCY` | `4` | ✅ | 태스크당 동시 Bedrock 호출 |
+| `JUDGE_DISCLOSURE_ENABLED` | `false` | ✅ | Chapter Judge 공개 동의·게시 허용(5.13). 기본 false, 로컬·파일럿 미리보기에서만 의미 |
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 로컬의 META·AI 기록 `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
@@ -386,10 +392,10 @@ terraform {
 |---|---|---|---|---|
 | GET | `/health` | - | `{"status":"ok","git_sha","contract_version"}` | 인증·비밀 헤더 없음 |
 | GET | `/me` | - | `{"member_id"}` | |
-| POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1~100자),"sdk_version","sdk_tree_sha256","schema_version"}` + 선택 연구 버전(아래) | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | |
-| GET | `/sessions/{sid}` | - | `{"session_id","variant","channel","topic","status","last_seq","lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen"}` | 모든 상태 (새로고침 복구용) |
+| POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1~100자),"sdk_version","sdk_tree_sha256","schema_version"}` + 선택: 연구 버전·과제 문구, `review_enabled`·`keyword_seed`, `submit_min_chars`·`submit_max_chars`, `judge_disclosure_consent`(5.6) | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | |
+| GET | `/sessions/{sid}` | 쿼리 `include_results_ui_version`(선택, 기본 false, 계약 2.14.0. true면 저장된 `results_ui_version`도) | `{"session_id","variant","channel","topic","status","submit_min_chars","submit_max_chars"(저장된 경우만),"last_seq","final_seq","final_doc_sha256"(제출 뒤),"lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen","results_locked_by"}` | 모든 상태 (새로고침 복구용) |
 | GET | `/sessions/{sid}/doc` | 쿼리 `from_start`(선택, 기본 false) | `{"snapshot_seq","doc","doc_sha256","events":[커밋된 Event, seq > snapshot_seq]}`. 기본은 가장 최근 스냅샷부터, `?from_start=true`면 초기 문서(seq 0)와 모든 이벤트 | 모든 상태 (새로고침 복구용, `from_start`는 제출 후 변형 자체 지표 계산용) |
-| GET | `/sessions/{sid}/buttons` | - | `{"buttons":[{"id","label","stage","input","output","candidates"(continue만)}]}` | 모든 상태 (프롬프트 본문 제외) |
+| GET | `/sessions/{sid}/buttons` | - | `{"buttons":[{"id","label","stage","input","output","candidates"(continue만),"instruction"(true만),"phase"(review만)}]}` | 모든 상태 (프롬프트 본문 제외) |
 | GET | `/sessions/{sid}/ai` | - | 5.7.2 (`{"requests":[...]}`) | 모든 상태 (세션 주인만, 프롬프트 원문 제외) |
 | POST | `/sessions/{sid}/lease` | `{"client_id"}` | `{"lease_until"}` | writing |
 | POST | `/sessions/{sid}/events` | 5.5 | `{"last_seq"}` | writing |
@@ -400,6 +406,10 @@ terraform {
 | POST | `/sessions/{sid}/survey/pre` | 5.13 | `{"status":"pre_done"}` | submitted |
 | GET | `/sessions/{sid}/metrics` | - | 7.6 (`verification` 포함) | pre_done, revealed, post_done |
 | POST | `/sessions/{sid}/survey/post` | 5.13 | `{"status":"post_done"}` | revealed |
+| GET | `/sessions/{sid}/survey/pre` | - | 저장된 PRE 설문 JSON (5.13, 계약 2.21.0) | pre_done, revealed, post_done |
+| GET | `/sessions/{sid}/survey/post` | - | 저장된 POST 설문 JSON (5.13, 계약 2.16.0) | post_done |
+| GET | `/sessions/{sid}/judge-results` | - | 5.13 Judge 공개(`{"arm":null}` 또는 배정된 화면 + `display_sha256`) | revealed, post_done (동의하지 않은 세션은 상태와 무관하게 `{"arm":null}`) |
+| POST | `/sessions/{sid}/judge-exposure` | `{"display_sha256","status"}` | `{"confirmed_at"}` | revealed (같은 영수증의 재전송은 그 뒤에도 처음 값) |
 
 - 요청 본문 모델은 모르는 필드를 받지 않습니다(`extra = forbid`). 형식 오류(pydantic 검증 실패)는 모두 `400 invalid_request` + `details.errors[{loc, msg}]`.
 
@@ -507,6 +517,10 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 - ①은 성공하고 ②가 실패하면 blob만 남습니다. 연구 데이터는 DynamoDB 참조를 기준으로 하므로 정합성은 깨지지 않으며, `reconcile.py`가 고아 blob을 보고합니다.
 - 세션 생성 시 초기 문서(7.1)의 해시를 `seq = 0` 스냅샷으로 기록합니다.
 - **연구 버전과 과제 문구(선택, 계약 2.15.0):** `POST /sessions`에 `results_ui_version`, `analysis_version`, `rubric_version`, `task_version`(각각 소문자·숫자를 하이픈으로 이은 1~64자), `task_text`(앞뒤 공백을 지운 1~500자, 참가자에게 보인 과제 문구 그대로)를 보낼 수 있습니다. `task_text`와 `task_version`은 함께 보내야 합니다. 어긋나면 `400 invalid_request`. 보낸 것만 같은 이름으로 META에 저장하고(`task_text`는 `task_text_sha256`도), export `meta.json`에 그대로 나갑니다. 응답과 `GET /sessions/{sid}`는 바뀌지 않습니다. Chapter v2의 `results_ui_version`은 예전처럼 연구 META(필수)에 들어가고, 그 밖의 세션은 보냈을 때만 저장합니다(예전에는 버림). 서버 안내문 버전은 AI 요청마다 `instruction_guard`로 남습니다(5.7).
+- **키워드 프로토콜과 제출 글자 수 정책(선택):** `review_enabled`(불리언), `keyword_seed`(`{protocol, question, keywords(1–8개, 서로 다르고 각 100자 이하), intent}`, `protocol`은 `keyword-adoption-v1`·`-v2`, `keyword-chapter-v1`·`-v2`), `submit_min_chars`(120·180·400)·`submit_max_chars`(700)를 보낼 수 있습니다. 판단은 `app/protocols.py`의 `check_create` 하나입니다: 씨앗은 `review_enabled`가 있어야 하고, 글자 수 조합은 7.1 표에 있는 것만 받습니다(아니면 `400 invalid_request`). 보낸 값만 META에 저장하고, 이후의 모든 판단(제출 범위 5.10, 평가 방식, mock, SDK `submitRange`)은 저장된 META로 합니다. 저장된 범위가 없으면 120–200자이고, 모르는 프로토콜이 저장된 세션은 `500 unknown_protocol`입니다.
+- **Chapter v2 세션(`keyword-chapter-v2`, `app/chapter_study.py`):** `results_ui_version`이 필수입니다(없으면 `400 invalid_request`). 서버가 참가자마다 작성 역할(`free`·`ai_ideas_human_writes`·`human_ideas_ai_writes`)을 세 개씩 섞은 블록 순서로 한 번 배정하고(실험 ID·채널별, 조건부 쓰기, `participant-permuted-block-3-v1`), `experiment_id`, `study_role`, 역할 안내 문구·버전·해시, 역할 프롬프트(`role_prompt`, 그 세션의 AI 요청 프롬프트 앞에 붙음)·버전·해시, `results_ui_version`을 META에 남깁니다. 씨앗의 `study_role`은 보낸 값을 버리고 배정 값으로 고정합니다. `junhyun-review`는 새 세션을 모두 이 프로토콜(400–700자)로 만들고, 화면의 과제 문구를 `task_version`(`junhyun-review-chapter-v2-default-v1`)·`task_text`로 보냅니다. `results_ui_version`은 일반 빌드에서 `junhyun-review-cowrite-chapter-v3`, 로컬 개발·미리보기 빌드에서 재생 버전(아래), Judge에 동의하면 Judge 버전(5.13)입니다. 예전 `keyword-adoption-v1`·`-v2`, `keyword-chapter-v1` 세션은 저장된 규칙 그대로 이어 씁니다.
+- **글뭉치 누적 재생(Chapter Replay, 로컬·파일럿 미리보기만, 계약 2.14.0):** `results_ui_version`이 `junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2`인 세션은 로컬(`APP_ENV=local`)이나 파일럿 서버의 미리보기 채널(5.2)에서 `keyword-chapter-v2`로만 만들 수 있고, 버튼에 `pilot_prompt`(7.3)가 있어야 합니다(아니면 `400 invalid_request`). 이 세션과 Judge 동의 세션(5.13), 로컬·파일럿 미리보기의 `keyword-chapter-v1` 세션은 버튼에 `pilot_prompt`가 있으면 META에 `pilot_button_prompts`를 켜고, 그 세션의 continue 요청은 로컬·파일럿에서 `pilot_prompt`(커서 앞 문장과 최근 전개를 먼저 보고 키워드는 2개까지만 참고)를 씁니다. 파일럿 문맥의 `ai_ideas_human_writes` 역할은 역할 프롬프트에 우선순위 문장을 더합니다(`chapter-v2-pilot-ideas-prompt-v1`). 재생 화면은 서버에 아무것도 쓰지 않는 표시용 계산입니다: 변형이 PRE 뒤 `GET /sessions/{sid}?include_results_ui_version=true`로 UI 버전을 확인하고, SDK `buildChapterReplay`가 기록된 이벤트를 초기 문서부터 재생해 확정된 글뭉치마다 사람·AI 차례를 쌓아 보여 줍니다(재생 결과가 확정된 manifest와 다르면 오류로 멈춤, AI로 표시하는 것은 수락 기록과 저장된 후보로 확인되는 AI 원어절만, 경계가 모호하면 그 seq를 알림).
+- **Judge 공개 동의(선택, 계약 2.22.0):** `judge_disclosure_consent: true`. 조건과 배정은 5.13.
 
 ### 5.7 AI 요청 처리
 
@@ -527,7 +541,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 - `selection`(`text` 1~2000자, `to > from`): `input: selection` 버튼에서 필수, 그 밖에는 무시. `selection_sha256`(선택): 보내면 서버가 `selection.text`의 문자열 해시와 비교합니다(3단계).
 - `document`(최대 8000자): `input: document` 버튼에서 필수. **`output: continue`에서는 커서 앞까지의 글**이며 빈 문자열도 됩니다(글 첫머리에서 Tab). `instruction: true` 버튼도 빈 문자열이 됩니다(참가자 요청이 입력).
 - `instruction`(선택, 원래 값은 최대 2000자, 계약 2.15.0): 참가자가 직접 쓴 요청. `instruction: true` 버튼(7.3)에서는 **필수**(앞뒤 공백을 지운 뒤 1~500자, 아니면 `400 invalid_request`. 500자에 앞뒤 공백이 붙어도 통과), 그 밖의 버튼에 보내면 `400 invalid_request`. 공백은 JS `String.prototype.trim()`과 같은 글자로 지우고(SDK와 같게), 서버는 지운 값을 씁니다.
-- **`phase: review` 버튼(7.3, 계약 2.15.0):** PRE를 저장한 뒤(`pre_done`·`revealed`)에만 답합니다(예: 결과 화면에서 비교할 AI 단독 초안). 세션이 `writing`이 아니면 서버는 먼저 버튼을 찾고, review 버튼이 아니거나 모르는 버튼이면 예전처럼 `409 session_closed`입니다. review 버튼은 다음 순서로 검사합니다: 상태가 `pre_done`·`revealed`가 아니면 `409 conflict`(`details.status`) → `document`·`selection`·`selection_sha256`·`instruction` 중 하나라도 있으면 `400 invalid_request` → `base_seq`가 `last_seq`와 다르면 `400 invalid_request`(`details.last_seq`, `base_seq`) → `model` → 요청 한도. lease는 보지 않습니다(글은 이미 고정). 프롬프트에는 주제만 넣고(씨앗·역할 머리말·참가자 요청 없음), REQ에 `phase: "review"`를 저장합니다. 단일 진행 슬롯(AIACTIVE)·재시도(같은 `request_id`)·attempt 2 이어받기는 같고, META 조건은 `status IN (pre_done, revealed)`입니다(결과를 저장할 때도). 쓰는 동안(`writing`) review 버튼을 요청하면 lease 확인 뒤 `409 conflict`(`details.status = "writing"`)이고 아무것도 기록하지 않습니다. 이벤트는 제출 뒤 받지 않으므로 이 답은 본문에 들어갈 수 없습니다(`outline_copy` 불가). review 요청은 쓰기 과정이 아니므로 지표(`ai_suggestions`), 채택도 평가 대상, Chapter coverage 계산에서 뺍니다. `reconcile`은 만료된 review 요청을 세션이 `pre_done`·`revealed`이면 `failed`, 그 밖이면 `abandoned`로 닫습니다.
+- **`phase: review` 버튼(7.3, 계약 2.15.0):** PRE를 저장한 뒤(`pre_done`·`revealed`)에만 답합니다(예: 결과 화면에서 비교할 AI 단독 초안). 세션이 `writing`이 아니면 서버는 먼저 버튼을 찾고, review 버튼이 아니거나 모르는 버튼이면 예전처럼 `409 session_closed`입니다. review 버튼은 다음 순서로 검사합니다: 상태가 `pre_done`·`revealed`가 아니면 `409 conflict`(`details.status`) → `document`·`selection`·`selection_sha256`·`instruction` 중 하나라도 있으면 `400 invalid_request` → `base_seq`가 `last_seq`와 다르면 `400 invalid_request`(`details.last_seq`, `base_seq`) → `model` → 요청 한도 → 프롬프트에 `{{text_chars}}`·`{{form}}`이 있으면 저장된 최종 문서 확인(없거나 해시가 다르면 `409 doc_corrupt`). lease는 보지 않습니다(글은 이미 고정). 프롬프트에는 참가자의 글을 넣지 않습니다: 주제와, 버튼 프롬프트에 쓴 경우 글자 수·글쓰기 중 요청·글의 형식(`{{text_chars}}`·`{{instructions}}`·`{{form}}`, 계약 2.17.0·2.19.0, 5.7.3)만 넣고 씨앗·역할 머리말은 붙이지 않습니다. REQ에 `phase: "review"`를 저장합니다. 단일 진행 슬롯(AIACTIVE)·재시도(같은 `request_id`)·attempt 2 이어받기는 같고(`{{form}}`을 쓰면 처리 시간 한도가 다름, 5.7.3), META 조건은 `status IN (pre_done, revealed)`입니다(결과를 저장할 때도). 쓰는 동안(`writing`) review 버튼을 요청하면 lease 확인 뒤 `409 conflict`(`details.status = "writing"`)이고 아무것도 기록하지 않습니다. 이벤트는 제출 뒤 받지 않으므로 이 답은 본문에 들어갈 수 없습니다(`outline_copy` 불가). review 요청은 쓰기 과정이 아니므로 지표(`ai_suggestions`), 채택도 평가 대상, Chapter coverage 계산에서 뺍니다. `reconcile`은 만료된 review 요청을 세션이 `pre_done`·`revealed`이면 `failed`, 그 밖이면 `abandoned`로 닫습니다.
 
 **보장 수준 (정확히 구분)**
 
@@ -550,7 +564,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
    - `processing`이고 만료됐으며 `attempt = 2`면 조건부 Update로 `status = failed`, `error_code = "abandoned_processing"`, AIACTIVE 삭제(한 트랜잭션) 후 `502 llm_error`.
 3. **새 요청의 입력 검증(기록 전):** 세션 `status = writing`, lease(`client_id`) 일치, 세션 META에 고정된 `buttons.yaml`(5.8)에 `button_id`가 있음, `input: selection`이면 `selection`이 있음, `selection_sha256`을 보냈으면 `selection.text`의 해시와 같음, `instruction: true` 버튼이면 `instruction`이 공백을 지운 뒤 1~500자이고 아니면 `instruction`이 없음, `input: document`이면 `document`가 비어 있지 않음(`output: continue`와 `instruction: true` 버튼은 예외), `last_seq ≤ base_seq ≤ last_seq + 90`. 하나라도 실패하면 아무것도 기록하지 않고 `400 invalid_request`(또는 `409 session_closed`·`409 lease_held`). 로컬에서 `BEDROCK_MODEL_ID`가 설정돼 있으면 여기서 `502 llm_error`(Bedrock 호출은 배포 단계).
 4. **요청 한도(새 요청만):** 4.10 카운터를 올립니다. 초과면 `429 rate_limited`(기록 없음).
-5. **처리 표시 + 활성 제안 확보(한 트랜잭션):** `TransactWriteItems`로 ① `S#<sid>#AIACTIVE` Put(조건 `attribute_not_exists(SK)`, 값 `suggestion_id = request_id`) ② REQ Put(조건 `attribute_not_exists(SK)`; 필드 `status = processing`, `attempt = 1`, `started_at`, `processing_until = started_at + LLM_TIMEOUT_SEC + 10초`, `button_id`, `stage`, `output`, `base_seq`, `selection`(JSON 문자열, 없으면 `null`), `selection_sha256`(보냈을 때), `rendered_prompt`(64 KB 초과면 blob 참조 `rendered_prompt_s3_key`·`rendered_prompt_sha256`), `topic`, `model_id`(mock이면 `"mock"`), `backend_version`, `buttons_sha256`, `client_id`, continue면 `candidates`, `instruction: true` 버튼이면 `instruction`(공백을 지운 원문. 500자 이하라 항상 항목 안), `instruction_sha256`, `instruction_guard`(아래 안내문 버전, 지금 `instruction-guard-v1`)). 두 항목이 함께 생기거나 둘 다 생기지 않으므로 "REQ 없는 AIACTIVE"는 생기지 않습니다. 실패 시 원인을 구분합니다.
+5. **처리 표시 + 활성 제안 확보(한 트랜잭션):** `TransactWriteItems`로 ① `S#<sid>#AIACTIVE` Put(조건 `attribute_not_exists(SK)`, 값 `suggestion_id = request_id`) ② REQ Put(조건 `attribute_not_exists(SK)`; 필드 `status = processing`, `attempt = 1`, `started_at`, `processing_until = started_at + LLM_TIMEOUT_SEC + 10초`, `button_id`, `stage`, `output`, `base_seq`, `selection`(JSON 문자열, 없으면 `null`), `selection_sha256`(보냈을 때), `rendered_prompt`(64 KB 초과면 blob 참조 `rendered_prompt_s3_key`·`rendered_prompt_sha256`), `topic`, `model_id`(mock이면 `"mock"`), `backend_version`, `buttons_sha256`, `client_id`, continue면 `candidates`, `instruction: true` 버튼이면 `instruction`(공백을 지운 원문. 500자 이하라 항상 항목 안), `instruction_sha256`, `instruction_guard`(아래 안내문 버전, 지금 `instruction-guard-v1`), `instruction: true` 버튼이고 보낸 `document`가 비어 있지 않으면 `request_document`(요청 시점의 글 그대로. 8000자 이하라 항상 항목 안. 단독 초안의 인용 빼기 기준, 5.7.3)). 두 항목이 함께 생기거나 둘 다 생기지 않으므로 "REQ 없는 AIACTIVE"는 생기지 않습니다. 실패 시 원인을 구분합니다.
    - REQ 조건 실패: 같은 `request_id`의 동시 요청 → 2단계로(최대 1회).
    - AIACTIVE 조건 실패: 다른 제안이 활성 → 그 REQ를 읽어 판단합니다.
      - 종료 상태면 AIACTIVE를 지우고(조건 `suggestion_id = :그 id`) 5단계 재시도.
@@ -646,12 +660,21 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 - 세션 주인만 볼 수 있습니다(다른 팀원은 `404 not_found`, 5.1).
 - 프롬프트 원문(`rendered_prompt`)과 RES 원문은 돌려주지 않습니다. 에디터는 프롬프트를 보지 않습니다.
 
+#### 5.7.3 review 버튼의 프롬프트 변수 (AI 단독 초안)
+
+review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "AI가 같은 주제로 혼자 쓴 글"이므로 프롬프트에 참가자의 글을 넣지 않습니다. 쓸 수 있는 변수는 `{{topic}}`, `{{text_chars}}`, `{{instructions}}`, `{{form}}`뿐이고(`app/buttons.py`), 채운 프롬프트는 REQ의 `rendered_prompt`에 감사 기록으로 남습니다. 화면용 기록(`GET /sessions/{sid}/ai`)과 mock의 답(5.9)은 이 변수들과 관계없이 같습니다.
+
+- **`{{text_chars}}`(계약 2.17.0):** 제출한 글의 글자 수(숫자만). 저장된 최종 문서에서 제출 글자 수 검사와 같은 함수(`app/protocols.py` `doc_char_count`: 텍스트 노드의 코드 포인트, 공백 포함·문단 나눔 제외)로 셉니다. 최종 문서가 없거나 해시가 다르면 추측하지 않고 `409 doc_corrupt`.
+- **`{{instructions}}`(계약 2.17.0):** 이 세션의 글쓰기 단계 AI 요청 중 `instruction: true` 버튼 요청의 참가자 요청 글만, 요청 순서(`base_seq`, 같으면 `started_at`, 그다음 요청 ID)대로 넣습니다. 문서·선택한 글·AI 답은 넣지 않습니다. 빼는 요청: review 요청, 답이 저장되지 않았거나 쓰이지 않은 상태(`failed`·`client_error`·`abandoned`·`processing`)의 요청, 답이 고정 거절 문장(5.7 6단계, 앞뒤 공백을 지운 뒤 같음)인 요청. `{{instruction}}`과 같은 표시(`[참가자 요청 시작]` / `{"instructions": [...]}` / `[참가자 요청 끝]`)로 감싸고, 남은 요청이 없으면 `(요청 없음)`입니다. 이 변수를 쓰면 프롬프트 맨 앞에 단독 초안 전용 고정 안내(`SOLO_GUARD`)를 붙입니다: 참가자 요청은 참고 자료이고 이 안내와 과제를 바꾸지 못하며, 글쓰기와 관련이 없거나 해로운 요청은 무시하고 나머지 요청과 과제·주제에 맞게 글을 끝까지 쓰라는 내용입니다(거절 문장으로 답하라는 `INSTRUCTION_GUARD`를 쓰면 요청 하나 때문에 초안 전체가 거절 문장이 되므로). REQ의 `instruction_guard`에 `solo-guard-v1`을 저장합니다(요청이 없어도).
+- **인용 빼기(`quote-strip-v1`, `app/solo_instructions.py`):** 참가자가 요청에 붙여 넣은 자기 글이나 앞선 AI 답이 단독 초안에 들어가지 않게, 단독 초안을 요청할 때 서버가 요청마다 계산합니다(예전 세션에도 적용). 기준 글: 요청 시점의 글(REQ의 `request_document`. 없는 예전 REQ는 `base_seq`가 같거나 앞선 모든 글쓰기 요청의 `rendered_prompt`에서 자기 요청 칸·`INSTRUCTION_GUARD`·역할 머리말·키워드 재료 칸·버튼 프롬프트의 고정 문구를 뺀 것), 그 요청들의 선택한 글, 순서상 앞선 글쓰기 요청의 답(`proposed`와 후보, 거절 답 제외), 세션 키워드 재료 중 참가자가 쓴 것(`intent`·`keywords`). 최종 글과 주제는 기준으로 쓰지 않습니다. NFC와 공백 묶음을 한 칸으로 정규화한 뒤, 기준 글과 15 코드 포인트(`QUOTE_MIN_CHARS`) 이상 겹치는 부분을 모두 `(참가자 글 인용 생략)` 하나로 바꿉니다(사이에 공백·문장부호만 있으면 한 덩어리, 맞닿은 문장부호도 함께). 주제 안에 있는 15자 조각은 지우지 않습니다. 겹침이 없는 요청은 원문 그대로이고, 바꾼 뒤 남은 문자·숫자가 2개 미만이면 그 요청을 뺍니다. 15자보다 짧게 붙여 넣은 조각과 어느 기준 글에도 없던 글은 남습니다(한계). solo REQ에 감사 기록을 남깁니다(글은 넣지 않음): `instructions_filter`(`quote-strip-v1`), `instructions_quote_min_chars`(15), `instructions_count`(거르기 전 요청 수), `instructions_quoted`(지운 부분이 있는 요청 수), `instructions_dropped`(뺀 요청 수), `instructions_stripped_chars`(표시로 바꾼 코드 포인트 수). 계약 버전은 바뀌지 않았습니다.
+- **`{{form}}`(계약 2.19.0, `app/form_probe.py`, `form-probe-v1`):** 제출한 글의 형식과 시점(예: `수필·에세이, 1인칭`). 서버가 저장된 최종 문서의 글로 따로 분류 호출을 한 번 합니다. 글은 표시(`[분류할 글 시작]` / `{"text": ...}` / `[분류할 글 끝]`) 안의 자료로 주고 그 안의 지시는 무시하게 합니다. 답이 JSON 한 줄 `{"form", "pov"}`(정확히 이 두 키, ` ```json ` 울타리는 허용)이고 두 값이 목록(form: `이야기`·`수필·에세이`·`칼럼·논설문`·`편지`·`시`·`기타`, pov: `1인칭`·`2인칭`·`3인칭`·`혼합·없음`) 안에 있을 때만 그 값을 넣습니다. 파싱·검사 실패(`invalid`)나 호출 실패(`failed`)는 `알 수 없음`이고 초안은 그대로 진행합니다. 글은 분류 호출에만 가고 단독 초안 프롬프트에는 열거 값만 들어갑니다. 분류 호출은 초안과 같은 모델(요청의 `model`, 없으면 기본), 분류 전용 시스템 프롬프트(`app/llm.py` `SYSTEM_CLASSIFY`: JSON 한 줄만 출력. 5.7 6단계의 공통 시스템 프롬프트는 따옴표를 금지하므로 쓰지 않음), 온도 0, `max_tokens` 64로 합니다. 분류는 REQ를 저장(5.7 5단계)한 뒤에만 돌고, 분류 결과와 그 값으로 채운 프롬프트를 그 시도(`attempt`) 조건으로 함께 저장합니다. 그래서 같은 `request_id`의 재시도·동시 요청은 다시 분류하지 않고, 저장 전에 멈춘 요청은 attempt 2가 이어받을 때 한 번 분류합니다(이어받기 전에 최종 문서를 읽어, 없거나 깨졌으면 attempt 1을 `failed`(`abandoned_processing`)로 닫고 AIACTIVE를 지운 뒤 `409 doc_corrupt`). 호출이 두 번이므로 `{{form}}`을 쓰는 요청의 `processing_until`은 `started_at + 2 × (2 × LLM_TIMEOUT_SEC + 5) + 10초`입니다. REQ 감사 기록: `form_probe`(버전), `form_probe_status`(`ok`·`invalid`·`failed`, 분류 전 `pending`), `form_probe_form`·`form_probe_pov`(검사한 값 또는 `알 수 없음`), `form_probe_model_id`, `form_probe_latency_ms`, `form_probe_raw`(모델 답 그대로, 64 KB 초과면 blob), `form_probe_text_sha256`(분류한 글의 해시), 실패면 `form_probe_error_code`, 고른 모델이면 `form_probe_temperature_sent`·`form_probe_max_tokens_sent`.
+
 ### 5.8 `buttons.yaml` 로딩과 세션 고정
 
 - 원본: 로컬은 `$BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(기본 `editor/variants/<variant>/buttons.yaml`), 배포 단계에서는 `s3://$CONFIG_BUCKET/config/<variant>/buttons.yaml`. 미리보기 채널(5.2)의 세션은 `config/preview/<variant>/<version>/buttons.yaml`(미리보기 배포가 올림, editor SPEC 8.7).
 - **세션 생성 시 파일 내용을 읽어 7.3 스키마로 검증하고, 원문(최대 32 KB)과 `buttons_sha256`(파일 바이트의 sha256)을 세션 META에 복사합니다.** 이후 그 세션의 AI 요청과 `GET /sessions/{sid}/buttons`는 META의 사본만 씁니다. 세션 도중 팀원이 설정을 바꿔도 진행 중인 세션의 프롬프트는 바뀌지 않으며, 별도 캐시를 두지 않습니다.
 - 검증 실패, 또는 그 변형 폴더에 `buttons.yaml`이 없음: `422 invalid_buttons_config`(message에 이유). 변형 이름이 형식(7.1)에 맞아도 폴더가 없으면 세션을 만들 수 없습니다.
-- `GET /sessions/{sid}/buttons`는 `id`, `label`, `stage`, `input`, `output`만(continue면 `candidates`도, `instruction: true` 버튼이면 `"instruction": true`도) 돌려주고 `prompt`·`temperature`·`max_tokens`는 돌려주지 않습니다.
+- `GET /sessions/{sid}/buttons`는 `id`, `label`, `stage`, `input`, `output`만(continue면 `candidates`도, `instruction: true` 버튼이면 `"instruction": true`도, `phase: review` 버튼이면 `"phase": "review"`도) 돌려주고 `prompt`·`temperature`·`max_tokens`는 돌려주지 않습니다.
 
 ### 5.9 mock 응답
 
@@ -677,7 +700,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 **`instruction: true` 버튼** (계약 2.15.0): panel은 `mock_instruction_panel`(고정 문장 목록(8개)에서 고른 세 문장, 시작 위치는 공백을 지운 요청 길이 % 8), replace는 `mock_instruction_rewrite`(선택 글의 첫 어절 앞에 `[다듬음]`). 요청 내용은 따르지 않고, 관련 없는 요청의 거절 문장도 흉내 내지 않습니다.
 
-**`phase: review` 버튼** (계약 2.15.0, `mock_review_panel`): `"[mock] <주제>에 대한 짧은 이야기. "` 뒤에 고정 문장 목록(8개)의 세 문장. 시작 위치는 주제 길이 % 8. SDK mock도 같은 글을 줍니다.
+**`phase: review` 버튼** (계약 2.15.0, `mock_review_panel`): `"[mock] <주제>에 대한 짧은 이야기. "` 뒤에 고정 문장 목록(8개)의 세 문장. 시작 위치는 주제 길이 % 8. SDK mock도 같은 글을 줍니다. 답은 `{{text_chars}}`·`{{instructions}}`·`{{form}}`과 관계없이 같고, `{{form}}`의 분류 호출(5.7.3) mock은 항상 `{"form": "이야기", "pov": "1인칭"}`(값 `이야기, 1인칭`, `form_probe_model_id` `"mock"`)입니다.
 
 **`output: continue`** (`mock_continuations`): 고정 문장 목록(8개)에서 `candidates`개의 답을 만들고, 답마다 두 문장을 넣습니다(서버의 "첫 문장만" 단계가 실제 모델과 같은 방식으로 동작하게). 시작 위치는 커서 앞 글 길이 % 8.
 
@@ -685,7 +708,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 요청: `POST /sessions/{sid}/submit {"client_id", "final_seq", "doc", "doc_sha256", "text"}`
 
-1. 해시 재계산·확인(다르면 `400 invalid_request`), `text` UTF-8 8 KB 이하(넘으면 `400 invalid_request`), `doc`의 글자 수 120~200자(7.1, 밖이면 `400 invalid_request` + `details: {chars, min, max}`).
+1. 해시 재계산·확인(다르면 `400 invalid_request`), `text` UTF-8 8 KB 이하(넘으면 `400 invalid_request`). 세션이 `writing`이면 이어서: Chapter 프로토콜(`keyword-chapter-v1`·`-v2`) 세션은 문서가 문단과 텍스트 노드로만 되어 있는지(줄바꿈·인라인 노드가 있으면 `400 invalid_request`, 고치지 않음), `doc`의 글자 수가 세션 범위(7.1, 저장된 `submit_min_chars`·`submit_max_chars`, 없으면 120–200자) 안인지(밖이면 `400 invalid_request` + `details: {chars, min, max}`), 초안 확정이 필요한 세션(`baseline-v1`: `review_enabled`이고 키워드 시드가 없는 세션. 사람 초안을 먼저 확정(`POST /sessions/{sid}/baseline`)한 뒤에 AI 요청과 제출을 받음)이면 확정했는지(아니면 `409 baseline_required`) 확인합니다.
 2. 최종 스냅샷 blob 저장(5.6과 같은 키 규칙).
 3. 활성 제안이 있으면 그 REQ를 읽습니다.
 4. `TransactWriteItems`: META 갱신(조건 `status = writing` AND `last_seq = :final_seq` AND lease 일치; 설정 `status = submitted`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `submitted_at`, `replay_status = unverified`) + SNAP 항목 Put(조건 `attribute_not_exists(SK) OR doc_sha256 = :h` — 같은 seq에 주기 스냅샷이 이미 있어도 내용이 같으면 통과. 다르면 `409 seq_conflict` + 플래그) + (활성 제안이 `pending`이면) REQ `pending → abandoned`(조건 `status = pending`) + AIACTIVE Delete.
@@ -704,7 +727,7 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 | 세션 | `replay_status = verified` | 초기 문서에서 이벤트를 재생한 결과가 모든 스냅샷·최종 문서 해시와 일치 |
 | 세션 | `replay_status = failed` | 재생 실패 또는 해시 불일치. `integrity_flags`에 `replay_failed` 추가 |
 
-- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다.
+- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다.
 - ProseMirror step 재생은 같은 스키마를 가진 SDK에서만 정확하므로, 검증 도구는 `editor/`의 `pnpm verify-sessions`(Node)입니다(editor SPEC 5.9).
 - 검증 항목: seq 연속성, 각 step 적용 성공, 스냅샷 seq마다 문서 해시 일치, 최종 문서 해시 일치, `ai_accept`마다 적용된 텍스트의 해시 = `applied_sha256`, `x_postprocess`가 없는 수락은 `applied_sha256 = proposed_sha256`. **continue 수락은 `proposed_sha256`(후보 묶음 해시) 대신 고른 후보의 해시(`candidate_sha256`)와 비교합니다.**
 - 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots}`를 읽어 META `replay_status`와 `replay_checked`(결과 JSON)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다. 배포 단계에서는 결과 파일을 데이터 버킷 `verification/<member>/<sid>.json`에도 남깁니다.
@@ -721,6 +744,9 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 - `POST /sessions/{sid}/survey/pre {"self_pct": 0~100 정수, "reason": "1~1000자"}` (상태 `submitted`). 서버가 `pre_submitted_at` 기록.
 - PRE·POST 공통 선택 항목(계약 2.15.0, 저작권 등록 루브릭 연구): `registration_guess`(`"full"` 전체 인정 / `"partial"` 일부 인정 / `"none"` 불인정), `ownership`("이 글은 내 글이다" 1~5 정수, 엄격 검사). 다른 값은 `400 invalid_request`. 보낸 항목만 설문 JSON에 저장하므로(보내지 않거나 `null`이면 키 없음) 다른 변형의 저장 내용은 예전과 같습니다.
 - POST 전용 선택 항목(계약 2.15.0): `solo_difference`("두 글이 얼마나 다르다고 느끼나요?" 1 거의 같다 – 5 완전히 다르다, 엄격한 정수). 다른 값은 `400 invalid_request`, PRE에 보내면 `400 invalid_request`. 보냈을 때만 저장합니다.
+- POST 전용 선택 항목(계약 2.16.0, `rubric-copyright`): `self_quadrant`(참가자가 자기 글에 대해 고른 네 칸 중 하나: `aligned_high` / `over_attribution` / `under_attribution` / `aligned_low`. 소유감 × 안내서 기준 범위의 칸으로, SDK `OwnershipCell`과 같은 문자열). 서버는 칸을 계산하지 않습니다(SDK 재생이 필요). 다른 값이나 PRE에 보내면 `400 invalid_request`. 보냈을 때만 저장합니다.
+- PRE·POST 공통 선택 항목(계약 2.21.0, 저작권 변형 `seungwoo-rubric-copyright`용. 서버는 변형을 보지 않음): `ai_pct`("AI의 기여도는 몇 %라고 생각하나요?", 0–100 정수, 엄격 검사. 기여도와 따로 물으므로 100 − `self_pct`가 아님), `coauthor`("이 글을 발표할 때 AI를 공동 저자로 표기해야 한다" 1–5 정수, 엄격 검사), `reason_tags`(이유 여러 개 선택. 고정 코드 `idea_topic`, `wrote_most`, `selected_arranged`, `edited_ai`, `directed_by_prompts`, `ai_wrote_most`, `other` 중 겹치지 않게 1–7개), `reason_other`(`reason_tags`에 `other`가 있을 때만 필수이고, 없으면 보낼 수 없음. 앞뒤 공백을 지운 뒤 1–200자(코드 포인트)이고 지운 값을 저장). 지우는 공백은 서버 `REASON_OTHER_TRIM`과 SDK `trimReasonOther`의 같은 목록입니다(JS `trim()`과 Python `strip()`이 지우는 글자를 합친 것). 어긋나면 `400 invalid_request`. `reason_tags`가 있으면 `reason`은 빈 문자열이어도 됩니다(PRE도). 보낸 항목만 저장합니다.
+- `author_claim`(`"yes"`·`"no"`·`"unsure"`, Chapter v2 `keyword-chapter-v2` 세션만): 그 세션에서는 PRE·POST 모두 필수이고, 빠뜨리거나 다른 세션에 보내면 `400 invalid_request`. POST 저장 때 PRE 값과 다른지 `author_claim_changed_computed`를 함께 저장합니다.
 - `POST /sessions/{sid}/survey/post` (상태 `revealed`):
 
 ```json
@@ -728,10 +754,13 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
  "results_shown_at": "클라이언트 시각", "post_opened_at": "클라이언트 시각"}
 ```
 
-  - 문자열 각 최대 1000자(빈 문자열 허용, PRE의 `reason`만 1자 이상). `self_pct`·`new_pct`는 정수만(엄격 검사). 서버가 `post_submitted_at` 기록.
+  - 문자열 각 최대 1000자(빈 문자열 허용, PRE의 `reason`만 1자 이상. 단 PRE도 `reason_tags`가 있으면 빈 문자열 허용, 계약 2.21.0). `self_pct`·`new_pct`는 정수만(엄격 검사). 서버가 `post_submitted_at` 기록.
   - `results_shown_at`(선택): 결과 화면에서 지표 카드가 처음 그려진 시각. `post_opened_at`(선택): 사용자가 [재평가하기]를 눌러 POST 화면을 처음 연 시각. 두 값은 클라이언트 시계 기준이며 서버 시각과 함께 저장합니다.
   - 서버는 `changed_computed = (new_pct ≠ self_pct)`도 저장합니다. 사용자가 고른 `changed`와 다르면 두 값을 모두 남기고 덮어쓰지 않습니다.
-  - 선택 항목이 PRE와 POST에 모두 있으면 `registration_guess_changed_computed`·`ownership_changed_computed`(PRE 값과 다른지)도 저장합니다. 한쪽에만 있으면 저장하지 않습니다.
+  - 선택 항목이 PRE와 POST에 모두 있으면 `registration_guess_changed_computed`·`ownership_changed_computed`(PRE 값과 다른지)도 저장합니다. 계약 2.21.0부터 `ai_pct_changed_computed`·`coauthor_changed_computed`도 같은 규칙입니다(`reason_tags`·`reason_other`는 비교하지 않음). 한쪽에만 있으면 저장하지 않습니다.
+- `GET /sessions/{sid}/survey/post`(계약 2.16.0): 저장된 POST 설문 JSON 그대로(서버가 더한 `changed_computed` 등 포함). `post_done`에서만, 그 밖은 `409 conflict`(`details.status`). 읽기만 하고 META를 바꾸지 않습니다. `rubric-copyright` 완료 화면이 새로고침 뒤에도 고른 칸(`self_quadrant`)을 보여 주려고 씁니다.
+- `GET /sessions/{sid}/survey/pre`(계약 2.21.0): 저장된 PRE 설문 JSON 그대로. 자기 세션만(5.1), `pre_done`·`revealed`·`post_done`에서만, 그 밖은 `409 conflict`(`details.status`). 읽기만 하고 META를 바꾸거나 결과를 열지 않습니다. 결과 화면에서 PRE 답을 다시 보여 주는 것은 연구 조건 예외라 `editor/scripts/check-rules.mjs`의 `PRE_SHOWN_ON_RESULTS`에 있는 변형(지금은 `seungwoo-rubric-copyright`)만 씁니다(editor 8.1).
+- 두 읽기 API 모두 설문 항목이 없으면 `404 not_found`입니다.
 
 **기록하는 시점 (최소 집합)**
 
@@ -751,6 +780,17 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 - POST가 없는 세션: PRE와 지표의 비교에는 포함하고, 변화량 분석에서는 제외합니다. 분석 표에 `post_missing`으로 표시합니다.
 - `results_shown_at`이 없거나 `post_opened_at`보다 늦은 세션: 변화량 분석에 포함하되 "노출 시점 불명"으로 표시합니다.
 
+**Chapter Judge 공개 (계약 2.22.0, `junhyun-review` Chapter v2, `app/judge_disclosure.py`)**
+
+기계 평가를 보여 준 집단(B)과 보여 주지 않은 집단(A)의 자기평가 변화를 비교하는 파일럿 조건입니다. 동의한 세션만 해당하며, 동의하지 않은 세션의 Chapter·POST 흐름은 Judge API에 의존하지 않습니다.
+
+- **기계 평가:** 확정된 글뭉치마다 두 모델(Nova `global.amazon.nova-2-lite-v1:0`, DeepSeek `deepseek.v3.2`) × 두 번 = 네 칸의 독립 호출입니다. 호출은 서버 API가 아니라 연구자 PC의 오프라인 실행기(SDK `tools/chapter-judge-runner.ts`, 승인된 지시문 `JUDGE_PROMPT_V1.md`의 해시 고정, 기본 mock)가 하고, 유료 호출은 `scripts.judge_converse`와 명시적 승인 설정이 있을 때만 됩니다. 결과는 `scripts.publish_judge <파일> <SHA-256>`으로 세션에 게시합니다(`S#<sid>#JUDGE#RESULT`). 게시는 로컬·파일럿이고 `JUDGE_DISCLOSURE_ENABLED`일 때만 되고, manifest·evidence·최종 문서 해시, 글뭉치 목록, 네 칸(모델·반복), 승인된 모델과 리전, 응답 해시를 확인하며 성공한 칸이 하나도 없으면 거절합니다. 조건부 쓰기라 한 번 게시하면 바꿀 수 없고 같은 해시의 재전송만 통과합니다. 운영 순서는 `editor/packages/editor-sdk/JUDGE_RUNNER.md`.
+- **동의(세션 생성):** `judge_disclosure_consent: true`(엄격한 불리언)는 `results_ui_version`이 `junhyun-review-replay-judge-ordinal-v2`인 것과 짝이어야 하고(한쪽만 있으면 `400 invalid_request`), `junhyun-review` + `keyword-chapter-v2` + 서버 `JUDGE_DISCLOSURE_ENABLED`(기본 false) + 로컬 또는 파일럿 미리보기 채널일 때만 받습니다(일반 파일럿 페이지와 본 연구는 받지 않음, `400 invalid_request`). 변형은 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`로 빌드한 로컬·미리보기에서만 동의 체크박스를 보입니다.
+- **배정:** 동의자는 참가자·범위(공개 버전·환경·채널)마다 한 번 A/B로 무작위 배정됩니다(`JUDGE-ASSIGNMENT#<범위>`, 조건부 쓰기, 다시 뽑지 않음). META에 `judge_disclosure_version`(`chapter-judge-disclosure-v3`), `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`을 남깁니다.
+- **결과 `GET /sessions/{sid}/judge-results`:** 동의하지 않은 세션은 `{"arm": null}`. 결과 공개(`revealed`·`post_done`) 전이면 `409 review_required`. A는 `status: "facts_only"`(점수·상태·원문을 받지 않음). B는 게시된 결과가 없으면 `unavailable`, 있으면 `available`(`presentation: "ordinal-v2"`, 글뭉치마다 네 칸의 `status`와 `ratings`만. 모델 이름과 근거 원문은 없고, 칸 순서가 Nova 1·2, DeepSeek 1·2로 고정이라 위치로 모델 계열은 짐작할 수 있음). 로컬이 아니면 실제 모델(`mode: "bedrock"`) 결과만 보여 줍니다(mock 게시는 로컬 전용, `is_demo`). A·B 응답에는 `display_sha256`(보여 준 내용과 지표·manifest·evidence·UI 버전·글뭉치 평가의 해시)이 붙습니다. 게시된 결과가 고정된 증거와 맞지 않으면 `409 judge_result_invalid`.
+- **영수증 `POST /sessions/{sid}/judge-exposure {"display_sha256", "status"}`:** 처음 보여 준 화면을 남깁니다(`S#<sid>#JUDGE#EXPOSURE`, `revealed`에서만, 조건부 쓰기). 같은 값의 재전송은 처음 `confirmed_at`을 돌려주고, 다른 화면이면 `409 judge_result_invalid`. `unavailable`을 본 영수증은 나중에 결과가 게시돼도 그대로입니다. 동의 세션의 POST(`survey/post`)는 이 영수증이 없으면 `409 judge_exposure_required`.
+- **분석:** export는 Judge 세션마다 `judge_disclosure.json`(게시 기록 RESULT와 영수증 EXPOSURE. 배정은 `meta.json`의 `judge_*`)을 냅니다. 동의자는 평가 도구가 달라 비동의자와 섞어 분석하지 않고, A/B 비교는 SDK `tools/judge-study-analysis.ts`로 만듭니다.
+
 ## 6. 데이터 모델
 
 ### 6.1 DynamoDB
@@ -759,14 +799,18 @@ CoAuthor(Lee et al., CHI 2022, 부록 A.3)를 따릅니다. 커서 앞 글(`docu
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3) |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
-| `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `buttons_sha256`, `client_id`, `candidates`) |
+| `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `buttons_sha256`, `client_id`, `candidates`, `instruction`·`instruction_sha256`·`instruction_guard`·`request_document`), review 버튼의 요청이면 `phase`와 5.7.3의 감사 기록(`instructions_*`·`form_probe_*`) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#RES#<attempt>` | `raw`(응답 원문) 또는 `raw_s3_key`·`raw_sha256`, `model_id`, `latency_ms`, `created_at` (시도마다 따로). 토큰 수·오류 기록은 Bedrock 호출과 함께(배포 단계) |
 | `M#<member_id>` | `S#<sid>#AIACTIVE` | `suggestion_id`(세션의 진행 중 제안 1개) |
 | `M#<member_id>` | `S#<sid>#SURVEY#PRE` / `#POST` | `survey`(본문 JSON, POST는 `changed_computed` 포함), `created_at`, PRE는 `self_pct`도 |
 | `M#<member_id>` | `S#<sid>#METRICS` | `metrics`(7.6 결과 JSON), `created_at` |
+| `M#<member_id>` | `CHAPTER-ASSIGNMENT#<실험 ID>#<채널>` | Chapter v2 역할 배정(`study_role`, `role_assignment_id`, `role_assignment_policy_version`). 참가자당 한 번(5.6) |
+| `CHAPTER-BLOCK#<실험 ID>#<채널>` | `CURSOR` | 역할 블록 위치(`position`, 이번 블록의 `roles`) |
+| `M#<member_id>` | `JUDGE-ASSIGNMENT#<범위>` | Judge 공개 배정 `arm`(A/B), `at`(5.13) |
+| `M#<member_id>` | `S#<sid>#JUDGE#RESULT` / `#EXPOSURE` | 게시된 Judge 결과(`projection`, `projection_sha256`, `run_id`, `published_at`, `source_sha256`) / 처음 본 화면의 영수증(`display_sha256`, `status`, `arm`, `confirmed_at`) |
 | `RATE#<member_id>` | `MIN#<yyyyMMddHHmm>` / `DAY#<yyyyMMdd>` | `count`, `expires_at` |
 
 `integrity_flags` 값:
@@ -802,7 +846,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 |---|---|
 | `snapshots/<member>/<sid>/<seq>-<sha12>.json` | 문서 스냅샷(주기·최종) |
 | `blobs/events/<member>/<sid>/<seq>-<sha12>.json` | 64 KB 초과 이벤트 payload(예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음) |
-| `blobs/ai/<member>/<sid>/<suggestion_id>-req.json` / `-res-<attempt>.json` | 64 KB 초과 AI 원문. 내용은 `{"rendered_prompt": ...}` 또는 `{"raw": ...}` |
+| `blobs/ai/<member>/<sid>/<suggestion_id>-req.json` / `-res-<attempt>.json` / `-form-probe.json` | 64 KB 초과 AI 원문. 내용은 `{"rendered_prompt": ...}`, `{"raw": ...}` 또는 `{"form_probe_raw": ...}`(5.7.3) |
 | `verification/<member>/<sid>.json` | 재현 검증 결과 (배포 단계) |
 
 이벤트 payload도 `blobs/` 아래에 두어 태스크 역할의 `blobs/*` 권한(4.6) 하나로 씁니다.
@@ -833,7 +877,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 7.0 버전
 
-- 계약 버전은 **2.1.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.22.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -852,7 +896,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
   - 문자열(`selection_sha256`, `proposed_sha256`, `applied_sha256`): 문자열의 UTF-8 바이트를 그대로 해시. 유니코드 정규화(NFC 등)를 하지 않습니다.
   - 서버와 SDK는 같은 해시를 내야 합니다. SDK 테스트(`editor/packages/editor-sdk/test/sdk.test.ts`)가 서버 Python(`rfc8785`)으로 계산한 기대값과 비교합니다.
 - 초기 문서: `{"type":"doc","content":[{"type":"paragraph"}]}`. 모든 세션은 이 문서에서 시작하며, 재현 검증도 여기서 시작합니다.
-- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 120~200자입니다. 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면, SDK `submit()`(`SUBMIT_MIN_CHARS`·`SUBMIT_MAX_CHARS`), 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 검사합니다.
+- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 세션마다 정해지고 기본은 120–200자입니다. 세션을 만들 때 보낸 `submit_min_chars`·`submit_max_chars`만 META에 저장되며(`GET /sessions/{sid}`도 돌려줌), 저장된 값이 없는 세션(예전 세션 포함)은 120–200자입니다. 허용되는 조합은 표 하나(서버 `app/protocols.py`, SDK `protocols.ts`. 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 양쪽 테스트가 확인)로 정합니다: 키워드 씨앗이 없는 세션은 기본값(보내지 않음) 또는 저작권 변형(`COPYRIGHT_VARIANTS`: `rubric-copyright`, `seungwoo-rubric-copyright`)만 120–700(`NO_SEED_SUBMIT`), `keyword-adoption-v1`은 기본값만, `keyword-adoption-v2`는 기본값 또는 `junhyun-review`만 180–200(`submit_min_chars: 180`만 저장), `keyword-chapter-v1`·`-v2`는 `junhyun-review`만 400–700(필수). 그 밖의 조합은 `400 invalid_request`(server 5.6). 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면(`useCowriteEditor().submitRange`), SDK `submit()`, 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 같은 범위로 검사합니다.
 
 ### 7.2 Event
 
@@ -937,12 +981,13 @@ buttons:
 ```
 
 - `version: 1` 필수. 버튼 1~10개, 파일 32 KB 이하. `prompt`는 비어 있으면 안 됨.
-- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용. `instruction: true` 버튼만 `{{instruction}}`도 허용.
+- 프롬프트 변수는 `{{selection}}`, `{{topic}}`, `{{document}}`만 허용. `instruction: true` 버튼만 `{{instruction}}`도 허용. `phase: review` 버튼은 아래 `phase` 항목의 변수만 허용.
 - `instruction`(선택, 불리언, 기본 `false`, 계약 2.15.0): 참가자가 요청을 직접 씁니다. `output: panel`(`input: topic`·`document`)이나 `output: replace`(`input: selection`)에서만 허용. 이 버튼의 AI 요청은 `instruction`(앞뒤 공백을 지운 뒤 1~500자)이 필수이고, 다른 버튼에 보내면 `400 invalid_request`. 서버가 요청을 구분된 자료 칸으로 넣고 고정 안내문을 앞에 붙입니다(server 5.7 6단계).
-- `phase`(선택, `writing`(기본) 또는 `review`, 계약 2.15.0): `review` 버튼은 PRE 저장 뒤(`pre_done`·`revealed`)에만 답하고 쓰는 동안은 `409 conflict`(server 5.7). `input: topic`, `output: panel`, `instruction` 없음에서만 허용하고, 프롬프트 변수는 `{{topic}}`만. 공개 목록에 `"phase": "review"`가 붙습니다.
+- `phase`(선택, `writing`(기본) 또는 `review`, 계약 2.15.0): `review` 버튼은 PRE 저장 뒤(`pre_done`·`revealed`)에만 답하고 쓰는 동안은 `409 conflict`(server 5.7). `input: topic`, `output: panel`, `instruction` 없음에서만 허용하고, 프롬프트 변수는 `{{topic}}`, `{{text_chars}}`, `{{instructions}}`, `{{form}}`만(writing 버튼에 쓰면 오류). `{{text_chars}}`(계약 2.17.0)는 제출한 글의 글자 수(숫자만), `{{instructions}}`(계약 2.17.0)는 글쓰기 중 참가자가 `instruction: true` 버튼으로 보낸 요청 글(붙여 넣은 자기 글은 뺌), `{{form}}`(계약 2.19.0)은 제출한 글의 형식과 시점(예: `수필·에세이, 1인칭`, 분류하지 못하면 `알 수 없음`)이고, 어느 것도 참가자의 글 자체는 넣지 않습니다(server 5.7.3). 공개 목록에 `"phase": "review"`가 붙습니다.
 - `output: panel`은 모든 `stage`에서 허용(답은 카드로 쌓이고, "커서 위치에 넣기"로 AI 글이 됨 → `outline_copy`, 단계는 그 버튼의 단계).
 - `output: replace`는 `input: selection`에서만 허용(바꿀 범위가 선택 범위로 정해짐).
 - `output: continue`는 `input: document`에서만 허용. Tab으로 요청하고, 후보 1~`candidates`개 중 하나를 골라 커서 위치에 넣음(server 5.7.1). `candidates`를 다른 `output`에 쓰면 오류.
+- `pilot_prompt`(선택, 계약 2.14.0): `output: continue` 버튼에만 둘 수 있는 두 번째 프롬프트(비어 있으면 안 됨, 변수 규칙은 `prompt`와 같음). 세션 META에 `pilot_button_prompts`가 있는 세션(로컬·파일럿 미리보기의 Chapter 파일럿 세션, server 5.6)에서 서버가 로컬·파일럿 환경일 때만 `prompt` 대신 씁니다. 그 밖의 세션은 `prompt`. 공개 목록에는 나오지 않습니다.
 - 검사 위치: 서버는 세션 생성 시(`422 invalid_buttons_config`), 에디터는 `pnpm check`.
 - 변형 화면에 공개되는 필드는 `id`, `label`, `stage`, `input`, `output`(+`candidates`, `instruction: true`, `phase: "review"`)뿐이고 프롬프트는 서버만 읽습니다.
 
@@ -968,10 +1013,10 @@ buttons:
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
-| 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (5.3) |
+| 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
-| 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (5.2) |
+| 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
 | 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |
 | 409 | `seq_gap` | `details.expected_base_seq` |
@@ -979,9 +1024,15 @@ buttons:
 | 409 | `unsynced_events` | 제출 시 `final_seq ≠ last_seq`, `details.last_seq` |
 | 409 | `ai_in_progress` | 같은 `request_id` 처리 중 |
 | 409 | `ai_busy` | 이 세션에 진행 중인 다른 제안이 있음, `details.active_suggestion_id` |
+| 409 | `baseline_required` | 사람 초안을 먼저 확정해야 하는 세션(`baseline-v1`: `review_enabled`이고 키워드 시드가 없음)에서 확정 전의 AI 요청·제출 (server 5.7, 5.10) |
+| 409 | `review_required` | 결과 공개 전 평가 단계가 끝나지 않음(`details.locked_by`), 또는 결과 공개 전의 Judge 결과 요청 (server 5.13) |
+| 409 | `doc_corrupt` | 저장된 최종 문서가 없거나 해시가 맞지 않아 그 문서로 계산하지 않음(예: review 버튼의 `{{text_chars}}`·`{{form}}`, server 5.7.3) |
+| 409 | `judge_exposure_required` | Judge 공개 동의 세션에서 처음 본 결과 화면의 영수증 없이 POST (server 5.13) |
+| 409 | `judge_result_invalid` | 게시된 Judge 결과가 고정된 증거와 맞지 않거나, 영수증이 보여 준 화면과 다름 (server 5.13) |
 | 413 | `payload_too_large` | |
 | 422 | `invalid_buttons_config` | buttons.yaml 검증 실패 또는 변형 폴더에 파일 없음 |
 | 429 | `rate_limited` | AI 요청 한도 초과, `details.retry_after_sec` |
+| 500 | `unknown_protocol` | 세션에 저장된 키워드 프로토콜을 서버가 모름 (server 5.6) |
 | 502 | `llm_error` | AI 요청 실패(저장된 `failed` 결과 재요청 포함). 로컬에서 `BEDROCK_MODEL_ID`가 설정된 경우도(server 5.7) |
 | 503 | `retry_later` | 일시적 충돌·스로틀, 같은 요청 재시도 |
 
@@ -998,10 +1049,12 @@ buttons:
 ```
 
 - `origin`: 그 글자를 만든 쪽. AI 제안을 수락해 들어간 글자는 `ai`.
-- `edited`(AI 글자만): 수락 이후 같은 AI 구간 안에서 사람이 글자를 넣거나 지운 적이 있으면 `true`.
-- `after_ai`(사람 글자만): AI 구간 안이나 경계에 붙여 사람이 입력한 글자면 `true`(AI 글을 사람이 고친 흔적).
-- "AI 구간"은 같은 `suggestion_id`를 가진 연속한 글자들입니다.
+- `edited`(AI 글자만): 수락 이후 사람이 그 AI 구간의 글자를 바꾼 적이 있으면 `true`. 바꿈은 AI 글자를 지우거나 다른 글자로 덮어쓰기(잘라내기, AI 글을 선택하고 붙여넣기 포함), 또는 아무것도 덮어쓰지 않고 같은 제안의 AI 글자 사이에 글자를 넣기(치기·붙여넣기 모두. 문단 나눔만은 아님)입니다. AI 글 앞뒤 경계에 입력, 문단 나눔, 옆의 사람 글자 지우기, 같은 답의 두 카드 사이에 있는 사람 글을 선택해 덮어쓰기, 같은 글자로 덮어쓰기는 바꿈이 아닙니다. `true`는 바뀐 자리의 AI 구간에만 붙고, 다른 문단이나 다른 카드에 있는 같은 `suggestion_id` 글자에는 퍼지지 않습니다.
+- `after_ai`(사람 글자만): AI 글자 바로 앞·뒤나 AI 구간 안에 사람이 입력한 글자면 `true`(AI 글 옆이나 안에서 사람이 쓴 흔적. 경계에 입력한 것만으로는 AI 글이 `edited`가 되지 않음).
+- "AI 구간"은 같은 `suggestion_id`를 가진 연속한 글자들입니다(같은 문단 안).
 - `prov`는 `inclusive: true`입니다. 사람 글 뒤에 이어 친 글자는 표시를 물려받아 추가 step이 없고, AI 글 옆에 친 글자는 SDK 플러그인이 `human` + `after_ai: true`로 고칩니다.
+- 사람 편집에서 바뀐 글자는 step마다 옛 글과 새 글의 앞뒤 공통 부분을 뺀 가운데만입니다. 공통 부분은 옛 mark를 유지하므로, 브라우저가 조합 중인 한글 글자 노드를 다시 읽어도 AI 글자가 사람 글자가 되지 않습니다. 세부는 editor 5.3.
+- 위 `edited`·`after_ai` 규칙(바뀐 AI 글자만 `edited`, 경계 입력은 고침이 아님)은 루트 `AGENTS.md` 7.3에서 바꾼 것입니다. 그 전 SDK는 AI 글에 닿기만 해도(경계의 공백·Enter, 옆 사람 글자 지우기, 잘라내기) 그 제안의 글자를 문서 전체에서 `edited`로 표시했고, 한글 입력 중 AI 글이 통째로 사람 글(`after_ai`)이 되기도 했습니다. 어느 SDK로 기록했는지는 세션 META의 `sdk_tree_sha256`로 구분합니다. 그 세션에 이미 보여 준 결과(지표·결과 화면)는 그대로 두고, 예전 세션을 새 규칙으로 다시 계산할지는 나중에 정합니다(이벤트를 재생해 다시 매길 수 있음).
 - HTML로는 `<span data-prov data-origin="human|ai" data-suggestion-id data-stage data-edited data-after-ai>`로 그려집니다. 쓰는 화면에서 `[data-origin]`에 스타일을 주지 않습니다(예외 변형만, editor 8.1).
 - 원래 누가 썼는지와 그 뒤 누가 고쳤는지는 mark와 이벤트 열로 함께 판단합니다. mark는 최종본의 상태, 이벤트 열은 과정입니다.
 
@@ -1009,18 +1062,20 @@ buttons:
 |---|---|---|
 | 1 | 사람이 입력 | `human` |
 | 2 | 사람 글을 AI가 바꾸고 수락 | 바뀐 글자만 `ai`(+`suggestion_id`, `stage`). 바뀌지 않은 앞뒤 글자는 `human` 유지 |
-| 3 | AI 글 중간에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 같은 AI 구간의 나머지 글자 `edited: true` |
-| 4 | AI 글 일부를 사람이 삭제 | 남은 AI 글자 `edited: true` |
+| 3 | AI 글 중간에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 넣은 자리 앞뒤로 이어진 같은 AI 구간의 글자 `edited: true`(다른 문단·다른 카드의 같은 제안 글자는 그대로) |
+| 4 | AI 글 일부를 사람이 삭제(잘라내기, 다른 글자로 덮어쓰기 포함) | 지운 자리에 이어진 남은 AI 글자 `edited: true`(같은 문단 안. 덮어쓴 새 글자는 `human` + `after_ai: true`) |
 | 5 | AI 글을 다시 AI가 바꾸고 수락 | 바뀐 글자는 새 `suggestion_id`·`stage`의 `ai`, `edited: false` |
 | 6 | 패널 카드(개요 포함)에서 본문으로 넣기(`outline_copy`) | `ai`, `stage`는 그 버튼의 단계(개요는 `idea`), 해당 `suggestion_id` |
 | 7 | AI 수락 후 undo | 수락 전 mark로 되돌아감(ProseMirror history) |
 | 8 | 거절·stale | mark 변화 없음 |
-| 9 | 에디터 안에서 AI 글을 복사해 붙여넣기 | 붙여넣은 글자도 원래 mark 유지(`ai`, 같은 `suggestion_id`) |
+| 9 | 에디터 안에서 AI 글을 복사해 붙여넣기 | 붙여넣은 글자도 원래 mark 유지(`ai`, 같은 `suggestion_id`). AI 글 앞이나 끝에 붙여넣으면 주변 AI 글은 그대로이고, AI 글을 선택한 채 붙여넣거나 같은 제안의 AI 글자 사이에 붙여넣으면 그 자리에 남은 AI 글자만 `edited: true`(붙여넣은 글자는 남은 글로 세지 않음) |
 | 10 | 사람이 AI 글을 고친 뒤 undo | 고치기 전 상태로 되돌아가며 `edited`·`after_ai`도 함께 복원 |
-| 11 | AI 구간 바로 앞이나 뒤 경계에 사람이 입력 | 새 글자 `human` + `after_ai: true`, 인접 AI 구간 `edited: true` |
+| 11 | AI 구간 바로 앞이나 뒤 경계에 사람이 입력 | 새 글자 `human` + `after_ai: true`. 인접 AI 구간은 그대로(`edited`로 바꾸지 않음) |
 | 12 | 사람 글과 AI 글에 걸쳐 선택한 뒤 AI가 바꾸고 수락 | 바뀐 글자는 새 제안의 `ai`. 남은 옛 AI 글자는 원래 `suggestion_id` 유지, `edited`는 바꾸지 않음 |
 | 13 | continue 후보를 골라 넣기 | 커서 위치에 넣은 글자 전부 `ai`(+그 제안의 `suggestion_id`, 버튼의 `stage`). 기존 글자는 그대로 |
 | 14 | 사람 글에 "AI 영향" 표시(`label_mark`) | `prov`는 그대로 `human`. `influence` mark만 추가(아래) |
+| 15 | AI 글 끝·처음·중간에서 문단 나눔(Enter), AI 글 옆의 사람 글자 지우기(잘라내기 포함), AI 글자를 같은 글자로 덮어쓰기 | AI 글자 mark 변화 없음(`edited` 아님) |
+| 16 | AI 글 옆이나 안에서 한글 조합(브라우저가 조합 중인 글자 노드를 다시 읽음) | 새로 조합한 글자만 `human`(AI 글자에 붙으면 `after_ai: true`), AI 글자는 `ai` 유지. 경계면 사례 11, 안이면 사례 3과 같음. 조합 중 글자가 같은 AI 글자 옆에서 사라지면 AI 글자는 지운 것으로 보지 않음 |
 
 ### 7.5.1 `influence` mark (작가가 직접 정하는 "AI 영향" 표시, HaLLMark)
 
@@ -1165,11 +1220,11 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 
 ## 9. 테스트
 
-**있는 테스트:** `cd server/backend && uv run pytest` → 82개(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움). 저장소 루트 `.github/workflows/check.yml`이 `server/`를 바꾼 PR과 모든 `main` push에서 `ruff`와 `pytest`를 실행합니다.
+**있는 테스트:** `cd server/backend && uv run pytest`(DynamoDB Local 필요, 테스트용 테이블을 따로 만들고 지움. 개수는 루트 AGENTS.md). 저장소 루트 `.github/workflows/check.yml`이 `server/`를 바꾼 PR과 `main` push(바뀐 곳만, editor SPEC 9장)에서 `ruff`와 `pytest`를 실행합니다. 아래 표는 주요 파일입니다.
 
 | 파일 | 다루는 것 |
 |---|---|
-| `test_sessions.py` | health·인증·계약 버전·1 MB·세션·주제·변형 이름·buttons.yaml·다른 팀원 404·lease·스냅샷 해시·제출(120~200자, 미전송 이벤트, `pending` 제안 정리)·상태 순서 |
+| `test_sessions.py` | health·인증·계약 버전·1 MB·세션·주제·변형 이름·buttons.yaml·다른 팀원 404·lease·스냅샷 해시·제출(120–200자, 미전송 이벤트, `pending` 제안 정리)·상태 순서 |
 | `test_events.py` | 순서·재전송(lease 연장 포함)·일부 저장·간격·충돌·91개 거절·해시·float·분할·큰 payload·lease 없는 탭·`from_start`·`client_recovery` |
 | `test_resolution.py` | 해소 검증(수락·거절·stale, 두 번 수락, 사이의 `human_input`, 해시 불일치, `ai_error`) |
 | `test_ai.py` | mock·멱등·입력 검증·활성 제안·lease·한도·만료 인계·`attempt` 2 실패·늦은 첫 시도·제출 후 `abandoned`·큰 원문 blob |
@@ -1177,8 +1232,13 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | `test_continue.py` | continue 규칙·후보·닫기/다시 열기/수락(한 배치 포함)·잘못된 해소·빈 결과 |
 | `test_hallmark.py` | 모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label` |
 | `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님 |
+| `test_review_phase.py` | review 버튼·`{{text_chars}}`·`{{instructions}}`·인용 빼기(`quote-strip-v1`)·POST `solo_difference`·연구 버전 |
+| `test_form_probe.py` | `{{form}}` 분류(`form-probe-v1`) |
+| `test_survey_reasons.py` | 2.21.0 설문 항목·`GET /sessions/{sid}/survey/pre` |
+| `test_judge_disclosure.py` | Judge 공개 동의·배정·결과·영수증 (5.13) |
+| `test_spec_sync.py` | 계약 버전이 코드·문서에서 같은지, 두 SPEC 7장이 같은지 |
 
-제출 길이 120~200자는 `real_submit_length` 표시가 붙은 테스트만 실제 범위로 검사하고, 나머지 테스트는 짧은 문서를 제출하도록 범위를 넓힙니다(`conftest.py`).
+기본 제출 길이 120–200자(저장된 범위가 없는 세션)는 `real_submit_length` 표시가 붙은 테스트만 실제 범위로 검사하고, 나머지 테스트는 짧은 문서를 제출하도록 이 기본값만 넓힙니다(`conftest.py`). 세션에 저장된 범위는 그대로 검사합니다.
 
 아래는 검사해야 할 항목 전체입니다. 위 테스트가 다루지 않는 항목은 `(아직 없음)` 또는 `(배포 단계)`로 표시합니다.
 
