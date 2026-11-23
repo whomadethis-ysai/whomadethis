@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates, TEXT, fitForSubmission } from "./helpers";
+import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates, TEXT, fitForSubmission, createLegacyAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 const API = "http://localhost:8010/api/v1";
 
 test("live: empty draft continuation, seed persistence, blind review gate, export and replay", async ({page}) => {
-  await login(page); await startWriting(page);
+  await login(page); await createLegacyAdoption(page); await startWriting(page);
   const sid=sessionId(page), headers={Authorization:"Bearer dev-member3"};
   const base=await (await page.request.get(`${API}/sessions/${sid}/baseline`,{headers})).json();
   expect(base.baseline).toBeNull(); expect(base.seed.keywords).toHaveLength(5);
@@ -21,7 +21,7 @@ test("live: empty draft continuation, seed persistence, blind review gate, expor
   await page.keyboard.press("Escape");
   const requests=(await (await page.request.get(`${API}/sessions/${sid}/ai`,{headers})).json()).requests;
   const boundary=requests.at(-1).base_seq;
-  await write(page," 이후의 별도 생각."); await fitForSubmission(page); await waitSaved(page);
+  await write(page," 이후의 별도 생각."); await fitForSubmission(page, 180, 200); await waitSaved(page);
   expect((await page.request.get(`${API}/sessions/${sid}/review`,{headers})).status()).toBe(409);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
@@ -76,7 +76,7 @@ test("live: second tab has no writer lease", async ({page,context}) => {
 
 
 // Restore the existing v1 protocol through the public creation API; do not add a new UI condition.
-test("live: existing Chapter v1 keeps model selection, blind review and export compatibility",async({page})=>{
+test("live: Chapter v1 fixture resumes with model selection, blind review and a verified export",async({page})=>{
   test.setTimeout(120_000);
   await page.route("**/api/v1/sessions",async route=>{
     if(route.request().method()!=="POST")return route.continue();
@@ -84,12 +84,14 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
     body.keyword_seed.protocol="keyword-chapter-v1";
     delete body.keyword_seed.study_role;
     delete body.results_ui_version;
+    delete body.task_version;
+    delete body.task_text;
     await route.continue({postData:JSON.stringify(body)});
   });
   const modelResponse = page.waitForResponse(response => response.request().method() === "GET"
     && new URL(response.url()).pathname === "/api/v1/models");
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const sid=sessionId(page),headers={Authorization:"Bearer dev-member3"};
   const models: {id: string; label: string}[] = (await (await modelResponse).json()).models;
@@ -154,6 +156,9 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
   const repo=join(__dirname,"../../../.."),out=mkdtempSync(join(tmpdir(),"pr32-v1-export-")),verified=mkdtempSync(join(tmpdir(),"pr32-v1-replay-"));
   execFileSync("uv",["run","python","-m","scripts.export","--out",out],{cwd:join(repo,"server/backend")});
   const folder=join(out,"member3",sid),surveys=JSON.parse(readFileSync(join(folder,"surveys.json"),"utf8"));
+  const meta=JSON.parse(readFileSync(join(folder,"meta.json"),"utf8"));
+  expect(meta.task_version).toBeUndefined();
+  expect(meta.task_text).toBeUndefined();
   expect(surveys.pre.author_claim).toBeUndefined();expect(surveys.post.author_claim).toBeUndefined();
   const request=readFileSync(join(folder,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line)).find(row=>row.SK.endsWith("#REQ"));
   expect(request.model_choice).toBe(selected.id);expect(request.model_id).toBe("mock");

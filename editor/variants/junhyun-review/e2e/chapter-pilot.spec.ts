@@ -6,21 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
-import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
+import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeChapter, createLegacyAdoption, chooseAuthorClaim } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
-import { RESULTS_UI_VERSION } from "../app/results-ui-version";
+import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 import { judgeVisualCases } from "./judge-visual-fixture";
 import { verifyAxis } from "./judge-axis-check";
 import { watchBrowserErrors } from "./browser-errors";
 
-/** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
+/** Exercise the default Chapter flow and, in the isolated harness, optional Judge disclosure. */
 const judgeRun = process.env.JUDGE_E2E === "1";
 if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
   throw Error("Judge Live E2E requires the seeded, isolated capture-pr53.sh harness");
 }
 const cases = [
-  {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
+  {width:null, arm:"B"}, {width:1440, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
   ...(judgeRun ? [{width:null, arm:"B", liveOnly:true, ordinary:true}, {width:390, arm:"B", liveOnly:true, ordinary:true}, {width:320, arm:"B", liveOnly:true, ordinary:true}] : []),
   ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
   ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [
@@ -32,7 +32,7 @@ for (const {width, arm, liveOnly, unavailable, ordinary, receiptRetry} of cases)
 test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}${receiptRetry?" receipt retry after publication":""}`,async({page}, testInfo)=>{
   test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
   test.setTimeout(300_000);
-  await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
+  await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : width === 1440 ? 900 : 800});
   const captureDir = testInfo.project.name === "live" && judgeRun && !unavailable ? process.env.JUDGE_UI_CAPTURE : undefined;
   const screenshot = async (name: string) => {
     if (!captureDir) return;
@@ -40,8 +40,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await page.screenshot({path:join(captureDir,name),fullPage:true,animations:"disabled"});
   };
   const capture=async(stage:string)=>{
-    if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
@@ -85,8 +89,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   await login(page,`dev-${participant}`);
   await capture("02-topic");
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   if(judgeE2E) await page.getByLabel("기계 평가 공개 연구에 참여합니다").check();
+  if (!judgeRun) await expect(page.getByLabel("기계 평가 공개 연구에 참여합니다")).toHaveCount(0);
   await startWriting(page);
   if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
     .toContainText("자유 공동작성");
@@ -528,6 +533,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const meta=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
+    expect(meta.task_version).toBe(CHAPTER_TASK.version);
+    expect(meta.task_text).toBe(CHAPTER_TASK.text);
+    expect(meta.task_text_sha256).toBe(createHash("sha256").update(CHAPTER_TASK.text).digest("hex"));
     expect(meta.results_ui_version).toBe(judgeE2E ? JUDGE_RESULTS_UI_VERSION : RESULTS_UI_VERSION);
     if(judgeE2E) {
       const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));
@@ -599,7 +607,7 @@ test("browser error guard rejects unexpected 404 and 500", async ({ page }) => {
 test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", async ({page}, info) => {
   test.skip(info.project.name !== "mock", "the immutable trace is already exercised in Live");
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const left = "가".repeat(137)+". ";
   await write(page, left+"삭제"+"나".repeat(137)+". "+"다".repeat(145)+".");
@@ -639,7 +647,7 @@ test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", 
 
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const submit=page.getByRole("button",{name:SCREEN.submitButton,exact:true});
   for(const size of [399,400,700,701,400]){
@@ -672,8 +680,9 @@ for(const chapter of [false,true]){
     });
     const modelResponse=live ? page.waitForResponse(response=>response.request().method()==="GET"
       && new URL(response.url()).pathname==="/api/v1/models") : null;
+    test.skip(!live && !chapter, "Legacy adoption is seeded through the Live API.");
     await login(page);
-    if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
+    if (!chapter) await createLegacyAdoption(page);
     await startWriting(page);
     if (!live && chapter) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
       .toContainText("자유 공동작성");
@@ -701,7 +710,7 @@ for(const chapter of [false,true]){
     await choose();
     await acceptContinue(page);
     await waitSaved(page);
-    if(!chapter)await fitForSubmission(page);
+    if(!chapter)await fitForSubmission(page, 180, 200);
     await waitSaved(page);
     if(live){
       expect(sent).toHaveLength(1);
@@ -779,6 +788,7 @@ test("topic: consistent control borders and inset checks on desktop and at narro
 test.describe("mobile input and cursor controls",()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   test("mobile: required fields show empty, error and ready without changing gates",async({page})=>{
+    test.setTimeout(120_000); // Includes every Chapter rating before the POST field checks.
     await login(page);
     const topic=page.locator('[data-field-label="주제"]');
     await expect(topic).toHaveAttribute("data-field-state","empty");
@@ -817,7 +827,7 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.intentLabel).fill("여행의 기억을 정리합니다");
     await page.screenshot({path:test.info().outputPath("topic-fields.png")});
     await startWriting(page);
-    await write(page,TEXT);await waitSaved(page);
+    await write(page,TEXT.repeat(3));await waitSaved(page);
     await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
     await expect(page.locator('[data-field-label="내 기여도"]')).toHaveAttribute("data-field-state","empty");
     for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
@@ -827,8 +837,9 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.preReason).fill(" ");
     await expect(page.locator('[data-field-label="왜 그렇게 생각했나요?"]')).toHaveAttribute("data-field-state","error");
     await page.getByLabel(SCREEN.preReason).fill("직접 작성했습니다");
+    await chooseAuthorClaim(page);
     await page.getByRole("button",{name:SCREEN.preDone}).click();
-    await completeAdoption(page);
+    await completeChapter(page);
     await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사전 평가 저장됨"})).toBeVisible();
     await page.getByRole("button",{name:SCREEN.reassessButton}).click();
@@ -840,6 +851,7 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.postReason).fill(" ");
     await expect(page.locator('[data-field-label="그렇게 생각한 이유"]')).toHaveAttribute("data-field-state","error");
     await page.getByLabel(SCREEN.postReason).fill("같은 생각입니다");
+    await chooseAuthorClaim(page);
     await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
     await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사후 평가 저장됨"})).toBeVisible();

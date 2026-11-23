@@ -1,16 +1,14 @@
 "use client";
 
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
-import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
 import { ApiError, PercentField, api, survey } from "@whomade/editor-sdk";
 import { useEffect, useRef, useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle, Loading } from "./ui";
 import { FieldState } from "./FieldState";
 
 function errorText(e: unknown): string {
@@ -22,7 +20,7 @@ function percentError(value: number | null): string | undefined {
 }
 
 type AuthorClaim = "yes" | "no" | "unsure";
-type SurveyProps = { sessionId: string; onDone: () => void; onBack?: () => Promise<void> };
+type SurveyProps = { memberId: string | null; sessionId: string; onDone: () => void; onBack?: () => Promise<void> };
 
 function SurveyBack({ label, onBack, disabled }: { label: string; onBack: () => Promise<void>; disabled: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -66,38 +64,26 @@ function ClaimQuestion({value,onChange}:{value:AuthorClaim|null;onChange:(v:Auth
   </RadioList></FieldState>;
 }
 
-function SurveyPage({ eyebrow, title, lead, back, children }: { eyebrow: string; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
+function SurveyPage({ memberId, eyebrow, title, lead, back, children }: { memberId: string | null; eyebrow: string; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
-      <Header />
-      <main className="mt-page jr-survey">
-        <Card padding={8} elevation="low">
+      <Header memberId={memberId} />
+      <CardPage className="jr-survey">
           <VStack gap={6}>
             {back}
-            <VStack gap={2}>
-              <Text type="label" color="secondary">
-                {eyebrow}
-              </Text>
-              <Heading level={1}>{title}</Heading>
-              {lead && (
-                <Text as="p" color="secondary">
-                  {lead}
-                </Text>
-              )}
-            </VStack>
+            <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
             {children}
           </VStack>
-        </Card>
-      </main>
+      </CardPage>
     </>
   );
 }
 
-function SurveyLoad({failed,retry}:{failed:boolean;retry:()=>void}) {
-  return <><Header/><main className="mt-page">{failed
-    ? <Banner status="error" title="평가 질문을 불러오지 못했어요."
-        endContent={<Button label="다시 불러오기" onClick={retry}/>}/>
-    : <p role="status">평가 질문을 불러오는 중이에요.</p>}</main></>;
+function SurveyLoad({memberId,failed,retry}:{memberId:string|null;failed:boolean;retry:()=>void}) {
+  return <><Header memberId={memberId}/>{failed
+    ? <CardPage><Banner status="error" title="평가 질문을 불러오지 못했어요."
+        endContent={<Button label="다시 불러오기" onClick={retry}/>}/></CardPage>
+    : <Loading label="평가 질문을 불러오는 중이에요." />}</>;
 }
 
 function Footer({ busy, label, missing, missingId, error }: { busy: boolean; label: string; missing: string[]; missingId: string; error: string | null }) {
@@ -121,15 +107,13 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
         )}
       </div>
       {error && (
-        <p className="mt-error" role="alert">
-          {error}
-        </p>
+        <Banner role="alert" status="error" title={error} />
       )}
     </VStack>
   );
 }
 
-export function PreSurvey({ sessionId, onDone, onBack }: SurveyProps) {
+export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) {
   const {enabled:claimEnabled,error:claimLoadError,retry}=useAuthorClaimMode(sessionId);
   const [claim,setClaim]=useState<AuthorClaim|null>(null);
   const [pct, setPct] = useState<number | null>(null);
@@ -159,10 +143,11 @@ export function PreSurvey({ sessionId, onDone, onBack }: SurveyProps) {
     }
   }
 
-  if(claimEnabled===null)return <SurveyLoad failed={claimLoadError} retry={retry}/>;
+  if(claimEnabled===null)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
 
   return (
     <SurveyPage
+      memberId={memberId}
       eyebrow="자기평가"
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요."
@@ -171,6 +156,7 @@ export function PreSurvey({ sessionId, onDone, onBack }: SurveyProps) {
       <form onSubmit={submit} noValidate aria-busy={busy}>
         <VStack gap={6}>
           <fieldset disabled={busy} className="jr-survey-fields">
+          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
           <FieldState label="내 기여도" help="이 글에 자신이 얼마나 기여했다고 느끼는지 표시해 주세요. 정해진 답은 없어요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
@@ -183,7 +169,7 @@ export function PreSurvey({ sessionId, onDone, onBack }: SurveyProps) {
   );
 }
 
-export function PostSurvey({ sessionId, onDone, onBack }: SurveyProps) {
+export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) {
   const {enabled:claimEnabled,error:claimLoadError,retry}=useAuthorClaimMode(sessionId);
   const [claim,setClaim]=useState<AuthorClaim|null>(null);
   const [changed, setChanged] = useState<boolean | null>(null);
@@ -259,14 +245,15 @@ export function PostSurvey({ sessionId, onDone, onBack }: SurveyProps) {
     }
   }
 
-  if(claimEnabled===null)return <SurveyLoad failed={claimLoadError} retry={retry}/>;
+  if(claimEnabled===null)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
 
   return (
-    <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요"
+    <SurveyPage memberId={memberId} eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요"
       back={onBack && <SurveyBack label="결과 다시 보기" onBack={onBack} disabled={busy} />}>
       <form onSubmit={submit} noValidate aria-busy={busy}>
         <VStack gap={6}>
           <fieldset disabled={busy} className="jr-survey-fields">
+          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
           <FieldState label="생각이 바뀌었는지" ready={changed !== null}><RadioList
             label="처음 고른 기여도에서 생각이 바뀌었나요?"
             value={changed === null ? "" : changed ? "yes" : "no"}
@@ -279,7 +266,9 @@ export function PostSurvey({ sessionId, onDone, onBack }: SurveyProps) {
           <FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
           <FieldState label="그렇게 생각한 이유" help={claimEnabled ? "결과를 본 뒤 선택한 기여도 비율을 고른 이유를 적어 주세요." : "결과를 본 뒤 내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
-          <Heading level={2}>사용 의견</Heading>
+          </fieldset>
+          <fieldset disabled={busy} className="jr-survey-fields jr-survey-optional">
+          <legend className="jr-survey-group">사용 의견 (선택)</legend>
           <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
           <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
           </fieldset>

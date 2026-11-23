@@ -1,18 +1,16 @@
 "use client";
 
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
-import { LEGACY_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
+import { CHAPTER_TASK, CHAPTER_TASK_GUIDANCE, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
@@ -35,8 +33,8 @@ export default function Topic({
   const seedValid = keywordsValid && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [chapterPilot,setChapterPilot]=useState(false);
-  const [judgeConsent,setJudgeConsent]=useState(false);
+  const [judgeConsent, setJudgeConsent] = useState(false);
+  const canOfferJudgeConsent = PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -53,10 +51,19 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
-  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:judgeConsent ? JUDGE_RESULTS_UI_VERSION : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : LEGACY_RESULTS_UI_VERSION,
-    ...(judgeConsent ? {judgeDisclosureConsent:true as const} : {})} : {submitMinChars:180 as const}),
-  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+      const consented = canOfferJudgeConsent && judgeConsent;
+      const { sessionId } = await createSession({
+        variant: VARIANT,
+        topic: topic.trim(),
+        reviewEnabled: true,
+        submitMinChars: 400,
+        submitMaxChars: 700,
+        studyVersions: { task: CHAPTER_TASK },
+        resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
+          : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
+        ...(consented ? { judgeDisclosureConsent: true } : {}),
+        keywordSeed: { protocol: "keyword-chapter-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim() },
+      });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -68,19 +75,11 @@ export default function Topic({
   return (
     <>
       <Header memberId={memberId} onLogout={onLogout} />
-      <main className="mt-page jr-topic">
-        <Card padding={8} elevation="low">
+      <CardPage className="jr-topic">
           <form onSubmit={start} noValidate>
             <VStack gap={6}>
-              <VStack gap={2}>
-                <Text type="label" color="secondary">
-                  새 글
-                </Text>
-                <Heading level={1}>무엇에 대해 쓸까요?</Heading>
-                <Text as="p" color="secondary">
-                  오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요.
-                </Text>
-              </VStack>
+              <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?"
+                lead="오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요." />
               <div className="jr-question"><strong>오늘의 질문</strong><p>{SEED_QUESTION}</p></div>
               <FieldState
                 label="주제"
@@ -140,11 +139,16 @@ export default function Topic({
                 />
               </FieldState>
               <section className="jr-writing-mode" aria-label="작성 방식">
-                <CheckboxInput label="글뭉치 평가 파일럿 v2" value={chapterPilot} onChange={setChapterPilot} />
-                <p className="mt-hint">{chapterPilot ? "선택한 글뭉치 파일럿의 목표는 400–700자예요." : "선택한 일반 글쓰기의 목표는 180–200자예요."} 일반 글쓰기는 제안 채택을, 파일럿은 완성 글의 각 부분을 평가해요.</p>
-                {chapterPilot && <p>글뭉치 파일럿에서는 쓰기를 시작할 때 세 작성 조건 중 하나가 무작위로 배정돼요. AI 후보는 자유롭게 선택·거절·수정할 수 있어요.</p>}
+                <strong>작성 방식</strong>
+                <p>{CHAPTER_TASK_GUIDANCE[0]}</p>
+                <p className="mt-hint">{CHAPTER_TASK_GUIDANCE[1]}</p>
               </section>
-              {error && <p role="alert">{error}</p>}
+              {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
+                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
+                <CheckboxInput
+                label="기계 평가 공개 연구에 참여합니다"
+                value={judgeConsent} onChange={setJudgeConsent} /></section>}
+              {error && <Banner role="alert" status="error" title={error} />}
               <div className="jr-topic-actions">
                 <Button
                   label={busy ? "준비하는 중" : "쓰기 시작"}
@@ -161,15 +165,9 @@ export default function Topic({
                   </p>
                 )}
               </div>
-              {chapterPilot && PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && <>
-                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
-                <CheckboxInput
-                label="기계 평가 공개 연구에 참여합니다"
-                value={judgeConsent} onChange={setJudgeConsent} /></>}
             </VStack>
           </form>
-        </Card>
-      </main>
+      </CardPage>
     </>
   );
 }

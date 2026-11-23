@@ -1,6 +1,7 @@
 "use client";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -345,7 +346,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         <fieldset disabled={busy||state.revealed} className="jr-chapter-questions">
           <legend>이 글뭉치에 대한 AI의 기여·영향 인식</legend>
           <div>
-            <p className="mt-hint">필수 응답 {6-missing.length} / 6</p>
+            <p className="mt-hint">필수 응답 {6-missing.length} / 6 {missing.length === 0 && <Badge variant="success" label="완료" />}</p>
             <p className="mt-hint">근거가 부족하면 ‘판단 불가’, 평가할 요소가 없으면 ‘해당 없음’을 골라 주세요.</p>
           </div>
           {showRatingAnchors && <Collapsible trigger="점수별 판단 기준 보기" defaultIsOpen={false}>

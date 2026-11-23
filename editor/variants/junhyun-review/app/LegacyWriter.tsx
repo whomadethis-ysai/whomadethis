@@ -137,7 +137,7 @@ export default function Writer({
       </Header>
 
       <div className="mt-work">
-        <main className="mt-paper" aria-label="글쓰기">
+        <main className="mt-paper jr-legacy-paper" aria-label="글쓰기">
           <h1 className="mt-paper-title">{session.topic}</h1>
 
           {state === "offline" && (
@@ -182,7 +182,7 @@ export default function Writer({
           </p>
         </main>
 
-        <aside className="mt-tools" aria-label="AI 도구">
+        <aside className="mt-tools jr-legacy-tools" aria-label="AI 도구">
           <Heading level={2}>AI 도구</Heading>
           <section className="jr-baseline" aria-label="인간 초안">
             <h2>{cw.baseline ? "초안 확정 완료" : "AI 없이 초안을 먼저 써 주세요"}</h2>

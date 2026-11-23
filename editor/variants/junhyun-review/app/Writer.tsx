@@ -129,6 +129,8 @@ function SeedWriter({
 
       <div className="mt-work">
         <main className="mt-paper" aria-label="글쓰기">
+          <Card padding={0} elevation="low">
+          <VStack gap={4} className="jr-paper-body">
           <div className="co-title-row">
             <h1 className="mt-paper-title">{session.topic}</h1>
             {/* As in the paper: the title spins while suggestions are fetched. */}
@@ -173,9 +175,14 @@ function SeedWriter({
           <p className="mt-hint mt-notice" role="status" aria-live="polite">
             {waiting ? "AI 제안을 받는 중이에요. 계속 쓰면 취소돼요." : (cw.notice ?? "")}
           </p>
+          </VStack>
+          </Card>
         </main>
 
-        <aside className="mt-tools" aria-label="AI 도구">
+        <aside className="mt-tools jr-seed-tools" aria-label="AI 도구">
+          <Card padding={5} elevation="low">
+          <VStack gap={4}>
+          <Heading level={2}>AI 도구</Heading>
           <section className="jr-baseline" aria-label="처음 준비한 재료">
             <h2>처음 준비한 재료</h2><p>{cw.seed?.question}</p>
             <p><strong>키워드:</strong> {cw.seed?.keywords.join(" · ")}</p>
@@ -187,7 +194,6 @@ function SeedWriter({
             }[cw.seed.study_role]}</p>}
             <p>{cw.roleGuidance?.footer ?? "AI 후보는 자유롭게 선택·거절·수정할 수 있어요."}</p>
           </section>
-          <Heading level={2}>AI 도구</Heading>
           {MOCK_MODE && <p className="mt-hint">화면 테스트 모드에서는 AI가 예시 답변을 보여 줘요.</p>}
           {!MOCK_MODE && cw.models.length>0 && <p className="mt-hint">선택한 모델은 다음 AI 요청에 사용하도록 지정한 값이에요.</p>}
           {buttonStatus==="loading" && <p role="status" className="mt-hint">AI 도구를 불러오는 중이에요.</p>}
@@ -238,6 +244,8 @@ function SeedWriter({
               본문에서 Esc를 누른 뒤 Tab을 누르면 다음 칸으로 이동해요.
             </Text>
           </section>
+          </VStack>
+          </Card>
         </aside>
       </div>
 
