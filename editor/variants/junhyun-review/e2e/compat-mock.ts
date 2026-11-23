@@ -1,17 +1,18 @@
 import { fork } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { publicButtonsJson } from "@whomade/editor-sdk/build";
 import { SEED_QUESTION } from "../../../packages/editor-sdk/src/adoption";
 
 /** The fetch client uses the SDK Mock in an isolated process, so page reloads keep the same sessions. */
-export async function installCompatMock(page: Page, expectFailure?: (url: string, status: 503) => void) {
+export async function startCompatMock() {
   // The SDK loads ESM dependencies. Run it through the workspace's tsx loader, outside Playwright's transform.
   const worker = fork(join(__dirname, "compat-mock-worker.mts"), {
     execArgv: ["--import", "tsx"],
     env: { ...process.env, NEXT_PUBLIC_BUTTONS: publicButtonsJson() },
   });
-  page.once("close", () => { worker.kill(); });
+  await once(worker, "spawn");
   let nextId = 0;
   function mockRequest(method: string, path: string, body: unknown): Promise<unknown> {
     const id = nextId++;
@@ -26,9 +27,9 @@ export async function installCompatMock(page: Page, expectFailure?: (url: string
         if (message.error) reject(message.error);
         else resolve(message.value);
       }
-      function exited() {
+      function exited(code: number | null, signal: NodeJS.Signals | null) {
         cleanup();
-        reject(new Error("The test Mock process exited before responding."));
+        reject(new Error(`The test Mock process exited before responding (code ${code}, signal ${signal}).`));
       }
       worker.on("message", receive);
       worker.once("exit", exited);
@@ -39,6 +40,22 @@ export async function installCompatMock(page: Page, expectFailure?: (url: string
       });
     });
   }
+  return {
+    request: mockRequest,
+    async close() {
+      if (!worker.connected) return;
+      const exited = once(worker, "exit");
+      worker.disconnect();
+      await exited;
+    },
+  };
+}
+
+export async function installCompatMock(
+  page: Page,
+  mock: Awaited<ReturnType<typeof startCompatMock>>,
+  expectFailure?: (url: string, status: 503) => void,
+) {
   const prefix = "/__e2e/api/v1";
   let nextFailure: string | undefined;
   let creation: Record<string, unknown> | undefined;
@@ -56,7 +73,7 @@ export async function installCompatMock(page: Page, expectFailure?: (url: string
       }
       const body = req.postDataJSON();
       if (method === "POST" && path === "/sessions") creation = body;
-      const json = await mockRequest(method, path + url.search, body);
+      const json = await mock.request(method, path + url.search, body);
       await route.fulfill({ json });
     } catch (error) {
       const response = error as {status?: number; code?: string; details?: unknown};
@@ -68,7 +85,7 @@ export async function installCompatMock(page: Page, expectFailure?: (url: string
     failNext(path: string) { nextFailure = path; },
     get creation() { return creation; },
     async seed(protocol?: "keyword-adoption-v1" | "keyword-adoption-v2") {
-      const result = await mockRequest("POST", "/sessions", {
+      const result = await mock.request("POST", "/sessions", {
         variant: "junhyun-review",
         topic: protocol ?? "이전 인간 초안",
         review_enabled: true,

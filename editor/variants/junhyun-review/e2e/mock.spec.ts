@@ -3,7 +3,7 @@ import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeChapter, saveChapter, chooseAuthorClaim, TEXT, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN, literal } from "./labels";
 import { acceptContinue, completeAdoption, sessionId, waitSaved } from "./helpers";
-import { installCompatMock } from "./compat-mock";
+import { installCompatMock, startCompatMock } from "./compat-mock";
 import { watchBrowserErrors } from "./browser-errors";
 import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 
@@ -219,11 +219,14 @@ test("mock: every Chapter is saved before any feedback", async ({page}) => {
 
 test.describe("mock compatibility across reloads", () => {
   test.use({ baseURL: "http://localhost:3003/v/junhyun-review/" });
+  let sdkMock: Awaited<ReturnType<typeof startCompatMock>>;
+  test.beforeAll(async () => { sdkMock = await startCompatMock(); });
+  test.afterAll(async () => { await sdkMock?.close(); });
 
   for (const protocol of ["keyword-adoption-v1", "keyword-adoption-v2"] as const) {
     test(`${protocol} reopens the same draft and gates results on adoption ratings`, async ({ page }) => {
       const console = watchBrowserErrors(page);
-      const mock = await installCompatMock(page, console.expectInjectedError);
+      const mock = await installCompatMock(page, sdkMock, console.expectInjectedError);
       const sid = await mock.seed(protocol);
       await login(page);
       await page.goto(`?sid=${sid}`);
@@ -272,7 +275,7 @@ test.describe("mock compatibility across reloads", () => {
 
   test("LegacyWriter reopens a human-draft session with its own tool card", async ({ page }) => {
     const { errors } = watchBrowserErrors(page);
-    const mock = await installCompatMock(page);
+    const mock = await installCompatMock(page, sdkMock);
     const sid = await mock.seed();
     await login(page);
     await page.goto(`?sid=${sid}`);
@@ -293,7 +296,7 @@ test.describe("mock compatibility across reloads", () => {
 
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);
-    const mock = await installCompatMock(page, console.expectInjectedError);
+    const mock = await installCompatMock(page, sdkMock, console.expectInjectedError);
     await login(page);
     const guidance = await page.getByRole("region", {name:"작성 방식"}).locator("p").allTextContents();
     await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
