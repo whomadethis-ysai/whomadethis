@@ -61,12 +61,35 @@ export const UNIQUE_WORD_SUFFIXES: readonly string[] = [
   "이에요", "예요", "다", "요", "고", "며", "서", "던", "게", "지", "면", "니까", "지만", "는데", "은데",
   "면서", "어서", "아서", "도록", "려고", "으며",
 ];
-export const UNIQUE_WORDS_METHOD = "unique-words-suffix-v1" as const;
+export const UNIQUE_WORDS_METHOD = "unique-words-suffix-v2" as const;
+/**
+ * v2: words that end like a verb, adjective or adverb (…다, …셨고, …하며, …한, …히 …) are left out (they
+ * are actions, not things only I wrote about); 와/과 is not cut off a short list of nouns that end in it
+ * (청기와, 사과, 결과 …); common words (우리, 그, 함께 …) are left out.
+ */
+export const UNIQUE_WORD_PREDICATE_ENDINGS: readonly string[] = [
+  "었다", "았다", "했다", "였다", "셨다", "한다", "는다", "었고", "았고", "했고", "셨고", "하고",
+  "었으며", "하며", "으며", "면서", "어서", "아서", "해서", "지만", "는데", "은데", "도록", "려고",
+  "니까", "습니다", "니다", "어요", "아요", "해요", "었어", "았어", "했어", "셨어", "려", "러",
+  "었던", "았던", "했던", "하던", "하는", "하게", "었", "았", "셨",
+  // a plain sentence's last word (…스쳤다, …내렸다) and common modifier/adverb endings
+  // (찐득한, 쏟아져, 피해, 조용히, 빠르게). A bare noun ending in these (바다) is left out too.
+  "다", "한", "져", "해", "히", "게", "며", "고",
+];
+export const UNIQUE_WORD_STOPWORDS: readonly string[] = [
+  "우리", "나", "너", "저", "그", "이", "그녀", "그들", "것", "수", "때", "곳", "날", "오늘", "어제",
+  "정말", "너무", "아주", "매우", "다시", "또", "그리고", "하지만", "그래서", "그런데", "그러나",
+  "함께", "같이", "모두", "조금", "조금씩", "많이", "갑자기", "같은", "어느", "한", "두", "그날", "이제", "지금", "언제나",
+];
 /** At most this many words are returned. */
 export const UNIQUE_WORDS_MAX = 8;
 
 const SUFFIXES_LONGEST_FIRST = [...new Set(UNIQUE_WORD_SUFFIXES)].sort((a, b) => Array.from(b).length - Array.from(a).length);
 const length = (s: string) => Array.from(s).length;
+const PREDICATE_LONGEST_FIRST = [...UNIQUE_WORD_PREDICATE_ENDINGS].sort((a, b) => Array.from(b).length - Array.from(a).length);
+const STOPWORDS = new Set(UNIQUE_WORD_STOPWORDS);
+/** v2: nouns that end in 와/과 themselves, so 와/과 is not cut off them (other 와/과 is a particle). */
+const WAGWA_NOUNS = ["기와", "사과", "결과", "효과", "성과", "학과", "교과", "일과", "과자", "과일"];
 /** NFC, lower case, only letters and digits (punctuation, quotes and symbols removed). */
 const clean = (s: string) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -74,6 +97,7 @@ const clean = (s: string) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p
 export function wordStem(word: string): string {
   const w = clean(word);
   for (const suffix of SUFFIXES_LONGEST_FIRST) {
+    if ((suffix === "와" || suffix === "과") && WAGWA_NOUNS.some((n) => w.endsWith(n))) continue; // v2: 청기와, 사과
     if (w.endsWith(suffix) && length(w) > length(suffix)) return w.slice(0, w.length - suffix.length);
   }
   return w;
@@ -93,8 +117,14 @@ export function uniqueWords(mine: string, solo: string, topic: string): string[]
   const topicText = other(topic);
   const out: string[] = [];
   for (const word of mine.split(/\s+/u)) {
+    const w = clean(word);
+    const predicate = (x: string, min: number) =>
+      PREDICATE_LONGEST_FIRST.some((e) => length(e) >= min && x.endsWith(e) && length(x) > length(e));
     const stem = wordStem(word);
-    if (length(stem) < 2 || out.includes(stem)) continue;
+    // Also after the particle is cut (도착해서는 → 도착해서), with the longer endings only so a noun
+    // that ends like a one-letter ending keeps (바다를 → 바다).
+    if (predicate(w, 1) || predicate(stem, 2)) continue;
+    if (length(stem) < 2 || out.includes(stem) || STOPWORDS.has(stem) || STOPWORDS.has(w)) continue;
     if (soloText.includes(stem) || topicText.includes(stem)) continue;
     out.push(stem);
     if (out.length >= UNIQUE_WORDS_MAX) break;

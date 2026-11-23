@@ -396,10 +396,28 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await expect(editor(page)).toContainText(`${cards[0]} ${cards[1]}`);
   // Delete the first word of the second card (the teammate's case: "꿈속에서 만난 " removed).
   const cut = cards[1].split(" ")[0] + " ";
-  await editor(page).click();
-  await page.keyboard.press(DOC_END);
-  for (let i = 0; i < cards[1].length; i++) await page.keyboard.press("ArrowLeft");
-  for (let i = 0; i < cut.length; i++) await page.keyboard.press("Shift+ArrowRight");
+  // Select the cut by a DOM range on the editor text (the editor syncs DOM selections); key-by-key
+  // selection lost presses under load and made this test flaky.
+  const selectText = (text: string) =>
+    page.evaluate((t) => {
+      const root = document.querySelector(".ProseMirror") as HTMLElement;
+      root.focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let last: { node: Text; at: number } | null = null;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = (n as Text).data.lastIndexOf(t);
+        if (at >= 0) last = { node: n as Text, at };
+      }
+      if (!last) return "";
+      const range = document.createRange();
+      range.setStart(last.node, last.at);
+      range.setEnd(last.node, last.at + t.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    }, text);
+  await expect.poll(() => selectText(cut)).toBe(cut);
   await page.keyboard.press("Backspace");
   const trimmed = cards[1].slice(cut.length);
   await expect(editor(page)).toContainText(`${cards[0]} ${trimmed}`);
@@ -419,6 +437,30 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await expect(verbatim).toContainText("AI 그대로");
   await expect(verbatim.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toHaveCount(0);
   await expect(table.getByText(SCREEN.sentenceDeletedNote, { exact: true })).toHaveCount(1);
+});
+
+test("mock: a polish that leaves none of my text is AI 그대로 with its own reason (analysis v5)", async ({ page }) => {
+  await login(page, "anything");
+  await startWriting(page);
+  // "와!" has one letter: the mock polish "[다듬음]와!" keeps nothing of the writer's expression.
+  await write(page, `와! ${TEXT}`);
+  await acceptRefine(page, 2);
+  await expect(editor(page)).toContainText("[다듬음]와!");
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+  await page.getByLabel(SCREEN.preReason).fill("AI가 감탄사를 다듬었다");
+  await answerCopyright(page, "일부 인정", 4);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  // 5 sentences: 4 typed, 1 new AI text of a polish → min 80%, max 80%.
+  await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 80% – 최대 80%/);
+  const table = page.getByRole("table", { name: SCREEN.sentenceTable });
+  const added = table.getByRole("row").filter({ hasText: "[다듬음]와!" });
+  await expect(added).toContainText("AI 그대로");
+  await expect(added).toContainText(SCREEN.sentenceVerdicts.ai_verbatim[0]);
+  await expect(added.getByText(SCREEN.sentenceNewInPolishReason, { exact: true })).toBeVisible();
+  await expect(added.getByText(SCREEN.sentenceVerdicts.ai_verbatim[1], { exact: true })).toHaveCount(0);
+  await expect(table.getByText(SCREEN.sentenceNewInPolishReason, { exact: true })).toHaveCount(1);
+  await expect(table.getByText("직접 씀")).toHaveCount(4);
 });
 
 test("mock: going back — PRE to writing, POST to results keeps the copyright answers", async ({ page }) => {

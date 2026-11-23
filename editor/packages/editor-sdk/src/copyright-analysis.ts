@@ -18,7 +18,13 @@
  * Categories (non-space characters only):
  * - human          : no AI-origin character.
  * - human_polished : every AI-origin character comes from accepted replace suggestions whose
- *                    selection was the writer's own text (or text polished that way before).
+ *                    selection was the writer's own text (or text polished that way before),
+ *                    and enough of the writer's original text remains in the sentence (v5,
+ *                    `POLISH_RETENTION_METHOD`). A polish that wrote new sentences (e.g. two
+ *                    sentences "filled out" into four) leaves the new ones without the writer's
+ *                    expression: they are AI text written while polishing (`new_in_polish`) and
+ *                    sorted like any AI text below (AI 그대로, or AI를 고침 when the writer typed
+ *                    into them or trimmed them).
  * - ai_edited      : other AI-origin characters plus the writer's edits in this sentence (human
  *                    or polished characters, or AI characters that are no longer a whole sentence
  *                    of what their suggestion offered: a word deleted from the middle, the start
@@ -43,10 +49,12 @@ import { DOC_CHANGING, type AiRecord, type CowriteEvent, type SelfQuadrant } fro
 /**
  * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
  * instruction refusal answer is not cards, `k4.refusals`; v4: deleting part of an AI sentence,
- * e.g. its start, makes it ai_edited, and each sentence lists its `edits`). Also the
- * analysis version a session records at creation (`COPYRIGHT_STUDY_VERSIONS`).
+ * e.g. its start, makes it ai_edited, and each sentence lists its `edits`; v5: a polished
+ * sentence stays human_polished only when the writer's original text remains in it
+ * (`POLISH_RETENTION_METHOD`), each sentence has `new_in_polish` and `polish_retention`). Also
+ * the analysis version a session records at creation (`COPYRIGHT_STUDY_VERSIONS`).
  */
-export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v4" as const;
+export const COPYRIGHT_ANALYSIS_SCHEMA = "copyright-analysis-v5" as const;
 export const COPYRIGHT_ANALYSIS_VERSION = COPYRIGHT_ANALYSIS_SCHEMA;
 /** Korean guide (2025.6) + the study's rubric document of 2026-11-14. */
 export const COPYRIGHT_RUBRIC_VERSION = "kr-guide-2025-06-rubric-2026-11-14" as const;
@@ -133,6 +141,32 @@ export interface CopyrightSentence {
   suggestion_ids: string[];
   /** ai_edited only: what was edited (`CopyrightEdit` order); [] for every other category. */
   edits: CopyrightEdit[];
+  /**
+   * v5: AI text a polish (이 부분 다듬기 of the writer's text) wrote new, without the writer's
+   * original text (`polish_retention.retained` false): its polished characters were sorted as AI
+   * text (ai_verbatim, or ai_edited when typed into or trimmed). False for every other sentence.
+   */
+  new_in_polish: boolean;
+  /** v5: the retention check of a sentence whose AI characters are all polished; null otherwise. */
+  polish_retention: PolishRetention | null;
+}
+
+/**
+ * v5 retention check of one sentence (`POLISH_RETENTION_METHOD`): how much of the writer's
+ * original text (the selections of the sentence's polish suggestions) remains in it.
+ */
+export interface PolishRetention {
+  method: typeof POLISH_RETENTION_METHOD;
+  /** Longest common substring with one original sentence (letters and digits only, code points). */
+  lcs_chars: number;
+  /** Share of the sentence's 3-grams (letters and digits) found in the original text, 0–1, 4 decimals. */
+  share3: number;
+  /** The closest sentence of the text for some original sentence, and it holds the polish. */
+  closest: boolean;
+  /** Writer's letters in it from the selection's sentence outside the selection (a word or phrase polished). */
+  around_chars: number;
+  /** lcs_chars ≥ POLISH_KEEP_LCS, share3 ≥ POLISH_KEEP_SHARE3, closest or around_chars ≥ 1: stays human_polished. */
+  retained: boolean;
 }
 
 export interface K4Answer {
@@ -323,6 +357,193 @@ export function ownershipCell(
   return guideHigh ? "under_attribution" : "aligned_low";
 }
 
+// ---------------------------------------------------------------------------------------------
+// Polish retention (v5, K6: "the writer's original expression remains"). Deterministic:
+//   - A polish family: accepted polish suggestions (replace suggestions on the writer's own text,
+//     `polished_suggestion_ids`) linked when one's selection held another's characters (polishing
+//     polished text). Its original text is the writer's characters (origin human) of every
+//     member's selection, in pieces: each run between AI characters and paragraph breaks, split
+//     into sentences like the cards (`answerPartRanges`). Polished AI characters in a selection
+//     are not original text, so polishing the new text of an earlier polish again does not make
+//     it the writer's. Its surrounding text is the writer's characters of the selection's own
+//     sentence(s) outside the selection (polishing a word or phrase of a sentence).
+//   - Compared: letters and digits only (Unicode NFC, \p{L}\p{N}), code points. Spaces,
+//     punctuation and symbols do not count. Original pieces under POLISH_MIN_PIECE_LETTERS are
+//     left out (nothing of the writer to keep).
+//   - lcs_chars: longest common substring of the sentence and one original piece (the longest).
+//     share3: share of the sentence's 3-grams (set) found among the pieces' 3-grams (0 when the
+//     sentence has none). closest: the sentence is, for some original piece, the one with the
+//     longest common substring (≥ POLISH_CLAIM_MIN_LCS) among all sentences of the text (ties:
+//     the earlier sentence), and it holds characters of the family, i.e. the rewrite of that
+//     piece, however much its wording changed (short notes polished into a full sentence). A
+//     piece the accept left standing as the writer's sentence (an unchanged start or end, SPEC
+//     7.5 case 2) is closest to that sentence, so it claims no new sentence. around_chars: the
+//     sentence's writer's characters (letters) that are the surrounding text, per run of the
+//     writer's characters its longest common substring with one surrounding text, counted when
+//     ≥ POLISH_CLAIM_MIN_LCS or the whole of a shorter surrounding text.
+//   - A sentence whose AI characters all come from polish suggestions keeps human_polished when,
+//     for some family of its polish suggestions, lcs_chars ≥ POLISH_KEEP_LCS, share3 ≥
+//     POLISH_KEEP_SHARE3, closest, or around_chars ≥ 1 (a word or phrase polished inside the
+//     writer's own sentence). Otherwise it is new AI text written while polishing
+//     (`new_in_polish`): its polished characters count as AI text of their suggestion, compared
+//     with the sentences the suggestion offered (its proposed text) like any AI text. The
+//     writer's characters in it that are the start or end the accept kept unchanged (SPEC 7.5
+//     case 2: a run right before the polish's characters that ends that kept start, or right
+//     after them that begins that kept end) go with that AI text; other writer's characters are
+//     typed (AI를 고침, `typed`).
+//   - Sentences mixing polished and other AI characters are not checked (AI를 고침, as before).
+// Thresholds are a first guess (not yet calibrated on pilot sessions): two Korean words kept
+// whole are about 6 letters; a sentence rewritten from a short note keeps few 3-grams.
+
+export const POLISH_RETENTION_METHOD = "polish-retention-v1" as const;
+/** Kept: a common substring of at least this many letters with one original sentence. */
+export const POLISH_KEEP_LCS = 6;
+/** Kept: at least this share of the sentence's letter 3-grams is in the original text. */
+export const POLISH_KEEP_SHARE3 = 0.3;
+/** The closest sentence of an original piece must share at least this many letters with it. */
+export const POLISH_CLAIM_MIN_LCS = 2;
+/** Original pieces with fewer letters are left out. */
+export const POLISH_MIN_PIECE_LETTERS = 2;
+
+const lettersOf = (s: string) => Array.from(s.normalize("NFC")).filter((ch) => /[\p{L}\p{N}]/u.test(ch));
+
+/** The writer's characters of one polish suggestion's selection, and the polish suggestions in it. */
+interface PolishOrigin {
+  /** Selection text with every non-writer character (and paragraph break) as "\n". */
+  human: string;
+  /** Polish suggestions whose characters were in the selection. */
+  parents: string[];
+  /** The writer's text of the selection's sentence(s) outside the selection, letters only. */
+  around: string[];
+  /**
+   * The writer's characters the accept left unchanged right before / after the replaced middle
+   * (the kept start/end and the rest of the selection's sentence), whitespace removed.
+   */
+  keptBefore: string;
+  keptAfter: string;
+}
+
+interface PolishFamily {
+  /** Original pieces, letters only. */
+  pieces: string[][];
+  grams: Set<string>;
+  /** Surrounding text (`PolishOrigin.around`), letters only. */
+  around: string[][];
+  /** Kept starts / ends of the members (`PolishOrigin.keptBefore`/`keptAfter`), non-empty. */
+  keptBefore: string[];
+  keptAfter: string[];
+}
+
+/** Families of polish suggestions (see above), by member id. */
+function polishFamilies(origins: ReadonlyMap<string, PolishOrigin>): Map<string, PolishFamily> {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    return r;
+  };
+  for (const id of origins.keys()) parent.set(id, id);
+  for (const [id, o] of origins) for (const p of o.parents) if (origins.has(p)) parent.set(find(p), find(id));
+  const byRoot = new Map<string, PolishFamily>();
+  const out = new Map<string, PolishFamily>();
+  for (const [id, o] of origins) {
+    const root = find(id);
+    let fam = byRoot.get(root);
+    if (!fam) byRoot.set(root, (fam = { pieces: [], grams: new Set(), around: [], keptBefore: [], keptAfter: [] }));
+    for (const seg of o.human.split("\n")) {
+      for (const { start, end } of answerPartRanges(seg)) {
+        const piece = lettersOf(seg.slice(start, end));
+        if (piece.length < POLISH_MIN_PIECE_LETTERS) continue;
+        fam.pieces.push(piece);
+        for (const g of trigrams(piece)) fam.grams.add(g);
+      }
+    }
+    for (const t of o.around) fam.around.push(Array.from(t));
+    if (o.keptBefore) fam.keptBefore.push(o.keptBefore);
+    if (o.keptAfter) fam.keptAfter.push(o.keptAfter);
+    out.set(id, fam);
+  }
+  return out;
+}
+
+/** Runs of the writer's characters in a sentence (broken by AI characters), letters only. */
+function writerRuns(text: string, attrs: readonly Attrs[]): string[][] {
+  const runs: string[][] = [];
+  let run: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (isSpace(text[i])) continue;
+    if (attrs[i].origin === "ai") {
+      if (run.length) runs.push(run);
+      run = [];
+    } else if (/[\p{L}\p{N}]/u.test(text[i])) run.push(...lettersOf(text[i]));
+  }
+  if (run.length) runs.push(run);
+  return runs;
+}
+
+/** Retention of each checked sentence (`sentencePolish[i]`: polish ids in it, null = not checked). */
+function polishRetention(
+  parts: readonly { text: string; attrs: readonly Attrs[] }[],
+  holders: readonly ReadonlySet<string>[],
+  sentencePolish: readonly (readonly string[] | null)[],
+  families: ReadonlyMap<string, PolishFamily>,
+): (PolishRetention | null)[] {
+  const letters = parts.map((p) => lettersOf(p.text));
+  // Closest sentence of each original piece among all sentences, per family: a claim only when
+  // that sentence holds the family's characters.
+  const closest = new Map<PolishFamily, Set<number>>();
+  for (const fam of new Set(families.values())) {
+    const members = [...families].filter(([, f]) => f === fam).map(([id]) => id);
+    const won = new Set<number>();
+    for (const piece of fam.pieces) {
+      let best = -1;
+      let bestLcs = POLISH_CLAIM_MIN_LCS - 1;
+      letters.forEach((l, i) => {
+        const n = longestCommonSubstring(l, piece);
+        if (n > bestLcs) [best, bestLcs] = [i, n];
+      });
+      if (best >= 0 && members.some((m) => holders[best].has(m))) won.add(best);
+    }
+    closest.set(fam, won);
+  }
+  return sentencePolish.map((ids, i) => {
+    if (!ids) return null;
+    const fams = [...new Set(ids.map((id) => families.get(id)).filter((f): f is PolishFamily => !!f))];
+    const own = trigrams(letters[i]);
+    const runs = writerRuns(parts[i].text, parts[i].attrs);
+    let lcs = 0;
+    let shared = 0;
+    let near = false;
+    let around = 0;
+    for (const fam of fams) {
+      for (const piece of fam.pieces) lcs = Math.max(lcs, longestCommonSubstring(letters[i], piece));
+      let n = 0;
+      for (const g of own) if (fam.grams.has(g)) n++;
+      shared = Math.max(shared, n);
+      if (closest.get(fam)?.has(i)) near = true;
+      let a = 0;
+      for (const run of runs) {
+        let best = 0;
+        for (const t of fam.around) {
+          const l = longestCommonSubstring(run, t);
+          if (l >= Math.min(POLISH_CLAIM_MIN_LCS, t.length)) best = Math.max(best, l);
+        }
+        a += best;
+      }
+      around = Math.max(around, a);
+    }
+    const share3 = own.size ? round4(shared / own.size) : 0;
+    return {
+      method: POLISH_RETENTION_METHOD,
+      lcs_chars: lcs,
+      share3,
+      closest: near,
+      around_chars: around,
+      retained: lcs >= POLISH_KEEP_LCS || share3 >= POLISH_KEEP_SHARE3 || near || around > 0,
+    };
+  });
+}
+
 interface Attrs {
   origin?: string;
   suggestion_id?: string | null;
@@ -401,6 +622,8 @@ function offeredSentences(record: AiRecord | undefined): string[] | null {
 
 const HUMAN_KEY = "\u0000human";
 const NO_ID_KEY = "\u0000none";
+/** v5, new text of a polish: the writer's text the accept left unchanged next to it (neither typed nor AI). */
+const KEPT_KEY = "\u0000kept";
 
 interface Fit {
   /** A placement in one offered sentence with nothing of that sentence missing at its ends. */
@@ -451,8 +674,22 @@ function fit(
  * suggestion's characters stand next to it. Anything else with plain AI characters is AI를
  * 고침, with `edits` naming why. Without a record to compare with, the `edited` attr decides
  * for that suggestion.
+ *
+ * `newInPolish` (v5, a polished sentence without the writer's original text): its polished
+ * characters are AI text of their suggestion here. A run of the writer's characters right before
+ * polished characters that ends a kept start (`keptBefore`, whitespace removed), or right after
+ * them that begins a kept end (`keptAfter`), is the text the accept left unchanged: not typed,
+ * and it stands next to the AI characters like other text (a missing start or end of an offered
+ * sentence is not missing when that text is the same); only the other writer's characters are
+ * `typed`.
  */
-function classify(attrs: Attrs[], text: string, polished: ReadonlySet<string>, byId: ReadonlyMap<string, AiRecord>) {
+function classify(
+  attrs: Attrs[],
+  text: string,
+  polished: ReadonlySet<string>,
+  byId: ReadonlyMap<string, AiRecord>,
+  newInPolish: { keptBefore: readonly string[]; keptAfter: readonly string[] } | null = null,
+) {
   const chars = { human: 0, ai: 0, ai_edited: 0, polished: 0 };
   let plainAi = 0;
   const ids: string[] = [];
@@ -474,8 +711,8 @@ function classify(attrs: Attrs[], text: string, polished: ReadonlySet<string>, b
       if (a.edited) chars.ai_edited++;
       const id = a.suggestion_id ?? null;
       if (id && !ids.includes(id)) ids.push(id);
-      if (id && polished.has(id)) {
-        chars.polished++;
+      if (id && polished.has(id)) chars.polished++;
+      if (id && polished.has(id) && !newInPolish) {
         key = HUMAN_KEY; // the writer's text, polished: like a typed character here
       } else {
         plainAi++;
@@ -486,10 +723,35 @@ function classify(attrs: Attrs[], text: string, polished: ReadonlySet<string>, b
     seqCh.push(ch);
     seqKey.push(key);
   }
+  // New text of a polish: the writer's runs the accept kept unchanged next to the polished
+  // characters are not typed.
+  let typed = chars.human > 0;
+  if (newInPolish) {
+    typed = false;
+    const isPolish = (key: string | undefined) => key !== undefined && key !== HUMAN_KEY && polished.has(key);
+    for (let a = 0; a < seqKey.length; ) {
+      if (seqKey[a] !== HUMAN_KEY) {
+        a++;
+        continue;
+      }
+      let b = a;
+      while (b < seqKey.length && seqKey[b] === HUMAN_KEY) b++;
+      const run = seqCh.slice(a, b).join("");
+      const next = b < seqKey.length ? seqKey[b] : undefined;
+      const prev = a > 0 ? seqKey[a - 1] : undefined;
+      // Kept text is outside the replaced middle: never between two characters of one suggestion.
+      const kept =
+        (isPolish(next) && next !== prev && newInPolish.keptBefore.some((k) => k.endsWith(run))) ||
+        (isPolish(prev) && prev !== next && newInPolish.keptAfter.some((k) => k.startsWith(run)));
+      if (kept) seqKey.fill(KEPT_KEY, a, b);
+      else typed = true;
+      a = b;
+    }
+  }
   // Maximal runs of each suggestion's characters, [a, b) in the counted characters.
   const runs = new Map<string, { a: number; b: number }[]>();
   seqKey.forEach((key, i) => {
-    if (key === HUMAN_KEY) return;
+    if (key === HUMAN_KEY || key === KEPT_KEY) return;
     let list = runs.get(key);
     if (!list) runs.set(key, (list = []));
     const last = list[list.length - 1];
@@ -499,8 +761,8 @@ function classify(attrs: Attrs[], text: string, polished: ReadonlySet<string>, b
   const join = (a: number, b: number) => seqCh.slice(a, b).join("");
   const keyAt = (i: number) => (i >= 0 && i < seqKey.length ? seqKey[i] : null);
   const found = new Set<CopyrightEdit>();
-  if (chars.human > 0) found.add("typed");
-  if (chars.polished > 0) found.add("polished");
+  if (typed) found.add("typed");
+  if (chars.polished > 0 && !newInPolish) found.add("polished");
   // What stands where part of an AI sentence is missing: nothing or another card is a deletion;
   // another replace suggestion (이 부분 다듬기) is the AI rewriting AI text, not the writer's edit
   // (no reason); the writer's characters are `typed` already.
@@ -576,10 +838,11 @@ function docCharList(doc: PMNode): DocChar[] {
  * replaces only the middle that changed (SPEC 7.5 case 2), so the selection is that range
  * widened by the common prefix/suffix of the request's original and proposed text. If the
  * widened text does not match the recorded selection, only the replaced range is checked.
+ * Returns the selection's writer's text and polish suggestions (`PolishOrigin`), or null.
  */
-function selectionIsWriters(doc: PMNode, step: unknown, record: AiRecord, polished: ReadonlySet<string>): boolean {
+function selectionIsWriters(doc: PMNode, step: unknown, record: AiRecord, polished: ReadonlySet<string>): PolishOrigin | null {
   const s = step as { stepType?: string; from?: number; to?: number };
-  if (s?.stepType !== "replace" || typeof s.from !== "number" || typeof s.to !== "number") return false;
+  if (s?.stepType !== "replace" || typeof s.from !== "number" || typeof s.to !== "number") return null;
   const list = docCharList(doc);
   let a = list.findIndex((c) => c.pos >= s.from!);
   if (a < 0) a = list.length;
@@ -589,39 +852,92 @@ function selectionIsWriters(doc: PMNode, step: unknown, record: AiRecord, polish
   const { pre, suf } = commonEnds(original, record.suggestion?.proposed ?? "");
   let range = list.slice(a, b);
   const widened = a - pre >= 0 ? list.slice(a - pre, b + suf) : null;
-  if (widened && widened.map((c) => c.ch).join("") === original) range = widened;
+  const matched = !!widened && widened.map((c) => c.ch).join("") === original;
+  if (matched) range = widened!;
   const chars = range.filter((c) => c.attrs && !isSpace(c.ch));
-  if (chars.length === 0) return false;
-  return chars.every((c) => c.attrs!.origin !== "ai" || (c.attrs!.suggestion_id != null && polished.has(c.attrs!.suggestion_id)));
+  if (chars.length === 0) return null;
+  const writers = chars.every((c) => c.attrs!.origin !== "ai" || (c.attrs!.suggestion_id != null && polished.has(c.attrs!.suggestion_id)));
+  if (!writers) return null;
+  const parents = new Set<string>();
+  let human = "";
+  for (const c of range) {
+    if (c.attrs && c.attrs.origin !== "ai") human += c.ch;
+    else {
+      human += "\n";
+      if (c.attrs?.suggestion_id) parents.add(c.attrs.suggestion_id);
+    }
+  }
+  // Only with the selection known (widened): the kept start/end and the text around it.
+  if (!matched) return { human, parents: [...parents], around: [], keptBefore: "", keptAfter: "" };
+  const lo = a - pre;
+  const hi = lo + range.length;
+  const isWriter = (c: DocChar) => !!c.attrs && c.attrs.origin !== "ai";
+  // The selection's sentence(s): from the start of the sentence holding its first character to
+  // the end of the sentence holding its last one.
+  const sentenceOf = (k: number) => {
+    let ps = k;
+    while (ps > 0 && list[ps - 1].attrs) ps--;
+    let pe = k;
+    while (pe < list.length && list[pe].attrs) pe++;
+    const text = list.slice(ps, pe).map((c) => c.ch).join("");
+    const part = answerPartRanges(text).find((r) => r.start <= k - ps && k - ps < r.end);
+    return part ? { start: ps + part.start, end: ps + part.end } : null;
+  };
+  const sStart = Math.min(lo, sentenceOf(lo)?.start ?? lo);
+  const sEnd = Math.max(hi, sentenceOf(hi - 1)?.end ?? hi);
+  // The writer's run the accept left unchanged right before / after the replaced middle [a, b)
+  // in those sentences (the kept start/end and the selection's surroundings).
+  let i = a;
+  while (i > sStart && isWriter(list[i - 1])) i--;
+  const keptBefore = stripSpaces(list.slice(i, a).map((c) => c.ch).join(""));
+  let j = b;
+  while (j < sEnd && isWriter(list[j])) j++;
+  const keptAfter = stripSpaces(list.slice(b, j).map((c) => c.ch).join(""));
+  // The writer's text of those sentences outside the selection.
+  const around: string[] = [];
+  const addAround = (from: number, to: number) => {
+    for (const seg of list.slice(from, to).map((c) => (isWriter(c) ? c.ch : "\n")).join("").split("\n")) {
+      const l = lettersOf(seg).join("");
+      if (l) around.push(l);
+    }
+  };
+  addAround(sStart, lo);
+  addAround(hi, sEnd);
+  return { human, parents: [...parents], around, keptBefore, keptAfter };
 }
 
 /** Replay the events and collect polished replace suggestions (see `selectionIsWriters`). */
 function polishedSuggestions(events: readonly CowriteEvent[], records: readonly AiRecord[]) {
   const replace = new Map(records.filter((r) => r.output === "replace").map((r) => [r.suggestion_id, r]));
   const polished = new Set<string>();
+  const origins = new Map<string, PolishOrigin>();
   const schema = editorSchema();
   let doc = schema.nodeFromJSON(INITIAL_DOC);
   let expected = 1;
   for (const ev of [...events].sort((x, y) => x.seq - y.seq)) {
-    if (ev.seq !== expected) return { polished, error: `missing seq ${expected}` };
+    if (ev.seq !== expected) return { polished, origins, error: `missing seq ${expected}` };
     expected++;
     if (!DOC_CHANGING.has(ev.type)) continue;
     const steps = (ev.payload.steps as unknown[] | undefined) ?? [];
     if (ev.type === "ai_accept") {
       const record = replace.get(ev.payload.suggestion_id as string);
-      if (record && steps.length && selectionIsWriters(doc, steps[0], record, polished)) polished.add(record.suggestion_id);
+      const origin = record && steps.length ? selectionIsWriters(doc, steps[0], record, polished) : null;
+      if (record && origin) {
+        polished.add(record.suggestion_id);
+        origins.set(record.suggestion_id, origin);
+      }
     }
     for (const json of steps) {
       try {
         const result = Step.fromJSON(schema, json).apply(doc);
-        if (result.failed || !result.doc) return { polished, error: `seq ${ev.seq}: ${result.failed ?? "step failed"}` };
+        if (result.failed || !result.doc) return { polished, origins, error: `seq ${ev.seq}: ${result.failed ?? "step failed"}` };
         doc = result.doc;
       } catch (e) {
-        return { polished, error: `seq ${ev.seq}: ${e instanceof Error ? e.message : String(e)}` };
+        return { polished, origins, error: `seq ${ev.seq}: ${e instanceof Error ? e.message : String(e)}` };
       }
     }
   }
-  return { polished, error: null };
+  return { polished, origins, error: null };
 }
 
 const ascending = (keys: number[]) => keys.every((k, i) => i === 0 || keys[i - 1] < k);
@@ -721,17 +1037,44 @@ function promptStats(records: readonly AiRecord[]): CopyrightPromptStats {
 export function copyrightAnalysis(doc: unknown, events: readonly CowriteEvent[], allRecords: readonly AiRecord[]): CopyrightAnalysis {
   // Review requests (after PRE) are not part of the writing.
   const records = allRecords.filter((r) => r.phase !== "review");
-  const { polished, error } = polishedSuggestions(events, records);
+  const { polished, origins, error } = polishedSuggestions(events, records);
   const byId = new Map(records.map((r) => [r.suggestion_id, r]));
   const lines = docLines(doc as JsonNode);
-  const sentences: CopyrightSentence[] = [];
+  const parts: { paragraph: number; text: string; attrs: Attrs[] }[] = [];
   for (const line of lines) {
     for (const { start, end } of answerPartRanges(line.text)) {
-      const text = line.text.slice(start, end);
-      const c = classify(line.attrs.slice(start, end), text, polished, byId);
-      sentences.push({ index: sentences.length, paragraph_index: line.paragraph, text, ...c });
+      parts.push({ paragraph: line.paragraph, text: line.text.slice(start, end), attrs: line.attrs.slice(start, end) });
     }
   }
+  // v5: which sentences hold which suggestions, and the polish ids of sentences whose AI
+  // characters are all polished (the ones the retention check decides).
+  const holders = parts.map((p) => {
+    const ids = new Set<string>();
+    p.attrs.forEach((a, i) => {
+      if (a.origin === "ai" && a.suggestion_id && !isSpace(p.text[i])) ids.add(a.suggestion_id);
+    });
+    return ids;
+  });
+  const checked = parts.map((p, i) => {
+    let ai = false;
+    for (let k = 0; k < p.text.length; k++) {
+      const a = p.attrs[k];
+      if (isSpace(p.text[k]) || a.origin !== "ai") continue;
+      if (!a.suggestion_id || !polished.has(a.suggestion_id)) return null;
+      ai = true;
+    }
+    return ai ? [...holders[i]] : null;
+  });
+  const families = polishFamilies(origins);
+  const retention = polishRetention(parts, holders, checked, families);
+  const sentences: CopyrightSentence[] = parts.map((p, i) => {
+    const r = retention[i];
+    const newInPolish = r !== null && !r.retained;
+    const fams = newInPolish ? [...new Set(checked[i]!.map((id) => families.get(id)).filter((f): f is PolishFamily => !!f))] : [];
+    const kept = newInPolish ? { keptBefore: fams.flatMap((f) => f.keptBefore), keptAfter: fams.flatMap((f) => f.keptAfter) } : null;
+    const c = classify(p.attrs, p.text, polished, byId, kept);
+    return { index: i, paragraph_index: p.paragraph, text: p.text, ...c, new_in_polish: newInPolish, polish_retention: r };
+  });
   const finalText = lines.map((l) => l.text).join("\n");
   const draft = soloDraftOf(allRecords);
   const counts = Object.fromEntries(COPYRIGHT_CATEGORIES.map((c) => [c, 0])) as Record<CopyrightCategory, number>;
@@ -877,7 +1220,8 @@ export const COPYRIGHT_SHEET_COLUMNS = [
   "ai_instructions",
   "coder1_code",
   "coder2_code",
-  // copyright-analysis-v4: why an ai_edited sentence is edited (CopyrightEdit, space-separated).
+  // copyright-analysis-v4: why an ai_edited sentence is edited (CopyrightEdit, space-separated);
+  // v5: then "ai_new_in_polish" for AI text a polish wrote new (`new_in_polish`).
   "provisional_detail",
 ] as const;
 
@@ -887,7 +1231,7 @@ export const COPYRIGHT_SHEET_README =
   (COPYRIGHT_GUIDE_PAGES_CHECKED
     ? ` (쪽 번호 확인: ${COPYRIGHT_GUIDE_PAGES_CHECKED.by}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.date}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.edition})`
     : " (쪽 번호는 아직 PDF와 대조하지 않았어요)") +
-  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로). rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요. 문장은 변형과 상관없이 같은 기준으로 코딩해요. 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
+  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로), 그리고 ai_new_in_polish=내 글을 AI가 다듬으면서 새로 쓴 문장(내 원래 글이 거의 남지 않아 내 글을 AI가 다듬음이 아니라 AI 그대로, 그 뒤 직접 친 글자가 있으면 AI를 고침. 기준 ${POLISH_RETENTION_METHOD}: 원래 문장과 같은 글자가 이어서 ${POLISH_KEEP_LCS}자 이상, 문장의 3글자 묶음 중 ${Math.round(POLISH_KEEP_SHARE3 * 100)}% 이상이 원래 글에 있음, 원래 문장 하나와 글 전체에서 가장 가까운 문장이 다듬은 문장이면(바뀌지 않고 남은 내 문장은 새 문장을 다듬음으로 만들지 않음), 또는 낱말·구절만 다듬어 그 문장의 선택하지 않은 내 글이 남아 있으면 다듬음으로 남김). rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요. 문장은 변형과 상관없이 같은 기준으로 코딩해요. 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
 
 function csvCell(value: string | number): string {
   const s = String(value);
@@ -916,7 +1260,7 @@ export function copyrightSheetRows(sessions: readonly CopyrightSheetSession[]): 
           instructions.join(" | "),
           "",
           "",
-          s.edits.join(" "),
+          [...s.edits, ...(s.new_in_polish ? ["ai_new_in_polish"] : [])].join(" "),
         ]
           .map(csvCell)
           .join(","),

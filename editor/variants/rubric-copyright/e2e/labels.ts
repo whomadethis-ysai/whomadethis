@@ -79,6 +79,9 @@ export const SCREEN = {
   // with a small note next to the badges and its own reason.
   sentenceDeletedNote: "일부 지움",
   sentenceDeletedReason: "AI 문장에서 일부를 지웠어요. 지운 것도 고친 것으로 봐요. 얼마나 바꿨는지에 따라 달라져요.",
+  // Analysis copyright-analysis-v5: an AI 그대로 sentence a polish of the writer's text wrote new
+  // (the writer's original text is not in it) has its own reason.
+  sentenceNewInPolishReason: "AI가 다듬으면서 새로 쓴 문장이에요.",
   criteriaToggle: "어떤 기준으로 판단했나요?", // Collapsible around the guide table, closed at first
   guideTable: "안내서 기준 요약",
   metricTable: "기록 지표",
