@@ -22,6 +22,8 @@ add_variant() {
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
+    editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md) # read as data by the SDK judge tests, the server publish script and the dashboard
+      editor=all; server=true; dashboard=true ;;
     *.md | docs/*) ;; # documents only: nothing to build or test
     .gitignore | */.gitignore) ;; # CI checks out committed files only, so ignore rules change nothing it builds
     research-dashboard/*) dashboard=true ;;
