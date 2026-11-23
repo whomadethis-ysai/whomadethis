@@ -107,7 +107,7 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
         )}
       </div>
       {error && (
-        <Banner status="error" title={error} />
+        <Banner role="alert" status="error" title={error} />
       )}
     </VStack>
   );

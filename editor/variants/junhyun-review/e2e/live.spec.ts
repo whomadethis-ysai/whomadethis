@@ -76,7 +76,7 @@ test("live: second tab has no writer lease", async ({page,context}) => {
 
 
 // Restore the existing v1 protocol through the public creation API; do not add a new UI condition.
-test("live: existing Chapter v1 keeps model selection, blind review and export compatibility",async({page})=>{
+test("live: Chapter v1 fixture resumes with model selection, blind review and a verified export",async({page})=>{
   test.setTimeout(120_000);
   await page.route("**/api/v1/sessions",async route=>{
     if(route.request().method()!=="POST")return route.continue();
@@ -84,6 +84,8 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
     body.keyword_seed.protocol="keyword-chapter-v1";
     delete body.keyword_seed.study_role;
     delete body.results_ui_version;
+    delete body.task_version;
+    delete body.task_text;
     await route.continue({postData:JSON.stringify(body)});
   });
   const modelResponse = page.waitForResponse(response => response.request().method() === "GET"
@@ -154,6 +156,9 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
   const repo=join(__dirname,"../../../.."),out=mkdtempSync(join(tmpdir(),"pr32-v1-export-")),verified=mkdtempSync(join(tmpdir(),"pr32-v1-replay-"));
   execFileSync("uv",["run","python","-m","scripts.export","--out",out],{cwd:join(repo,"server/backend")});
   const folder=join(out,"member3",sid),surveys=JSON.parse(readFileSync(join(folder,"surveys.json"),"utf8"));
+  const meta=JSON.parse(readFileSync(join(folder,"meta.json"),"utf8"));
+  expect(meta.task_version).toBeUndefined();
+  expect(meta.task_text).toBeUndefined();
   expect(surveys.pre.author_claim).toBeUndefined();expect(surveys.post.author_claim).toBeUndefined();
   const request=readFileSync(join(folder,"ai.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line)).find(row=>row.SK.endsWith("#REQ"));
   expect(request.model_choice).toBe(selected.id);expect(request.model_id).toBe("mock");

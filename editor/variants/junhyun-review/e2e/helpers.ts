@@ -171,6 +171,8 @@ export async function createLegacyAdoption(page: Page) {
     body.submit_min_chars = 180;
     delete body.submit_max_chars;
     delete body.results_ui_version;
+    delete body.task_version;
+    delete body.task_text;
     await route.continue({ postData: body });
   }, { times: 1 });
 }

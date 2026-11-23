@@ -37,7 +37,9 @@
 ## Chapter v2 기본 흐름
 
 - CoWrite 공통 카드·탐색·도움말 표현을 따릅니다. 로컬·Preview Replay와 Judge의 기존 서버 지정 UI 식별자와 공개 관문을 유지합니다. 일반 신규 Chapter v2에는 `junhyun-review-cowrite-chapter-v3`를 기록합니다. 이전 세션 META는 그대로 읽습니다.
-- 신규 세션에서 채택도 평가 대신 Chapter 평가가 기본이 되는 변경입니다. 연구 적용은 팀장 승인 후에 합니다.
+- 신규 세션에서 채택도 평가 대신 Chapter 평가가 기본이 되는 변경입니다. 팀장 승인(2026-11-23, PR #75)에 따라 머지와 함께 파일럿 main 채널에 적용합니다.
+
+- 신규 기본 흐름에서 화면의 작성 방식 문구를 `studyVersions.task`로 보내고, META에 `junhyun-review-chapter-v2-default-v1`과 문구 및 해시를 기록합니다. Replay·Judge UI 버전은 서버의 프롬프트 및 공개 조건과 일치해야 하므로 그대로 사용합니다.
 
 ## Chapter 파일럿 MVP
 

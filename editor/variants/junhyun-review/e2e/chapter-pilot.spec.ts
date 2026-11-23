@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeChapter, createLegacyAdoption, chooseAuthorClaim } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
-import { RESULTS_UI_VERSION } from "../app/results-ui-version";
+import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 import { judgeVisualCases } from "./judge-visual-fixture";
 import { verifyAxis } from "./judge-axis-check";
 import { watchBrowserErrors } from "./browser-errors";
@@ -42,6 +42,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   const capture=async(stage:string)=>{
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
@@ -529,6 +533,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const meta=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"meta.json"),"utf8"));
     expect(meta.experiment_id).toBe("chapter-v2-local-v1");
     expect(meta.study_role).toBe(seed.study_role);
+    expect(meta.task_version).toBe(CHAPTER_TASK.version);
+    expect(meta.task_text).toBe(CHAPTER_TASK.text);
+    expect(meta.task_text_sha256).toBe(createHash("sha256").update(CHAPTER_TASK.text).digest("hex"));
     expect(meta.results_ui_version).toBe(judgeE2E ? JUDGE_RESULTS_UI_VERSION : RESULTS_UI_VERSION);
     if(judgeE2E) {
       const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));

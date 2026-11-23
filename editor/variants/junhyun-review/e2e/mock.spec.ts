@@ -2,9 +2,13 @@ import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeChapter, saveChapter, chooseAuthorClaim, TEXT, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN, literal } from "./labels";
+import { acceptContinue, completeAdoption, sessionId, waitSaved } from "./helpers";
+import { installCompatMock } from "./compat-mock";
+import { watchBrowserErrors } from "./browser-errors";
+import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
-// CoAuthor flow (Lee et al., CHI 7022): Tab → up to five candidates at the cursor.
+// CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
 
 test("mock: current length gates have no color-based overflow cue", async ({ page }) => {
   await login(page, "anything");
@@ -211,4 +215,138 @@ test("mock: every Chapter is saved before any feedback", async ({page}) => {
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   const acceptance = page.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
   await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 2건 / 결정 2건, 100%");
+});
+
+test.describe("mock compatibility across reloads", () => {
+  test.use({ baseURL: "http://localhost:3003/v/junhyun-review/" });
+
+  for (const protocol of ["keyword-adoption-v1", "keyword-adoption-v2"] as const) {
+    test(`${protocol} reopens the same draft and gates results on adoption ratings`, async ({ page }) => {
+      const console = watchBrowserErrors(page);
+      const mock = await installCompatMock(page, console.expectInjectedError);
+      const sid = await mock.seed(protocol);
+      await login(page);
+      await page.goto(`?sid=${sid}`);
+      await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+      await write(page, TEXT.slice(0, 120));
+      await acceptContinue(page);
+      await fitForSubmission(page, protocol === "keyword-adoption-v1" ? 120 : 180, 200);
+      await waitSaved(page);
+      const savedText = await editor(page).textContent();
+      await page.reload();
+      await expect(editor(page)).toHaveText(savedText!);
+      await expect(page.getByText(protocol === "keyword-adoption-v1" ? /목표 120–200자/ : /목표 180–200자/)).toBeVisible();
+      expect(sessionId(page)).toBe(sid);
+
+      await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
+      await page.getByLabel(SCREEN.preReason).fill("이전 작성 기록에 대한 응답입니다.");
+      const pre = page.getByRole("button", { name: SCREEN.preDone });
+      if (protocol === "keyword-adoption-v2") {
+        mock.failNext("/survey/pre");
+        await pre.click();
+        await expect(page.getByRole("alert").filter({hasText:"저장하지 못했어요."})).toBeVisible();
+      }
+      await pre.click();
+      const review = page.getByRole("region", {name:"채택도 사후 평가"});
+      await expect(review.getByRole("navigation").getByRole("button")).toHaveCount(1);
+      await expect(review.getByRole("button", {name:"모든 평가를 마치고 결과 보기"})).toBeDisabled();
+      await expect(page.getByRole("heading", {name: FIXED.resultsTitle})).toHaveCount(0);
+      await completeAdoption(page);
+      await expect(page.getByRole("heading", {name: FIXED.resultsTitle})).toBeVisible();
+      if (protocol === "keyword-adoption-v2") {
+        await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+        await page.getByText(SCREEN.postUnchanged, {exact:true}).click();
+        await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
+        await page.getByLabel(SCREEN.postReason).fill("다시 확인한 응답입니다.");
+        const post = page.getByRole("button", {name:SCREEN.postSubmit, exact:true});
+        mock.failNext("/survey/post");
+        await post.click();
+        await expect(page.getByRole("alert").filter({hasText:"저장하지 못했어요."})).toBeVisible();
+        await post.click();
+        await expect(page.getByRole("heading", {name:SCREEN.doneHeading})).toBeVisible();
+      }
+      expect(console.errors).toEqual([]);
+    });
+  }
+
+  test("LegacyWriter reopens a human-draft session with its own tool card", async ({ page }) => {
+    const { errors } = watchBrowserErrors(page);
+    const mock = await installCompatMock(page);
+    const sid = await mock.seed();
+    await login(page);
+    await page.goto(`?sid=${sid}`);
+    const tools = page.getByRole("complementary", {name:SCREEN.toolsAside});
+    await expect(tools.getByRole("region", {name:"인간 초안"})).toBeVisible();
+    await expect(tools).toHaveCSS("padding-top", "20px");
+    await expect(tools).toHaveCSS("overflow-y", "visible");
+    await expect(tools).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await write(page);
+    await waitSaved(page);
+    await expectProvenanceHidden(page);
+    await page.reload();
+    await expect(editor(page)).toHaveText(TEXT);
+    await expect(tools.getByRole("button", {name:"인간 초안 확정"})).toBeDisabled();
+    expect(sessionId(page)).toBe(sid);
+    expect(errors).toEqual([]);
+  });
+
+  test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
+    const console = watchBrowserErrors(page);
+    const mock = await installCompatMock(page, console.expectInjectedError);
+    await login(page);
+    const guidance = await page.getByRole("region", {name:"작성 방식"}).locator("p").allTextContents();
+    await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
+    await page.getByLabel(SCREEN.keywordsLabel).fill("여행, 바다");
+    await page.getByLabel(SCREEN.intentLabel).fill("여행을 돌아봅니다.");
+    mock.failNext("/sessions");
+    const start = page.getByRole("button", {name:SCREEN.startButton});
+    await start.click();
+    await expect(page.getByRole("alert").filter({hasText:"글을 시작하지 못했어요."})).toBeVisible();
+    await start.click();
+    await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+    expect(mock.creation).toMatchObject({
+      keyword_seed: {protocol:"keyword-chapter-v2"},
+      submit_min_chars:400,
+      submit_max_chars:700,
+      results_ui_version:RESULTS_UI_VERSION,
+      task_version:CHAPTER_TASK.version,
+      task_text:guidance.join("\n"),
+    });
+    expect(guidance.join("\n")).toBe(CHAPTER_TASK.text);
+    expect(console.errors).toEqual([]);
+  });
+});
+
+test("Chapter writing retains the paper, tools and submit bar at all review widths", async ({ page }) => {
+  const { errors } = watchBrowserErrors(page);
+  await login(page);
+  await startWriting(page);
+  await write(page, TEXT.repeat(3));
+  await waitSaved(page);
+  const paper = page.getByRole("main", {name:SCREEN.writingMain});
+  const tools = page.getByRole("complementary", {name:SCREEN.toolsAside});
+  const submit = page.getByRole("button",{name:SCREEN.submitButton,exact:true});
+  for (const [width,height] of [[1440,900],[1280,800],[960,800],[820,900],[768,900],[390,844],[320,720]]) {
+    await page.setViewportSize({width,height});
+    await expect(paper).toBeVisible();
+    await expect(tools.getByRole("heading",{name:"AI 도구"})).toBeVisible();
+    await expect(submit).toBeEnabled();
+    const paperBox = (await paper.boundingBox())!;
+    const toolsBox = (await tools.boundingBox())!;
+    const submitBox = (await submit.boundingBox())!;
+    if (width > 960) expect(toolsBox.x).toBeGreaterThanOrEqual(paperBox.x + paperBox.width);
+    else {
+      expect(toolsBox.y).toBeGreaterThanOrEqual(paperBox.y + paperBox.height);
+      expect(paperBox.width).toBeGreaterThanOrEqual(width - 32);
+    }
+    expect(submitBox.y + submitBox.height).toBeLessThanOrEqual(height);
+    expect(await editor(page).evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(width < 400 ? width - 70 : 500);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (process.env.PR32_UI_CAPTURE) {
+      await page.evaluate(() => window.scrollTo({top:0,behavior:"instant"}));
+      await page.screenshot({path:`${process.env.PR32_UI_CAPTURE}/writing-${width}.png`});
+    }
+  }
+  expect(errors).toEqual([]);
 });

@@ -27,10 +27,13 @@
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "e2e/compat-mock-worker.mts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     ".next-mock/types/**/*.ts",
-    ".next-mock/dev/types/**/*.ts"
+    ".next-mock/dev/types/**/*.ts",
+    ".next-mock-resume/types/**/*.ts",
+    ".next-mock-resume/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

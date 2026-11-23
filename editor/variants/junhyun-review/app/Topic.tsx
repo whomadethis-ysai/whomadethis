@@ -10,7 +10,7 @@ import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
-import { PILOT_REPLAY_AVAILABLE, COWRITE_RESULTS_UI_VERSION, RESULTS_UI_VERSION } from "./results-ui-version";
+import { CHAPTER_TASK, CHAPTER_TASK_GUIDANCE, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
@@ -58,6 +58,7 @@ export default function Topic({
         reviewEnabled: true,
         submitMinChars: 400,
         submitMaxChars: 700,
+        studyVersions: { task: CHAPTER_TASK },
         resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
           : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
         ...(consented ? { judgeDisclosureConsent: true } : {}),
@@ -139,15 +140,15 @@ export default function Topic({
               </FieldState>
               <section className="jr-writing-mode" aria-label="작성 방식">
                 <strong>작성 방식</strong>
-                <p>400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.</p>
-                <p className="mt-hint">AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.</p>
+                <p>{CHAPTER_TASK_GUIDANCE[0]}</p>
+                <p className="mt-hint">{CHAPTER_TASK_GUIDANCE[1]}</p>
               </section>
               {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
                 <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
                 <CheckboxInput
                 label="기계 평가 공개 연구에 참여합니다"
                 value={judgeConsent} onChange={setJudgeConsent} /></section>}
-              {error && <Banner status="error" title={error} />}
+              {error && <Banner role="alert" status="error" title={error} />}
               <div className="jr-topic-actions">
                 <Button
                   label={busy ? "준비하는 중" : "쓰기 시작"}

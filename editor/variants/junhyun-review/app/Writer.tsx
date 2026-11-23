@@ -179,7 +179,7 @@ function SeedWriter({
           </Card>
         </main>
 
-        <aside className="mt-tools" aria-label="AI 도구">
+        <aside className="mt-tools jr-seed-tools" aria-label="AI 도구">
           <Card padding={5} elevation="low">
           <VStack gap={4}>
           <Heading level={2}>AI 도구</Heading>
