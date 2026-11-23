@@ -453,3 +453,19 @@ test("the standard-pilot Judge B-only cohort keeps paired PRE/POST without an A/
   assert.deepEqual(report.rq1[scope], official.rq1[scope]);
   assert.ok(sessionDetail(single).judge.length > 0);
 });
+
+test("restored randomized pilot compares A/B in its own version and verifies new chart receipts", t => {
+  const f = fixture("rich", "bedrock", true); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-ab-v4#pilot#main";
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, f.anchor));
+  assert.equal(official.rq1[scope].A.paired, 2);
+  assert.equal(official.rq1[scope].B.paired, 2);
+  assert.ok(official.rq1[scope].difference_of_mean_deltas !== null);
+  const data = loadDataset(f.root, f.anchor);
+  const fresh = data.sessions.find(s => s.scope === scope)!;
+  const report = makeReport(data, new URLSearchParams({ stratum: fresh.stratum }));
+  assert.equal(report.areas.find(a => a.id === "R06")?.charts.find(c => c.id === "rq1")?.state, "AVAILABLE");
+  assert.deepEqual(report.rq1, { [scope]: official.rq1[scope] });
+  assert.ok(data.sessions.filter(s => s.scope === scope).every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
+  assert.ok(report.strata.length > 1);
+});

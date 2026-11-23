@@ -3,7 +3,7 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useResearchFlow } from "@whomade/editor-sdk";
+import { useResearchFlow, usesPreDefaultsOnPost } from "@whomade/editor-sdk";
 import Login from "./Login";
 import Results from "./Results";
 import { PostSurvey, PreSurvey } from "./Surveys";
@@ -12,7 +12,7 @@ import { CardPage, Header, PageTitle, Loading } from "./ui";
 import Writer from "./Writer";
 
 export default function Page() {
-  const f = useResearchFlow();
+  const f = useResearchFlow(usesPreDefaultsOnPost);
   const s = f.screen;
 
   switch (s.name) {

@@ -6,7 +6,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, api, survey } from "@whomade/editor-sdk";
+import { ApiError, PercentField, api, survey, usesPreDefaultsOnPost, type StoredPreSurvey } from "@whomade/editor-sdk";
 import { useEffect, useRef, useState } from "react";
 import { CardPage, Header, PageTitle, Loading } from "./ui";
 import { FieldState } from "./FieldState";
@@ -169,12 +169,37 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
   );
 }
 
-export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) {
+export function PostSurvey(props: SurveyProps) {
+  const { memberId, sessionId } = props;
+  const [pre, setPre] = useState<StoredPreSurvey | null>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    void api.getSession(sessionId, { includeResultsUiVersion: true })
+      .then(session => usesPreDefaultsOnPost(session.results_ui_version) ? survey.getPre(sessionId) : null)
+      .then(answer => { if (current) setPre(answer); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [sessionId, attempt]);
+  if (pre === undefined) return <SurveyLoad memberId={memberId} failed={failed} retry={() => setAttempt(n => n + 1)} />;
+  return <PostSurveyForm {...props} pre={pre} />;
+}
+
+function InheritedAnswer({ inherited, children }: { inherited: boolean; children: React.ReactNode }) {
+  return <div data-pre-default={inherited || undefined} className="jr-pre-answer">
+    {inherited && <span className="jr-pre-answer-note">사전 응답</span>}
+    {children}
+  </div>;
+}
+
+function PostSurveyForm({ memberId, sessionId, onDone, onBack, pre }: SurveyProps & { pre: StoredPreSurvey | null }) {
   const {enabled:claimEnabled,error:claimLoadError,retry}=useAuthorClaimMode(sessionId);
-  const [claim,setClaim]=useState<AuthorClaim|null>(null);
-  const [changed, setChanged] = useState<boolean | null>(null);
-  const [pct, setPct] = useState<number | null>(null);
-  const [reason, setReason] = useState("");
+  const [claim,setClaim]=useState<AuthorClaim|null>(pre?.author_claim ?? null);
+  const [reportedChange, setChanged] = useState<boolean | null>(null);
+  const [pct, setPct] = useState<number | null>(pre?.self_pct ?? null);
+  const [reason, setReason] = useState(pre?.reason ?? "");
   const [liked, setLiked] = useState("");
   const [disliked, setDisliked] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +208,9 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
   const [restored,setRestored]=useState(false);
   const saved=useRef(false);
   const draftKey = `cowrite:post_draft:${sessionId}`;
+  // The existing changed field tracks the contribution percentage. Author claim
+  // keeps its separate server-computed flag, and reasons are always stored as text.
+  const changed = pre ? pct !== pre.self_pct : reportedChange;
   const missing = [changed === null && "생각이 바뀌었는지", (pct === null || percentError(pct)) && "지금 생각하는 기여도", !reason.trim() && "이유",
     claimEnabled && claim === null && "저자 주장"].filter(
     Boolean,
@@ -193,12 +221,12 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
     try {
       const d = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
       if (d) {
-        setChanged(d.changed);
-        setPct(d.pct);
-        setReason(d.reason);
-        setLiked(d.liked);
-        setDisliked(d.disliked);
-        setClaim(d.claim ?? null);
+        if (typeof d.changed === "boolean") setChanged(d.changed);
+        if (d.pct === null || typeof d.pct === "number") setPct(d.pct);
+        if (typeof d.reason === "string") setReason(d.reason);
+        if (typeof d.liked === "string") setLiked(d.liked);
+        if (typeof d.disliked === "string") setDisliked(d.disliked);
+        if (d.claim === null || ["yes", "no", "unsure"].includes(d.claim)) setClaim(d.claim);
       }
     } catch {
       /* ignore */
@@ -208,11 +236,11 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
   useEffect(() => {
     if(!restored||saved.current)return;
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ changed, pct, reason, liked, disliked, claim }));
+      sessionStorage.setItem(draftKey, JSON.stringify({ changed: reportedChange, pct, reason, liked, disliked, claim }));
     } catch {
       /* ignore */
     }
-  }, [draftKey, changed, pct, reason, liked, disliked, claim, restored]);
+  }, [draftKey, reportedChange, pct, reason, liked, disliked, claim, restored]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -245,7 +273,7 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
     }
   }
 
-  if(claimEnabled===null)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
+  if(claimEnabled===null || !restored)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
 
   return (
     <SurveyPage memberId={memberId} eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요"
@@ -254,7 +282,8 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
         <VStack gap={6}>
           <fieldset disabled={busy} className="jr-survey-fields">
           <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
-          <FieldState label="생각이 바뀌었는지" ready={changed !== null}><RadioList
+          {pre && <p className="mt-hint">회색은 사전 응답이에요. 바꾸고 싶은 답만 수정하세요.</p>}
+          {!pre && <FieldState label="생각이 바뀌었는지" ready={changed !== null}><RadioList
             label="처음 고른 기여도에서 생각이 바뀌었나요?"
             value={changed === null ? "" : changed ? "yes" : "no"}
             onChange={(v) => setChanged(v === "yes")}
@@ -262,10 +291,10 @@ export function PostSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps)
           >
             <RadioListItem value="yes" label="바뀌었어요" />
             <RadioListItem value="no" label="그대로예요" />
-          </RadioList></FieldState>
-          <FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} /></FieldState>
-          {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
-          <FieldState label="그렇게 생각한 이유" help={claimEnabled ? "결과를 본 뒤 선택한 기여도 비율을 고른 이유를 적어 주세요." : "결과를 본 뒤 내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
+          </RadioList></FieldState>}
+          <InheritedAnswer inherited={!!pre && pct === pre.self_pct}><FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} /></FieldState></InheritedAnswer>
+          {claimEnabled && <InheritedAnswer inherited={!!pre && claim !== null && claim === pre.author_claim}><ClaimQuestion value={claim} onChange={setClaim} /></InheritedAnswer>}
+          <InheritedAnswer inherited={!!pre && reason.trim() === pre.reason}><FieldState label="그렇게 생각한 이유" help={claimEnabled ? "결과를 본 뒤 선택한 기여도 비율을 고른 이유를 적어 주세요." : "결과를 본 뒤 내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState></InheritedAnswer>
           </fieldset>
           <fieldset disabled={busy} className="jr-survey-fields jr-survey-optional">
           <legend className="jr-survey-group">사용 의견 (선택)</legend>

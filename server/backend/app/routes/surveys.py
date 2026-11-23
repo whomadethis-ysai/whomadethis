@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import blobs
 from app.buttons import is_review_req
+from app.chapter_study import DEFAULTED_POST_UI_VERSIONS
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.judge_disclosure import exposure_required
@@ -23,6 +24,7 @@ from app.store import (
     meta_sk,
     metrics_sk,
     now_iso,
+    opt_s,
     query_prefix,
     s,
     survey_sk,
@@ -276,6 +278,8 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     else:
         data.pop("author_claim", None)
     data["changed_computed"] = self_pct is not None and body.new_pct != self_pct
+    if opt_s(meta, "results_ui_version") in DEFAULTED_POST_UI_VERSIONS:
+        data["changed"] = data["changed_computed"]
     # Like changed_computed, but only when both PRE and POST have the item.
     pre_items = json.loads(pre["survey"]["S"]) if pre else {}
     for name in CHANGE_TRACKED:

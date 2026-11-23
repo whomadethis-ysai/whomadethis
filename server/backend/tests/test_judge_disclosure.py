@@ -7,14 +7,15 @@ import pytest
 
 from app.auth import token_hash
 from app.chapter_study import (
+    AB_JUDGE_UI_VERSION,
+    DEFAULTED_POST_UI_VERSION,
     INVERSE_OWNERSHIP_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
-    MAIN_REPLAY_UI_VERSION,
 )
 from app.config import get_settings
 from app.hashing import json_sha256
 from app.judge_disclosure import (
-    SINGLE_ARM_DISCLOSURE_VERSION,
+    AB_DISCLOSURE_VERSION,
     SLOT_DISCLOSURE_VERSION,
     SLOT_UI_VERSION,
     disclosure_meta,
@@ -358,22 +359,24 @@ def test_transport_preserves_safe_credential_failure(monkeypatch, capsys):
     assert captured.err == "judge_converse_error:NoCredentialsError\n" and not captured.out
 
 
-@pytest.mark.parametrize("published", [False, True])
-def test_main_pilot_pins_new_rubric_and_uses_single_arm_only_with_consent(
-    client, monkeypatch, published
+@pytest.mark.parametrize(("arm", "published"), [("A", True), ("B", False), ("B", True)])
+def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
+    client, monkeypatch, arm, published
 ):
     monkeypatch.setattr(get_settings(), "app_env", "pilot")
     monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
     client.headers["x-origin-verify"] = "isolated-test-origin"
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
-    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
+    participant = f"pilot-{uuid4().hex[:12]}"
+    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): participant})
+    monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
     base = session_body(
         variant="junhyun-review",
         review_enabled=True,
         keyword_seed=V2,
         submit_min_chars=400,
         submit_max_chars=700,
-        results_ui_version=MAIN_REPLAY_UI_VERSION,
+        results_ui_version=DEFAULTED_POST_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
     for extra in (
@@ -393,12 +396,21 @@ def test_main_pilot_pins_new_rubric_and_uses_single_arm_only_with_consent(
         seed=V2,
         pre_claim="yes",
         judge_consent=True,
-        ui_version=MAIN_JUDGE_UI_VERSION,
+        ui_version=AB_JUDGE_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
-    meta = get_item("member1", meta_sk(session.sid))
-    assert opt_s(meta, "judge_arm") == "B"
-    assert opt_s(meta, "judge_disclosure_scope") == f"{SINGLE_ARM_DISCLOSURE_VERSION}#pilot#main"
+    meta = get_item(participant, meta_sk(session.sid))
+    assert opt_s(meta, "judge_arm") == arm
+    assert opt_s(meta, "judge_disclosure_scope") == f"{AB_DISCLOSURE_VERSION}#pilot#main"
+    monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: "B" if arm == "A" else "A")
+    another = client.post(
+        "/api/v1/sessions",
+        json={**base, "results_ui_version": AB_JUDGE_UI_VERSION, "judge_disclosure_consent": True},
+    )
+    assert another.status_code == 200, another.text
+    another_meta = get_item(participant, meta_sk(another.json()["session_id"]))
+    assert opt_s(another_meta, "judge_arm") == arm
+    assert opt_s(another_meta, "judge_assigned_at") == opt_s(meta, "judge_assigned_at")
     assert opt_s(meta, "rubric_version") == INVERSE_OWNERSHIP_RUBRIC
     frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
     for chapter in manifest["chapters"]:
@@ -413,29 +425,40 @@ def test_main_pilot_pins_new_rubric_and_uses_single_arm_only_with_consent(
     result_url = f"{session.url}/judge-results"
     if published:
         # A synthetic projection exercises pilot publication without calling a model.
-        entry = synthetic_publication("member1", session.sid, manifest, frozen, mode="bedrock")
+        entry = synthetic_publication(participant, session.sid, manifest, frozen, mode="bedrock")
         mock = {**entry["projection"], "mode": "mock"}
         with pytest.raises(ValueError, match="mock"):
             publish({**entry, "projection": mock, "projection_sha256": json_sha256(mock)}, "a" * 64)
         publish(entry, "a" * 64)
     result = client.get(result_url)
     shown = result.json()
-    assert shown["status"] == ("available" if published else "unavailable"), result.text
-    assert shown["arm"] == "B"
-    if published:
-        assert shown["presentation"] == "ordinal-v2"
+    assert shown["status"] == (
+        "facts_only" if arm == "A" else "available" if published else "unavailable"
+    )
+    assert shown["arm"] == arm
+    if arm == "A":
+        assert set(shown) == {"arm", "status", "display_sha256"}
+    if published and arm == "B":
+        assert shown["presentation"] == "bar-dots-v1"
         assert shown["is_demo"] is False
         assert "model_key" not in json.dumps(shown)
     ack = {field: shown[field] for field in ("display_sha256", "status")}
     saved = client.post(f"{session.url}/judge-exposure", json=ack)
     assert saved.status_code == 200, saved.text
     assert client.post(f"{session.url}/judge-exposure", json=ack).json() == saved.json()
+    pre = client.get(f"{session.url}/survey/pre").json()
     post = {
-        "new_pct": 45,
-        "author_claim": "no",
-        "changed": True,
-        "reason": "다시 판단",
+        "new_pct": pre["self_pct"],
+        "author_claim": pre["author_claim"],
+        "changed": True,  # A stale flag is normalized for the new POST version.
+        "reason": pre["reason"],
         "liked": "",
         "disliked": "",
     }
     assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
+    stored = client.get(f"{session.url}/survey/post").json()
+    assert stored["changed"] is stored["changed_computed"] is False
+    assert stored["new_pct"] == pre["self_pct"]
+    assert stored["reason"] == pre["reason"]
+    assert stored["author_claim"] == pre["author_claim"]
+    assert client.get(f"{session.url}/survey/pre").json() == pre

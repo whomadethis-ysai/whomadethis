@@ -20,7 +20,7 @@ const ui = "junhyun-review-replay-judge-ordinal-v2";
 const roles = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 const response = (n: number) => ["1","2","3","4","5","uncertain","not_applicable"][n % 7] as Judgment["ratings"]["content"];
 
-export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMode: "mock" | "bedrock" = "mock") {
+export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMode: "mock" | "bedrock" = "mock", mixedCohorts = false) {
   const root = mkdtempSync(join(tmpdir(),"research-dashboard-"));
   if (kind === "failed") writeSession(root,{sid:"bad-replay",member:"u00",breakReplay:true});
   if (kind === "rich") {
@@ -36,10 +36,13 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       save(folder,"seed.json",seed);
       const guidance = "합성 안내", footer = "합성 버전", rolePrompt = "합성 역할 안내";
       const meta = {...read(folder,"meta.json"),created_at:`2026-10-0${i+1}T00:00:00Z`,experiment_id:"synthetic-judge-study",
-        study_role:role,keyword_seed:JSON.stringify(seed),results_ui_version:ui,role_assignment_id:`fixture-${member}`,
+        study_role:role,keyword_seed:JSON.stringify(seed),
+        results_ui_version:mixedCohorts && i >= 2 && i <= 5 ? "junhyun-review-pilot-chapter-judge-ab-v5" : ui,role_assignment_id:`fixture-${member}`,
         role_assignment_policy_version:"fixture-v1",role_guidance_version:"fixture-v1",role_guidance:guidance,role_guidance_footer:footer,
         role_guidance_sha256:sha256Text(guidance+"\n"+footer),role_prompt_version:"fixture-v1",role_prompt:rolePrompt,
-        role_prompt_sha256:sha256Text(rolePrompt),judge_arm:arm,judge_disclosure_scope:"fixture-preview",judge_disclosure_version:"chapter-judge-disclosure-v3"};
+        role_prompt_sha256:sha256Text(rolePrompt),judge_arm:arm,
+        judge_disclosure_scope:mixedCohorts && i >= 2 && i <= 5 ? "chapter-judge-disclosure-ab-v4#pilot#main" : "fixture-preview",
+        judge_disclosure_version:mixedCohorts && i >= 2 && i <= 5 ? "chapter-judge-disclosure-ab-v4" : "chapter-judge-disclosure-v3"};
       save(folder,"meta.json",meta);
       const pre={self_pct:42+i*5,author_claim:i < 3 ? "unsure" : "yes",reason:"초안의 핵심 아이디어를 내가 결정했다고 느꼈다."};
       const post={new_pct:pre.self_pct+(arm === "A" ? -2+i : 6+i),author_claim:i===0 ? "no" : "yes",
@@ -48,6 +51,7 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       const frozen=read(folder,"chapter_manifest.json");
       const reviews=read(folder,"chapter_reviews.json").map((row,j)=>{
         const body={...JSON.parse(row.response),reason:"합성 참가자의 글뭉치 판단 이유입니다.",ownership:1+(i+j)%5,
+          ...(mixedCohorts && i >= 2 && i <= 5 ? {rubric_version:"chapter-contribution-ownership-inverse-v2"} : {}),
           ratings:Object.fromEntries(DIMENSIONS.map((axis,index)=>[axis,response(i+j+index)]))};
         return {...row,response:JSON.stringify(body),response_sha256:sha256Json(body)};
       });
@@ -85,10 +89,10 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       const projection={schema:"chapter-judge-projection-v1",mode:executionMode,run_id:"dashboard-fixture",
         manifest_sha256:frozen.manifest_sha256,evidence_sha256:frozen.evidence_sha256,final_doc_sha256:meta.final_doc_sha256,
         prompt_sha256:prompt.prompt_sha256,rubric_sha256:prompt.rubric_sha256,chapters};
-      const shown=meta.judge_arm === "A" ? {arm:"A",status:"facts_only"} : index === 6 ? {arm:"B",status:"unavailable"} : {arm:"B",status:"available",presentation:"ordinal-v2",is_demo:executionMode==="mock",
+      const shown=meta.judge_arm === "A" ? {arm:"A",status:"facts_only"} : index === 6 ? {arm:"B",status:"unavailable"} : {arm:"B",status:"available",presentation:meta.results_ui_version === ui ? "ordinal-v2" : "bar-dots-v1",is_demo:executionMode==="mock",
         chapters:chapters.map(c=>({chapter_id:c.chapter_id,calls:c.calls.map(call=>({status:call.status,ratings:call.judgment?.ratings ?? null}))}))};
       const facts_sha256=sha256Json({metrics:read(folder,"metrics.json"),manifest_sha256:frozen.manifest_sha256,
-        evidence_sha256:frozen.evidence_sha256,results_ui_version:ui,
+        evidence_sha256:frozen.evidence_sha256,results_ui_version:meta.results_ui_version,
         chapter_responses:read(folder,"chapter_reviews.json").map(row=>JSON.parse(row.response)).sort((a,b)=>a.chapter_id.localeCompare(b.chapter_id))});
       save(folder,"judge_disclosure.json",{RESULT:{projection:JSON.stringify(projection),projection_sha256:sha256Json(projection),published_at:index === 6 ? "2026-10-08T10:00:00Z" : "2026-10-08T08:55:00Z",run_id:projection.run_id,source_sha256:"f".repeat(64)},
         EXPOSURE:{arm:shown.arm,status:shown.status,display_sha256:sha256Json({...shown,facts_sha256}),confirmed_at:"2026-10-08T09:00:00Z"}});

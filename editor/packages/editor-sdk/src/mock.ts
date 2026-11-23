@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, MAIN_JUDGE_UI_VERSION, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
+import { AB_JUDGE_UI_VERSION, chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, MAIN_JUDGE_UI_VERSION, usesPreDefaultsOnPost, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
@@ -124,7 +124,7 @@ interface MockSession {
 
 const sessions = new Map<string, MockSession>();
 // Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
-let judgeArm: MockSession["judgeArm"];
+const judgeArms = new Map<string, "A" | "B">();
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -310,6 +310,7 @@ function storedPost(s: MockSession, body: Record<string, unknown>): Record<strin
   if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
   else delete data.author_claim;
   data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
+  if (usesPreDefaultsOnPost(s.resultsUiVersion)) data.changed = data.changed_computed;
   for (const name of CHANGE_TRACKED) {
     if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
   }
@@ -436,16 +437,18 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       || modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC)) throw new MockError(400, "invalid_request");
     const consent = body.judge_disclosure_consent;
     if ((consent !== undefined && typeof consent !== "boolean") ||
-        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || version === MAIN_JUDGE_UI_VERSION) ||
+        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || version === AB_JUDGE_UI_VERSION) ||
         (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
           body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
       throw new MockError(400, "invalid_request");
     }
-    if (consent && version !== MAIN_JUDGE_UI_VERSION) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
+    if (version === MAIN_JUDGE_UI_VERSION) throw new MockError(400, "invalid_request");
+    const scope = String(version);
+    if (consent && !judgeArms.has(scope)) judgeArms.set(scope, Math.random() < 0.5 ? "A" : "B");
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      ...(consent ? { judgeArm: version === MAIN_JUDGE_UI_VERSION ? "B" : judgeArm } : {}),
+      ...(consent ? { judgeArm: judgeArms.get(scope) } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,

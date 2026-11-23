@@ -98,8 +98,7 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
   const pct = await page.getByRole("row", { name: FIXED.sourceRow }).textContent();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
-  await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
-  await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("80");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
   await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
   await chooseAuthorClaim(page);
@@ -142,7 +141,11 @@ export async function saveChapter(page: Page) {
     const saved = review.getByRole("navigation").getByRole("button").nth(
       await stage.evaluate(element => Array.from(element.parentElement!.children).indexOf(element)),
     );
-    for (const field of await ordinal.all()) await field.getByRole("radio").nth(2).click();
+    for (const field of await ordinal.all()) {
+      const score = field.getByRole("radio").nth(2);
+      await score.check();
+      await expect(score).toBeChecked();
+    }
     await review.getByRole("textbox", { name: "그렇게 판단한 이유" }).fill("작성 중 제안을 참고한 부분이 있습니다.");
     await review.locator("form").getByRole("button", { name: /다음 글뭉치 평가|마지막 평가 저장/ }).click();
     await expect(saved).toHaveAttribute("data-complete", "true");

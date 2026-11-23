@@ -3,8 +3,8 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
-import { JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
-import { MAIN_JUDGE_UI_VERSION, type ChapterResponse } from "../src/chapter-review";
+import { AB_DISCLOSURE_VERSION, JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import { AB_JUDGE_UI_VERSION, MAIN_JUDGE_UI_VERSION, type ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
 import { privateOutputPath } from "./private-output";
@@ -47,6 +47,11 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     if (singleArm !== (meta.results_ui_version === MAIN_JUDGE_UI_VERSION)
       || (singleArm && (meta.judge_arm !== "B" || !meta.judge_disclosure_scope?.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#")))) {
       throw Error("inconsistent single-arm disclosure scope");
+    }
+    const restoredAB = meta.judge_disclosure_version === AB_DISCLOSURE_VERSION;
+    if (restoredAB !== (meta.results_ui_version === AB_JUDGE_UI_VERSION)
+      || (restoredAB && !meta.judge_disclosure_scope?.startsWith(AB_DISCLOSURE_VERSION + "#"))) {
+      throw Error("inconsistent versioned A/B disclosure scope");
     }
     const folder = path.slice(0, -"meta.json".length);
     const surveys = read(folder, "surveys.json") ?? {};
@@ -100,7 +105,8 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const presentation = (meta.results_ui_version === JUDGE_RESULTS_UI_VERSION || singleArm) ? "ordinal-v2"
+    const presentation = meta.results_ui_version === AB_JUDGE_UI_VERSION ? "bar-dots-v1"
+      : (meta.results_ui_version === JUDGE_RESULTS_UI_VERSION || singleArm) ? "ordinal-v2"
       : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
       const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
@@ -109,7 +115,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
           arm: "B", status: "available", presentation, is_demo: projection.mode === "mock",
           chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
             chapter_id: ch.chapter_id, calls: [...ch.calls].sort((a,b) => {
-              if (presentation === "ordinal-v2") return slotOrder(a) - slotOrder(b);
+              if (presentation !== "ordinal-v1") return slotOrder(a) - slotOrder(b);
               const left = anonymousOrder(a), right = anonymousOrder(b);
               return left < right ? -1 : left > right ? 1 : 0;
             }).map(({status, judgment}) => ({

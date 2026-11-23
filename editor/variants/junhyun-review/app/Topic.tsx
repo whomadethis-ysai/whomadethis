@@ -6,7 +6,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
+import { VARIANT, createSession, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { CHAPTER_TASK } from "./results-ui-version";
@@ -56,7 +56,7 @@ export default function Topic({
         submitMinChars: 400,
         submitMaxChars: 700,
         studyVersions: { task: CHAPTER_TASK, rubricVersion: INVERSE_OWNERSHIP_RUBRIC },
-        resultsUiVersion: consented ? MAIN_JUDGE_UI_VERSION : MAIN_REPLAY_UI_VERSION,
+        resultsUiVersion: consented ? AB_JUDGE_UI_VERSION : DEFAULTED_POST_UI_VERSION,
         ...(consented ? { judgeDisclosureConsent: true } : {}),
         keywordSeed: { protocol: "keyword-chapter-v2", question: CHAPTER_TASK.text, keywords: words, intent: intent.trim() },
       });

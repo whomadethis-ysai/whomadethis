@@ -6,8 +6,15 @@ export const MAIN_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-b-v4";
 export const INVERSE_OWNERSHIP_RUBRIC = "chapter-contribution-ownership-inverse-v2";
 export const LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1";
 
+export const DEFAULTED_POST_UI_VERSION = "junhyun-review-pilot-chapter-v5";
+export const AB_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v5";
+
+export function usesPreDefaultsOnPost(version: unknown): boolean {
+  return version === DEFAULTED_POST_UI_VERSION || version === AB_JUDGE_UI_VERSION;
+}
+
 export function usesPilotChapterUI(version: unknown): boolean {
-  return version === MAIN_REPLAY_UI_VERSION || version === MAIN_JUDGE_UI_VERSION;
+  return version === MAIN_REPLAY_UI_VERSION || version === MAIN_JUDGE_UI_VERSION || usesPreDefaultsOnPost(version);
 }
 
 export type ChapterRubricVersion = typeof INVERSE_OWNERSHIP_RUBRIC | typeof LEGACY_CHAPTER_RUBRIC;

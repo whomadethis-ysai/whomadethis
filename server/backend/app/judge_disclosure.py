@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.chapter_study import MAIN_JUDGE_UI_VERSION
+from app.chapter_study import AB_JUDGE_UI_VERSION, MAIN_JUDGE_UI_VERSION
 from app.config import get_settings
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
@@ -20,9 +20,11 @@ router = APIRouter()
 SLOT_DISCLOSURE_VERSION = "chapter-judge-disclosure-v3"
 SLOT_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2"
 SINGLE_ARM_DISCLOSURE_VERSION = "chapter-judge-disclosure-b-only-v1"
+AB_DISCLOSURE_VERSION = "chapter-judge-disclosure-ab-v4"
 DISCLOSURE_BY_UI = {
     SLOT_UI_VERSION: SLOT_DISCLOSURE_VERSION,
     MAIN_JUDGE_UI_VERSION: SINGLE_ARM_DISCLOSURE_VERSION,
+    AB_JUDGE_UI_VERSION: AB_DISCLOSURE_VERSION,
 }
 MODEL_SLOT = {"nova": 0, "deepseek": 2}
 
@@ -132,7 +134,9 @@ def participant_results(
                 shown = {
                     "arm": "B",
                     "status": "available",
-                    "presentation": "ordinal-v2",
+                    "presentation": "bar-dots-v1"
+                    if ui_version == AB_JUDGE_UI_VERSION
+                    else "ordinal-v2",
                     "is_demo": artifact["mode"] == "mock",
                     "chapters": [
                         {

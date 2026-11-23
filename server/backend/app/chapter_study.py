@@ -12,7 +12,14 @@ from app.store import cancel_codes, get_client, get_item, is_cancelled, key, n, 
 PILOT_REPLAY_UI_VERSION = "junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2"
 MAIN_REPLAY_UI_VERSION = "junhyun-review-pilot-chapter-v4"
 MAIN_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-b-v4"
-MAIN_REPLAY_UI_VERSIONS = {MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION}
+DEFAULTED_POST_UI_VERSION = "junhyun-review-pilot-chapter-v5"
+AB_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v5"
+DEFAULTED_POST_UI_VERSIONS = {DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION}
+MAIN_REPLAY_UI_VERSIONS = {
+    MAIN_REPLAY_UI_VERSION,
+    MAIN_JUDGE_UI_VERSION,
+    *DEFAULTED_POST_UI_VERSIONS,
+}
 INVERSE_OWNERSHIP_RUBRIC = "chapter-contribution-ownership-inverse-v2"
 LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1"
 PILOT_IDEA_PRIORITY = (

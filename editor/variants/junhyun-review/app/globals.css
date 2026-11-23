@@ -865,3 +865,48 @@ body {
   background: currentColor;
   pointer-events: none;
 }
+
+.jr-pre-answer[data-pre-default] {
+  --color-accent: #686868;
+  color: var(--color-text-secondary);
+  background: var(--color-background-secondary);
+  border-inline-start: 3px solid var(--color-border);
+  border-radius: 8px;
+  padding: .5rem .75rem;
+}
+.jr-pre-answer[data-pre-default] .jr-field[data-field-state="ready"] {
+  --jr-field-border: var(--color-border-gray, #85919c);
+}
+.jr-pre-answer[data-pre-default] .jr-field[data-field-state="ready"] > .jr-field-status {
+  color: var(--color-text-secondary);
+}
+.jr-pre-answer[data-pre-default] input,
+.jr-pre-answer[data-pre-default] textarea,
+.jr-pre-answer[data-pre-default] [role="radiogroup"] label {
+  color: var(--color-text-secondary);
+}
+.jr-pre-answer-note { font-size: .8125rem; }
+
+.jr-judge-combined { margin-inline: 9px; padding-block: 1.5rem .25rem; }
+.jr-judge-combined-track {
+  position: relative;
+  height: 24px;
+  border-radius: 12px;
+  background: #ebedeb;
+}
+.jr-judge-combined-tick {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  translate: -50% 0;
+  font-variant-numeric: tabular-nums;
+}
+.jr-judge-bar, .jr-judge-dot {
+  position: absolute;
+  top: 50%;
+  border-radius: 999px;
+}
+.jr-judge-bar, .jr-judge-bar-key { background-color: #258142; height: 8px; }
+.jr-judge-bar { inset-inline-start: 0; translate: 0 -50%; min-width: 8px; }
+.jr-judge-bar-key { width: 22px; border-radius: 999px; }
+.jr-judge-dot, .jr-judge-dot-key { background-color: rgb(0 0 0 / 45%); width: 13px; height: 13px; border-radius: 50%; }
+.jr-judge-dot { translate: -50% -50%; }

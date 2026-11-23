@@ -294,6 +294,49 @@ test.describe("mock compatibility across reloads", () => {
     expect(errors).toEqual([]);
   });
 
+  test("POST keeps PRE immutable, restores its draft, and allows untouched submission after reverting", async ({page}, info) => {
+    test.setTimeout(120_000);
+    const console = watchBrowserErrors(page);
+    await installCompatMock(page, sdkMock);
+    await login(page); await startWriting(page); await write(page, TEXT.repeat(3)); await waitSaved(page);
+    await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+    await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+    await page.getByLabel(SCREEN.preReason).fill("사전 응답 원문");
+    await chooseAuthorClaim(page);
+    await page.getByRole("button",{name:SCREEN.preDone}).click();
+    await completeChapter(page);
+    await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+    const sid = sessionId(page);
+    const endpoint = `/sessions/${sid}/survey/`;
+    const pre = await sdkMock.request("GET", endpoint + "pre", undefined);
+    const pct = page.getByLabel(FIXED.ratingNumber(SCREEN.postRating));
+    const reason = page.getByLabel(SCREEN.postReason);
+    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
+    await expect(pct).toHaveValue("70");
+    await expect(reason).toHaveValue("사전 응답 원문");
+    await expect(page.getByRole("radio", {name:"예", exact:true})).toBeChecked();
+    await expect(page.getByLabel("이 에디터에서 좋았던 점")).toHaveValue("");
+    await pct.fill("55");
+    await reason.fill("복원할 임시 응답");
+    await expect(page.locator("[data-pre-default]")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(id => JSON.parse(sessionStorage.getItem("cowrite:post_draft:" + id) ?? "{}").reason,sid))
+      .toBe("복원할 임시 응답");
+    await page.reload();
+    await expect(pct).toHaveValue("55");
+    await expect(reason).toHaveValue("복원할 임시 응답");
+    await pct.fill("70");
+    await reason.fill("사전 응답 원문");
+    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
+    await page.screenshot({path: info.outputPath("post-defaults.png")});
+    await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
+    await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+    expect(await sdkMock.request("GET", endpoint + "post", undefined)).toMatchObject({
+      new_pct:70, author_claim:"yes", reason:"사전 응답 원문", changed:false, changed_computed:false,
+    });
+    expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toEqual(pre);
+    expect(console.errors).toEqual([]);
+  });
+
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);
     const mock = await installCompatMock(page, sdkMock, console.expectInjectedError);

@@ -1,3 +1,4 @@
+import { axisScorePosition } from "../app/judge-axis";
 import { CHAPTER_TASK, MAIN_REPLAY_UI_VERSION, JUDGE_RESULTS_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "./pilot-versions";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -535,11 +536,17 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     }
   }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
-  await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
-  await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  if (judgeE2E) {
+    await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
+    await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  } else {
+    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
+    await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("60");
+    await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("작성 과정 전체를 고려했습니다");
+  }
   await capture("09-post");
   if (arm === "B" && width !== 320) await screenshot(width ? "14-post-mobile.png" : "06-post-desktop.png");
-  await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
+  if (judgeE2E) await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
   await page.getByLabel(SCREEN.postReason).fill("최종 결과를 확인했습니다");
   await page.getByText("잘 모르겠어요",{exact:true}).click();
@@ -844,10 +851,9 @@ test.describe("mobile input and cursor controls",()=>{
     await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사전 평가 저장됨"})).toBeVisible();
     await page.getByRole("button",{name:SCREEN.reassessButton}).click();
-    await expect(page.locator('[data-field-label="생각이 바뀌었는지"]')).toHaveAttribute("data-field-state","empty");
+    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
     for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
-    await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
-    await expect(page.locator('[data-field-label="생각이 바뀌었는지"]')).toHaveAttribute("data-field-state","ready");
+    await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toHaveCount(0);
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("0");
     await page.getByLabel(SCREEN.postReason).fill(" ");
     await expect(page.locator('[data-field-label="그렇게 생각한 이유"]')).toHaveAttribute("data-field-state","error");
@@ -954,4 +960,11 @@ test.describe("mobile input and cursor controls",()=>{
     }
   });
 
+});
+
+test("Judge's continuous display position preserves repeated and decimal coordinates", () => {
+  expect([1, "2", 3, "4", "5"].map(axisScorePosition)).toEqual([0, 25, 50, 75, 100]);
+  expect(["2.5", 2.5, "2.5", "2.5"].map(axisScorePosition)).toEqual([37.5, 37.5, 37.5, 37.5]);
+  expect(["uncertain", "not_applicable", "missing", "", null, 0, 5.01, Infinity].map(axisScorePosition))
+    .toEqual(Array(8).fill(null));
 });
