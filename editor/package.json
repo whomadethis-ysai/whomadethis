@@ -24,6 +24,7 @@
     "copyright-sheet": "tsx scripts/copyright-sheet.mts"
   },
   "devDependencies": {
+    "pretendard": "1.3.9",
     "tsx": "4.23.15",
     "yaml": "^2.9.1"
   }

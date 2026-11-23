@@ -3,13 +3,14 @@ import { TEAM_SCOPE } from "./team-scope.mts";
 import type { Dataset, Session } from "./dataset.mts";
 import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
 import { DIMENSIONS, MODEL_DEFAULTS } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
-import { judgeScoreDifference, type JudgeCallView } from "../editor/packages/editor-sdk/src/judge-results.ts";
+import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
 
 export const AXES = {content:"내용",structure:"구성",expression:"표현",word:"단어"};
 export type Datum = { label: string; value: number | null; detail?: string; reference?: string };
 type JudgeAnalysis = ReturnType<typeof analyzeJudgeStudy>;
 type ArmResult = {total:number; paired:number; missing:number; mean_delta:number|null; mock_exposed:number;
-  real_panels_confirmed:number; claim_yes:{paired:number}; real_complete_panels:number};
+  exposed:number; pre_completed?:number; post_completed?:number; unavailable_exposed?:number;
+  mock_scores_exposed?:number; real_panels_confirmed:number; claim_yes:{paired:number}; real_complete_panels:number};
 type DisclosureSummary = {A:ArmResult; B:ArmResult; difference_of_mean_deltas:number|null;
   approximate_95_interval:[number,number]|null; claim_yes:{difference_of_mean_deltas:number|null}};
 type Participant = JudgeAnalysis["participant_sessions"][number];
@@ -23,6 +24,8 @@ const band = (value: number) => {
   const lower = Math.floor(Math.min(99,value) / 20) * 20;
   return `${lower}–${lower === 80 ? 100 : lower + 19}`;
 };
+const reasonText = (survey: { reason?: string; reason_tags?: string[]; reason_other?: string }) =>
+  [survey.reason, survey.reason_tags?.join(", "), survey.reason_other].filter(Boolean).join(" · ");
 const sid = (s: Session) => JSON.stringify([s.member, s.sid]);
 const val = (filters: URLSearchParams, name: string) => filters.get(name) ?? "";
 const output = (label: string, value: number | null, detail?: string, reference?: string): Datum => ({label, value, detail, reference});
@@ -47,66 +50,109 @@ function judgeStudy(sessions: Session[]) {
 function judgeRows(chapters: JudgeAnalysis["rq2"]["chapters"], model: string) {
   const scores: string[] = [];
   const statuses: string[] = [];
-  const pairs = new Map<string, {total: number; differences: number[]}>();
-  function compare(label: string, a: Parameters<typeof judgeScoreDifference>[0], b: Parameters<typeof judgeScoreDifference>[1]) {
-    const pair = pairs.get(label) ?? {total: 0, differences: []};
-    pair.total++;
-    const difference = judgeScoreDifference(a,b);
-    if (difference !== null) pair.differences.push(difference);
-    pairs.set(label, pair);
-  }
   for (const chapter of chapters) {
     const calls = chapter.calls.filter(call => !model || call.model_key === model);
-    const results = (key: string) => calls.filter(call => call.model_key === key);
     const displayMode = chapter.execution_mode ?? "no_run";
     calls.forEach(call => statuses.push(`${displayMode} · ${call.model_key} #${call.repeat_index} · ${call.status}`));
     for (const axis of DIMENSIONS) {
       if (chapter.human) scores.push(`${displayMode} · ${AXES[axis]} · 사람 · ${chapter.human[axis]}`);
-      const score = (call?: JudgeCallView) => call?.judgment?.ratings[axis];
       const prefix = `${displayMode} · ${AXES[axis]}`;
       for (const call of calls) {
-        const value = score(call);
+        const value = call.judgment?.ratings[axis];
         scores.push(`${prefix} · ${call.model_key} #${call.repeat_index} · ${value ?? call.status}`);
-        compare(`${prefix} · 사람–${call.model_key}`, chapter.human?.[axis], value);
       }
-      const nova = results("nova"), deepseek = results("deepseek");
-      if (nova.length === 2) compare(`${prefix} · nova 반복`, score(nova[0]), score(nova[1]));
-      if (deepseek.length === 2) compare(`${prefix} · deepseek 반복`, score(deepseek[0]), score(deepseek[1]));
-      for (const a of nova) for (const b of deepseek) compare(`${prefix} · 두 모델`, score(a), score(b));
     }
   }
-  return {
-    judgeScores: count(scores), judgeStatus: count(statuses),
-    agreement: [...pairs].map(([label,{total,differences}]) => {
-      const exact = differences.filter(d => d === 0).length;
-      const gap = mean(differences.map(Math.abs));
-      return output(label, differences.length ? 100 * exact / differences.length : null,
-        `정확 일치 ${exact} / 숫자 ${differences.length}쌍 / 전체 ${total}쌍 · 평균 절대 차이 ${gap?.toFixed(2) ?? "—"}`);
-    }),
-  };
+  return {judgeScores: count(scores), judgeStatus: count(statuses)};
 }
-
 
 function teamPlots(sessions: Session[]): Record<string,Datum[]> {
-  const ready = sessions.filter(s => s.variant === "rubric-copyright" && s.ready && s.integrity === "AVAILABLE");
+  const study = sessions.filter(s => isCopyrightVariant(s.variant) && s.protocol === "none" && s.integrity !== "VALIDATION_FAILED");
+  const ready = study.filter(s => s.ready);
   const guess = (x:unknown) => x === "full" || x === "partial" || x === "none";
   const rating = (x:unknown) => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 5;
+  const pct = (x:unknown) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 100;
+  const reviewed = ready.filter(s => s.copyright);
+  const withLogs = ready.filter(s => s.hasWritingLogs);
   const guesses = ready.filter(s => guess(s.surveys?.pre?.registration_guess) && guess(s.surveys?.post?.registration_guess));
   const owned = ready.filter(s => rating(s.surveys?.pre?.ownership) && rating(s.surveys?.post?.ownership));
+  const pair = (field:string,valid:(x:unknown)=>boolean) => ready.filter(s =>
+    valid(s.surveys.pre[field]) && valid(s.surveys.post[field]));
+  const ai = pair("ai_pct",pct), coauthor = pair("coauthor",rating);
+  const solo = reviewed.filter(s => s.soloDraft);
+  const sum = (rows:Session[], fn:(s:Session)=>number) => rows.reduce((n,s)=>n+fn(s),0);
+  const version = (s:Session) => `기록 ${s.analysisVersion} · 재분석 ${s.copyright?.analysis.schema ?? "없음"}`;
+  const valid = `공식 분석 ${reviewed.length} / 완료 ${ready.length}건`;
   return {
-    teamVersions: count(ready.filter(s => s.taskVersion !== "미기록" && s.analysisVersion !== "미기록" &&
-      s.rubricVersion !== "미기록").map(s => [s.taskVersion,s.analysisVersion,s.rubricVersion].join(" · "))),
-    teamActions: ready.length ? [
-      output("작성 단계 AI 요청",ready.reduce((n,s) => n + s.requests.filter(q => q.phase !== "review").length,0)),
-      output("문장 카드 삽입 사건",ready.reduce((n,s) => n + s.events.filter(ev => ev.type === "outline_copy").length,0)),
+    teamVersions: count(study.map(s => [s.variant,s.channel,s.experiment,s.protocol,s.ui,s.taskVersion,version(s),s.rubricVersion].join(" · "))),
+    teamActions: withLogs.length ? [
+      output("작성 단계 AI 요청",sum(withLogs,s=>s.requests.filter(q=>q.phase !== "review").length),`로그 ${withLogs.length} / 완료 ${ready.length}건`),
+      output("평가 단계 AI 요청",sum(withLogs,s=>s.requests.filter(q=>q.phase === "review").length)),
+      output("문장 카드 삽입 사건",sum(withLogs,s=>s.events.filter(ev=>ev.type==="outline_copy").length)),
+      output("제안 수락 사건",sum(withLogs,s=>s.events.filter(ev=>ev.type==="ai_accept").length)),
+      output("직접 수정·삭제 사건",sum(withLogs,s=>s.events.filter(ev=>
+        ev.type==="human_input" && Number(ev.payload.chars?.deleted)>0).length)),
+      ...(reviewed.length ? [
+        output("참가자가 작성한 자유 지시 · 카드",sum(reviewed,s=>s.copyright!.analysis.prompts.panel),valid),
+        output("참가자가 작성한 자유 지시 · 다듬기",sum(reviewed,s=>s.copyright!.analysis.prompts.replace),valid),
+        output("AI 문장 삭제 분류",sum(reviewed,s=>s.copyright!.analysis.sentences.filter(row=>row.edits.includes("deleted")).length),valid),
+      ] : []),
     ] : [],
-    teamRegistration:count(guesses.flatMap(s => ["PRE · " + s.surveys.pre.registration_guess,"POST · " + s.surveys.post.registration_guess])),
-    teamOwnership:count(owned.flatMap(s => ["PRE · " + s.surveys.pre.ownership + "점","POST · " + s.surveys.post.ownership + "점"])),
-    teamSolo:count(ready.filter(s => rating(s.surveys?.post?.solo_difference)).map(s => s.surveys.post.solo_difference + "점")),
+    teamSurveyCoverage: ready.length ? [
+      output("검증된 완료 세션",ready.length),
+      output("등록 예상 유효 응답쌍",guesses.length), output("등록 예상 쌍 결측",ready.length-guesses.length),
+      output("소유감 유효 응답쌍",owned.length), output("소유감 쌍 결측",ready.length-owned.length),
+      ...(ready[0].variant === "seungwoo-rubric-copyright" || ai.length || coauthor.length ? [
+        output("AI 기여율 유효 응답쌍",ai.length),output("AI 기여율 쌍 결측",ready.length-ai.length),
+        output("공동저자 유효 응답쌍",coauthor.length),output("공동저자 쌍 결측",ready.length-coauthor.length),
+      ] : []),
+    ] : [],
+    teamRegistration:count(guesses.flatMap(s=>["PRE · "+s.surveys.pre.registration_guess,"POST · "+s.surveys.post.registration_guess])),
+    teamOwnership:count(owned.flatMap(s=>["PRE · "+s.surveys.pre.ownership+"점","POST · "+s.surveys.post.ownership+"점"])),
+    teamAiShare:count(ai.flatMap(s=>[`PRE · ${band(s.surveys.pre.ai_pct)}%`,`POST · ${band(s.surveys.post.ai_pct)}%`])),
+    teamCoauthor:count(coauthor.flatMap(s=>[`PRE · ${s.surveys.pre.coauthor}점`,`POST · ${s.surveys.post.coauthor}점`])),
+    teamReasons:count(ready.flatMap(s=>["pre","post"].flatMap(stage=>
+      (s.surveys[stage]?.reason_tags ?? []).map((tag:string)=>`${stage.toUpperCase()} · ${tag}`)))),
+    teamGuide: [
+      ...(["min_ratio","max_ratio"] as const).flatMap((key,i)=>{
+        const ranges=reviewed.flatMap(s=>s.copyright!.analysis.range ? [100*s.copyright!.analysis.range![key]] : []);
+        return ranges.length ? [output(i===0?"잠정 최소 평균":"잠정 최대 평균",mean(ranges),`${ranges.length}세션 · ${valid}`)] : [];
+      }),
+      ...reviewed.flatMap(s=>{
+        const {analysis}=s.copyright!;
+        return analysis.range ? [
+          output(`${s.sid} · 최소`,100*analysis.range.min_ratio,`${version(s)} · ${analysis.total}문장`,sid(s)),
+          output(`${s.sid} · 최대`,100*analysis.range.max_ratio,`${version(s)} · ${analysis.total}문장`,sid(s)),
+        ] : [];
+      }),
+    ],
+    teamSentences: reviewed.length ? [
+      ...(["human","ai_verbatim","ai_edited","human_polished"] as const).map(category=>
+        output(category,sum(reviewed,s=>s.copyright!.analysis.counts[category]),valid)),
+      output("다듬기에서 새로 생성된 AI 문장",sum(reviewed,s=>s.copyright!.analysis.sentences.filter(row=>row.new_in_polish).length),valid),
+      output("K4 후보 힌트",reviewed.filter(s=>s.copyright!.analysis.k4.k4_candidate).length,valid),
+    ] : [],
+    teamCoder: count(reviewed.flatMap(s=>s.coder.flatMap(row=>[
+      ...(row.coder1 ? [`코더 1 · ${row.coder1}`] : []),
+      ...(row.coder2 ? [`코더 2 · ${row.coder2}`] : []),
+    ]))),
+    teamSolo:count(solo.filter(s=>rating(s.surveys?.post?.solo_difference)).map(s=>s.surveys.post.solo_difference+"점")),
+    teamOverlap:[
+      ...(["char3_jaccard","lcs_ratio","lcs_chars"] as const).flatMap(key=>solo.length
+        ? [output(key+" 평균",mean(solo.map(s=>s.copyright!.analysis.solo!.overlap[key])),`${solo.length} / ${ready.length}세션 · ${solo[0].copyright!.analysis.solo!.overlap.method}`)] : []),
+      ...solo.flatMap(s=>{
+        const {overlap,suggestion_id}=s.copyright!.analysis.solo!;
+        const filter=s.copyright!.sheet.soloInstructions[suggestion_id];
+        const detail=`${overlap.method} · ${version(s)} · ${filter ? filter.filter+" (인용 "+filter.quoted+", 제외 "+filter.dropped+")" : "인용 제거 감사 기록 부재"}`;
+        return [output(`${s.sid} · 3-gram Jaccard`,overlap.char3_jaccard,detail,sid(s)),
+          output(`${s.sid} · 최장 공통 부분 문자열 비율`,overlap.lcs_ratio,detail,sid(s)),
+          output(`${s.sid} · 최장 공통 부분 문자열 길이`,overlap.lcs_chars,detail,sid(s))];
+      }),
+    ],
   };
 }
 
-function chartsFor(ready: Session[], enrolled: Session[], filters: URLSearchParams) {
+function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], filters: URLSearchParams) {
   const requestedChapter = val(filters, "chapter");
   const answersFor = (sessions: Session[]) => sessions.flatMap(s => s.chapters.flatMap(chapter =>
     chapter.answer && (!requestedChapter || chapter.id === requestedChapter) ? [chapter.answer] : []));
@@ -129,8 +175,19 @@ function chartsFor(ready: Session[], enrolled: Session[], filters: URLSearchPara
     if (!first.has(key)) first.set(key,row);
   }
   const rq1: Record<string,DisclosureSummary> = analysis?.rq1 ?? {};
-  const judgeChapters = ready.filter(s => s.judge)
-    .flatMap(s => s.judge!.rq2.chapters).filter(ch => !requestedChapter || ch.chapter_id === requestedChapter);
+  const officialRq2 = judgeStudy(ready).analysis?.rq2;
+  const judgeChapters = officialRq2?.chapters.filter(ch => !requestedChapter || ch.chapter_id === requestedChapter) ?? [];
+  const model = val(filters,"model");
+  const pairs = {nova_repeat:"nova 반복",deepseek_repeat:"deepseek 반복",between_models:"두 모델",human_nova:"사람–nova",human_deepseek:"사람–deepseek"};
+  const agreement = requestedChapter ? [] : Object.entries(officialRq2?.agreement ?? {}).flatMap(([label,row]) => {
+    const parts = label.split("/");
+    const [mode,axis,comparison] = parts.slice(-3);
+    return model && !comparison.includes(model) ? [] : [
+      output(`${mode} · ${AXES[axis]} · ${pairs[comparison]}`,row.numeric_pairs ? 100*row.exact_matches/row.numeric_pairs : null,
+        `정확 일치 ${row.exact_matches} / 숫자 ${row.numeric_pairs}쌍 / 전체 ${row.total_pairs}쌍 · 평균 절대 차이 ${row.mean_absolute_difference?.toFixed(2) ?? "—"}`),
+    ];
+  });
+
   const plots: Record<string,Datum[]> = {
     actions: count(actions),
     participation: count(actions.filter(action => ["직접 입력","수정","삭제","AI 거절","AI 수락"].includes(action))),
@@ -144,8 +201,8 @@ function chartsFor(ready: Session[], enrolled: Session[], filters: URLSearchPara
     ] : [],
     prepost: count(ready.flatMap(s => [`PRE · ${band(pre(s))}%`,`POST · ${band(post(s))}%`])),
     delta: count(ready.map(s => post(s) < pre(s) ? "감소" : post(s) === pre(s) ? "유지" : "증가")),
-    reasons: ready.filter(s => s.surveys.pre.reason && s.surveys.post.reason).map(s =>
-      output(s.sid,null,`PRE ${s.surveys.pre.reason} / POST ${s.surveys.post.reason}`,sid(s))),
+    reasons: ready.filter(s => reasonText(s.surveys.pre) || reasonText(s.surveys.post)).map(s =>
+      output(s.sid,null,`PRE ${reasonText(s.surveys.pre) || "—"} / POST ${reasonText(s.surveys.post) || "—"}`,sid(s))),
     claims: count(ready.filter(claim).map(s => `${s.surveys.pre.author_claim} → ${s.surveys.post.author_claim}`)),
     claimBands: count(ready.filter(claim).map(s => `${band(pre(s))}% · ${s.surveys.pre.author_claim}`)),
     dimensions: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} · ${answer.ratings[axis]}`))),
@@ -187,14 +244,23 @@ function chartsFor(ready: Session[], enrolled: Session[], filters: URLSearchPara
       `PRE ${row.pre?.contribution}% (${row.pre?.author_claim ?? "미기록"}) ${row.pre?.reason} / POST ${row.post?.contribution}% (${row.post?.author_claim ?? "미기록"}) ${row.post?.reason}`,
       JSON.stringify([row.participant_id,row.session_id]))),
     armAudit: Object.values(rq1).flatMap(row => (["A","B"] as const).flatMap(arm => [
-      output(`${arm} · 전체 배정`,row[arm].total), output(`${arm} · 완결 쌍`,row[arm].paired),
-      output(`${arm} · 결측`,row[arm].missing), output(`${arm} · 렌더링 확인 · Mock`,row[arm].mock_exposed),
+      output(`${arm} · 전체 배정`,row[arm].total),
+      output(`${arm} · PRE 완료`,row[arm].pre_completed ?? null),
+      output(`${arm} · POST 완료`,row[arm].post_completed ?? null),
+      output(`${arm} · 완결 쌍`,row[arm].paired),
+      output(`${arm} · 쌍 결측`,row[arm].missing),
+      output(`${arm} · POST 미완료`,row[arm].post_completed === undefined ? null : row[arm].total - row[arm].post_completed),
+      output(`${arm} · 평가 없음 공개 영수증`,row[arm].unavailable_exposed ?? null),
+      output(`${arm} · 렌더링 확인 · Mock`,row[arm].mock_exposed),
+      output(`${arm} · 숫자 점수 공개 · Mock`,row[arm].mock_scores_exposed ?? null),
       output(`${arm} · 렌더링 확인 · 실모델`,row[arm].real_panels_confirmed),
+      output(`${arm} · 숫자 점수 공개 · 실모델`,row[arm].mock_scores_exposed === undefined ? null : row[arm].exposed),
       output(`${arm} · 네 슬롯 완결 · 실모델`,row[arm].real_complete_panels),
       output(`${arm} · 사실 화면 영수증`,[...first.values()].filter(p => p.arm === arm && p.exposure?.mode === "facts_only").length),
     ])),
-    ...judgeRows(judgeChapters, val(filters,"model")),
-    ...teamPlots(ready),
+    ...judgeRows(judgeChapters, model),
+    agreement,
+    ...teamPlots(cohort),
   };
   return {plots, rq1, error};
 }
@@ -207,11 +273,12 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
     role:sourced.map(s => s.role), arm:sourced.map(s => s.arm), participant:sourced.map(s => s.member),
     session:sourced.map(s => s.sid), chapter:trusted.flatMap(s => s.chapters.map(ch => ch.id)), model:MODEL_DEFAULTS.map(model => model.key),
     mode:["mock","bedrock","no_run"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
+    disclosure:sourced.map(s=>s.disclosure), progress:sourced.map(s=>s.progress),
   }).map(([name,values]) => [name,distinct(values.filter(Boolean))]));
   const start = val(filters,"from"), end = val(filters,"through");
   const selected = sourced.filter(s => {
     const attributes = {experiment:s.experiment,variant:s.variant,protocol:s.protocol,role:s.role,arm:s.arm,participant:s.member,
-      session:s.sid,mode:s.mode,validation:s.integrity};
+      session:s.sid,mode:s.mode,validation:s.integrity,disclosure:s.disclosure,progress:s.progress};
     return Object.entries(attributes).every(([key,value]) => !val(filters,key) || val(filters,key) === value)
       && (!start || Boolean(s.date) && s.date.slice(0,10) >= start)
       && (!end || Boolean(s.date) && s.date.slice(0,10) <= end)
@@ -233,9 +300,9 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   }
   const assigned = [...allAssignments.values()].filter(s => s.stratum === chosen);
   const judgeEnrolled = assigned.map(s => ready.includes(s) ? s : {...s, ready:false});
-  const {plots,rq1,error} = chartsFor(ready,judgeEnrolled,filters);
-  const modeSet = new Set(assigned.filter(s => s.arm === "B" && s.mode !== "no_run").map(s => s.mode));
-  const rq1Restricted = ["role","arm","from","through","participant","session","chapter","model","mode","validation"].some(key => val(filters,key));
+  const {plots,rq1,error} = chartsFor(ready,judgeEnrolled,cohort,filters);
+  const modeSet = new Set(assigned.filter(s => s.arm === "B" && s.disclosure === "available").map(s => s.judge?.participant_sessions[0]?.exposure?.mode));
+  const rq1Restricted = ["role","arm","from","through","participant","session","chapter","model","mode","validation","disclosure","progress"].some(key => val(filters,key));
   const judgeError = error || (modeSet.size > 1 ? "공개 범위에 Mock과 실모델이 함께 들어 있어 RQ1 집단 간 비교를 차단했습니다."
     : assigned.some(s => s.judgeError || s.integrity === "VALIDATION_FAILED")
       ? "일부 배정을 집계에서 검증하지 못했습니다. 데이터 품질의 전체 배정자 수와 확인된 배정 분모를 함께 확인하세요."
@@ -247,20 +314,35 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
     ch.calls.some(call => call.status !== "succeeded"))) && (plots.judgeScores?.length ?? 0) > 0;
   const invalid = cohort.some(s => s.integrity === "VALIDATION_FAILED");
   const decorate = (area:ResearchArea) => {
-    const active = area.id.startsWith("T") ? ready.filter(s => s.variant === "rubric-copyright") : ready;
-    const currentFields = new Set(active.flatMap(s => s.fields));
+    const active = area.id.startsWith("T") ? ready.filter(s => isCopyrightVariant(s.variant)) : ready;
+    const currentFields = new Set(active.flatMap(s => s.coder.length ? [...s.fields,"coder"] : s.fields));
     const charts = area.charts.map(chart => {
       const rows = plots[chart.id] ?? [];
       let state: Status = rows.length ? "AVAILABLE" : dataset.integrity === "VALIDATION_FAILED" ? "VALIDATION_FAILED" :
         chart.gap ?? (dataset.integrity === "UNKNOWN" ? "UNKNOWN" : "NOT_COLLECTED");
       if (chart.id === "rq1" && rows.length && rows.find(row => row.label.startsWith("B − A"))?.value == null) state = "INSUFFICIENT_SAMPLE";
       if (chart.id === "agreement" && rows.length && rows.every(row => row.value === null)) state = "INSUFFICIENT_SAMPLE";
-      if (chart.id === "rq1" && rq1Restricted) state = "NOT_APPLICABLE";
+      if (chart.id === "rq1" && rq1Restricted || chart.id === "agreement" && val(filters,"chapter")) state = "NOT_APPLICABLE";
+      if (area.id.startsWith("T") && ready.length && !active.length) state = "NOT_APPLICABLE";
+      if (chart.id === "teamCoder" && dataset.coder?.error) state = "VALIDATION_FAILED";
+      if (["teamAiShare","teamCoauthor","teamReasons"].includes(chart.id) && !rows.length &&
+        active.length && active.every(s=>s.variant==="rubric-copyright")) state = "NOT_APPLICABLE";
+      if (!rows.length && ["teamGuide","teamSentences","teamOverlap"].includes(chart.id) && active.some(s=>s.copyrightError)) state = "VALIDATION_FAILED";
       if (!chart.gap && !rows.length && ready.length &&
         ((area.id === "R04" || area.id === "R07") && !ready.some(s => s.protocol.startsWith("keyword-chapter-")) ||
+          area.id === "R07" && cohort.every(s=>s.disclosure==="not_applicable") ||
           area.id === "R06" && assigned.length === 0)) state = "NOT_APPLICABLE";
       if (!rows.length && (area.id === "R07" && cohort.some(s => s.judgeError) || area.id === "R06" && error)) state = "VALIDATION_FAILED";
-      return {...chart, rows, state};
+      const denominator = chart.id === "teamVersions" ? `검증 실패 제외 ${cohort.filter(s=>isCopyrightVariant(s.variant) && s.integrity!=="VALIDATION_FAILED").length}세션`
+        : chart.id === "teamCoder" ? `실제 입력 ${active.flatMap(s=>s.coder).length}문장 / 공식 분석 ${active.reduce((count,s)=>count+(s.copyright?.analysis.total ?? 0),0)}문장`
+        : area.id.startsWith("T") ? `검증된 완료 세션 ${active.length}건`
+        : area.id === "R06" ? `최초 배정 ${assigned.length}명`
+        : chart.unit === "글뭉치" ? `평가 글뭉치 ${active.flatMap(s=>s.chapters).filter(ch=>ch.answer).length}개`
+        : `검증된 완료 세션 ${active.length}건`;
+      return {...chart, rows, state, denominator,
+        missingReason: chart.id === "teamCoder" ? dataset.coder?.error || "공식 시트의 코더 입력 코드 부재" : "",
+        version:area.id.startsWith("T") ? distinct(active.map(s=>s.copyright?.analysis.schema ?? s.analysisVersion)).join(", ")
+          : area.id==="R06" || area.id==="R07" ? "chapter-judge-disclosure-analysis-v1" : REGISTRY_VERSION};
     });
     const present = charts.filter(chart => chart.rows.length).length;
     const partialJudge = area.id === "R07" && mixedJudge;
@@ -293,19 +375,21 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   synthesis.charts[0].variables += " · Registry 상태 집계";
   const participantCount = (sessions: Session[]) => new Set(sessions.map(s => s.member)).size;
   return {
-    schema: REGISTRY_VERSION, source: {integrity:dataset.integrity,anchor:dataset.anchor,message:dataset.message,synthetic:dataset.synthetic},
+    schema: REGISTRY_VERSION, source: {integrity:dataset.integrity,anchor:dataset.anchor,message:dataset.message,synthetic:dataset.synthetic,coder:dataset.coder},
     strata, chosen, options, areas, teamAreas, rq1: plots.rq1.length ? rq1 : {}, judgeError,
     judgeStatuses: judgeRows(cohort.filter(s => s.integrity !== "VALIDATION_FAILED")
       .flatMap(s => s.judge?.rq2.chapters ?? []).filter(ch => !val(filters,"chapter") || ch.chapter_id === val(filters,"chapter")),
       val(filters,"model")).judgeStatus,
     totals: {selected:selected.length, cohort:cohort.length, complete:ready.length, participants:participantCount(ready),
-      allocated:participantCount(assigned), excluded:selected.filter(s => s.integrity === "VALIDATION_FAILED").length,
+      allocated:participantCount(assigned),
+      judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([s.scope,s.member])) !== s).length,
+      excluded:selected.filter(s => s.integrity === "VALIDATION_FAILED").length,
       judgeInvalid:cohort.filter(s => s.judgeError).length, repeated:ready.length - participantCount(ready),
       duplicates:selected.filter(s => /중복/.test(s.reason)).length,
       chapters:ready.flatMap(s => s.chapters).filter(ch => !val(filters,"chapter") || ch.id === val(filters,"chapter")).length,
     },
     sessions: selected.map(s => ({key:sid(s),participant:s.member,session:s.sid,experiment:s.experiment,variant:s.variant,protocol:s.protocol,role:s.role,arm:s.arm,
       analysisVersion:s.analysisVersion,rubricVersion:s.rubricVersion,taskVersion:s.taskVersion,
-      date:s.date,ui:s.ui,mode:s.mode,integrity:s.integrity,reason:s.reason,ready:s.ready,judgeError:s.judgeError, audit:s.audit})),
+      date:s.date,ui:s.ui,channel:s.channel,currentAnalysis:s.copyright?.analysis.schema??null,mode:s.mode,progress:s.progress,disclosure:s.disclosure,publication:s.publication,integrity:s.integrity,reason:s.reason,ready:s.ready,judgeError:s.judgeError, audit:s.audit})),
   };
 }

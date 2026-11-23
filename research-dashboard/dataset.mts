@@ -9,13 +9,28 @@ import { packetsFromVerifiedFiles, readVerifiedExport } from "../editor/packages
 import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
 import { verifyExportSession } from "../editor/scripts/verify-export-session.mts";
 import { approvedInstructions, MODEL_DEFAULTS, sealJudgment, validateJudgment } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
-import { sha256Json } from "../editor/packages/editor-sdk/src/hash.ts";
-import { DOC_CHANGING } from "../editor/packages/editor-sdk/src/types.ts";
+import { sha256Json, sha256Text } from "../editor/packages/editor-sdk/src/hash.ts";
+import { readCoderSheet } from "./coder-input.mts";
+import { copyrightSession, coderSheets } from "./copyright.mts";
+import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
+import { DOC_CHANGING, REASON_TAGS, REASON_OTHER_MAX_CHARS, trimReasonOther } from "../editor/packages/editor-sdk/src/types.ts";
 import { INITIAL_DOC, editorSchema } from "../editor/packages/editor-sdk/src/schema.ts";
 import { applySteps } from "../editor/packages/editor-sdk/src/replay.ts";
 
 type JudgeAnalysis = ReturnType<typeof analyzeJudgeStudy>;
 const pct = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
+// The persisted reason fields follow PreSurvey/PostSurvey and the shared Mock contract.
+export function validSurveyReason(row: {reason?: unknown; reason_tags?: unknown; reason_other?: unknown}, pre: boolean): boolean {
+  if (typeof row.reason !== "string" || Array.from(row.reason).length > 1000) return false;
+  const tags = row.reason_tags;
+  if (tags != null && (!Array.isArray(tags) || !tags.length || tags.length > REASON_TAGS.length ||
+    new Set(tags).size !== tags.length || tags.some(tag => !(REASON_TAGS as readonly unknown[]).includes(tag)))) return false;
+  const other = row.reason_other;
+  if ((Array.isArray(tags) && tags.includes("other")) !== (other != null)) return false;
+  if (other != null && (typeof other !== "string" || !trimReasonOther(other) ||
+    Array.from(trimReasonOther(other)).length > REASON_OTHER_MAX_CHARS)) return false;
+  return !pre || Boolean(row.reason || tags);
+}
 const approved = approvedInstructions(readFileSync(new URL("../editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8"));
 const protocols = new Set(["none", "keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"]);
 const parseRows = (input?: string | null) => (input ?? "").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
@@ -27,7 +42,7 @@ function inspect(files: Map<string, string>, path: string) {
   const read = (name: string) => subset.get(folder + name) ?? null;
   const json = (name: string) => JSON.parse(read(name) ?? "null");
   const record = {
-    member, sid, folder, files: subset, variant: "미기록", protocol: "unknown", experiment: "미기록", ui: "미기록",
+    member, sid, folder, files: subset, variant: "미기록", protocol: "unknown", experiment: "미기록", ui: "미기록", channel: "미기록", taskText: "", taskHash: "",
     analysisVersion: "미기록", rubricVersion: "미기록", taskVersion: "미기록",
     role: "미기록", arm: "", date: "", scope: "", stratum: "", prompt: "", status: "",
     integrity: "UNKNOWN", reason: "", ready: false, audit: null as ReturnType<typeof auditSession>,
@@ -36,6 +51,10 @@ function inspect(files: Map<string, string>, path: string) {
     requests: [] as ReturnType<typeof parseRows>, metrics: null as ReturnType<typeof json>,
     chapters: [] as Array<{ id: string; text: string; answer: ChapterResponse | null; sha: string | null }>,
     final: "",
+    hasWritingLogs: false, soloDraft: false,
+    copyright: null as ReturnType<typeof copyrightSession> | null, copyrightError: "",
+    progress: "UNKNOWN", disclosure: "not_applicable", publication: "",
+    coder: [] as {sentence:number;coder1:string|null;coder2:string|null}[],
     fields: [] as string[],
   };
   try {
@@ -55,12 +74,20 @@ function inspect(files: Map<string, string>, path: string) {
     record.arm = ["A", "B"].includes(meta.judge_arm) ? meta.judge_arm : "";
     record.date = meta.created_at ?? "";
     record.scope = meta.judge_disclosure_scope ?? "";
+    record.channel = typeof meta.channel === "string" ? meta.channel : "미기록";
+    record.taskText = typeof meta.task_text === "string" ? meta.task_text : "";
+    record.taskHash = typeof meta.task_text_sha256 === "string" ? meta.task_text_sha256 : "";
+    if (record.taskHash && sha256Text(record.taskText) !== record.taskHash) throw Error("과제 문구 해시 불일치");
     // Copyright variant has no keyword protocol. Never pool unrelated writing tasks.
     record.stratum = JSON.stringify([record.experiment, record.variant, record.protocol, record.ui,
-      record.scope, record.analysisVersion, record.rubricVersion, record.taskVersion]);
+      record.scope || record.channel, record.analysisVersion, record.rubricVersion, record.taskVersion]);
     record.status = meta.status ?? "";
     record.events = parseRows(read("events.jsonl"));
     record.requests = parseRows(read("ai.jsonl")).filter(row => row.SK?.endsWith("#REQ"));
+    const requestKeys = record.requests.map(row => row.SK as string);
+    if (new Set(requestKeys).size !== requestKeys.length) throw Error("AI 요청 ID 중복");
+    if (requestKeys.some(key => !key.startsWith(`S#${sid}#AI#`))) throw Error("AI 요청 세션 식별 불일치");
+    record.hasWritingLogs = read("events.jsonl") !== null && read("ai.jsonl") !== null;
     record.metrics = json("metrics.json");
     record.surveys = json("surveys.json");
     if (new Set(record.events.map(event => event.event_id)).size !== record.events.length) throw Error("이벤트 ID 중복");
@@ -77,7 +104,10 @@ function inspect(files: Map<string, string>, path: string) {
     const verified = verifyExportSession(meta, record.events, snaps, member, sid);
     if (verified?.status === "failed") throw Error(`Replay · ${verified.reason}`);
     if (!verified) {
-      record.reason = "최종 제출 전";
+      record.progress = record.status === "writing" ? "INCOMPLETE" : "MISSING";
+      if (record.progress === "MISSING" && ["submitted", "pre_done", "revealed", "post_done"].includes(record.status))
+        throw Error("제출 상태에 필요한 최종 문서 해시 누락");
+      record.reason = record.progress === "INCOMPLETE" ? "최종 제출 전" : "제출 기록 부재";
     } else {
       if (!protocols.has(record.protocol)) throw Error("지원하지 않는 프로토콜");
       record.audit = auditSession(read, meta);
@@ -97,13 +127,25 @@ function inspect(files: Map<string, string>, path: string) {
       });
       const chapterComplete = !record.protocol.startsWith("keyword-chapter-") ||
         (record.audit?.status === "verified" && record.chapters.length > 0 && record.chapters.every(chapter => chapter.answer));
-      const surveysComplete = pct(record.surveys?.pre?.self_pct) && pct(record.surveys?.post?.new_pct) &&
-        typeof record.surveys.pre.reason === "string" && record.surveys.pre.reason.length > 0 &&
-        typeof record.surveys.post.reason === "string";
+      const pre = record.surveys?.pre, post = record.surveys?.post;
+      const surveysComplete = pct(pre?.self_pct) && pct(post?.new_pct) &&
+        validSurveyReason(pre, true) && validSurveyReason(post, false);
+      if (isCopyrightVariant(record.variant) && record.protocol === "none") {
+        if (record.hasWritingLogs) {
+          try {
+            record.copyright = copyrightSession(member, sid, meta, doc, record.final, record.events, record.requests, record.surveys);
+            record.soloDraft = Boolean(record.copyright.analysis.solo?.text.trim());
+          } catch (error) {
+            record.copyrightError = error instanceof Error ? error.message : "공식 분석 불가";
+          }
+        } else record.copyrightError = "작성 또는 AI 요청 기록 부재";
+      }
       record.ready = meta.status === "post_done" && chapterComplete && surveysComplete;
       record.integrity = "AVAILABLE";
-      if (!record.ready) record.reason = !chapterComplete ? "글뭉치 평가 미완결" :
-        !surveysComplete ? "유효한 PRE/POST 쌍 없음" : "POST 미완료";
+      record.progress = record.ready ? "COMPLETE" : record.status !== "post_done" ? "INCOMPLETE"
+        : !pre || !post ? "MISSING" : "ANALYSIS_UNAVAILABLE";
+      if (!record.ready) record.reason = !chapterComplete ? "글뭉치 평가 미완결"
+        : record.progress === "INCOMPLETE" ? "POST 미완료" : !pre || !post ? "PRE 또는 POST 기록 부재" : "PRE/POST 응답 계약 불일치";
     }
     if (meta.judge_disclosure_version) {
       try {
@@ -141,8 +183,12 @@ function inspect(files: Map<string, string>, path: string) {
           }
           if (ids.size) throw Error("Judge 글뭉치 누락");
         }
+        const evidence = record.judge.participant_sessions[0];
+        record.disclosure = evidence?.exposure?.status ?? "unconfirmed";
+        record.publication = evidence?.publication?.mode ?? "unpublished";
       } catch {
         record.judgeError = true;
+        record.disclosure = "validation_failed";
         record.judge = null;
       }
     }
@@ -151,6 +197,7 @@ function inspect(files: Map<string, string>, path: string) {
       metrics: record.metrics, surveys: record.ready, claims: record.surveys?.pre?.author_claim && record.surveys?.post?.author_claim,
       chapters: record.chapters.some(ch => ch.answer), role: record.role !== "미기록", arm: record.arm,
       judge: record.judge?.rq2.chapters.some(ch => ch.calls.some(call => call.status !== "missing")),
+      judgeExposure: record.judge?.participant_sessions.some(row => row.exposure),
       exposure: record.judge?.participant_sessions.some(row => row.exposure) || record.surveys?.post?.results_shown_at,
       uiVersion: record.ui !== "미기록", participant: member,
       studyVersions: record.analysisVersion !== "미기록" && record.rubricVersion !== "미기록",
@@ -158,12 +205,17 @@ function inspect(files: Map<string, string>, path: string) {
         ["full","partial","none"].includes(record.surveys?.post?.registration_guess),
       ownershipSurvey: [record.surveys?.pre?.ownership,record.surveys?.post?.ownership]
         .every(x => Number.isInteger(x) && x >= 1 && x <= 5),
-      soloDifference: Number.isInteger(record.surveys?.post?.solo_difference) &&
+      soloDifference: record.soloDraft && Number.isInteger(record.surveys?.post?.solo_difference) &&
         record.surveys.post.solo_difference >= 1 && record.surveys.post.solo_difference <= 5,
       outlineCopy: record.events.some(event => event.type === "outline_copy"),
+      reasonTags: record.surveys?.pre?.reason_tags || record.surveys?.post?.reason_tags,
+      guideRange: record.copyright?.analysis.range,
+      soloOverlap: record.copyright?.analysis.solo,
+      soloAudit: record.copyright?.analysis.solo && record.copyright.sheet.soloInstructions[record.copyright.analysis.solo.suggestion_id],
     }).filter(([, value]) => Boolean(value)).map(([key]) => key);
   } catch (error) {
     record.integrity = "VALIDATION_FAILED";
+    record.progress = "VALIDATION_FAILED";
     record.ready = false;
     record.reason = error instanceof Error ? error.message : "세션 검증 실패";
   }
@@ -172,21 +224,26 @@ function inspect(files: Map<string, string>, path: string) {
 
 export type Session = ReturnType<typeof inspect>;
 export type Dataset = { sessions: Session[]; integrity: "AVAILABLE" | "VALIDATION_FAILED" | "UNKNOWN";
-  anchor: string | null; message: string; synthetic: boolean };
+  anchor: string | null; message: string; synthetic: boolean; coder?: {anchor:string; error:string} };
 
-export function loadDataset(root?: string, anchor?: string, synthetic = false): Dataset {
+function outsideWorktree(input:string) {
+  const path = realpathSync(input);
+  for (let dir = path; ; dir = dirname(dir)) {
+    const marker = join(dir, ".git");
+    if (existsSync(marker) && (statSync(marker).isFile() || existsSync(join(marker,"HEAD")))) {
+      throw Error("연구 자료는 Git 작업 트리 밖에 두어야 합니다.");
+    }
+    if (dirname(dir) === dir) break;
+  }
+  return path;
+}
+
+export function loadDataset(root?: string, anchor?: string, synthetic = false, coderInput?: {path:string;anchor:string}): Dataset {
   if (!root && !anchor) return { sessions: [], integrity: "UNKNOWN", anchor: null,
     message: "검증된 Export를 연결하면 이 화면에 관측값이 표시됩니다.", synthetic };
   try {
     if (!root || !anchor || !/^[0-9a-f]{64}$/.test(anchor)) throw Error("Export 경로와 신뢰할 수 있는 Manifest SHA-256이 필요합니다.");
-    const path = realpathSync(root);
-    for (let dir = path; ; dir = dirname(dir)) {
-      const marker = join(dir, ".git");
-      if (existsSync(marker) && (statSync(marker).isFile() || existsSync(join(marker,"HEAD")))) {
-        throw Error("Export는 Git 작업 트리 밖에 두어야 합니다.");
-      }
-      if (dirname(dir) === dir) break;
-    }
+    const path = outsideWorktree(root);
     const files = readVerifiedExport(path, anchor);
     const paths = [...files.keys()].filter(name => name.endsWith("/meta.json"));
     if (paths.some(name => name.split("/").length !== 3)) throw Error("지원하지 않는 Export 세션 경로입니다.");
@@ -197,6 +254,7 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false): 
       if ((owners.get(session.sid) ?? 0) <= 1) continue;
       session.ready = false;
       session.integrity = "VALIDATION_FAILED";
+      session.progress = "VALIDATION_FAILED";
       session.reason = "세션 ID 중복";
     }
     const assignments = new Map<string, Set<string>>();
@@ -209,10 +267,21 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false): 
     for (const session of sessions) {
       if ((assignments.get(JSON.stringify([session.member,session.scope]))?.size ?? 0) > 1) {
         session.judgeError = true;
+        session.disclosure = "validation_failed";
         session.judge = null;
       }
     }
-    return { sessions, integrity: "AVAILABLE", anchor, message: "신뢰된 Manifest 및 파일 해시 확인", synthetic };
+    let coder: Dataset["coder"];
+    if (coderInput) {
+      try {
+        const result = readCoderSheet(outsideWorktree(coderInput.path),coderInput.anchor,sessions);
+        for (const session of sessions) session.coder = result.get(JSON.stringify([session.member,session.sid])) ?? [];
+        coder = {anchor:coderInput.anchor,error:""};
+      } catch (error) {
+        coder = {anchor:"",error:error instanceof Error && !("code" in error) ? error.message : "코더 시트 접근 실패"};
+      }
+    }
+    return { sessions, integrity: "AVAILABLE", anchor, message: "신뢰된 Manifest 및 파일 해시 확인", synthetic, coder };
   } catch (error) {
     const reason = error instanceof Error && !("code" in error) ? error.message : "Export 파일에 접근할 수 없습니다.";
     return { sessions: [], integrity: "VALIDATION_FAILED", anchor: null, message: reason, synthetic };
@@ -220,8 +289,8 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false): 
 }
 
 export function sessionDetail(session: Session) {
-  const {files, folder, judge, ...summary} = session;
-  const header = { ...summary, events: [], requests: [], final: "", surveys: null, chapters: [], metrics:null, replay:[], judge:[] };
+  const {files, folder, judge, copyright, ...summary} = session;
+  const header = { ...summary, events: [], requests: [], final: "", surveys: null, chapters: [], metrics:null, replay:[], judge:[], coder:[] };
   if (session.integrity !== "AVAILABLE") return header;
   // Replay each saved step once via the SDK, using one iterator over the events.
   const schema = editorSchema();
@@ -242,8 +311,12 @@ export function sessionDetail(session: Session) {
       projectionError = "동결 글뭉치의 편집 경계를 재현하지 못했습니다. 전체 이벤트 기록을 확인하세요.";
     }
   }
-  return { ...summary, replay: frames, chapterReplay, projectionError, judge: judge?.rq2.chapters ?? [],
-    hashes: {manifest:frozen?.manifest_sha256,evidence:frozen?.evidence_sha256,final:frozen?.manifest.final_doc_sha256},
+  return { ...summary, replay: frames, chapterReplay, projectionError,
+    copyright: copyright ? {analysis:copyright.analysis, cells:copyright.cells, comparison:copyright.comparison,
+      soloInstructions:copyright.sheet.soloInstructions, formProbes:copyright.sheet.formProbes, coderSheets:coderSheets(copyright)} : null,
+    publicationEvidence: judge?.participant_sessions[0]?.publication ?? null,
+    judge: judge?.rq2.chapters ?? [],
+    hashes: {manifest:frozen?.manifest_sha256,evidence:frozen?.evidence_sha256,final:JSON.parse(files.get(folder+"meta.json") ?? "null")?.final_doc_sha256},
     exposure: judge?.participant_sessions[0]?.exposure ?? null,
     sources: [...files.keys()].map(path => path.slice(folder.length)) };
 }

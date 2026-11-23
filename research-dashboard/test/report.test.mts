@@ -1,12 +1,14 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { appendFileSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadDataset,sessionDetail } from "../dataset.mts";
+import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
-import { fixture,anchorFor } from "./fixtures.mts";
-import { sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
+import { fixture,anchorFor,copyrightFixture } from "./fixtures.mts";
+import { eventContentHash, sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
+import { verifyExportSession } from "../../editor/scripts/verify-export-session.mts";
 import { writeManifest } from "../../editor/packages/editor-sdk/test/chapter-export-fixture.ts";
 import { analyzeJudgeStudy } from "../../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
 import { readVerifiedExport } from "../../editor/packages/editor-sdk/tools/chapter-packet-export.ts";
@@ -59,7 +61,7 @@ test("completed, unique, first-enrolled and RQ1 complete pair denominators stay 
   assert.ok(report.strata.every(key=>JSON.parse(key).length===8));
   assert.equal(report.rq1["fixture-preview"].difference_of_mean_deltas,9);
   assert.equal(report.rq1["fixture-preview"].B.exposed,0);
-  assert.equal(report.rq1["fixture-preview"].B.mock_exposed,3);
+  assert.equal(report.rq1["fixture-preview"].B.mock_exposed,2);
   const A=makeReport(dataset,new URLSearchParams({arm:"A"}));
   assert.equal(A.totals.complete,4);
   assert.deepEqual(A.rq1,{});
@@ -134,25 +136,62 @@ test("copyright writing variant and task version have a separate cohort",t=>{
   assert.equal(report.teamAreas.length,5);
 });
 
-test("team copyright answers remain separate and preserve unavailable K1-K7 coding",t=>{
-  const f=fixture();t.after(f.dispose);
-  const dataset=loadDataset(f.root,f.anchor);
-  const original=dataset.sessions[0];
-  const creative={...original,variant:"rubric-copyright",protocol:"none",arm:"",scope:"",judge:null,
-    taskVersion:"creative-free-v1",analysisVersion:"copyright-analysis-v2",
-    rubricVersion:"kr-guide-2025-06-rubric-2026-11-14",
-    surveys:{pre:{...original.surveys.pre,registration_guess:"full",ownership:4},
-      post:{...original.surveys.post,registration_guess:"partial",ownership:3,solo_difference:5}},
-    fields:[...original.fields,"registration","ownershipSurvey","soloDifference","studyVersions"],
-    stratum:JSON.stringify([original.experiment,"rubric-copyright","none",original.ui,"",
-      "copyright-analysis-v2","kr-guide-2025-06-rubric-2026-11-14","creative-free-v1"])};
-  const report=makeReport({...dataset,sessions:[...dataset.sessions,creative]},new URLSearchParams({variant:"rubric-copyright"}));
+test("copyright variants and saved v4/v5 remain distinct while official v5 analyzes replay",t=>{
+  const f=copyrightFixture(); t.after(f.dispose);
+  const dataset=loadDataset(f.root,f.anchor,true);
+  const old=dataset.sessions.find(s=>s.sid==="old-v4")!;
+  const current=dataset.sessions.find(s=>s.sid==="new-v5")!;
+  const preview=dataset.sessions.find(s=>s.sid==="new-preview")!;
+  assert.equal(preview.ready,true,preview.reason);
+  assert.equal(old.analysisVersion,"copyright-analysis-v4");
+  assert.equal(old.copyright!.analysis.schema,"copyright-analysis-v5");
+  assert.equal(old.copyright!.comparison.uniqueWordsMethod,"unique-words-suffix-v2");
+  assert.notEqual(old.stratum,current.stratum);
+  assert.notEqual(current.stratum,preview.stratum);
+  assert.equal(preview.copyright!.cells.pct_sum_pre,115);
+  assert.equal(preview.copyright!.cells.pct_sum_post,80);
+  assert.equal(preview.copyright!.sheet.soloInstructions.solo.filter,"quote-strip-v1");
+  assert.ok(preview.copyright!.analysis.sentences.some(row=>row.new_in_polish));
+  assert.ok(preview.copyright!.analysis.sentences.some(row=>row.edits.includes("deleted")));
+  assert.deepEqual(dataset.sessions.filter(s=>!s.ready).map(s=>s.progress).sort(),
+    ["ANALYSIS_UNAVAILABLE","INCOMPLETE","MISSING","VALIDATION_FAILED"]);
+  const report=makeReport(dataset,new URLSearchParams({variant:preview.variant,stratum:preview.stratum}));
+  const charts=report.teamAreas.flatMap(a=>a.charts);
   assert.equal(report.totals.complete,1);
-  assert.equal(report.areas.length,12);
-  assert.equal(report.teamAreas.find(a=>a.id==="T03")!.charts.find(c=>c.id==="teamRegistration")!.rows.length,2);
-  assert.equal(report.teamAreas.find(a=>a.id==="T03")!.charts.find(c=>c.id==="teamOwnership")!.rows.length,2);
-  assert.equal(report.teamAreas.find(a=>a.id==="T05")!.charts.find(c=>c.id==="teamSolo")!.rows[0].value,1);
-  assert.equal(report.teamAreas.find(a=>a.id==="T04")!.charts.find(c=>c.id==="teamGuide")!.rows.length,0);
+  assert.equal(charts.find(c=>c.id==="teamOverlap")!.rows.length,6);
+  assert.equal(charts.find(c=>c.id==="teamGuide")!.rows.length,4);
+  assert.equal(charts.find(c=>c.id==="teamCoder")!.rows.length,0);
+  const detail=sessionDetail(preview);
+  assert.match(detail.copyright!.coderSheets.sentences,/ai_new_in_polish/);
+  assert.match(detail.copyright!.coderSheets.sessions,/pct_sum_pre/);
+});
+
+test("reason fields use shared Backend/Mock tag codes and rules including empty PRE",()=>{
+  for (const [body,pre,expected] of [
+    [{reason:"",reason_tags:["edited_ai"]},true,true],
+    [{reason:"",reason_tags:["other"],reason_other:"  확인  "},true,true],
+    [{reason:"",reason_tags:["other"]},true,false],
+    [{reason:"",reason_tags:["wrote_most","wrote_most"]},true,false],
+    [{reason:"",reason_tags:["unexpected"]},true,false],
+    [{reason:""},true,false],
+    [{reason:""},false,true],
+    [{reason:"기록 있음"},true,true],
+  ] as const) assert.equal(validSurveyReason(body,pre),expected,JSON.stringify(body));
+});
+
+test("unavailable immutable receipt keeps later Judge calls out of score exposure",t=>{
+  const f=fixture();t.after(f.dispose);
+  const dataset=loadDataset(f.root,f.anchor,true);
+  const s=dataset.sessions.find(row=>row.sid==="synthetic-06")!;
+  assert.equal(s.disclosure,"unavailable");
+  assert.equal(s.publication,"mock");
+  const detail=sessionDetail(s);
+  assert.equal(detail.exposure.status,"unavailable");
+  assert.equal(detail.exposure.numeric_slots,0);
+  assert.ok(detail.judge.some(ch=>ch.calls.some(call=>call.status==="succeeded")));
+  const report=makeReport(dataset);
+  assert.equal(report.rq1["fixture-preview"].B.unavailable_exposed,1);
+  assert.equal(report.rq1["fixture-preview"].B.mock_scores_exposed,2);
 });
 
 test("duplicate session IDs do not inflate participation or completion",t=>{
@@ -165,4 +204,68 @@ test("duplicate session IDs do not inflate participation or completion",t=>{
   const report=makeReport(loadDataset(f.root,anchorFor(f.root)));
   assert.equal(report.totals.duplicates,2);
   assert.equal(report.totals.complete,6);
+});
+
+test("rejects duplicate AI request rows without excluding unrelated sessions", t => {
+  const f = fixture(); t.after(f.dispose);
+  const path = join(f.root,"u01","synthetic-01","ai.jsonl");
+  appendFileSync(path,readFileSync(path,"utf8"));
+  writeManifest(f.root);
+  const dataset = loadDataset(f.root,anchorFor(f.root));
+  assert.equal(dataset.integrity,"AVAILABLE");
+  assert.match(dataset.sessions.find(s=>s.sid==="synthetic-01")!.reason,/AI 요청 ID 중복/);
+  assert.equal(dataset.sessions.find(s=>s.sid==="synthetic-02")!.ready,true);
+});
+
+test("another writing task version cannot replace a participant’s first assignment", t => {
+  const f = fixture(); t.after(f.dispose);
+  const dataset = loadDataset(f.root,f.anchor);
+  const first = dataset.sessions.find(s=>s.sid==="synthetic-01")!;
+  const retry = dataset.sessions.find(s=>s.sid==="synthetic-08")!;
+  assert.equal(first.member,retry.member);
+  const stratum = JSON.stringify([...JSON.parse(retry.stratum).slice(0,7),"changed-task-v2"]);
+  const report = makeReport({...dataset,sessions:dataset.sessions.map(s=>s===retry ? {...s,stratum} : s)},
+    new URLSearchParams({stratum}));
+  assert.equal(report.totals.complete,1);
+  assert.equal(report.totals.allocated,0);
+  assert.deepEqual(report.rq1,{});
+});
+
+test("only supplied, hash-anchored human coder cells appear",t=>{
+  const source=copyrightFixture();t.after(source.dispose);
+  const dataset=loadDataset(source.root,source.anchor);
+  const preview=dataset.sessions.find(row=>row.sid==="new-preview")!;
+  const detail=sessionDetail(preview);
+  const blank=detail.copyright!.coderSheets.sentences;
+  const filled=blank.replace(/,([^,\r\n]*),,,([^,\r\n]*)\r\n/,",$1,K1,K3,$2\r\n");
+  assert.notEqual(filled,blank);
+  const path=join(source.root,"signed-coder-sheet.csv");
+  writeFileSync(path,filled);
+  const anchor=createHash("sha256").update(filled).digest("hex");
+  const loaded=loadDataset(source.root,source.anchor,true,{path,anchor});
+  const item=loaded.sessions.find(row=>row.sid===preview.sid)!;
+  assert.deepEqual(item.coder,[{sentence:0,coder1:"K1",coder2:"K3"}]);
+  assert.equal(loaded.sessions.find(row=>row.sid==="old-v4")!.coder.length,0);
+  const denied=loadDataset(source.root,source.anchor,true,{path,anchor:"0".repeat(64)});
+  assert.match(denied.coder!.error,/SHA-256/);
+  assert.ok(denied.sessions.every(row=>!row.coder.length));
+  const tampered=filled.replace("비가 왔다.","다른 증거.");
+  writeFileSync(path,tampered);
+  const tamperedAnchor=createHash("sha256").update(tampered).digest("hex");
+  assert.match(loadDataset(source.root,source.anchor,true,{path,anchor:tamperedAnchor}).coder!.error,/근거 불일치/);
+});
+
+test("independent Export Replay rejects event, sequence, snapshot, and acceptance mismatches",t=>{
+  const f=fixture(); t.after(f.dispose);
+  const session=loadDataset(f.root,f.anchor).sessions.find(s=>s.sid==="synthetic-01")!;
+  const {sid,member,events,folder,files}=session;
+  const meta=JSON.parse(files.get(folder+"meta.json")!);
+  const snapshots=new Map([[meta.final_seq,JSON.parse(files.get(folder+`snapshots/${meta.final_seq}.json`)!)]]);
+  assert.equal(verifyExportSession(meta,events,snapshots,member,sid)?.status,"verified");
+  assert.match(verifyExportSession(meta,events.slice(1),snapshots,member,sid)!.reason!,/missing seq/);
+  assert.match(verifyExportSession(meta,[{...events[0],content_sha256:"0".repeat(64)},...events.slice(1)],snapshots,member,sid)!.reason!,/content_sha256/);
+  assert.match(verifyExportSession(meta,events,new Map([[meta.final_seq,{}]]),member,sid)!.reason!,/snapshot/);
+  const accept={...events.at(-1),type:"ai_accept",payload:{applied_sha256:"a",candidate_sha256:"b"}};
+  accept.content_sha256=eventContentHash(accept);
+  assert.match(verifyExportSession(meta,[...events.slice(0,-1),accept],snapshots,member,sid)!.reason!,/applied_sha256/);
 });

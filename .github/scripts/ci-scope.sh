@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Decides what a PR needs to check, from the list of changed files (one path per line on stdin).
-# Prints three lines for $GITHUB_OUTPUT:
+# Prints the scope for $GITHUB_OUTPUT:
 #   editor=none|some|all   some = only the variants in `variants`
 #   variants=<space-separated variant names>
 #   server=true|false
 #   infra=true|false      server/infra: terraform fmt/validate and the function unit test (plan/apply run on the lead PC)
+#   dashboard=true|false # local research dashboard type and unit tests
 # Unknown paths fall back to checking everything, so a new kind of file is never skipped by mistake.
 set -euo pipefail
 
 editor=none
 server=false
 infra=false
+dashboard=false
 variants=""
 
 add_variant() {
@@ -22,6 +24,11 @@ while IFS= read -r f; do
   case "$f" in
     *.md | docs/*) ;; # documents only: nothing to build or test
     .gitignore | */.gitignore) ;; # CI checks out committed files only, so ignore rules change nothing it builds
+    research-dashboard/*) dashboard=true ;;
+    editor/scripts/verify-export-session.mts) dashboard=true ;;
+    editor/packages/editor-sdk/* | editor/package.json | editor/pnpm-*.yaml)
+      editor=all; dashboard=true ;;
+    editor/variants/_template/package.json) add_variant _template; dashboard=true ;;
     editor/variants/*/*)
       v=${f#editor/variants/}
       v=${v%%/*}
@@ -31,8 +38,8 @@ while IFS= read -r f; do
     editor/*) editor=all ;; # SDK, scripts, lockfile, workspace files: every variant depends on them
     server/infra/*) infra=true ;; # fmt/validate + function test; plan/apply run on the lead PC
     server/*) server=true ;;
-    contract/*) editor=all; server=true ;; # shared mock<->server contract table, run by vitest and pytest
-    *) editor=all; server=true; infra=true ;; # .github/, root files, anything new
+    contract/*) editor=all; server=true; dashboard=true ;; # shared mock<->server contract table, run by vitest and pytest
+    *) editor=all; server=true; infra=true; dashboard=true ;; # .github/, root files, anything new
   esac
 done
 
@@ -43,3 +50,4 @@ echo "editor=$editor"
 echo "variants=$variants"
 echo "server=$server"
 echo "infra=$infra"
+echo "dashboard=$dashboard"

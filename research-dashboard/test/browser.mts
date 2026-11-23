@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { once } from "node:events";
 import { loadDataset } from "../dataset.mts";
 import { dashboardServer } from "../server.mts";
-import { fixture } from "./fixtures.mts";
+import { copyrightFixture, fixture } from "./fixtures.mts";
 
 const require = createRequire(new URL("../../editor/variants/junhyun-review/package.json",import.meta.url));
 const { chromium,expect } = require("@playwright/test");
@@ -14,6 +14,9 @@ if(capture)mkdirSync(capture,{recursive:true});
 const fixtures = [fixture(),fixture("empty"),fixture("failed")];
 const data=fixtures.map(f=>loadDataset(f.root,f.anchor,true));
 data.push(loadDataset(fixtures[1].root,"0".repeat(64)));
+const copyright=copyrightFixture();
+fixtures.push(copyright);
+data.push(loadDataset(copyright.root,copyright.anchor,true));
 const servers = data.map(d=>dashboardServer(d).listen(0,"127.0.0.1"));
 await Promise.all(servers.map(server=>once(server,"listening")));
 const url = (i: number) => `http://127.0.0.1:${servers[i].address().port}/`;
@@ -78,7 +81,17 @@ try {
   for(const key of ["coverage","gaps"]){
     const output=JSON.parse((await exported(key)).toString());
     assert.equal(output.areas.length,12);
+    assert.equal(output.teamAreas.length,5);
     assert.equal(output.totals.complete,0);
+  }
+  await select("team","팀 공동 개발·저작권 연구",1);
+  await expect(page.locator(".card")).toHaveCount(5);
+  for (const id of ["T01","T02","T03","T04","T05"]) {
+    await page.goto(url(1)+"#area?area="+id);
+    const item = page.locator(`.area[data-area=${id}]`);
+    await expect(item).toBeVisible();
+    await expect(item.getByText("설계 요구사항",{exact:true})).toBeVisible();
+    assert.ok(await item.locator(".empty").count());
   }
   await select("area?area=R09","보상 분배와 공정성",1);
   await expect(page.locator("[data-chart=reward] .empty")).toBeVisible();
@@ -128,13 +141,28 @@ try {
   await page.locator("[name=role]").selectOption("free");
   await page.getByRole("button",{name:"적용",exact:true}).click();
   await expect(page.locator(".scope")).toContainText("완료 3세션");
+  await select("team?variant=seungwoo-rubric-copyright","팀 공동 개발·저작권 연구",4);
+  await expect(page.getByText(/미리보기 범위의 seungwoo-rubric-copyright를 각각 선택할 수 있습니다/)).toBeVisible();
+  await select("area?area=T04&variant=seungwoo-rubric-copyright","잠정 인정 범위 및 K1-K7",4);
+  await expect(page.locator("[data-chart=teamGuide] meter").first()).toBeVisible();
+  await expect(page.locator("[data-chart=teamCoder] .empty")).toContainText("공식 시트의 코더 입력 코드 부재");
+  await page.getByRole("link",{name:"new-preview · 최소",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"공식 저작권 연구 분석"})).toBeVisible();
+  await expect(page.getByRole("table").filter({hasText:"ai_new_in_polish"})).toContainText("deleted");
+  await expect(page.getByText("미입력").first()).toBeVisible();
+  const sheet = page.waitForEvent("download");
+  await page.getByRole("button",{name:"공식 코더 입력 시트"}).click();
+  assert.match(readFileSync((await (await sheet).path())!,"utf8"),/coder1_code,coder2_code,provisional_detail/);
+  await select("area?area=T05&variant=seungwoo-rubric-copyright","AI 단독 초안과 주관적 비교",4);
+  await expect(page.locator("[data-chart=teamOverlap]")).toContainText("quote-strip-v1");
+  assert.match((await exported("csv")).toString(),/char3_jaccard 평균/);
   const pageFont = await page.evaluate(() => document.fonts.check('14px Pretendard','가나다') &&
     [...document.fonts].some(font=>font.family === "Pretendard" && font.status === "loaded"));
   assert.equal(pageFont,true);
   const denied=await page.request.get(url(0)+"api/report",{headers:{"Sec-Fetch-Site":"cross-site"}});
   assert.equal(denied.status(),403);
   assert.deepEqual(errors,[]);
-  console.log("PASS: 9 screens, 12 empty-state areas, 3 dataset states, drill-down, filters, exports, Console, 1280×800 / 1440×900.");
+  console.log("PASS: R01–R12 and T01–T05, Judge and copyright detail, empty/partial/failed states, CSV/JSON/PNG/PDF, Console, 1280×800 / 1440×900.");
 } finally {
   await browser.close();
   await Promise.all(servers.map(server=>new Promise<void>(reopen=>server.close(()=>reopen()))));

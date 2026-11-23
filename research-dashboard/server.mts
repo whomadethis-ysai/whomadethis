@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,8 +11,9 @@ const assets = new Map([
   ["/", ["index.html", "text/html"]], ["/styles.css", ["styles.css", "text/css"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
 ].map(([path, [file, type]]) => [path, { body:readFileSync(new URL("public/" + file, import.meta.url)), type }]));
+const workspaceRequire = createRequire(new URL("../editor/package.json", import.meta.url));
 assets.set("/pretendard.woff2", {
-  body:readFileSync(new URL("../editor/variants/junhyun-review/node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2", import.meta.url)),
+  body:readFileSync(workspaceRequire.resolve("pretendard/dist/web/variable/woff2/PretendardVariable.woff2")),
   type:"font/woff2",
 });
 const host = "127.0.0.1";
@@ -52,8 +54,10 @@ export function dashboardServer(dataset: Dataset) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [root, anchor] = process.argv.slice(2);
-  const dataset = loadDataset(root, anchor);
+  const [root, anchor, option, path, coderAnchor, extra] = process.argv.slice(2);
+  if (option && (option !== "--coder-sheet" || !path || !coderAnchor || extra))
+    throw Error("usage: server.mts [EXPORT MANIFEST_SHA [--coder-sheet CSV SHA256]]");
+  const dataset = loadDataset(root, anchor, false, path && coderAnchor ? {path,anchor:coderAnchor} : undefined);
   const port = Number(process.env.RESEARCH_DASHBOARD_PORT ?? 4175);
   dashboardServer(dataset).listen(port, host, () => {
     console.log(`Research Dashboard: http://${host}:${port}/ · ${dataset.integrity}`);

@@ -14,12 +14,14 @@ const pages = {
 };
 const groups = {authorship:["R02","R03","R04"],disclosure:["R06"],compare:["R07"],writing:["R01","R04","R05","R08"],extensions:["R09","R10","R11","R12"]};
 const fields = {experiment:"실험 ID",variant:"변형",protocol:"프로토콜",area:"연구 영역",role:"작성 역할",arm:"A/B 집단",
-  from:"시작일",through:"종료일",participant:"참가자",session:"세션",chapter:"글뭉치",model:"모델",mode:"Mock / 실모델",validation:"검증 상태",stratum:"비교 코호트"};
+  from:"시작일",through:"종료일",participant:"참가자",session:"세션",chapter:"글뭉치",model:"모델",mode:"Mock / 실모델",validation:"검증 상태",disclosure:"최초 공개 상태",progress:"완료 상태",stratum:"비교 코호트"};
 const mappingLabels={ORIGINAL:"원본 존재",SCHEMA_ONLY:"스키마 존재 · 확인된 관측 없음",NO_SCHEMA:"스키마 없음",
   VALIDATION_FAILED:"검증 실패",TRANSFORMED:"검증 · 분석 변환",PROXY_INVALID:"해석상 대체 불가능"};
+const progressLabel = value => ({COMPLETE:"완료",INCOMPLETE:"진행 중",MISSING:"기록 부재",ANALYSIS_UNAVAILABLE:"분석 불가",
+  VALIDATION_FAILED:"검증 실패",UNKNOWN:"확인 필요"}[value] ?? value);
 const axes={content:"내용",structure:"구성",expression:"표현",word:"단어"};
 const scoreLabels={uncertain:"판단 불가",not_applicable:"해당 없음",succeeded:"성공",timeout:"시간 초과",failed:"실패",invalid_response:"검증 실패",missing:"미실행"};
-const scores = text => String(text).replace(/uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>scoreLabels[key]);
+const scores = text => String(text).replace(/no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
 let report, loadId = 0;
 let keepFiltersOpen = false;
 
@@ -137,9 +139,9 @@ function coverage(query) {
 function team() {
   return [
     node("section",{class:"panel"},
-      node("h2",{},"팀 공동 개발 · rubric-copyright"),
+      node("h2",{},"팀 공동 개발 · 저작권 변형"),
       p("승우님의 K1-K7 아이디어를 팀장이 PR #64에서 구현했습니다. R01-R12의 Chapter/Judge 실험과 다른 연구 조건입니다.","lead"),
-      p("검증된 창작 세션을 보려면 변형 필터를 rubric-copyright로 설정하고 비교 코호트를 선택하세요. 저작권 안내서 잠정 인정 범위, K1-K7 코더 결과와 AI 단독 글의 겹침은 이 버전에서 미연결 상태로 표시합니다.","note"),
+      p("rubric-copyright와 미리보기 범위의 seungwoo-rubric-copyright를 각각 선택할 수 있습니다. 공식 SDK의 잠정 범위와 초안 비교를 표시하며, K1-K7에는 연결된 코더 시트의 입력만 표시합니다.","note"),
       link("개발 근거 PR #64","https://github.com/whomadethis-ysai/whomadethis/pull/64")),
     node("div",{class:"cards"},(report.teamAreas ?? []).map(a=>node("article",{class:"card","data-area":a.id},
       node("header",{},node("h3",{},node("span",{class:"area-id"},a.id),a.name)),
@@ -159,9 +161,9 @@ function graph(chart,area) {
       "aria-label":`${scores(row.label)} ${rounded(row.value)}`}),
     row.detail ? p(row.detail,"note") : null));
   return node("article",{class:"chart","data-chart":chart.id},
-    node("header",{},node("h4",{},chart.title),p(chart.variables + " · 단위 " + chart.unit,"note"),badge(chart.state)),
+    node("header",{},node("h4",{},chart.title),p([chart.variables,"단위 "+chart.unit,chart.denominator,chart.version].filter(Boolean).join(" · "),"note"),badge(chart.state)),
     rows.length ? node("div",{class:"rows",tabindex:"0","aria-label":chart.title},rows)
-      : node("div",{class:"empty"},node("strong",{},"현재 이 연구 질문에 대한 분석 가능한 자료가 없습니다."),p(area.why,"note")),
+      : node("div",{class:"empty"},node("strong",{},"현재 이 연구 질문에 대한 분석 가능한 자료가 없습니다."),p(chart.missingReason || area.why,"note")),
     node("footer",{},chart.rows.some(row=>row.value !== null)
       ? node("button",{type:"button",onclick:()=>saveGraph(chart)},"그래프 PNG") : p("필요한 변수를 위에 표시했습니다.","note")));
 }
@@ -211,13 +213,13 @@ function audit() {
   return [totals(),node("section",{class:"panel"},node("h2",{},"Export 검증"),p(report.source.message),
     p(report.source.anchor ? "Manifest SHA-256 "+report.source.anchor : "신뢰된 Manifest 앵커 없음","note"),
     dl([["중복 검증으로 제외",String(report.totals.duplicates)],
-      ["선택 코호트 배정자",String(report.totals.allocated)],["Judge 독립 검증 실패",String(report.totals.judgeInvalid)],
+      ["선택 코호트 최초 배정자",String(report.totals.allocated)],["Judge 재참여 세션",String(report.totals.judgeRepeatSessions)],["Judge 독립 검증 실패",String(report.totals.judgeInvalid)],
       ["완료 기준","POST 및 PRE/POST 쌍 · 최종 문서와 Replay · 적용되는 글뭉치 감사와 평가"],
       ["제외","검증 실패·미완료를 별도로 표시합니다. 부분 Judge는 RQ2 상태로 유지합니다."]])),
   node("section",{class:"panel"},node("h2",{},"세션별 검증과 제외 사유"),
-    table(["세션","실험 · 화면","집단","검증","글뭉치 감사","제외·미완료"],report.sessions.map(s=>[
+    table(["세션","실험 · 화면","집단","최초 공개","검증","글뭉치 감사","완료 분류"],report.sessions.map(s=>[
       s.integrity === "AVAILABLE" ? link(s.session,refRoute(s.key)) : s.session,s.experiment+" · "+s.ui,s.arm || "—",
-      badge(s.integrity),s.audit ? s.audit.status : "—",s.reason || (s.judgeError ? "Judge 검증 실패" : "—")]))),
+      s.disclosure,badge(s.integrity),s.audit ? s.audit.status : "—",[progressLabel(s.progress),s.reason || (s.judgeError ? "Judge 검증 실패" : "")].filter(Boolean).join(" · ")]))),
   node("section",{class:"panel"},node("h2",{},"Judge 호출 감사"),
     report.judgeStatuses.length ? table(["모드 · 모델 · 반복 · 상태","호출"],report.judgeStatuses.map(row=>[scores(row.label),String(row.value)]))
       : p("현재 필터에서 확인한 호출 기록이 없습니다.","note")),
@@ -247,8 +249,10 @@ function chapterTrace(trace,reason) {
 function detail(s) {
   const info = node("section",{class:"panel"},node("h2",{},"세션 "+s.sid),
     dl([["가명",s.member],["실험 · 프로토콜",s.experiment+" · "+s.protocol],["역할 · A/B",s.role+" · "+(s.arm || "—")],
-      ["화면 버전",s.ui],["데이터 검증",report.labels[s.integrity]],["Judge 실행",s.mode],
-      ["완료",s.ready ? "POST 완료" : s.reason],["실제 공개",s.exposure ? `${s.exposure.exposed_at ?? s.exposure.shown_at ?? s.exposure.created_at ?? "시각 미기록"} · ${s.exposure.mode}` : "확인된 영수증 없음"]]));
+      ["변형",s.variant],["채널",s.channel],["화면 버전",s.ui],["데이터 검증",report.labels[s.integrity]],["완료 분류",progressLabel(s.progress)],["Judge 실행",scores(s.mode)],
+      ["Judge 게시",s.publicationEvidence?.published_at ?? s.publication ?? "해당 없음"],
+      ["최초 표시 SHA-256",s.exposure?.display_sha256 ?? "미기록"],
+      ["완료",s.ready ? "POST 완료" : s.reason],["실제 공개",s.exposure ? `${s.exposure.confirmed_at ?? s.exposure.exposed_at ?? s.exposure.shown_at ?? s.exposure.created_at ?? "시각 미기록"} · ${s.exposure.status} · ${s.exposure.mode}` : "확인된 영수증 없음"]]));
   if (s.integrity !== "AVAILABLE") return [info];
   const frames=s.replay ?? [];
   let index=0;
@@ -268,8 +272,9 @@ function detail(s) {
     node("section",{class:"panel"},node("h2",{},"최종 글과 누적 편집"),node("div",{class:"replay-text"},s.final),
       node("div",{class:"timeline-controls"},prev,next,node("button",{onclick:()=>goto(frames.length)},"마지막"),label),frame),
     node("section",{class:"panel"},node("h2",{},"PRE / POST"),
-      table(["단계","자기 기여율","저자 주장","이유"],[["PRE",s.surveys?.pre?.self_pct,s.surveys?.pre],["POST",s.surveys?.post?.new_pct,s.surveys?.post]]
-        .map(([stage,pct,row])=>[stage,pct ?? "—",row?.author_claim ?? "—",row?.reason ?? "—"]))),
+      table(["단계","자기 기여율","AI 체감 기여율","공동저자","저자 주장","등록 예상","소유감","이유","선택 이유","기타 이유"],[["PRE",s.surveys?.pre?.self_pct,s.surveys?.pre],["POST",s.surveys?.post?.new_pct,s.surveys?.post]]
+        .map(([stage,pct,row])=>[stage,pct ?? "—",row?.ai_pct ?? "—",row?.coauthor ?? "—",row?.author_claim ?? "—",row?.registration_guess ?? "—",row?.ownership ?? "—",row?.reason || "—",row?.reason_tags?.join(", ") ?? "—",row?.reason_other ?? "—"]))),
+    s.copyright ? copyrightDetail(s) : s.copyrightError ? p(s.copyrightError) : null,
     node("section",{class:"panel"},node("h2",{},"글뭉치 평가 및 판정 근거"),
       (s.chapters ?? []).map((ch,i)=>node("details",{open:i === 0},
         node("summary",{},ch.id+" · 글뭉치 "+(i+1)),p(ch.text),p("소유감 "+(ch.answer?.ownership ?? "—")+" · "+(ch.answer?.reason ?? "—")),
@@ -285,6 +290,29 @@ function detail(s) {
       node("details",{},node("summary",{},"이벤트, AI 요청 및 감사 결과"),node("pre",{},JSON.stringify({hashes:s.hashes,events:s.events,requests:s.requests,audit:s.audit,files:s.sources},null,2))))];
 }
 
+function copyrightDetail(s) {
+  const {analysis, cells, comparison, soloInstructions, formProbes, coderSheets} = s.copyright;
+  const coder = new Map(s.coder.map(row=>[row.sentence,row]));
+  return node("section",{class:"panel"},node("h2",{},"공식 저작권 연구 분석"),
+    dl([["기록 당시 분석",s.analysisVersion],["현재 재분석",analysis.schema],["과제 · 루브릭",s.taskVersion+" · "+s.rubricVersion],
+      ["잠정 최소–최대",analysis.range ? `${rounded(100*analysis.range.min_ratio)}–${rounded(100*analysis.range.max_ratio)}%` : "분류할 문장 없음"],
+      ["K4 힌트",analysis.k4.k4_candidate ? "후보" : "조건 미충족"]]),
+    p("연구용 잠정 계산입니다. 코더 판정과 등록 예상은 별도로 기록합니다.","note"),
+    s.taskText ? node("details",{},node("summary",{},"기록된 과제 문구"),p(s.taskText),p(s.taskHash || "과제 SHA-256 미기록","note")) : null,
+    table(["문장","잠정 분류","수정 근거","코더 1","코더 2"],analysis.sentences.map(row=>[
+      row.text,row.category,[...row.edits,...(row.new_in_polish ? ["ai_new_in_polish"] : [])].join(", ") || "—",
+      coder.get(row.index)?.coder1 ?? "미입력",coder.get(row.index)?.coder2 ?? "미입력",
+    ])),
+    node("details",{},node("summary",{},"공식 설문 대응과 잠정 비교"),node("pre",{},JSON.stringify({cells,comparison,recordedPostChanges:Object.fromEntries(
+      Object.entries(s.surveys?.post ?? {}).filter(([key])=>key.endsWith("_changed_computed") || key==="pct_sum"))},null,2))),
+    analysis.solo ? node("details",{},node("summary",{},"AI 단독 초안과 인용 제거 감사"),p(analysis.solo.text),
+      node("pre",{},JSON.stringify({overlap:analysis.solo.overlap,subjectiveDifference:cells.solo_difference,
+        quoteFilter:soloInstructions[analysis.solo.suggestion_id] ?? "감사 기록 부재",
+        formProbe:formProbes[analysis.solo.suggestion_id] ?? "감사 기록 부재"},null,2))) : p("확인된 AI 단독 초안이 없습니다."),
+    node("button",{type:"button",onclick:()=>download("copyright-sheet.csv","text/csv;charset=utf-8",coderSheets.sentences)},"공식 코더 입력 시트"),
+    node("button",{type:"button",onclick:()=>download("copyright-sessions.csv","text/csv;charset=utf-8",coderSheets.sessions)},"공식 세션 요약 CSV"));
+}
+
 function download(name,mime,content) {
   const blob = content instanceof Blob ? content : new Blob([content],{type:mime});
   const url=URL.createObjectURL(blob);
@@ -298,7 +326,7 @@ function saveGraph(chart) {
   const ctx=canvas.getContext("2d");
   ctx.fillStyle="#f7f9fa";ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#16353a";ctx.font="bold 25px sans-serif";ctx.fillText(chart.title,25,41,1140);
-  ctx.font="15px sans-serif";ctx.fillText(chart.variables+" · "+chart.unit+(report.source.synthetic ? " · 합성 검증 자료" : ""),25,70,1140);
+  ctx.font="15px sans-serif";ctx.fillText([chart.variables,chart.unit,chart.denominator,chart.version].filter(Boolean).join(" · ")+(report.source.synthetic ? " · 합성 검증 자료" : ""),25,70,1140);
   const max=Math.max(1,...rows.map(row=>Math.abs(row.value)));
   rows.forEach((row,i)=>{
     const y=99+i*34;
@@ -314,7 +342,7 @@ function exportsFor(kind) {
   const json=(name,data)=>download(name+".json","application/json",JSON.stringify(data,null,2)+"\n");
   const filtered=locationState().target === "team" ? (report.teamAreas ?? []) : visibleAreas(locationState().query);
   const aggregates=filtered.flatMap(area=>area.charts.flatMap(chart=>chart.rows.filter(row=>row.value !== null && !row.reference)
-    .map(row=>({area:area.id,chart:chart.title,label:row.label,value:row.value,unit:chart.unit}))));
+    .map(row=>({area:area.id,chart:chart.title,label:row.label,value:row.value,unit:chart.unit,denominator:chart.denominator,version:chart.version}))));
   if(kind === "print") return window.print();
   if(kind === "csv"){
     const escape=value=> {
@@ -323,7 +351,7 @@ function exportsFor(kind) {
       return '"'+safe.replaceAll('"','""')+'"';
     };
     return download("research-analysis.csv","text/csv;charset=utf-8","\ufeff"+
-      [["area","chart","label","value","unit","synthetic"],...aggregates.map(row=>[...Object.values(row),source.synthetic])]
+      [["area","chart","label","value","unit","denominator","version","synthetic"],...aggregates.map(row=>[...Object.values(row),source.synthetic])]
         .map(row=>row.map(escape).join(",")).join("\r\n")+"\r\n");
   }
   if(kind === "coverage") return json("research-coverage",{...base,teamAreas:report.teamAreas,areas:report.areas.map(area=>({

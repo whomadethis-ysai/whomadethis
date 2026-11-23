@@ -73,11 +73,11 @@ export const REGISTRY: ResearchArea[] = [
     id:"R06",name:"기계평가 공개 효과",question:"독립적인 LLM 평가 공개가 PRE–POST 저자성 인식을 바꾸는가?",unit:"공개 범위별 참가자 첫 등록과 완결 쌍",
     instrumented:"#53은 영속 A/B 배정, 부분 Judge 슬롯, 실제 공개 영수증과 UI 버전을 구현했습니다.",missing:"연구 승인·실모델 실행 확인과 완료·이탈을 포함한 A/B 자료",
     why:"#53의 로컬 검증은 합성 Mock입니다. 공급한 Export에 완결 쌍·실제 공개·시험 조건이 있는지 별도로 검증합니다.",
-    design:"DEFINED",approval:"APPROVAL_PENDING",dependencies:["#54 서버 계약 및 #52 파일럿 Preview 검증","#53 노출 조건 승인"],
+    design:"DEFINED",approval:"APPROVAL_PENDING",dependencies:["#52 파일럿 Preview 검증","#53 노출 조건 승인"],
     designRequirements:["A/B가 같은 사실과 Replay를 공유","무작위 배정자 전체와 완결 쌍 분모 구분","실패·미실행·Mock·실모델 및 영수증 시각 분리"],
     next:"승인 후 배정자·이탈·공개 영수증과 PRE/POST가 들어 있는 검증 Export를 수집합니다.",
     interpretation:"완료자 비교에는 선택 편향이 있을 수 있습니다. 렌더링 영수증은 독해·이해를 입증하지 않습니다.",source:`${root}/pull/53`,
-    mappings:[m("A/B·역할","meta.json → judge_arm, judge_disclosure_scope, study_role","arm"),m("실제 노출·완결","judge_disclosure.json → EXPOSURE/RESULT","exposure"),m("전후 변화·이유","surveys.json → PRE/POST","surveys")],
+    mappings:[m("A/B·역할","meta.json → judge_arm, judge_disclosure_scope, study_role","arm"),m("실제 Judge 공개","judge_disclosure.json → EXPOSURE/RESULT","judgeExposure"),m("전후 변화·이유","surveys.json → PRE/POST","surveys")],
     charts:[c("rq1","A/B PRE–POST와 변화량 차이","같은 공개 범위의 첫 등록·완전쌍","참가자"),c("rq1People","개인별 변화와 이유","배정·PRE/POST·저자 주장·이유","참가자"),c("armAudit","배정·완료·결측·실제 공개","A/B × 전체 배정/완료/확인","참가자")],
   },
   {
