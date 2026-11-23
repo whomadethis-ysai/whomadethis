@@ -9,12 +9,23 @@ export const LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1";
 export const DEFAULTED_POST_UI_VERSION = "junhyun-review-pilot-chapter-v5";
 export const AB_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v5";
 
-export function usesPreDefaultsOnPost(version: unknown): boolean {
-  return version === DEFAULTED_POST_UI_VERSION || version === AB_JUDGE_UI_VERSION;
+export const INDEPENDENT_POST_UI_VERSION = "junhyun-review-pilot-chapter-v6";
+export const INDEPENDENT_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v6";
+
+export function usesIndependentSurveys(version: unknown): boolean {
+  return version === INDEPENDENT_POST_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION;
+}
+
+export function usesServerComputedChange(version: unknown): boolean {
+  return usesIndependentSurveys(version) || version === DEFAULTED_POST_UI_VERSION || version === AB_JUDGE_UI_VERSION;
+}
+
+export function usesBarDotsJudge(version: unknown): boolean {
+  return version === AB_JUDGE_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION;
 }
 
 export function usesPilotChapterUI(version: unknown): boolean {
-  return version === MAIN_REPLAY_UI_VERSION || version === MAIN_JUDGE_UI_VERSION || usesPreDefaultsOnPost(version);
+  return version === MAIN_REPLAY_UI_VERSION || version === MAIN_JUDGE_UI_VERSION || usesServerComputedChange(version);
 }
 
 export type ChapterRubricVersion = typeof INVERSE_OWNERSHIP_RUBRIC | typeof LEGACY_CHAPTER_RUBRIC;

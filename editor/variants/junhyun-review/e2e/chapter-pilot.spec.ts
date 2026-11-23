@@ -540,9 +540,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
     await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
   } else {
-    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
-    await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("60");
-    await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("작성 과정 전체를 고려했습니다");
+    await expect(page.getByRole("slider", {name:SCREEN.postRating, exact:true})).toHaveAttribute("step","5");
+    await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("");
+    await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("");
   }
   await capture("09-post");
   if (arm === "B" && width !== 320) await screenshot(width ? "14-post-mobile.png" : "06-post-desktop.png");
@@ -851,7 +851,7 @@ test.describe("mobile input and cursor controls",()=>{
     await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사전 평가 저장됨"})).toBeVisible();
     await page.getByRole("button",{name:SCREEN.reassessButton}).click();
-    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
+    await expect(page.getByRole("slider", {name:SCREEN.postRating, exact:true})).toHaveAttribute("step","5");
     for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
     await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toHaveCount(0);
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("0");

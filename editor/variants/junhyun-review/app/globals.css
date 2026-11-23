@@ -866,27 +866,6 @@ body {
   pointer-events: none;
 }
 
-.jr-pre-answer[data-pre-default] {
-  --color-accent: #686868;
-  color: var(--color-text-secondary);
-  background: var(--color-background-secondary);
-  border-inline-start: 3px solid var(--color-border);
-  border-radius: 8px;
-  padding: .5rem .75rem;
-}
-.jr-pre-answer[data-pre-default] .jr-field[data-field-state="ready"] {
-  --jr-field-border: var(--color-border-gray, #85919c);
-}
-.jr-pre-answer[data-pre-default] .jr-field[data-field-state="ready"] > .jr-field-status {
-  color: var(--color-text-secondary);
-}
-.jr-pre-answer[data-pre-default] input,
-.jr-pre-answer[data-pre-default] textarea,
-.jr-pre-answer[data-pre-default] [role="radiogroup"] label {
-  color: var(--color-text-secondary);
-}
-.jr-pre-answer-note { font-size: .8125rem; }
-
 .jr-judge-combined { margin-inline: 9px; padding-block: 1.5rem .25rem; }
 .jr-judge-combined-track {
   position: relative;

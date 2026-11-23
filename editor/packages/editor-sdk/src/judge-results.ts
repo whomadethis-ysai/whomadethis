@@ -1,4 +1,4 @@
-import type { ChapterDimension, ChapterRatingValue } from "./chapter-review";
+import { INDEPENDENT_JUDGE_UI_VERSION, type ChapterDimension, type ChapterRatingValue } from "./chapter-review";
 
 export const AB_DISCLOSURE_VERSION = "chapter-judge-disclosure-ab-v4";
 export const SINGLE_ARM_DISCLOSURE_VERSION = "chapter-judge-disclosure-b-only-v1";
@@ -28,4 +28,9 @@ export type JudgeResults =
 
 export function judgeScoreDifference(a: ChapterRatingValue | undefined, b: ChapterRatingValue | undefined) {
   return a && b && /^[1-5]$/.test(a) && /^[1-5]$/.test(b) ? Number(a) - Number(b) : null;
+}
+
+/** Measurement cohorts differ across versions while the participant assignment key stays stable. */
+export function judgeMeasurementScope(assignmentScope: string, resultsUiVersion: unknown): string {
+  return resultsUiVersion === INDEPENDENT_JUDGE_UI_VERSION ? assignmentScope + "#independent-post-v6" : assignmentScope;
 }

@@ -3,8 +3,8 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
-import { AB_DISCLOSURE_VERSION, JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
-import { AB_JUDGE_UI_VERSION, MAIN_JUDGE_UI_VERSION, type ChapterResponse } from "../src/chapter-review";
+import { AB_DISCLOSURE_VERSION, JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeMeasurementScope, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import { MAIN_JUDGE_UI_VERSION, usesBarDotsJudge, type ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
 import { privateOutputPath } from "./private-output";
@@ -38,6 +38,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     if (delta !== null) row.differences.push(delta);
     comparisons.set(key, row);
   }
+  const assignedArms = new Map<string, "A" | "B">();
   for (const [path, text] of files) {
     if (!path.endsWith("/meta.json")) continue;
     const meta = JSON.parse(text);
@@ -49,7 +50,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       throw Error("inconsistent single-arm disclosure scope");
     }
     const restoredAB = meta.judge_disclosure_version === AB_DISCLOSURE_VERSION;
-    if (restoredAB !== (meta.results_ui_version === AB_JUDGE_UI_VERSION)
+    if (restoredAB !== usesBarDotsJudge(meta.results_ui_version)
       || (restoredAB && !meta.judge_disclosure_scope?.startsWith(AB_DISCLOSURE_VERSION + "#"))) {
       throw Error("inconsistent versioned A/B disclosure scope");
     }
@@ -57,8 +58,12 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     const surveys = read(folder, "surveys.json") ?? {};
     const disclosure = read(folder, "judge_disclosure.json");
     if (!disclosure) throw Error("opted-in session missing disclosure export");
+    const assignment = JSON.stringify([meta.judge_disclosure_scope, meta.member_id]);
+    const arm = assignedArms.get(assignment);
+    if (arm && arm !== meta.judge_arm) throw Error("participant assignment changed");
+    assignedArms.set(assignment, meta.judge_arm);
     const identity = { participant_id: meta.member_id, session_id: meta.session_id, arm: meta.judge_arm,
-      scope: meta.judge_disclosure_scope, study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
+      scope: judgeMeasurementScope(meta.judge_disclosure_scope, meta.results_ui_version), study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
       started_at: meta.created_at };
     const core = (value: Record<string, unknown> | undefined, key: string) => {
       const contribution = value?.[key];
@@ -105,7 +110,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const presentation = meta.results_ui_version === AB_JUDGE_UI_VERSION ? "bar-dots-v1"
+    const presentation = usesBarDotsJudge(meta.results_ui_version) ? "bar-dots-v1"
       : (meta.results_ui_version === JUDGE_RESULTS_UI_VERSION || singleArm) ? "ordinal-v2"
       : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
@@ -177,7 +182,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   for (const row of participants) {
     const key = JSON.stringify([row.scope, row.participant_id]);
     if (!first.has(key)) first.set(key, row);
-    else if (first.get(key)!.arm !== row.arm) throw Error("participant assignment changed");
+
   }
   const rq1 = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
     const arm = (label: string) => {

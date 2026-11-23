@@ -71,6 +71,11 @@ def chapter_setup(
     pre_body = {"self_pct": 50, "reason": "처음 판단"}
     if pre_claim is not None:
         pre_body["author_claim"] = pre_claim
+    if ui_version.endswith("-v6"):
+        assert (
+            client.post(f"{sess.url}/survey/pre", json={**pre_body, "self_pct": 51}).status_code
+            == 400
+        )
     assert client.post(f"{sess.url}/survey/pre", json=pre_body).status_code == 200
     spans = []
     pos = 0

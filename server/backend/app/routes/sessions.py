@@ -13,7 +13,7 @@ from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
 from app.chapter_study import (
-    AB_JUDGE_UI_VERSION,
+    BAR_DOTS_JUDGE_UI_VERSIONS,
     INVERSE_OWNERSHIP_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
     MAIN_REPLAY_UI_VERSIONS,
@@ -182,7 +182,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
         or not get_settings().judge_disclosure_enabled
-        or not (pilot_allowed or body.results_ui_version == AB_JUDGE_UI_VERSION)
+        or not (pilot_allowed or body.results_ui_version in BAR_DOTS_JUDGE_UI_VERSIONS)
     ):
         raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION

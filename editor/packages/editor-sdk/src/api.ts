@@ -205,7 +205,7 @@ export const api = {
   surveyPost: (
     sid: string,
     body: {
-      changed: boolean;
+      changed?: boolean;
       author_claim?: "yes" | "no" | "unsure";
       new_pct: number;
       reason: string;

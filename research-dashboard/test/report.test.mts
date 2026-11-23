@@ -469,3 +469,21 @@ test("restored randomized pilot compares A/B in its own version and verifies new
   assert.ok(data.sessions.filter(s => s.scope === scope).every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
   assert.ok(report.strata.length > 1);
 });
+
+test("v6 keeps participant assignment across versions while analyzing independent responses separately", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-ab-v4#pilot#main";
+  const independent = scope + "#independent-post-v6";
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, f.anchor));
+  assert.equal(official.rq1[scope].A.total, 1);
+  assert.equal(official.rq1[independent].A.total, 3);
+  assert.equal(official.rq1[independent].B.total, 2);
+  const data = loadDataset(f.root, f.anchor);
+  const [earlier, later] = ["synthetic-01","synthetic-08"].map(sid => data.sessions.find(row => row.sid === sid)!);
+  assert.equal(earlier.scope, later.scope);
+  assert.equal(earlier.arm, later.arm);
+  assert.notEqual(earlier.stratum, later.stratum);
+  const report = makeReport(data, new URLSearchParams({stratum: later.stratum}));
+  assert.deepEqual(report.rq1, { [independent]: official.rq1[independent] });
+  assert.ok(data.sessions.every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
+});

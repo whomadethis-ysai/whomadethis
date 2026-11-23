@@ -20,7 +20,7 @@ const ui = "junhyun-review-replay-judge-ordinal-v2";
 const roles = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 const response = (n: number) => ["1","2","3","4","5","uncertain","not_applicable"][n % 7] as Judgment["ratings"]["content"];
 
-export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMode: "mock" | "bedrock" = "mock", mixedCohorts = false) {
+export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMode: "mock" | "bedrock" = "mock", mixedCohorts: boolean | "v6" = false) {
   const root = mkdtempSync(join(tmpdir(),"research-dashboard-"));
   if (kind === "failed") writeSession(root,{sid:"bad-replay",member:"u00",breakReplay:true});
   if (kind === "rich") {
@@ -30,6 +30,8 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       const folder = join(root,member,sid);
       const complete = i !== 6;
       const arm = i === 7 || i % 2 === 0 ? "A" : "B";
+      const v6 = mixedCohorts === "v6" && (i >= 2 && i <= 5 || i === 7);
+      const ab = mixedCohorts && (i >= 2 && i <= 5 || mixedCohorts === "v6" && (i === 0 || i === 7));
       const role = roles[i === 7 ? 0 : i % roles.length];
       writeSession(root,{sid,member,protocol:"keyword-chapter-v2",status:complete ? "post_done" : "pre_done",ratings:complete ? "all" : "first"});
       const seed = {...read(folder,"seed.json"),study_role:role};
@@ -37,21 +39,21 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       const guidance = "합성 안내", footer = "합성 버전", rolePrompt = "합성 역할 안내";
       const meta = {...read(folder,"meta.json"),created_at:`2026-10-0${i+1}T00:00:00Z`,experiment_id:"synthetic-judge-study",
         study_role:role,keyword_seed:JSON.stringify(seed),
-        results_ui_version:mixedCohorts && i >= 2 && i <= 5 ? "junhyun-review-pilot-chapter-judge-ab-v5" : ui,role_assignment_id:`fixture-${member}`,
+        results_ui_version:v6 ? "junhyun-review-pilot-chapter-judge-ab-v6" : ab ? "junhyun-review-pilot-chapter-judge-ab-v5" : ui,role_assignment_id:`fixture-${member}`,
         role_assignment_policy_version:"fixture-v1",role_guidance_version:"fixture-v1",role_guidance:guidance,role_guidance_footer:footer,
         role_guidance_sha256:sha256Text(guidance+"\n"+footer),role_prompt_version:"fixture-v1",role_prompt:rolePrompt,
         role_prompt_sha256:sha256Text(rolePrompt),judge_arm:arm,
-        judge_disclosure_scope:mixedCohorts && i >= 2 && i <= 5 ? "chapter-judge-disclosure-ab-v4#pilot#main" : "fixture-preview",
-        judge_disclosure_version:mixedCohorts && i >= 2 && i <= 5 ? "chapter-judge-disclosure-ab-v4" : "chapter-judge-disclosure-v3"};
+        judge_disclosure_scope:ab ? "chapter-judge-disclosure-ab-v4#pilot#main" : "fixture-preview",
+        judge_disclosure_version:ab ? "chapter-judge-disclosure-ab-v4" : "chapter-judge-disclosure-v3"};
       save(folder,"meta.json",meta);
-      const pre={self_pct:42+i*5,author_claim:i < 3 ? "unsure" : "yes",reason:"초안의 핵심 아이디어를 내가 결정했다고 느꼈다."};
-      const post={new_pct:pre.self_pct+(arm === "A" ? -2+i : 6+i),author_claim:i===0 ? "no" : "yes",
+      const pre={self_pct:(v6 ? 40 : 42)+i*5,author_claim:i < 3 ? "unsure" : "yes",reason:"초안의 핵심 아이디어를 내가 결정했다고 느꼈다."};
+      const post={new_pct:pre.self_pct+(v6 ? (arm === "A" ? 0 : 5) : arm === "A" ? -2+i : 6+i),author_claim:i===0 ? "no" : "yes",
         reason:"수정 내역을 확인한 뒤 표현 단계의 결정을 다시 생각했다.",results_shown_at:"2026-10-08T09:00:00Z"};
       save(folder,"surveys.json",{pre,...(complete ? {post:{...post,author_claim_changed_computed:pre.author_claim!==post.author_claim}} : {})});
       const frozen=read(folder,"chapter_manifest.json");
       const reviews=read(folder,"chapter_reviews.json").map((row,j)=>{
         const body={...JSON.parse(row.response),reason:"합성 참가자의 글뭉치 판단 이유입니다.",ownership:1+(i+j)%5,
-          ...(mixedCohorts && i >= 2 && i <= 5 ? {rubric_version:"chapter-contribution-ownership-inverse-v2"} : {}),
+          ...(ab ? {rubric_version:"chapter-contribution-ownership-inverse-v2"} : {}),
           ratings:Object.fromEntries(DIMENSIONS.map((axis,index)=>[axis,response(i+j+index)]))};
         return {...row,response:JSON.stringify(body),response_sha256:sha256Json(body)};
       });

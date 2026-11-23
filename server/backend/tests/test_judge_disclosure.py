@@ -9,6 +9,8 @@ from app.auth import token_hash
 from app.chapter_study import (
     AB_JUDGE_UI_VERSION,
     DEFAULTED_POST_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION,
+    INDEPENDENT_POST_UI_VERSION,
     INVERSE_OWNERSHIP_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
 )
@@ -359,9 +361,17 @@ def test_transport_preserves_safe_credential_failure(monkeypatch, capsys):
     assert captured.err == "judge_converse_error:NoCredentialsError\n" and not captured.out
 
 
-@pytest.mark.parametrize(("arm", "published"), [("A", True), ("B", False), ("B", True)])
+@pytest.mark.parametrize(
+    ("arm", "published", "independent"),
+    [
+        ("A", True, True),
+        ("B", False, True),
+        ("B", True, True),
+        ("B", True, False),
+    ],
+)
 def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
-    client, monkeypatch, arm, published
+    client, monkeypatch, arm, published, independent
 ):
     monkeypatch.setattr(get_settings(), "app_env", "pilot")
     monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
@@ -376,7 +386,9 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
         keyword_seed=V2,
         submit_min_chars=400,
         submit_max_chars=700,
-        results_ui_version=DEFAULTED_POST_UI_VERSION,
+        results_ui_version=INDEPENDENT_POST_UI_VERSION
+        if independent
+        else DEFAULTED_POST_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
     for extra in (
@@ -396,7 +408,7 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
         seed=V2,
         pre_claim="yes",
         judge_consent=True,
-        ui_version=AB_JUDGE_UI_VERSION,
+        ui_version=INDEPENDENT_JUDGE_UI_VERSION if independent else AB_JUDGE_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
     meta = get_item(participant, meta_sk(session.sid))
@@ -446,6 +458,34 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     saved = client.post(f"{session.url}/judge-exposure", json=ack)
     assert saved.status_code == 200, saved.text
     assert client.post(f"{session.url}/judge-exposure", json=ack).json() == saved.json()
+    if independent:
+        assert client.get(f"{session.url}/survey/pre").status_code == 409
+        assert client.get(f"{session.url}/survey/post").status_code == 409
+        post = {
+            "new_pct": 45 if published and arm == "B" else 50,
+            "author_claim": "no",
+            "reason": "사후 독립 응답",
+            "liked": "",
+            "disliked": "",
+        }
+        assert (
+            client.post(f"{session.url}/survey/post", json={**post, "new_pct": 46}).status_code
+            == 400
+        )
+        assert (
+            client.post(f"{session.url}/survey/post", json={**post, "reason": " "}).status_code
+            == 400
+        )
+        assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
+        assert client.post(f"{session.url}/survey/post", json=post).status_code == 409
+        pre = client.get(f"{session.url}/survey/pre").json()
+        stored = client.get(f"{session.url}/survey/post").json()
+        assert pre == {"self_pct": 50, "author_claim": "yes", "reason": "처음 판단"}
+        assert stored["changed"] is stored["changed_computed"] is (post["new_pct"] != 50)
+        assert stored["comparison"] == {"pre": pre, "difference_pp": post["new_pct"] - 50}
+        assert stored["author_claim_changed_computed"] is True
+        assert stored["reason"] == post["reason"]
+        return
     pre = client.get(f"{session.url}/survey/pre").json()
     post = {
         "new_pct": pre["self_pct"],

@@ -6,7 +6,7 @@ import { DIMENSIONS, MODEL_DEFAULTS } from "../editor/packages/editor-sdk/src/of
 import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
 
 import { chapterOwnershipStrength } from "../editor/packages/editor-sdk/src/chapter-review.ts";
-import { SINGLE_ARM_DISCLOSURE_VERSION } from "../editor/packages/editor-sdk/src/judge-results.ts";
+import { judgeMeasurementScope, SINGLE_ARM_DISCLOSURE_VERSION } from "../editor/packages/editor-sdk/src/judge-results.ts";
 
 export const AXES = {content:"내용",structure:"구성",expression:"표현",word:"단어"};
 export type Datum = { label: string; value: number | null; detail?: string; reference?: string };
@@ -303,7 +303,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const allAssignments = new Map<string,Session>();
   const ordered = sourced.filter(s => s.arm && s.scope).sort((a,b) => a.date.localeCompare(b.date) || a.sid.localeCompare(b.sid));
   for (const session of ordered) {
-    const key = JSON.stringify([session.scope,session.member]);
+    const key = JSON.stringify([judgeMeasurementScope(session.scope, session.ui),session.member]);
     if (!allAssignments.has(key)) allAssignments.set(key,session);
   }
   const assigned = [...allAssignments.values()].filter(s => s.stratum === chosen);
@@ -400,7 +400,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       val(filters,"model")).judgeStatus,
     totals: {selected:selected.length, cohort:cohort.length, complete:ready.length, participants:participantCount(ready),
       allocated:participantCount(assigned),
-      judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([s.scope,s.member])) !== s).length,
+      judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([judgeMeasurementScope(s.scope, s.ui),s.member])) !== s).length,
       excluded:selected.filter(s => s.integrity === "VALIDATION_FAILED").length,
       judgeInvalid,
       judgeReceiptInvalid:cohort.filter(s=>s.judgeReceiptError).length,

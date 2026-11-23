@@ -287,6 +287,11 @@ export interface StoredPreSurvey extends ReasonItems {
  * Optional items are present only when they were sent; computed flags come from the server.
  */
 export interface StoredPostSurvey extends ReasonItems {
+  /** Present on the completed independent Chapter survey only. */
+  comparison?: {
+    pre: Pick<StoredPreSurvey, "self_pct" | "author_claim" | "reason">;
+    difference_pp: number;
+  };
   changed: boolean;
   new_pct: number;
   reason: string;

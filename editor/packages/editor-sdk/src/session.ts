@@ -174,7 +174,7 @@ export const survey = {
   submitPost: (
     sid: string,
     v: {
-      changed: boolean;
+      changed?: boolean;
       newPct: number;
       reason: string;
       liked: string;

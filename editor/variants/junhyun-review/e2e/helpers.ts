@@ -98,7 +98,7 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
   const pct = await page.getByRole("row", { name: FIXED.sourceRow }).textContent();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
-  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("80");
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
   await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
   await chooseAuthorClaim(page);

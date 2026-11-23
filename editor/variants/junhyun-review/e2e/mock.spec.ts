@@ -103,7 +103,7 @@ test("mock: typing closes the list, Shift+Tab reopens it, Esc closes it, Esc the
   await expect(editor(page)).toBeFocused();
 });
 
-test("mock: self-rating starts with no value and arrow keys do not pick one", async ({ page }) => {
+test("mock: Chapter PRE starts unanswered and supports five-point keyboard and numeric input", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   await write(page, TEXT.repeat(3));
@@ -114,12 +114,18 @@ test("mock: self-rating starts with no value and arrow keys do not pick one", as
   await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await slider.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
-  await expect(page.getByText(FIXED.firstValueHint)).toBeVisible();
-  await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "5%");
+  await slider.press("PageUp");
+  await expect(slider).toHaveAttribute("aria-valuetext", "10%");
 
-  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("63");
-  await expect(slider).toHaveAttribute("aria-valuetext", "63%");
+  const number = page.getByLabel(FIXED.ratingNumber(SCREEN.preRating));
+  await number.fill("63");
+  await expect(number).toHaveAttribute("aria-invalid", "true");
+  await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await number.fill("65");
+  await expect(slider).toHaveAttribute("aria-valuetext", "65%");
   await page.getByLabel(SCREEN.preReason).fill("테스트");
   // Chapter v2 also requires the existing authorship response.
   await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
@@ -294,48 +300,66 @@ test.describe("mock compatibility across reloads", () => {
     expect(errors).toEqual([]);
   });
 
-  test("POST keeps PRE immutable, restores its draft, and allows untouched submission after reverting", async ({page}, info) => {
-    test.setTimeout(120_000);
-    const console = watchBrowserErrors(page);
-    await installCompatMock(page, sdkMock);
-    await login(page); await startWriting(page); await write(page, TEXT.repeat(3)); await waitSaved(page);
-    await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
-    await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
-    await page.getByLabel(SCREEN.preReason).fill("사전 응답 원문");
-    await chooseAuthorClaim(page);
-    await page.getByRole("button",{name:SCREEN.preDone}).click();
-    await completeChapter(page);
-    await page.getByRole("button",{name:SCREEN.reassessButton}).click();
-    const sid = sessionId(page);
-    const endpoint = `/sessions/${sid}/survey/`;
-    const pre = await sdkMock.request("GET", endpoint + "pre", undefined);
-    const pct = page.getByLabel(FIXED.ratingNumber(SCREEN.postRating));
-    const reason = page.getByLabel(SCREEN.postReason);
-    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
-    await expect(pct).toHaveValue("70");
-    await expect(reason).toHaveValue("사전 응답 원문");
-    await expect(page.getByRole("radio", {name:"예", exact:true})).toBeChecked();
-    await expect(page.getByLabel("이 에디터에서 좋았던 점")).toHaveValue("");
-    await pct.fill("55");
-    await reason.fill("복원할 임시 응답");
-    await expect(page.locator("[data-pre-default]")).toHaveCount(1);
-    await expect.poll(() => page.evaluate(id => JSON.parse(sessionStorage.getItem("cowrite:post_draft:" + id) ?? "{}").reason,sid))
-      .toBe("복원할 임시 응답");
-    await page.reload();
-    await expect(pct).toHaveValue("55");
-    await expect(reason).toHaveValue("복원할 임시 응답");
-    await pct.fill("70");
-    await reason.fill("사전 응답 원문");
-    await expect(page.locator("[data-pre-default]")).toHaveCount(3);
-    await page.screenshot({path: info.outputPath("post-defaults.png")});
-    await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
-    await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
-    expect(await sdkMock.request("GET", endpoint + "post", undefined)).toMatchObject({
-      new_pct:70, author_claim:"yes", reason:"사전 응답 원문", changed:false, changed_computed:false,
+  for (const postPct of [70, 55]) {
+    test(`independent POST restores its draft and compares only after saving ${postPct}%`, async ({page}, info) => {
+      test.setTimeout(120_000);
+      const console = watchBrowserErrors(page);
+      await installCompatMock(page, sdkMock);
+      await login(page); await startWriting(page); await write(page, TEXT.repeat(3)); await waitSaved(page);
+      await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+      await page.getByLabel(SCREEN.preReason).fill("사전 응답 원문");
+      await chooseAuthorClaim(page);
+      await page.getByRole("button",{name:SCREEN.preDone}).click();
+      await completeChapter(page);
+      const requests: string[] = [];
+      page.on("request", request => { if (request.method() === "GET") requests.push(new URL(request.url()).pathname); });
+      await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+      const sid = sessionId(page);
+      const endpoint = `/sessions/${sid}/survey/`;
+      await expect(sdkMock.request("GET", endpoint + "pre", undefined)).rejects.toMatchObject({status:409});
+      await expect(sdkMock.request("GET", endpoint + "post", undefined)).rejects.toMatchObject({status:409});
+      const pct = page.getByLabel(FIXED.ratingNumber(SCREEN.postRating));
+      const reason = page.getByLabel(SCREEN.postReason);
+      const slider = page.getByRole("slider",{name:SCREEN.postRating,exact:true});
+      const submit = page.getByRole("button",{name:SCREEN.postSubmit,exact:true});
+      await expect(slider).toHaveAttribute("step","5");
+      await expect(slider).toHaveAttribute("aria-valuetext",FIXED.noValue);
+      await expect(pct).toHaveValue("");
+      await expect(reason).toHaveValue("");
+      await expect(page.getByRole("radio",{checked:true})).toHaveCount(0);
+      await expect(page.getByText("사전 응답 원문")).toHaveCount(0);
+      await expect(page.getByRole("button",{name:"작성 전후 평가 비교 보기"})).toHaveCount(0);
+      await expect(submit).toBeDisabled();
+      await page.reload();
+      await expect(pct).toHaveValue("");
+      await pct.fill("56");
+      await expect(pct).toHaveAttribute("aria-invalid","true");
+      await expect(submit).toBeDisabled();
+      await pct.fill(String(postPct));
+      await reason.fill("복원할 독립 응답");
+      await page.getByRole("radio",{name:"아니요",exact:true}).check();
+      await expect.poll(() => page.evaluate(id => JSON.parse(sessionStorage.getItem("cowrite:post_draft:" + id + ":independent") ?? "{}").reason,sid))
+        .toBe("복원할 독립 응답");
+      await page.reload();
+      await expect(pct).toHaveValue(String(postPct));
+      await expect(reason).toHaveValue("복원할 독립 응답");
+      await expect(page.getByRole("radio",{name:"아니요",exact:true})).toBeChecked();
+      await page.screenshot({path:info.outputPath("post-independent.png")});
+      expect(requests.filter(path => /\/survey\/(?:pre|post)$/.test(path))).toEqual([]);
+      await submit.click();
+      await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+      await page.getByRole("button",{name:"작성 전후 평가 비교 보기"}).click();
+      await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText(`${postPct - 70}%p`);
+      await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText("사전 응답 원문");
+      expect(await sdkMock.request("GET", endpoint + "post", undefined)).toMatchObject({
+        new_pct:postPct, author_claim:"no", reason:"복원할 독립 응답", changed:postPct !== 70,
+        changed_computed:postPct !== 70, author_claim_changed_computed:true, comparison:{difference_pp:postPct-70},
+      });
+      expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toMatchObject({self_pct:70,reason:"사전 응답 원문",author_claim:"yes"});
+      expect(console.errors).toEqual([]);
     });
-    expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toEqual(pre);
-    expect(console.errors).toEqual([]);
-  });
+  }
 
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);
