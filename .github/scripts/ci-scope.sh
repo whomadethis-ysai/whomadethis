@@ -5,7 +5,7 @@
 #   variants=<space-separated variant names>
 #   server=true|false
 #   infra=true|false      server/infra: terraform fmt/validate and the function unit test (plan/apply run on the lead PC)
-#   dashboard=true|false # local research dashboard type and unit tests
+#   dashboard=true|false # local research dashboard type and unit tests, and its Astryx version's typecheck and build
 # Unknown paths fall back to checking everything, so a new kind of file is never skipped by mistake.
 set -euo pipefail
 
@@ -28,6 +28,9 @@ while IFS= read -r f; do
     .gitignore | */.gitignore) ;; # CI checks out committed files only, so ignore rules change nothing it builds
     research-dashboard/*) dashboard=true ;;
     editor/scripts/verify-export-session.mts) dashboard=true ;;
+    # The dashboard's Astryx version: a workspace package but not a variant, so it never
+    # reaches editor=all/variants (deploy-variants.yml must not upload it; the lead uploads it by hand).
+    editor/apps/research-dashboard/*) dashboard=true ;;
     editor/packages/editor-sdk/* | editor/package.json | editor/pnpm-*.yaml)
       editor=all; dashboard=true ;;
     editor/variants/_template/package.json) add_variant _template; dashboard=true ;;

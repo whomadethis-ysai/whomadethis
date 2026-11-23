@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - variants/*
+  - apps/*
 # Install scripts we do not run (pnpm blocks them by default; listed so `pnpm install` succeeds).
 #   @astryxdesign/core: only prints an "astryx init" hint.
 #   esbuild: binary check; the platform binary comes from its optional dependency.

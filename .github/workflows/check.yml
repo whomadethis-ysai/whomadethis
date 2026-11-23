@@ -109,7 +109,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: editor
@@ -120,6 +120,13 @@ jobs:
         run: |
           pnpm --filter @whomade/editor-sdk exec tsc -p ../../../research-dashboard/tsconfig.json
           node --import tsx --test-isolation=none --test ../research-dashboard/test/report.test.mts
+      # The Astryx version (editor/apps/research-dashboard): types and the static export for /astryx/.
+      # Built here only to check it; it is never deployed by CI (README: hosted upload is by hand).
+      - name: research dashboard Astryx version — Astryx-only rule, types and build
+        run: |
+          node scripts/check-rules.mjs --apps
+          pnpm --filter @whomade/research-dashboard-ui typecheck
+          pnpm --filter @whomade/research-dashboard-ui build
 
   # Server tests and infra checks in one job (each job is billed at least a minute).
   server:

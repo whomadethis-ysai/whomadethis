@@ -347,21 +347,25 @@ def test_large_prompt_is_read_back_from_its_blob(tmp_path, monkeypatch):
 # --- deploy files (SPEC 3.2) -----------------------------------------------------------
 
 
+# A stand-in for `terraform output -json env` (also used by tests/test_research.py).
+RENDER_OUTPUTS = {
+    "task_settings": {
+        "ecr_repository_url": "123.dkr.ecr.ap-northeast-2.amazonaws.com/cowrite-pilot-api",
+        "ddb_table": "cowrite-pilot",
+        "data_bucket": "d",
+        "config_bucket": "c",
+        "tokens_param_name": "/cowrite/pilot/member-tokens",
+        "origin_verify_arn": "arn:secret",
+        "log_group": "/ecs/cowrite-pilot-api",
+    },
+    "github_actions_backend": {"TASK_EXEC_ROLE_ARN": "arn:exec", "TASK_ROLE_ARN": "arn:task"},
+}
+
+
 def test_taskdef_template_renders_like_the_bootstrap_definition():
     from scripts import render_taskdef
 
-    outputs = {
-        "task_settings": {
-            "ecr_repository_url": "123.dkr.ecr.ap-northeast-2.amazonaws.com/cowrite-pilot-api",
-            "ddb_table": "cowrite-pilot",
-            "data_bucket": "d",
-            "config_bucket": "c",
-            "tokens_param_name": "/cowrite/pilot/member-tokens",
-            "origin_verify_arn": "arn:secret",
-            "log_group": "/ecs/cowrite-pilot-api",
-        },
-        "github_actions_backend": {"TASK_EXEC_ROLE_ARN": "arn:exec", "TASK_ROLE_ARN": "arn:task"},
-    }
+    outputs = RENDER_OUTPUTS
     image = outputs["task_settings"]["ecr_repository_url"] + ":abc123"
     td = render_taskdef.render(render_taskdef.values_from("pilot", outputs, image, "abc123", ""))
     c = td["containerDefinitions"][0]
@@ -370,6 +374,7 @@ def test_taskdef_template_renders_like_the_bootstrap_definition():
     assert env["APP_ENV"] == "pilot" and env["GIT_SHA"] == "abc123"
     assert env["DDB_ENDPOINT_URL"] == "" and env["BEDROCK_MODEL_ID"] == ""
     assert env["BEDROCK_MODEL_CHOICES"] == ""  # model picker off unless asked
+    assert env["RESEARCH_VIEWERS"] == "[]"  # nobody reads the research dashboard unless asked
     assert c["secrets"] == [{"name": "ORIGIN_VERIFY_HEADER", "valueFrom": "arn:secret"}]
     assert "${" not in json.dumps(td)
     with pytest.raises(SystemExit):

@@ -2,7 +2,7 @@
   "version": 1,
   "about": "Mock <-> server contract table. Each case runs on a fresh scenario and compares only the HTTP status, error.code and a details subset (never full bodies or message text). Run by editor/packages/editor-sdk/test/contract.test.ts against src/mock.ts and by server/backend/tests/test_contract.py against the API. A case that targets one side only must say why in 'reason'.",
   "scenarios": {
-    "none": "no session (POST /sessions)",
+    "none": "no session (POST /sessions, GET /research/dashboard)",
     "judge_writing": "Judge pilot enabled, consent and current UI version",
     "judge_revealed": "B assignment, completed Chapter reviews, no published Judge results",
     "judge_facts_only": "A assignment, completed Chapter reviews, facts-only projection",
@@ -633,6 +633,15 @@
      "expect": {"status": 400, "code": "invalid_request"}},
     {"id": "create-rubric-version-bad", "scenario": "none", "targets": ["mock", "server"],
      "request": {"method": "POST", "path": "/sessions", "body": {"variant": "_template", "topic": "주제", "sdk_version": "0.1.0", "sdk_tree_sha256": "0000000000000000000000000000000000000000000000000000000000000000", "schema_version": "1", "rubric_version": "KR_guide"}},
-     "expect": {"status": 400, "code": "invalid_request"}}
+     "expect": {"status": 400, "code": "invalid_request"}},
+
+    {"id": "research-dashboard-nobody-by-default", "scenario": "none", "targets": ["server"],
+     "reason": "The mock has no research dashboard (contract 2.23.0): only the server holds the shared snapshot and the RESEARCH_VIEWERS list, which is empty by default, so no member may read it.",
+     "request": {"method": "GET", "path": "/research/dashboard"},
+     "expect": {"status": 403, "code": "research_forbidden"}},
+    {"id": "research-dashboard-without-token", "scenario": "none", "targets": ["server"],
+     "reason": "The mock has no research dashboard and does not model auth (mock.ts header).",
+     "request": {"method": "GET", "path": "/research/dashboard", "headers": {"Authorization": "Bearer not-a-token"}},
+     "expect": {"status": 401, "code": "unauthorized"}}
   ]
 }

@@ -1,0 +1,107 @@
+/*
+ * Astryx research dashboard: theme values and page layout only. Every part (buttons, fields,
+ * tables, badges, bars, menus, disclosure) is an Astryx component; colours come from the
+ * neutral theme's tokens. Astryx styles live in cascade layers, so these unlayered rules win.
+ */
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+
+/* Korean first: Figtree (the theme's font) has no Hangul and is not loaded (no external fonts). */
+[data-astryx-theme] {
+  --font-family-body: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-family-heading: var(--font-family-body);
+}
+
+body {
+  min-height: 100vh;
+  background: var(--color-background-body, #f1f1f1);
+  color: var(--color-text-primary, #000);
+  font-family: var(--font-family-body);
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- content column ---------- */
+.dash-main {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 28px 28px 56px;
+  min-width: 0;
+}
+
+/* ---------- chart rows: a scrollable list of labelled bars ---------- */
+.dash-rows {
+  flex-shrink: 0;
+  max-height: 365px;
+  overflow: auto;
+  padding-inline-end: 4px;
+}
+
+.dash-rows[data-compact] {
+  max-height: 220px;
+}
+
+.dash-row {
+  padding-block: 6px;
+}
+
+/* ---------- wide tables scroll sideways inside their box, never the page ----------
+   Table bleeds into its card's padding through the --container-padding-* tokens (negative
+   margins and a wider box), which the card then clips. Zeroing the tokens for the table keeps
+   its own scroll box exactly as wide as the card content, so every column stays reachable. */
+.dash-table {
+  flex-shrink: 0;
+  max-width: 100%;
+  --container-padding-inline-start: 0px;
+  --container-padding-inline-end: 0px;
+  --container-padding-block-start: 0px;
+  --container-padding-block-end: 0px;
+}
+
+/* ---------- long text (final text, replay frames): keep line breaks, scroll when long ---------- */
+.dash-text {
+  flex-shrink: 0;
+  white-space: pre-wrap;
+  max-height: 340px;
+  overflow: auto;
+}
+
+/* ---------- gate (token, errors) ---------- */
+.dash-gate {
+  max-width: 560px;
+  margin: 8vh auto 0;
+}
+
+@media (max-width: 760px) {
+  .dash-main {
+    padding: 16px 16px 40px;
+  }
+}
+
+/* Print: AppShell has no print mode, so its header and side navigation are hidden by their
+   theme class names (an exception recorded in AGENTS.md 7.6; check after an Astryx update). */
+@media print {
+  .astryx-app-shell-header,
+  .astryx-app-shell-sidenav,
+  .dash-no-print {
+    display: none !important;
+  }
+
+  .dash-main {
+    padding: 0;
+  }
+
+  .dash-rows {
+    max-height: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

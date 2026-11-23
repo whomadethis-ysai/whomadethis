@@ -18,6 +18,9 @@
 | 12 | [보상 분배 빈 화면](12-empty-research-area.png) | B |
 | 13 | [저자 주장 일부 분석 가능](13-partial-data-research-area.png) | A |
 | 14 | [사용자 기준선 설계 요구사항](14-design-requirements-detail.png) | B |
+| 15 | [팀원 공유 화면(집계 스냅샷, `/dash/`)](15-hosted-shared-snapshot.png) | A |
+| 16 | [Astryx 버전 세션 상세(`/astryx/`, 1280×800)](16-astryx-local-detail.png) | A |
+| 17 | [Astryx 버전 팀원 공유 화면(`/dash/astryx/`, 1280×800)](17-astryx-hosted-shared-snapshot.png) | A |
 
 ![Research Coverage의 연구 상태와 확보된 증거](01-research-coverage.png)
 

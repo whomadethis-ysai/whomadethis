@@ -426,3 +426,7 @@ test("coder audit prioritizes an analysis error over unfinished survey progress"
   assert.deepEqual(result.excluded,[{member:unfinished.member,session:unfinished.sid,reason:"공식 저작권 분석 Replay 실패",rows:4}]);
   assert.deepEqual(result.matches.get(JSON.stringify([ended.member,ended.sid])),[{sentence:0,coder1:"K1",coder2:"K2"}]);
 });
+
+// Shared-snapshot and Astryx-serving tests run with this file, so the CI command (which names only this file) covers them.
+import "./share.test.mts";
+import "./astryx.test.mts";

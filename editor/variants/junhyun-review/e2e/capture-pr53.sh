@@ -29,6 +29,12 @@ PYPORT
 if [[ "${1:-}" == --check-ports ]]; then exit 0; fi
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 variant="$root/editor/variants/junhyun-review"
+# The Backend started below must speak the contract this checkout's SDK was built for.
+contract=$(sed -n 's/^export const CONTRACT_VERSION = "\([0-9][0-9.]*\)";$/\1/p' "$root/editor/packages/editor-sdk/src/api.ts")
+if [[ ! "$contract" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Could not read CONTRACT_VERSION from editor/packages/editor-sdk/src/api.ts." >&2
+  exit 1
+fi
 run=$(mktemp -d /tmp/cowrite-pr53-capture.XXXXXXXX)
 export JUDGE_UI_CAPTURE=${JUDGE_UI_CAPTURE:-"$variant/docs/pr53-ui"}
 mkdir -p "$JUDGE_UI_CAPTURE"
@@ -59,17 +65,17 @@ for i in $(seq 1 60); do
   if curl -fsS --max-time 1 http://127.0.0.1:8010/api/v1/health > "$run/health.json" 2>/dev/null; then break; fi
   sleep .25
 done
-if ! kill -0 "$api" 2>/dev/null || ! python3 - "$run/health.json" <<'PYHEALTH'
+if ! kill -0 "$api" 2>/dev/null || ! python3 - "$run/health.json" "$contract" <<'PYHEALTH'
 import json
 import os
 import sys
 
 with open(sys.argv[1]) as stream:
     health = json.load(stream)
-sys.exit(health.get("contract_version") != "2.22.0" or health.get("git_sha") != os.environ["GIT_SHA"])
+sys.exit(health.get("contract_version") != sys.argv[2] or health.get("git_sha") != os.environ["GIT_SHA"])
 PYHEALTH
 then
-  echo "Capture requires this run's Backend with contract 2.22.0. See $run/api.log." >&2
+  echo "Capture requires this run's Backend with contract $contract. See $run/api.log." >&2
   exit 1
 fi
 cd "$variant"

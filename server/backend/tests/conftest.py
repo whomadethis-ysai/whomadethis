@@ -24,6 +24,7 @@ os.environ["AI_RATE_PER_MIN"] = "100000"
 os.environ["AI_RATE_PER_DAY"] = "100000"
 os.environ.pop("TOKENS_LOCAL_JSON", None)
 os.environ.pop("BEDROCK_MODEL_ID", None)
+os.environ["RESEARCH_VIEWERS"] = "[]"
 os.environ["APP_ENV"] = "local"
 
 from fastapi.testclient import TestClient  # noqa: E402

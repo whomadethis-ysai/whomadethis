@@ -48,7 +48,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9). 파일럿의 `locals`는 모델 선택(파일럿 전용)에 쓰는 Bedrock 모델 목록이고 여기서 `bedrock_model_arns`를 만듦. 서버 목록(`server/backend/app/model_catalog.py`)과 같게 유지. 배포 값은 GitHub 저장소 변수 `PILOT_BEDROCK_MODEL_ID`(기본 모델, 비면 mock)와 `PILOT_BEDROCK_MODEL_CHOICES`(`*` 또는 쉼표로 나눈 모델 ID, 비면 모델 선택 끔) |
 | `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
 | ├ `network.tf` | VPC(파일럿 10.40/16, 본 연구 10.41/16), 서브넷(퍼블릭 2, 프라이빗 2), 인터넷 게이트웨이, 보안 그룹. NAT 없음 (4.2, 4.5) |
-| ├ `storage.tf` | 사이트·설정·데이터 버킷, DynamoDB `cowrite-<env>` (4.2) |
+| ├ `storage.tf` | 사이트·설정·데이터 버킷, DynamoDB `cowrite-<env>` (4.2). 데이터 버킷 prefix는 아래 "데이터 버킷 prefix" |
 | ├ `secrets.tf` | 비밀 헤더(`X-Origin-Verify`), 토큰 SSM 파라미터 `/cowrite/<env>/member-tokens` (4.2, 4.5) |
 | ├ `alb.tf` | 내부 ALB, 비밀 헤더가 맞을 때만 전달하고 나머지는 403 (4.5) |
 | ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
@@ -57,13 +57,28 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
 | ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
 | ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
-| ├ `iam.tf` | ECS 역할 2개, 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
+| ├ `iam.tf` | ECS 역할 2개(태스크 역할의 데이터 버킷 권한은 아래 "데이터 버킷 prefix"), 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
 | ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
 
 값 파일을 커밋하는 이유: 비밀 값이 없고(비밀 헤더는 Terraform이 만들고, 토큰은 SSM에 손으로 넣음), CI의 plan에도 필요하고, 바꿀 때 PR 리뷰와 이력이 남습니다.
 
 팀원별 배포 역할(`deploy-variant-<팀원>`)은 아직 없습니다. 변형 이름과 팀원 prefix를 맞추는 방법을 먼저 정해야 합니다(4.6 "재설계 필요").
+
+## 데이터 버킷 prefix
+
+데이터 버킷(`cowrite-<env>-data-<계정 ID>`)은 공개하지 않고, API(ECS 태스크 역할)는 아래 prefix만 다룹니다. 태스크 역할에는 `s3:ListBucket`이 없어서, 없는 객체를 읽으면 S3가 404가 아니라 `AccessDenied`(403)를 돌려줍니다.
+
+| prefix | 내용 | 태스크 역할 |
+|---|---|---|
+| `snapshots/*` | 글 스냅샷 | 읽기·쓰기 |
+| `blobs/*` | AI 원문(`blobs/ai/`), 큰 이벤트 payload(`blobs/events/`) | 읽기·쓰기 |
+| `verification/*` | 재현 검증 결과 | 읽기·쓰기 |
+| `research/*` | 공유용 연구 대시보드 집계 스냅샷 `research/dashboard/snapshot.json`. 팀장이 자기 PC에서 자기 자격 증명으로 올리고, `GET /api/v1/research/dashboard`가 그대로 돌려줌 | 읽기만(`s3:GetObject`) |
+
+- `research/*`에는 쓰기 권한을 주지 않습니다. API가 고칠 수 없으므로, 내용은 팀장이 올린 파일 그대로입니다.
+- 버킷은 버전 관리가 켜져 있어, 스냅샷을 덮어쓰거나 지워도 이전 버전이 30일 남습니다. 잘못 올린 스냅샷을 바로 없애려면 그 버전까지 지웁니다(`aws s3api delete-object --version-id`).
+- 대시보드 화면 파일(껍데기)은 데이터 버킷이 아니라 사이트 버킷의 `dash/`에 올립니다. CloudFront 동작은 따로 없어 기본 동작을 타므로 `rewrite-index`가 붙지 않습니다: 주소는 `/dash/index.html`로 엽니다(`/dash/`는 404). 기본 동작도 캐시하므로 화면 파일을 다시 올린 뒤에는 `/dash/*`를 무효화합니다.
 
 ## 팀장 결정이 필요한 것 (SPEC과 다르게 해야 할 수 있는 부분)
 
@@ -258,7 +273,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 1. 파일럿으로 배포하는 GitHub Actions 워크플로를 멈추고, 진행 중인 실행이 끝났는지 확인합니다.
 2. `envs/pilot/main.tf`의 `module "env"`에 `table_deletion_protection = false`를 넣고 apply해 파일럿 테이블의 삭제 보호만 끕니다(모듈 기본값은 `true`, 본 연구 환경은 그대로). 이 apply는 서비스 태스크 수를 1로 되돌리므로 API를 멈추기 전에 합니다.
 3. API를 멈춥니다: `aws ecs update-service --cluster cowrite-pilot --service cowrite-pilot-api --desired-count 0` 후 실행 중인 태스크가 0개가 될 때까지 확인합니다. 이 뒤로는 apply하지 않습니다.
-4. 마지막 export를 하고, 데이터 버킷의 현재 객체 전체(`snapshots/`, `blobs/`, `verification/`)도 함께 내려받습니다(`aws s3 sync`). export는 64 KB 넘는 AI 원문·payload를 blob 참조(`*_s3_key`, 해시)로만 남기므로, blob 사본 없이는 원문을 되살릴 수 없습니다. 팀이 보관 여부를 정하고, 보관본에서 참조 blob이 모두 있고 해시가 맞는지 확인한 뒤에 다음 단계로 갑니다.
+4. 마지막 export를 하고, 데이터 버킷의 현재 객체 전체(`snapshots/`, `blobs/`, `verification/`, `research/`)도 함께 내려받습니다(`aws s3 sync`). export는 64 KB 넘는 AI 원문·payload를 blob 참조(`*_s3_key`, 해시)로만 남기므로, blob 사본 없이는 원문을 되살릴 수 없습니다. 팀이 보관 여부를 정하고, 보관본에서 참조 blob이 모두 있고 해시가 맞는지 확인한 뒤에 다음 단계로 갑니다.
 5. 데이터·사이트·설정 버킷을 버전까지 비웁니다(비어 있지 않으면 지워지지 않음).
 6. ECR 저장소(`cowrite-pilot-api`)의 이미지를 모두 지웁니다(`aws ecr batch-delete-image`, 정리 규칙이 없어 이미지가 모두 남아 있음).
 7. `cd envs/pilot && terraform destroy`. 비밀 헤더는 복구 기간 0일이라 같은 이름으로 다시 만들 수 있습니다.

@@ -3,6 +3,7 @@
  *
  *   pnpm check-rules            # every variant: source rules
  *   pnpm check-rules --built    # also check each variant's out/ folder (run after next build)
+ *   node scripts/check-rules.mjs --apps   # only the lead's apps (apps/*): the [디자인] source rules
  *
  * Errors make the command fail; warnings are printed only. Messages are in Korean for teammates.
  */
@@ -21,6 +22,9 @@ function siteBase(variant) {
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const variantsDir = join(root, "variants");
 const checkBuilt = process.argv.includes("--built");
+// --apps: only apps/* (the CI dashboard job). A full source run (no --only, no --built) checks them too.
+const appsOnly = process.argv.includes("--apps");
+const appsDir = join(root, "apps");
 // --only <variant>: check one variant (pnpm check <variant>).
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
 const errors = [];
@@ -147,7 +151,7 @@ const RESEARCH_FORBID = [
   [/['"](?:\.\.\/)+(?:[\w.-]+\/)*packages\//, "SDK 폴더(packages/)의 파일을 상대 경로로 가져오지 마세요. @whomade/editor-sdk에서 가져오세요"],
 ];
 
-for (const variant of readdirSync(variantsDir)) {
+for (const variant of appsOnly ? [] : readdirSync(variantsDir)) {
   const dir = join(variantsDir, variant);
   if (!statSync(dir).isDirectory()) continue;
   if (only && variant !== only) continue;
@@ -355,6 +359,42 @@ function checkButtons(raw) {
     }
   });
   return out;
+}
+
+/*
+ * Lead apps (apps/*, e.g. the research dashboard's Astryx version): not variants, so no [연구]
+ * rules, buttons.yaml or SDK providers, but the same Astryx-only UI rule (root AGENTS.md 7.6):
+ * no raw controls, no other UI library, no HTML strings, Astryx and its peers at the SDK's exact versions.
+ */
+if (appsOnly || (!only && !checkBuilt)) {
+  for (const app of existsSync(appsDir) ? readdirSync(appsDir) : []) {
+    const dir = join(appsDir, app);
+    if (!statSync(dir).isDirectory()) continue;
+    const rel = (p) => relative(root, p);
+    for (const path of walk(dir)) {
+      const name = path.split("/").pop();
+      if (relative(dir, path).split("/").some((part) => part.startsWith("out-")) || statSync(path).isDirectory()) continue;
+      if (!/\.(tsx?|jsx?)$/.test(name) || name.endsWith(".d.ts")) continue;
+      const code = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      if (/\.(tsx|jsx)$/.test(name)) {
+        for (const tag of new Set([...code.matchAll(RAW_UI)].map((m) => m[1]))) {
+          errors.push(`${rel(path)}: [디자인] <${tag}> 대신 Astryx ${ASTRYX_FOR[tag]}을(를) 쓰세요`);
+        }
+        if (RAW_ROLE.test(code)) warnings.push(`${rel(path)}: [디자인] 직접 만든 부품 같아요(role=…). Astryx에 같은 것이 있는지 확인하세요`);
+        RAW_ROLE.lastIndex = 0;
+      }
+      if (OTHER_UI_LIB.test(code)) errors.push(`${rel(path)}: [디자인] 다른 UI 라이브러리는 쓰지 않아요. Astryx만 써요`);
+      for (const [re, msg] of DESIGN_BAD) if (re.test(code)) errors.push(`${rel(path)}: [디자인] ${msg}`);
+    }
+    const pkgPath = join(dir, "package.json");
+    const deps = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, "utf8")).dependencies ?? {} : {};
+    for (const n of ASTRYX) {
+      if (deps[n] !== SDK_PKG.dependencies?.[n]) errors.push(`${rel(pkgPath)}: [디자인] ${n}@${SDK_PKG.dependencies?.[n]}(SDK와 같은 버전)이 dependencies에 있어야 해요`);
+    }
+    for (const n of ASTRYX_PEERS) {
+      if (deps[n] !== SDK_PKG.peerDependencies?.[n]) errors.push(`${rel(pkgPath)}: [디자인] ${n}@${SDK_PKG.peerDependencies?.[n]}(SDK peerDependencies와 같은 버전)이 dependencies에 있어야 해요`);
+    }
+  }
 }
 
 for (const w of warnings) console.log(`경고  ${w}`);
