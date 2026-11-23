@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
-import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeAdoption, saveStage, TEXT, fitForSubmission } from "./helpers";
+import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeChapter, saveChapter, chooseAuthorClaim, TEXT, fitForSubmission } from "./helpers";
 import { FIXED, SCREEN, literal } from "./labels";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
-// CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
+// CoAuthor flow (Lee et al., CHI 7022): Tab → up to five candidates at the cursor.
 
 test("mock: current length gates have no color-based overflow cue", async ({ page }) => {
   await login(page, "anything");
@@ -13,24 +13,24 @@ test("mock: current length gates have no color-based overflow cue", async ({ pag
   const submit = page.getByRole("button", { name: SCREEN.submitButton, exact: true });
   const meter = page.getByRole("progressbar", { name: SCREEN.counterMeter });
   await area.click();
-  await page.keyboard.insertText("가".repeat(179));
-  await expect(meter).toHaveAttribute("aria-valuetext", "179자");
+  await page.keyboard.insertText("가".repeat(399));
+  await expect(meter).toHaveAttribute("aria-valuetext", "399자");
   await expect(submit).toBeDisabled();
   await page.keyboard.insertText("나");
-  await expect(meter).toHaveAttribute("aria-valuetext", "180자");
+  await expect(meter).toHaveAttribute("aria-valuetext", "400자");
   await expect(submit).toBeEnabled();
-  await page.keyboard.insertText("다".repeat(20));
-  await expect(meter).toHaveAttribute("aria-valuetext", "200자");
+  await page.keyboard.insertText("다".repeat(300));
+  await expect(meter).toHaveAttribute("aria-valuetext", "700자");
   await expect(submit).toBeEnabled();
   await page.keyboard.insertText("라마");
-  await expect(meter).toHaveAttribute("aria-valuetext", "202자");
+  await expect(meter).toHaveAttribute("aria-valuetext", "702자");
   await expect(submit).toBeDisabled();
   await expect(submit).toHaveAccessibleDescription(/2자를 줄이면 제출할 수 있어요/);
   await expect(area.locator(".cw-overflow-text")).toHaveCount(0);
   await expect(area).toHaveAttribute("contenteditable", "true");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
-  await expect(meter).toHaveAttribute("aria-valuetext", "200자");
+  await expect(meter).toHaveAttribute("aria-valuetext", "700자");
   await expect(submit).toBeEnabled();
 });
 
@@ -39,7 +39,7 @@ test("mock: Tab gives candidates, ↓ + Enter inserts one as AI text, then the r
   await startWriting(page);
   // [연구] Research rule 3, checked on what the browser draws (SDK helper; keep this line).
   await expectProvenanceHidden(page);
-  await write(page, TEXT.slice(0, 160));
+  await write(page, TEXT.repeat(3));
 
   await toEnd(page);
   await page.keyboard.press("Tab");
@@ -101,7 +101,7 @@ test("mock: typing closes the list, Shift+Tab reopens it, Esc closes it, Esc the
 test("mock: self-rating starts with no value and arrow keys do not pick one", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
-  await write(page);
+  await write(page, TEXT.repeat(3));
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
 
@@ -138,7 +138,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   );
 
   // Candidates: a named listbox; the editor points at the highlighted option; the count is announced.
-  await write(page, TEXT.slice(0, 160));
+  await write(page, TEXT.repeat(3));
   await page.keyboard.press("Tab");
   await expect(candidates(page).getByRole("option")).toHaveCount(5);
   await expect(page.getByRole("status").filter({ hasText: FIXED.candidatesShown })).toBeAttached();
@@ -161,10 +161,11 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
   ).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
   await page.getByLabel(SCREEN.preReason).fill("테스트");
+  await chooseAuthorClaim(page);
   await page.getByRole("button", { name: SCREEN.preDone }).click();
 
   // Results: heading, legend list, a text summary of origins, metrics as a table
-  await completeAdoption(page);
+  await completeChapter(page);
   await expect(page.getByRole("heading", { level: 1, name: FIXED.resultsTitle })).toBeVisible();
   await expect(page.getByRole("list", { name: FIXED.legend }).getByRole("listitem")).toHaveCount(3);
   await expect(page.getByText(FIXED.wordSummary)).toBeAttached();
@@ -174,9 +175,9 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
 
 });
 
-test("mock: every selected stage is saved before any feedback", async ({page}) => {
+test("mock: every Chapter is saved before any feedback", async ({page}) => {
   await login(page,"anything"); await startWriting(page);
-  await write(page,"짧은 생각.");
+  await write(page,TEXT.repeat(2));
   for(let i=0;i<2;i++) {
     await toEnd(page); await page.keyboard.press("Tab");
     await expect(candidates(page).getByRole("option")).toHaveCount(5);
@@ -187,16 +188,20 @@ test("mock: every selected stage is saved before any feedback", async ({page}) =
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
   await page.getByLabel(SCREEN.preReason).fill("생각을 정리했다");
+  await chooseAuthorClaim(page);
   await page.getByRole("button",{name:SCREEN.preDone}).click();
-  const review=page.getByRole("region",{name:"채택도 사후 평가"});
+  const review=page.getByRole("region",{name:"글뭉치별 기여 평가"});
   const stages=review.getByRole("navigation").getByRole("button");
-  await expect(stages).toHaveCount(2);
-  await saveStage(page);
-  await expect(review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"})).toBeDisabled();
+  await expect(stages.first()).toBeVisible();
+  await saveChapter(page);
+  await expect(review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"})).toBeDisabled();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toHaveCount(0);
   await expect(review.getByRole("columnheader",{name:"AI 평가"})).toHaveCount(0);
-  await stages.nth(1).click(); await saveStage(page);
-  await review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"}).click();
+  for (const chapter of (await stages.all()).slice(1)) {
+    await chapter.click();
+    await saveChapter(page);
+  }
+  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   const acceptance = page.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
   await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 2건 / 결정 2건, 100%");

@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { DOC_END, DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
-/** 184 Korean characters (spaces included): within the new 180-200 experimental range. */
+/** Korean fixture also used for legacy 180–200-character adoption sessions. */
 export const TEXT =
   "오늘은 친구와 함께 바닷가 마을로 짧은 여행을 떠났다. 아침 기차는 조용했고 창밖으로 논과 산이 천천히 지나갔다. " +
   "도착해서는 시장을 구경하고 따뜻한 국수를 먹었다. 저녁에는 방파제에 앉아 해가 지는 것을 오래 바라보았다." +
@@ -72,15 +72,15 @@ export async function acceptContinue(page: Page) {
 }
 
 /** Adjust only test fixture length via real editor commands; preserves recorded changes. */
-export async function fitForSubmission(page: Page) {
+export async function fitForSubmission(page: Page, min = 400, max = 700) {
   // Read the actual editable text (Unicode code points), avoiding React meter render lag.
   const count = Array.from((await editor(page).textContent()) ?? "").length;
-  if (count < 180) {
+  if (count < min) {
     await toEnd(page);
-    await page.keyboard.insertText("가".repeat(180 - count));
-  } else if (count > 200) {
+    await page.keyboard.insertText("가".repeat(min - count));
+  } else if (count > max) {
     await toEnd(page);
-    for (let n = count; n > 200; n--) await page.keyboard.press("Backspace");
+    for (let n = count; n > max; n--) await page.keyboard.press("Backspace");
   }
 }
 
@@ -91,8 +91,9 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
   await page.getByLabel(SCREEN.preReason).fill("대부분 직접 썼다");
+  await chooseAuthorClaim(page);
   await page.getByRole("button", { name: SCREEN.preDone }).click();
-  await completeAdoption(page);
+  await completeChapter(page);
   await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
   const pct = await page.getByRole("row", { name: FIXED.sourceRow }).textContent();
@@ -101,6 +102,7 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
   await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
+  await chooseAuthorClaim(page);
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   return pct;
@@ -125,4 +127,46 @@ export async function completeAdoption(page: Page) {
     await saveStage(page);
   }
   await review.getByRole("button",{name:"모든 평가를 마치고 결과 보기"}).click();
+}
+
+
+export async function chooseAuthorClaim(page: Page) {
+  await page.getByRole("radio", { name: "예", exact: true }).click();
+}
+
+export async function saveChapter(page: Page) {
+  const review = page.getByRole("region", { name: "글뭉치별 기여 평가" });
+  const fields = review.getByRole("combobox");
+  await expect(fields).toHaveCount(5);
+  for (let i = 0; i < 5; i++) {
+    await fields.nth(i).click();
+    await page.getByRole("option", { name: i === 4 ? "3" : "3 · 일부 영향", exact: true }).click();
+  }
+  await review.getByLabel("그렇게 판단한 이유").fill("작성 중 제안을 참고한 부분이 있습니다.");
+  await review.getByRole("button", { name: "평가 저장" }).click();
+  await expect(review.getByRole("heading", { name: "저장된 평가" })).toBeVisible();
+}
+
+export async function completeChapter(page: Page) {
+  const review = page.getByRole("region", { name: "글뭉치별 기여 평가" });
+  const chapters = review.getByRole("navigation").getByRole("button");
+  await expect(chapters.first()).toBeVisible();
+  for (const chapter of await chapters.all()) {
+    await chapter.click();
+    await saveChapter(page);
+  }
+  await review.getByRole("button", { name: "모든 글뭉치 평가를 마치고 결과 보기" }).click();
+}
+
+/** Seed an existing adoption session through the real API path. No legacy start option in the UI. */
+export async function createLegacyAdoption(page: Page) {
+  await page.route("**/api/v1/sessions", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = route.request().postDataJSON();
+    body.keyword_seed.protocol = "keyword-adoption-v2";
+    body.submit_min_chars = 180;
+    delete body.submit_max_chars;
+    delete body.results_ui_version;
+    await route.continue({ postData: body });
+  }, { times: 1 });
 }

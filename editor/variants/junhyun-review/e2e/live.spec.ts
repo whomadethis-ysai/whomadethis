@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates, TEXT, fitForSubmission } from "./helpers";
+import { acceptContinue, editor, login, sessionId, startWriting, waitSaved, write, saveStage, toEnd, candidates, TEXT, fitForSubmission, createLegacyAdoption } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 const API = "http://localhost:8010/api/v1";
 
 test("live: empty draft continuation, seed persistence, blind review gate, export and replay", async ({page}) => {
-  await login(page); await startWriting(page);
+  await login(page); await createLegacyAdoption(page); await startWriting(page);
   const sid=sessionId(page), headers={Authorization:"Bearer dev-member3"};
   const base=await (await page.request.get(`${API}/sessions/${sid}/baseline`,{headers})).json();
   expect(base.baseline).toBeNull(); expect(base.seed.keywords).toHaveLength(5);
@@ -21,7 +21,7 @@ test("live: empty draft continuation, seed persistence, blind review gate, expor
   await page.keyboard.press("Escape");
   const requests=(await (await page.request.get(`${API}/sessions/${sid}/ai`,{headers})).json()).requests;
   const boundary=requests.at(-1).base_seq;
-  await write(page," 이후의 별도 생각."); await fitForSubmission(page); await waitSaved(page);
+  await write(page," 이후의 별도 생각."); await fitForSubmission(page, 180, 200); await waitSaved(page);
   expect((await page.request.get(`${API}/sessions/${sid}/review`,{headers})).status()).toBe(409);
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
@@ -89,7 +89,7 @@ test("live: existing Chapter v1 keeps model selection, blind review and export c
   const modelResponse = page.waitForResponse(response => response.request().method() === "GET"
     && new URL(response.url()).pathname === "/api/v1/models");
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const sid=sessionId(page),headers={Authorization:"Bearer dev-member3"};
   const models: {id: string; label: string}[] = (await (await modelResponse).json()).models;

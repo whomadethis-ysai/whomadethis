@@ -30,7 +30,7 @@ export const SCREEN = {
   toolsAside: "AI 도구", // name of the AI tools area
   counterMeter: "글자 수",
   submitButton: "제출하기",
-  submitLengthHint: /180자 더 쓰면 제출할 수 있어요/, // why submit is disabled at 0 characters
+  submitLengthHint: /400자 더 쓰면 제출할 수 있어요/, // why submit is disabled at 0 characters
   selectFirstHint: "고칠 부분을 먼저 선택하세요.", // why a selection button is disabled
   readonlyNotice: "다른 탭에서 이 글을 쓰고 있어요",
   vocabLabel: VOCAB,

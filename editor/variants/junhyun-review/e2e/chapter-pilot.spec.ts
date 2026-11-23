@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { expect, test } from "@playwright/test";
-import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeAdoption } from "./helpers";
+import { editor, login, startWriting, TEXT, write, waitSaved, sessionId, acceptContinue, candidates, toEnd, fitForSubmission, completeChapter, createLegacyAdoption, chooseAuthorClaim } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
 import { RESULTS_UI_VERSION } from "../app/results-ui-version";
@@ -14,7 +14,7 @@ import { judgeVisualCases } from "./judge-visual-fixture";
 import { verifyAxis } from "./judge-axis-check";
 import { watchBrowserErrors } from "./browser-errors";
 
-/** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
+/** Exercise the default Chapter flow and, in the isolated harness, optional Judge disclosure. */
 const judgeRun = process.env.JUDGE_E2E === "1";
 if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
   throw Error("Judge Live E2E requires the seeded, isolated capture-pr53.sh harness");
@@ -85,8 +85,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   await login(page,`dev-${participant}`);
   await capture("02-topic");
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   if(judgeE2E) await page.getByLabel("기계 평가 공개 연구에 참여합니다").check();
+  if (!judgeRun) await expect(page.getByLabel("기계 평가 공개 연구에 참여합니다")).toHaveCount(0);
   await startWriting(page);
   if (!live) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
     .toContainText("자유 공동작성");
@@ -599,7 +600,7 @@ test("browser error guard rejects unexpected 404 and 500", async ({ page }) => {
 test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", async ({page}, info) => {
   test.skip(info.project.name !== "mock", "the immutable trace is already exercised in Live");
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const left = "가".repeat(137)+". ";
   await write(page, left+"삭제"+"나".repeat(137)+". "+"다".repeat(145)+".");
@@ -639,7 +640,7 @@ test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", 
 
 test("chapter pilot: client enforces inclusive 400-700 code-point boundaries",async({page})=>{
   await login(page);
-  await page.getByLabel(/글뭉치 평가 파일럿/).check();
+  await expect(page.getByLabel(/글뭉치 평가 파일럿/)).toHaveCount(0);
   await startWriting(page);
   const submit=page.getByRole("button",{name:SCREEN.submitButton,exact:true});
   for(const size of [399,400,700,701,400]){
@@ -672,8 +673,9 @@ for(const chapter of [false,true]){
     });
     const modelResponse=live ? page.waitForResponse(response=>response.request().method()==="GET"
       && new URL(response.url()).pathname==="/api/v1/models") : null;
+    test.skip(!live && !chapter, "Legacy adoption is seeded through the Live API.");
     await login(page);
-    if(chapter)await page.getByLabel(/글뭉치 평가 파일럿/).check();
+    if (!chapter) await createLegacyAdoption(page);
     await startWriting(page);
     if (!live && chapter) await expect(page.getByRole("region", { name: "처음 준비한 재료" }))
       .toContainText("자유 공동작성");
@@ -701,7 +703,7 @@ for(const chapter of [false,true]){
     await choose();
     await acceptContinue(page);
     await waitSaved(page);
-    if(!chapter)await fitForSubmission(page);
+    if(!chapter)await fitForSubmission(page, 180, 200);
     await waitSaved(page);
     if(live){
       expect(sent).toHaveLength(1);
@@ -817,7 +819,7 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.intentLabel).fill("여행의 기억을 정리합니다");
     await page.screenshot({path:test.info().outputPath("topic-fields.png")});
     await startWriting(page);
-    await write(page,TEXT);await waitSaved(page);
+    await write(page,TEXT.repeat(3));await waitSaved(page);
     await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
     await expect(page.locator('[data-field-label="내 기여도"]')).toHaveAttribute("data-field-state","empty");
     for(const width of [320,390]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
@@ -827,8 +829,9 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.preReason).fill(" ");
     await expect(page.locator('[data-field-label="왜 그렇게 생각했나요?"]')).toHaveAttribute("data-field-state","error");
     await page.getByLabel(SCREEN.preReason).fill("직접 작성했습니다");
+    await chooseAuthorClaim(page);
     await page.getByRole("button",{name:SCREEN.preDone}).click();
-    await completeAdoption(page);
+    await completeChapter(page);
     await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사전 평가 저장됨"})).toBeVisible();
     await page.getByRole("button",{name:SCREEN.reassessButton}).click();
@@ -840,6 +843,7 @@ test.describe("mobile input and cursor controls",()=>{
     await page.getByLabel(SCREEN.postReason).fill(" ");
     await expect(page.locator('[data-field-label="그렇게 생각한 이유"]')).toHaveAttribute("data-field-state","error");
     await page.getByLabel(SCREEN.postReason).fill("같은 생각입니다");
+    await chooseAuthorClaim(page);
     await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
     await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
     await expect(page.getByRole("status").filter({hasText:"사후 평가 저장됨"})).toBeVisible();

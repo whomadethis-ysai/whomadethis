@@ -12,7 +12,7 @@ import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { Header } from "./ui";
 import { FieldState } from "./FieldState";
-import { LEGACY_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
+import { PILOT_REPLAY_AVAILABLE, COWRITE_RESULTS_UI_VERSION, RESULTS_UI_VERSION } from "./results-ui-version";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
@@ -35,8 +35,8 @@ export default function Topic({
   const seedValid = keywordsValid && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [chapterPilot,setChapterPilot]=useState(false);
-  const [judgeConsent,setJudgeConsent]=useState(false);
+  const [judgeConsent, setJudgeConsent] = useState(false);
+  const canOfferJudgeConsent = PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -53,10 +53,18 @@ export default function Topic({
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await createSession({ variant: VARIANT, topic: topic.trim(), reviewEnabled: true,
-  ...(chapterPilot ? {submitMinChars:400 as const,submitMaxChars:700 as const,resultsUiVersion:judgeConsent ? JUDGE_RESULTS_UI_VERSION : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : LEGACY_RESULTS_UI_VERSION,
-    ...(judgeConsent ? {judgeDisclosureConsent:true as const} : {})} : {submitMinChars:180 as const}),
-  keywordSeed: {protocol: chapterPilot ? "keyword-chapter-v2" : "keyword-adoption-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim()} });
+      const consented = canOfferJudgeConsent && judgeConsent;
+      const { sessionId } = await createSession({
+        variant: VARIANT,
+        topic: topic.trim(),
+        reviewEnabled: true,
+        submitMinChars: 400,
+        submitMaxChars: 700,
+        resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
+          : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
+        ...(consented ? { judgeDisclosureConsent: true } : {}),
+        keywordSeed: { protocol: "keyword-chapter-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim() },
+      });
       onStart(sessionId);
     } catch {
       setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -140,10 +148,15 @@ export default function Topic({
                 />
               </FieldState>
               <section className="jr-writing-mode" aria-label="작성 방식">
-                <CheckboxInput label="글뭉치 평가 파일럿 v2" value={chapterPilot} onChange={setChapterPilot} />
-                <p className="mt-hint">{chapterPilot ? "선택한 글뭉치 파일럿의 목표는 400–700자예요." : "선택한 일반 글쓰기의 목표는 180–200자예요."} 일반 글쓰기는 제안 채택을, 파일럿은 완성 글의 각 부분을 평가해요.</p>
-                {chapterPilot && <p>글뭉치 파일럿에서는 쓰기를 시작할 때 세 작성 조건 중 하나가 무작위로 배정돼요. AI 후보는 자유롭게 선택·거절·수정할 수 있어요.</p>}
+                <strong>작성 방식</strong>
+                <p>400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.</p>
+                <p className="mt-hint">AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.</p>
               </section>
+              {canOfferJudgeConsent && <>
+                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
+                <CheckboxInput
+                label="기계 평가 공개 연구에 참여합니다"
+                value={judgeConsent} onChange={setJudgeConsent} /></>}
               {error && <p role="alert">{error}</p>}
               <div className="jr-topic-actions">
                 <Button
@@ -161,11 +174,6 @@ export default function Topic({
                   </p>
                 )}
               </div>
-              {chapterPilot && PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && <>
-                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
-                <CheckboxInput
-                label="기계 평가 공개 연구에 참여합니다"
-                value={judgeConsent} onChange={setJudgeConsent} /></>}
             </VStack>
           </form>
         </Card>
