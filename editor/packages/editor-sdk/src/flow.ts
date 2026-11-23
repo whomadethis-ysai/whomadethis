@@ -79,6 +79,7 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
   const [sid, setSid] = useState<string | null>(null);
   const [view, setView] = useState<FlowView | null>(null);
   const [canReopen, setCanReopen] = useState(false);
+  const [resultsUiVersion, setResultsUiVersion] = useState<string>();
 
   useEffect(() => {
     restoreLogin().then((m) => {
@@ -95,13 +96,14 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
     setSidInUrl(null);
     setSid(null);
     setView(null);
+    setResultsUiVersion(undefined);
   }, []);
 
   const refresh = useCallback(
     async (id: string) => {
       try {
         const fromPost = resumePostFor && window.history.state?.[POST_VIEW] === id;
-        const s = await api.getSession(id, fromPost ? { includeResultsUiVersion: true } : undefined);
+        const s = await api.getSession(id, resumePostFor ? { includeResultsUiVersion: true } : undefined);
         // Another variant's session is never opened here; fall back to this variant's own one.
         if (s.variant !== VARIANT) {
           setSidInUrl(null);
@@ -110,6 +112,7 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
           setView(null);
           return;
         }
+        setResultsUiVersion(s.results_ui_version);
         setView(s.status === "revealed" && fromPost && resumePostFor(s.results_ui_version) ? "post" : viewFor(s.status));
         setCanReopen(s.can_reopen === true);
         setSidInUrl(id);
@@ -181,6 +184,7 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
 
   return {
     screen,
+    resultsUiVersion,
     memberId: memberId ?? null,
     signedIn: setMemberId,
     signOut: () => {

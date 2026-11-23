@@ -299,18 +299,9 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
 
 /** This component is mounted by the completed screen and reads only the gated POST response. */
 export function SurveyComparison({ sessionId }: { sessionId: string }) {
-  const [enabled, setEnabled] = useState(false);
   const [answer, setAnswer] = useState<StoredPostSurvey>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    void api.getSession(sessionId, { includeResultsUiVersion: true })
-      .then(session => { if (current) setEnabled(session.status === "post_done" && usesIndependentSurveys(session.results_ui_version)); })
-      .catch(() => undefined);
-    return () => { current = false; };
-  }, [sessionId]);
-  if (!enabled) return null;
   async function load() {
     setBusy(true);
     setFailed(false);

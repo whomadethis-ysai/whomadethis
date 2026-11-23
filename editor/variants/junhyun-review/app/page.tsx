@@ -3,7 +3,7 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useResearchFlow, usesServerComputedChange } from "@whomade/editor-sdk";
+import { useResearchFlow, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
 import Login from "./Login";
 import Results from "./Results";
 import { PostSurvey, PreSurvey, SurveyComparison } from "./Surveys";
@@ -48,7 +48,7 @@ export default function Page() {
                 <PageTitle eyebrow="작성과 평가 완료" title="모두 저장했어요. 고마워요"
                   lead="쓴 글과 답변이 연구 기록에 저장됐어요. 이 창을 닫아도 돼요." />
                 <p role="status" className="jr-confirmed"><Icon icon="check" /> 사후 평가 저장됨</p>
-                <SurveyComparison key={s.sid} sessionId={s.sid} />
+                {usesIndependentSurveys(f.resultsUiVersion) && <SurveyComparison key={s.sid} sessionId={s.sid} />}
                 <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
               </VStack>
       </CardPage>
