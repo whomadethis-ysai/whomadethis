@@ -141,8 +141,12 @@ export async function saveChapter(page: Page) {
   for (let i = 0; i < 5; i++) {
     await fields.nth(i).click();
     await page.getByRole("option", { name: i === 4 ? "3" : "3 · 일부 영향", exact: true }).click();
+    // The mobile selector restores focus when the sheet closes.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
-  await review.getByLabel("그렇게 판단한 이유").fill("작성 중 제안을 참고한 부분이 있습니다.");
+  const reason = review.getByRole("textbox", { name: "그렇게 판단한 이유" });
+  await reason.fill("작성 중 제안을 참고한 부분이 있습니다.");
+  await expect(reason).toHaveValue("작성 중 제안을 참고한 부분이 있습니다.");
   await review.getByRole("button", { name: "평가 저장" }).click();
   await expect(review.getByRole("heading", { name: "저장된 평가" })).toBeVisible();
 }

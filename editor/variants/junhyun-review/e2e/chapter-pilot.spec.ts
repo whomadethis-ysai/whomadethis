@@ -20,7 +20,7 @@ if (judgeRun && process.env.JUDGE_E2E_SEEDED !== "1") {
   throw Error("Judge Live E2E requires the seeded, isolated capture-pr53.sh harness");
 }
 const cases = [
-  {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
+  {width:null, arm:"B"}, {width:1440, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
   ...(judgeRun ? [{width:null, arm:"B", liveOnly:true, ordinary:true}, {width:390, arm:"B", liveOnly:true, ordinary:true}, {width:320, arm:"B", liveOnly:true, ordinary:true}] : []),
   ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
   ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [
@@ -32,7 +32,7 @@ for (const {width, arm, liveOnly, unavailable, ordinary, receiptRetry} of cases)
 test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}${receiptRetry?" receipt retry after publication":""}`,async({page}, testInfo)=>{
   test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
   test.setTimeout(300_000);
-  await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
+  await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : width === 1440 ? 900 : 800});
   const captureDir = testInfo.project.name === "live" && judgeRun && !unavailable ? process.env.JUDGE_UI_CAPTURE : undefined;
   const screenshot = async (name: string) => {
     if (!captureDir) return;
@@ -40,7 +40,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await page.screenshot({path:join(captureDir,name),fullPage:true,animations:"disabled"});
   };
   const capture=async(stage:string)=>{
-    if(width) expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     if(process.env.PR32_UI_CAPTURE && testInfo.project.name==="mock"){
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
@@ -781,6 +781,7 @@ test("topic: consistent control borders and inset checks on desktop and at narro
 test.describe("mobile input and cursor controls",()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   test("mobile: required fields show empty, error and ready without changing gates",async({page})=>{
+    test.setTimeout(120_000); // Includes every Chapter rating before the POST field checks.
     await login(page);
     const topic=page.locator('[data-field-label="주제"]');
     await expect(topic).toHaveAttribute("data-field-state","empty");

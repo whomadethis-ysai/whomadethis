@@ -35,6 +35,7 @@ test("mock: current length gates have no color-based overflow cue", async ({ pag
 });
 
 test("mock: Tab gives candidates, ↓ + Enter inserts one as AI text, then the research flow", async ({ page }) => {
+  test.setTimeout(120_000); // Completes the full Chapter rating gate.
   await login(page, "anything");
   await startWriting(page);
   // [연구] Research rule 3, checked on what the browser draws (SDK helper; keep this line).
@@ -116,11 +117,15 @@ test("mock: self-rating starts with no value and arrow keys do not pick one", as
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("63");
   await expect(slider).toHaveAttribute("aria-valuetext", "63%");
   await page.getByLabel(SCREEN.preReason).fill("테스트");
+  // Chapter v2 also requires the existing authorship response.
+  await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
+  await chooseAuthorClaim(page);
   await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeEnabled();
 });
 
 // What a screen reader announces comes from the accessibility tree (roles + names).
 test("mock: screen-reader view of every screen (roles and names)", async ({ page }) => {
+  test.setTimeout(120_000); // Completes the full Chapter rating gate.
   await login(page, "anything");
   await startWriting(page);
 
@@ -176,6 +181,7 @@ test("mock: screen-reader view of every screen (roles and names)", async ({ page
 });
 
 test("mock: every Chapter is saved before any feedback", async ({page}) => {
+  test.setTimeout(120_000); // Completes the full Chapter rating gate.
   await login(page,"anything"); await startWriting(page);
   await write(page,TEXT.repeat(2));
   for(let i=0;i<2;i++) {

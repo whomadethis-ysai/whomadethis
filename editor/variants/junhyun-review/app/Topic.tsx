@@ -1,16 +1,14 @@
 "use client";
 
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
-import { Header } from "./ui";
+import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
 import { PILOT_REPLAY_AVAILABLE, COWRITE_RESULTS_UI_VERSION, RESULTS_UI_VERSION } from "./results-ui-version";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
@@ -76,19 +74,11 @@ export default function Topic({
   return (
     <>
       <Header memberId={memberId} onLogout={onLogout} />
-      <main className="mt-page jr-topic">
-        <Card padding={8} elevation="low">
+      <CardPage className="jr-topic">
           <form onSubmit={start} noValidate>
             <VStack gap={6}>
-              <VStack gap={2}>
-                <Text type="label" color="secondary">
-                  새 글
-                </Text>
-                <Heading level={1}>무엇에 대해 쓸까요?</Heading>
-                <Text as="p" color="secondary">
-                  오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요.
-                </Text>
-              </VStack>
+              <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?"
+                lead="오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요." />
               <div className="jr-question"><strong>오늘의 질문</strong><p>{SEED_QUESTION}</p></div>
               <FieldState
                 label="주제"
@@ -152,12 +142,12 @@ export default function Topic({
                 <p>400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.</p>
                 <p className="mt-hint">AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.</p>
               </section>
-              {canOfferJudgeConsent && <>
+              {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
                 <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
                 <CheckboxInput
                 label="기계 평가 공개 연구에 참여합니다"
-                value={judgeConsent} onChange={setJudgeConsent} /></>}
-              {error && <p role="alert">{error}</p>}
+                value={judgeConsent} onChange={setJudgeConsent} /></section>}
+              {error && <Banner status="error" title={error} />}
               <div className="jr-topic-actions">
                 <Button
                   label={busy ? "준비하는 중" : "쓰기 시작"}
@@ -176,8 +166,7 @@ export default function Topic({
               </div>
             </VStack>
           </form>
-        </Card>
-      </main>
+      </CardPage>
     </>
   );
 }

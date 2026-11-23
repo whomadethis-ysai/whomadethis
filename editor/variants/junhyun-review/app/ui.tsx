@@ -1,7 +1,30 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Center } from "@astryxdesign/core/Center";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
+import { VStack } from "@astryxdesign/core/VStack";
+
+/*
+ * Screen pieces every screen shares, built from Astryx parts. A variant restyles them through
+ * the theme values in globals.css ([data-astryx-theme] --color-*, :root --cw-*), not with CSS here.
+ */
+
+/** Brand mark: a rounded tile in the accent colour with two text lines. */
+function LogoGlyph(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" strokeLinecap="round" {...props}>
+      <rect width="24" height="24" rx="7" style={{ fill: "var(--color-accent)" }} />
+      <path d="M8 10h8M8 14.5h5" strokeWidth="1.9" style={{ stroke: "var(--color-on-accent)" }} />
+    </svg>
+  );
+}
 
 /** Top navigation shared by every screen: brand (+ topic), extra content, member, sign out. */
 export function Header({
@@ -19,28 +42,61 @@ export function Header({
     <div className="mt-top">
       <TopNav
         label="CoWrite"
-        heading={
-          <TopNavHeading
-            logo={
-              <span className="mt-logo" aria-hidden="true">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <path d="M3.5 5.5h9M3.5 10.5h5.5" />
-                </svg>
-              </span>
-            }
-            heading="CoWrite"
-            subheading={topic}
-          />
-        }
+        heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}
         endContent={
-          <>
+          <HStack gap={3} align="center">
             {children}
-            {memberId && <span className="mt-member">{memberId}</span>}
+            {memberId && (
+              <Text type="supporting" color="secondary">
+                {memberId}
+              </Text>
+            )}
             {onLogout && <Button label="나가기" variant="ghost" size="sm" onClick={onLogout} />}
-          </>
+          </HStack>
         }
       />
     </div>
+  );
+}
+
+/** Whole-screen wait (booting, loading a writing, computing results). The spinner names itself with the text. */
+export function Loading({ label }: { label: string }) {
+  return (
+    <Center minHeight="60vh" padding={6}>
+      <Spinner size="md" label={label} />
+    </Center>
+  );
+}
+
+/** The same reading widths used by the CoWrite copyright variant. */
+export function CardPage({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <main className={`jr-card-page ${className}`}>
+      <Card padding={8} elevation="low" className="jr-page-card">{children}</Card>
+    </main>
+  );
+}
+
+export function ColumnPage({ children }: { children: React.ReactNode }) {
+  return <main className="mt-results">{children}</main>;
+}
+
+/** Eyebrow, title and lead at the top of a card page. */
+export function PageTitle({ eyebrow, title, lead }: { eyebrow?: string; title: string; lead?: string }) {
+  return (
+    <VStack gap={2}>
+      {eyebrow && (
+        <Text type="label" color="secondary">
+          {eyebrow}
+        </Text>
+      )}
+      <Heading level={1}>{title}</Heading>
+      {lead && (
+        <Text as="p" color="secondary">
+          {lead}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
