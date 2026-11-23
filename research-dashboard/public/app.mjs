@@ -214,12 +214,19 @@ function audit() {
     p(report.source.anchor ? "Manifest SHA-256 "+report.source.anchor : "신뢰된 Manifest 앵커 없음","note"),
     dl([["중복 검증으로 제외",String(report.totals.duplicates)],
       ["선택 코호트 최초 배정자",String(report.totals.allocated)],["Judge 재참여 세션",String(report.totals.judgeRepeatSessions)],["Judge 독립 검증 실패",String(report.totals.judgeInvalid)],
+      ["Judge 최초 영수증 검증 실패",String(report.totals.judgeReceiptInvalid)],
+      ["Judge 배정 검증 실패",String(report.totals.judgeEnrollmentInvalid)],
       ["완료 기준","POST 및 PRE/POST 쌍 · 최종 문서와 Replay · 적용되는 글뭉치 감사와 평가"],
       ["제외","검증 실패·미완료를 별도로 표시합니다. 부분 Judge는 RQ2 상태로 유지합니다."]])),
   node("section",{class:"panel"},node("h2",{},"세션별 검증과 제외 사유"),
     table(["세션","실험 · 화면","집단","최초 공개","검증","글뭉치 감사","완료 분류"],report.sessions.map(s=>[
       s.integrity === "AVAILABLE" ? link(s.session,refRoute(s.key)) : s.session,s.experiment+" · "+s.ui,s.arm || "—",
-      s.disclosure,badge(s.integrity),s.audit ? s.audit.status : "—",[progressLabel(s.progress),s.reason || (s.judgeError ? "Judge 검증 실패" : "")].filter(Boolean).join(" · ")]))),
+      s.disclosure,badge(s.integrity),s.audit ? s.audit.status : "—",[progressLabel(s.progress),s.reason || (s.judgeError ? "RQ2 결과 검증 실패" : s.judgeReceiptError ? "RQ1 영수증 검증 실패" : s.judgeEnrollmentError ? "RQ1 배정 검증 실패" : "")].filter(Boolean).join(" · ")]))),
+  report.source.coder ? node("section",{class:"panel"},node("h2",{},"코더 시트 감사"),
+    report.source.coder.error ? p(report.source.coder.error,"notice bad") :
+      report.source.coder.excluded?.length ? table(["제외 세션","행 수","사유"],
+        report.source.coder.excluded.map(entry=>[entry.session,entry.rows,entry.reason])) :
+        p("대시보드 검증으로 제외된 코더 행 0건")) : null,
   node("section",{class:"panel"},node("h2",{},"Judge 호출 감사"),
     report.judgeStatuses.length ? table(["모드 · 모델 · 반복 · 상태","호출"],report.judgeStatuses.map(row=>[scores(row.label),String(row.value)]))
       : p("현재 필터에서 확인한 호출 기록이 없습니다.","note")),
@@ -250,7 +257,9 @@ function detail(s) {
   const info = node("section",{class:"panel"},node("h2",{},"세션 "+s.sid),
     dl([["가명",s.member],["실험 · 프로토콜",s.experiment+" · "+s.protocol],["역할 · A/B",s.role+" · "+(s.arm || "—")],
       ["변형",s.variant],["채널",s.channel],["화면 버전",s.ui],["데이터 검증",report.labels[s.integrity]],["완료 분류",progressLabel(s.progress)],["Judge 실행",scores(s.mode)],
-      ["Judge 게시",s.publicationEvidence?.published_at ?? s.publication ?? "해당 없음"],
+      ["Judge 게시",s.publicationEvidence?.published_at ?? (s.publication || "해당 없음")],
+      ["RQ2 결과 검증",s.judgeError || "검증 오류 없음"],
+      ["RQ1 배정·영수증 검증",s.judgeEnrollmentError || s.judgeReceiptError || "검증 오류 없음"],
       ["최초 표시 SHA-256",s.exposure?.display_sha256 ?? "미기록"],
       ["완료",s.ready ? "POST 완료" : s.reason],["실제 공개",s.exposure ? `${s.exposure.confirmed_at ?? s.exposure.exposed_at ?? s.exposure.shown_at ?? s.exposure.created_at ?? "시각 미기록"} · ${s.exposure.status} · ${s.exposure.mode}` : "확인된 영수증 없음"]]));
   if (s.integrity !== "AVAILABLE") return [info];
@@ -293,6 +302,7 @@ function detail(s) {
 function copyrightDetail(s) {
   const {analysis, cells, comparison, soloInstructions, formProbes, coderSheets} = s.copyright;
   const coder = new Map(s.coder.map(row=>[row.sentence,row]));
+  const unfilled = index => s.coderCoverage && !s.coderCoverage.sentenceIndices.includes(index) ? "행 누락" : "미입력";
   return node("section",{class:"panel"},node("h2",{},"공식 저작권 연구 분석"),
     dl([["기록 당시 분석",s.analysisVersion],["현재 재분석",analysis.schema],["과제 · 루브릭",s.taskVersion+" · "+s.rubricVersion],
       ["잠정 최소–최대",analysis.range ? `${rounded(100*analysis.range.min_ratio)}–${rounded(100*analysis.range.max_ratio)}%` : "분류할 문장 없음"],
@@ -301,7 +311,7 @@ function copyrightDetail(s) {
     s.taskText ? node("details",{},node("summary",{},"기록된 과제 문구"),p(s.taskText),p(s.taskHash || "과제 SHA-256 미기록","note")) : null,
     table(["문장","잠정 분류","수정 근거","코더 1","코더 2"],analysis.sentences.map(row=>[
       row.text,row.category,[...row.edits,...(row.new_in_polish ? ["ai_new_in_polish"] : [])].join(", ") || "—",
-      coder.get(row.index)?.coder1 ?? "미입력",coder.get(row.index)?.coder2 ?? "미입력",
+      coder.get(row.index)?.coder1 ?? unfilled(row.index),coder.get(row.index)?.coder2 ?? unfilled(row.index),
     ])),
     node("details",{},node("summary",{},"공식 설문 대응과 잠정 비교"),node("pre",{},JSON.stringify({cells,comparison,recordedPostChanges:Object.fromEntries(
       Object.entries(s.surveys?.post ?? {}).filter(([key])=>key.endsWith("_changed_computed") || key==="pct_sum"))},null,2))),

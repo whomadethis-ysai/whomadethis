@@ -7,7 +7,7 @@ import { loadDataset } from "../dataset.mts";
 import { dashboardServer } from "../server.mts";
 import { copyrightFixture, fixture } from "./fixtures.mts";
 
-const require = createRequire(new URL("../../editor/variants/junhyun-review/package.json",import.meta.url));
+const require = createRequire(new URL("../../editor/variants/_template/package.json",import.meta.url));
 const { chromium,expect } = require("@playwright/test");
 const capture = process.argv[2] ? resolve(process.argv[2]) : null;
 if(capture)mkdirSync(capture,{recursive:true});
@@ -19,7 +19,11 @@ fixtures.push(copyright);
 data.push(loadDataset(copyright.root,copyright.anchor,true));
 const servers = data.map(d=>dashboardServer(d).listen(0,"127.0.0.1"));
 await Promise.all(servers.map(server=>once(server,"listening")));
-const url = (i: number) => `http://127.0.0.1:${servers[i].address().port}/`;
+const url = (i: number) => {
+  const address = servers[i].address();
+  assert.ok(address && typeof address !== "string");
+  return `http://127.0.0.1:${address.port}/`;
+};
 const browser = await chromium.launch({channel:"chrome",headless:true});
 const pages = await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
 const page = await pages.newPage();

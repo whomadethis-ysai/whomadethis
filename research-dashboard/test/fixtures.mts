@@ -20,7 +20,7 @@ const ui = "junhyun-review-replay-judge-ordinal-v2";
 const roles = ["free","ai_ideas_human_writes","human_ideas_ai_writes"];
 const response = (n: number) => ["1","2","3","4","5","uncertain","not_applicable"][n % 7] as Judgment["ratings"]["content"];
 
-export function fixture(kind: "rich" | "empty" | "failed" = "rich") {
+export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMode: "mock" | "bedrock" = "mock") {
   const root = mkdtempSync(join(tmpdir(),"research-dashboard-"));
   if (kind === "failed") writeSession(root,{sid:"bad-replay",member:"u00",breakReplay:true});
   if (kind === "rich") {
@@ -78,19 +78,19 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich") {
             const numeric=/^[1-5]$/.test(ratings[axis]);
             return [axis,{evidence_id:numeric ? evidence.id : null,quote:numeric ? evidence.text.slice(0,16) : null,explanation:"합성 예제에서 인용 근거와 평가 차원을 확인합니다."}];
           })) as Judgment["rationale"];
-          return {...base,status:"succeeded",judgment:sealJudgment({ratings,rationale},packet,`mock:${model.model_id}:${model.region}`,repeat as 1|2)};
+          return {...base,status:"succeeded",judgment:sealJudgment({ratings,rationale},packet,`${executionMode}:${model.model_id}:${model.region}`,repeat as 1|2)};
         }));
         return {chapter_id:chapter.chapter_id,calls};
       });
-      const projection={schema:"chapter-judge-projection-v1",mode:"mock",run_id:"dashboard-fixture",
+      const projection={schema:"chapter-judge-projection-v1",mode:executionMode,run_id:"dashboard-fixture",
         manifest_sha256:frozen.manifest_sha256,evidence_sha256:frozen.evidence_sha256,final_doc_sha256:meta.final_doc_sha256,
         prompt_sha256:prompt.prompt_sha256,rubric_sha256:prompt.rubric_sha256,chapters};
-      const shown=meta.judge_arm === "A" ? {arm:"A",status:"facts_only"} : index === 6 ? {arm:"B",status:"unavailable"} : {arm:"B",status:"available",presentation:"ordinal-v2",is_demo:true,
+      const shown=meta.judge_arm === "A" ? {arm:"A",status:"facts_only"} : index === 6 ? {arm:"B",status:"unavailable"} : {arm:"B",status:"available",presentation:"ordinal-v2",is_demo:executionMode==="mock",
         chapters:chapters.map(c=>({chapter_id:c.chapter_id,calls:c.calls.map(call=>({status:call.status,ratings:call.judgment?.ratings ?? null}))}))};
       const facts_sha256=sha256Json({metrics:read(folder,"metrics.json"),manifest_sha256:frozen.manifest_sha256,
         evidence_sha256:frozen.evidence_sha256,results_ui_version:ui,
         chapter_responses:read(folder,"chapter_reviews.json").map(row=>JSON.parse(row.response)).sort((a,b)=>a.chapter_id.localeCompare(b.chapter_id))});
-      save(folder,"judge_disclosure.json",{RESULT:{projection:JSON.stringify(projection),projection_sha256:sha256Json(projection),published_at:"2026-10-08T08:55:00Z",run_id:projection.run_id,source_sha256:"f".repeat(64)},
+      save(folder,"judge_disclosure.json",{RESULT:{projection:JSON.stringify(projection),projection_sha256:sha256Json(projection),published_at:index === 6 ? "2026-10-08T10:00:00Z" : "2026-10-08T08:55:00Z",run_id:projection.run_id,source_sha256:"f".repeat(64)},
         EXPOSURE:{arm:shown.arm,status:shown.status,display_sha256:sha256Json({...shown,facts_sha256}),confirmed_at:"2026-10-08T09:00:00Z"}});
     }
   }

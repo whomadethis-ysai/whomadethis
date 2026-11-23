@@ -18,6 +18,8 @@ import { INITIAL_DOC, editorSchema } from "../editor/packages/editor-sdk/src/sch
 import { applySteps } from "../editor/packages/editor-sdk/src/replay.ts";
 
 type JudgeAnalysis = ReturnType<typeof analyzeJudgeStudy>;
+type JudgeExposure = JudgeAnalysis["participant_sessions"][number]["exposure"];
+type DisclosureRecords = {RESULT?:unknown; EXPOSURE?:unknown};
 const pct = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
 // The persisted reason fields follow PreSurvey/PostSurvey and the shared Mock contract.
 export function validSurveyReason(row: {reason?: unknown; reason_tags?: unknown; reason_other?: unknown}, pre: boolean): boolean {
@@ -46,7 +48,9 @@ function inspect(files: Map<string, string>, path: string) {
     analysisVersion: "미기록", rubricVersion: "미기록", taskVersion: "미기록",
     role: "미기록", arm: "", date: "", scope: "", stratum: "", prompt: "", status: "",
     integrity: "UNKNOWN", reason: "", ready: false, audit: null as ReturnType<typeof auditSession>,
-    judgeError: false, judge: null as JudgeAnalysis | null, mode: "no_run",
+    judgeError: "", judge: null as JudgeAnalysis | null, mode: "no_run",
+    judgeEnrollmentError: "", judgeReceiptError: "",
+    judgeRQ1: null as DisclosureRecords | null, judgeExposure: null as JudgeExposure,
     surveys: null as ReturnType<typeof json>, events: [] as ReturnType<typeof parseRows>,
     requests: [] as ReturnType<typeof parseRows>, metrics: null as ReturnType<typeof json>,
     chapters: [] as Array<{ id: string; text: string; answer: ChapterResponse | null; sha: string | null }>,
@@ -55,6 +59,7 @@ function inspect(files: Map<string, string>, path: string) {
     copyright: null as ReturnType<typeof copyrightSession> | null, copyrightError: "",
     progress: "UNKNOWN", disclosure: "not_applicable", publication: "",
     coder: [] as {sentence:number;coder1:string|null;coder2:string|null}[],
+    coderCoverage: null as {expected:number;supplied:number;unfilled:number;sentenceIndices:number[]} | null,
     fields: [] as string[],
   };
   try {
@@ -148,10 +153,25 @@ function inspect(files: Map<string, string>, path: string) {
         : record.progress === "INCOMPLETE" ? "POST 미완료" : !pre || !post ? "PRE 또는 POST 기록 부재" : "PRE/POST 응답 계약 불일치";
     }
     if (meta.judge_disclosure_version) {
+      const disclosureFile = folder + "judge_disclosure.json";
+      const analyze = (records: DisclosureRecords) => {
+        const view = new Map(subset);
+        view.set(disclosureFile,JSON.stringify(records));
+        return analyzeJudgeStudy(view);
+      };
+      let disclosure: DisclosureRecords | null = null;
       try {
-        record.judge = analyzeJudgeStudy(subset);
-        record.mode = record.judge.rq2.chapters.find(ch => ch.execution_mode)?.execution_mode ?? "no_run";
-        const projection = json("judge_disclosure.json")?.RESULT;
+        disclosure = json("judge_disclosure.json");
+        if (!disclosure || typeof disclosure !== "object" || Array.isArray(disclosure)) throw Error("Judge 공개 기록 부재");
+      } catch {
+        disclosure = null;
+        record.judgeEnrollmentError = "Judge 공개 기록이 누락되었거나 손상되었습니다.";
+        record.judgeError = "Judge 결과 기록을 읽을 수 없습니다.";
+      }
+      try {
+        if (!disclosure) throw Error(record.judgeError);
+        const result = analyze({RESULT:disclosure.RESULT});
+        const projection = disclosure.RESULT as {projection:string} | undefined;
         if (projection) {
           const [built] = packetsFromVerifiedFiles(subset, "");
           const artifact = JSON.parse(projection.projection);
@@ -183,13 +203,39 @@ function inspect(files: Map<string, string>, path: string) {
           }
           if (ids.size) throw Error("Judge 글뭉치 누락");
         }
-        const evidence = record.judge.participant_sessions[0];
-        record.disclosure = evidence?.exposure?.status ?? "unconfirmed";
-        record.publication = evidence?.publication?.mode ?? "unpublished";
-      } catch {
-        record.judgeError = true;
+        record.judge = result;
+        record.mode = result.rq2.chapters.find(ch => ch.execution_mode)?.execution_mode ?? "no_run";
+        record.publication = result.participant_sessions[0]?.publication?.mode ?? "unpublished";
+      } catch (error) {
+        record.judgeError = error instanceof Error ? error.message : "Judge RESULT 검증 실패";
+        record.publication = "validation_failed";
+      }
+
+      if (disclosure) {
+        try {
+          if (!record.arm || !record.scope || typeof meta.judge_disclosure_scope !== "string" ||
+              typeof meta.created_at !== "string" || !meta.created_at || !record.date) throw Error("Judge 배정 정보 불일치");
+          const view: DisclosureRecords = record.judge ? {RESULT:disclosure.RESULT} : {};
+          // A facts-only or B unavailable receipts bind facts independently of RESULT.
+          // Available must be verified against the validated published display.
+          if (disclosure.EXPOSURE != null) {
+            try {
+              const exposure = analyze({...view,EXPOSURE:disclosure.EXPOSURE}).participant_sessions[0].exposure;
+              if (!exposure) throw Error("Judge 공개 영수증을 검증할 수 없습니다.");
+              record.judgeExposure = exposure;
+              view.EXPOSURE = disclosure.EXPOSURE;
+            } catch (error) {
+              record.judgeReceiptError = error instanceof Error ? error.message : "Judge 공개 영수증 검증 실패";
+            }
+          }
+          record.judgeRQ1 = view;
+          record.disclosure = record.judgeReceiptError ? "validation_failed" : record.judgeExposure?.status ?? "unconfirmed";
+        } catch (error) {
+          record.judgeEnrollmentError = error instanceof Error ? error.message : "Judge 배정 검증 실패";
+          record.disclosure = "validation_failed";
+        }
+      } else {
         record.disclosure = "validation_failed";
-        record.judge = null;
       }
     }
     record.fields = Object.entries({
@@ -197,8 +243,8 @@ function inspect(files: Map<string, string>, path: string) {
       metrics: record.metrics, surveys: record.ready, claims: record.surveys?.pre?.author_claim && record.surveys?.post?.author_claim,
       chapters: record.chapters.some(ch => ch.answer), role: record.role !== "미기록", arm: record.arm,
       judge: record.judge?.rq2.chapters.some(ch => ch.calls.some(call => call.status !== "missing")),
-      judgeExposure: record.judge?.participant_sessions.some(row => row.exposure),
-      exposure: record.judge?.participant_sessions.some(row => row.exposure) || record.surveys?.post?.results_shown_at,
+      judgeExposure: record.judgeExposure,
+      exposure: record.judgeExposure || record.surveys?.post?.results_shown_at,
       uiVersion: record.ui !== "미기록", participant: member,
       studyVersions: record.analysisVersion !== "미기록" && record.rubricVersion !== "미기록",
       registration: ["full","partial","none"].includes(record.surveys?.pre?.registration_guess) &&
@@ -224,7 +270,7 @@ function inspect(files: Map<string, string>, path: string) {
 
 export type Session = ReturnType<typeof inspect>;
 export type Dataset = { sessions: Session[]; integrity: "AVAILABLE" | "VALIDATION_FAILED" | "UNKNOWN";
-  anchor: string | null; message: string; synthetic: boolean; coder?: {anchor:string; error:string} };
+  anchor: string | null; message: string; synthetic: boolean; coder?: {anchor:string; error:string; excluded?:ReturnType<typeof readCoderSheet>["excluded"]} };
 
 function outsideWorktree(input:string) {
   const path = realpathSync(input);
@@ -266,8 +312,10 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false, c
     }
     for (const session of sessions) {
       if ((assignments.get(JSON.stringify([session.member,session.scope]))?.size ?? 0) > 1) {
-        session.judgeError = true;
+        session.judgeEnrollmentError = "공개 범위 안에서 참가자의 배정이 바뀌었습니다.";
         session.disclosure = "validation_failed";
+        session.judgeRQ1 = null;
+        session.judgeExposure = null;
         session.judge = null;
       }
     }
@@ -275,8 +323,12 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false, c
     if (coderInput) {
       try {
         const result = readCoderSheet(outsideWorktree(coderInput.path),coderInput.anchor,sessions);
-        for (const session of sessions) session.coder = result.get(JSON.stringify([session.member,session.sid])) ?? [];
-        coder = {anchor:coderInput.anchor,error:""};
+        for (const session of sessions) {
+          const key = JSON.stringify([session.member,session.sid]);
+          session.coder = result.matches.get(key) ?? [];
+          session.coderCoverage = result.coverage.get(key) ?? null;
+        }
+        coder = {anchor:coderInput.anchor,error:"",excluded:result.excluded};
       } catch (error) {
         coder = {anchor:"",error:error instanceof Error && !("code" in error) ? error.message : "코더 시트 접근 실패"};
       }
@@ -289,8 +341,8 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false, c
 }
 
 export function sessionDetail(session: Session) {
-  const {files, folder, judge, copyright, ...summary} = session;
-  const header = { ...summary, events: [], requests: [], final: "", surveys: null, chapters: [], metrics:null, replay:[], judge:[], coder:[] };
+  const {files, folder, judge, judgeRQ1, judgeExposure, copyright, ...summary} = session;
+  const header = { ...summary, events: [], requests: [], final: "", surveys: null, chapters: [], metrics:null, replay:[], judge:[], coder:[], coderCoverage:null, copyright:null, chapterReplay:null, exposure:null, publicationEvidence:null };
   if (session.integrity !== "AVAILABLE") return header;
   // Replay each saved step once via the SDK, using one iterator over the events.
   const schema = editorSchema();
@@ -317,6 +369,6 @@ export function sessionDetail(session: Session) {
     publicationEvidence: judge?.participant_sessions[0]?.publication ?? null,
     judge: judge?.rq2.chapters ?? [],
     hashes: {manifest:frozen?.manifest_sha256,evidence:frozen?.evidence_sha256,final:JSON.parse(files.get(folder+"meta.json") ?? "null")?.final_doc_sha256},
-    exposure: judge?.participant_sessions[0]?.exposure ?? null,
+    exposure: judgeExposure,
     sources: [...files.keys()].map(path => path.slice(folder.length)) };
 }

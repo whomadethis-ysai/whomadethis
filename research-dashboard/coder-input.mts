@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { COPYRIGHT_GUIDE, COPYRIGHT_SHEET_COLUMNS } from "../editor/packages/editor-sdk/src/copyright-analysis.ts";
+import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
 import { coderSheets } from "./copyright.mts";
 import type { Session } from "./dataset.mts";
 
@@ -38,28 +39,45 @@ export function verifyCoderSheet(text:string, sessions:readonly Session[]) {
   if (!readme?.[0].startsWith("README:") || JSON.stringify(header) !== JSON.stringify(COPYRIGHT_SHEET_COLUMNS))
     throw Error("공식 코더 시트 헤더 불일치");
   const expected = new Map<string,string[]>();
+  const excluded = new Map<string,{member:string; session:string; reason:string; rows:number}>();
+  const coverage = new Map<string,{expected:number; supplied:number; unfilled:number; sentenceIndices:number[]}>();
   for (const s of sessions) {
+    if (!isCopyrightVariant(s.variant)) continue;
+    const key = JSON.stringify([s.member,s.sid]);
+    if (s.integrity === "VALIDATION_FAILED" || s.copyrightError) {
+      excluded.set(key,{member:s.member,session:s.sid,reason:s.reason || s.copyrightError,rows:0});
+      continue;
+    }
     if (!s.copyright || s.integrity !== "AVAILABLE") continue;
-    for (const row of csv(coderSheets(s.copyright).sentences.replace(/^\ufeff/,"")).slice(2))
-      expected.set(JSON.stringify(row.slice(0,3)),row);
+    const baseline = csv(coderSheets(s.copyright).sentences.replace(/^\ufeff/,"")).slice(2);
+    coverage.set(key,{expected:baseline.length,supplied:0,unfilled:0,sentenceIndices:[]});
+    for (const row of baseline) expected.set(JSON.stringify(row.slice(0,3)),row);
   }
   const seen = new Set<string>();
   const matches = new Map<string, Judgment[]>();
   for (const row of rows) {
-    const key = JSON.stringify(row.slice(0,3)), original = expected.get(key);
-    if (!original || seen.has(key) || row.length !== header.length ||
-        row.some((cell,i) => !codeColumns.includes(i) && cell !== original[i]))
-      throw Error("코더 시트 행 중복 또는 검증된 공식 문장 근거 불일치");
+    if (row.length !== header.length || !row[0] || !row[1] || !/^(0|[1-9][0-9]*)$/.test(row[2]))
+      throw Error("코더 시트 행 형식 불일치");
+    const key = JSON.stringify(row.slice(0,3));
+    if (seen.has(key)) throw Error("코더 시트 행 중복");
+    seen.add(key);
     const [coder1,coder2] = codeColumns.map(i=>row[i].trim() || null);
     if ((coder1 && !codes.has(coder1)) || (coder2 && !codes.has(coder2))) throw Error("지원하지 않는 코더 판정");
-    seen.add(key);
-    if (!coder1 && !coder2) continue;
     const session = JSON.stringify(row.slice(0,2));
+    const rejected = excluded.get(session);
+    if (rejected) { rejected.rows++; continue; }
+    const original = expected.get(key);
+    if (!original || row.some((cell,i) => !codeColumns.includes(i) && cell !== original[i]))
+      throw Error("코더 시트의 검증된 공식 문장 근거 불일치");
+    const sessionCoverage = coverage.get(session)!;
+    sessionCoverage.supplied++;
+    sessionCoverage.sentenceIndices.push(Number(row[2]));
+    if (!coder1 && !coder2) { sessionCoverage.unfilled++; continue; }
     const matchesForSession = matches.get(session) ?? [];
     matchesForSession.push({sentence:Number(row[2]),coder1,coder2});
     matches.set(session,matchesForSession);
   }
-  return matches;
+  return {matches,coverage,excluded:[...excluded.values()].filter(entry=>entry.rows>0)};
 }
 
 export function readCoderSheet(path:string, anchor:string, sessions:readonly Session[]) {

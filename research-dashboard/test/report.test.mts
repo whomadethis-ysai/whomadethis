@@ -7,6 +7,7 @@ import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
 import { fixture,anchorFor,copyrightFixture } from "./fixtures.mts";
+import { copyrightSheetRows } from "../../editor/packages/editor-sdk/src/copyright-analysis.ts";
 import { eventContentHash, sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
 import { verifyExportSession } from "../../editor/scripts/verify-export-session.mts";
 import { writeManifest } from "../../editor/packages/editor-sdk/test/chapter-export-fixture.ts";
@@ -93,20 +94,88 @@ test("RQ2 counts numeric pairs and preserves invalid and missing calls", t=>{
   assert.ok(area(nova,"R07").charts.flatMap(c=>c.rows).every(row=>!row.label.includes("deepseek")));
 });
 
-test("signed fabricated quote invalidates Judge independently of session completion", t=>{
-  const f=fixture();t.after(f.dispose);
-  const file=join(f.root,"u01","synthetic-01","judge_disclosure.json");
+function editDisclosure(root:string, member:string, sid:string, edit:(rows:any)=>void) {
+  const file=join(root,member,sid,"judge_disclosure.json");
   const rows=JSON.parse(readFileSync(file,"utf8"));
-  const p=JSON.parse(rows.RESULT.projection);
-  p.chapters[0].calls[0].judgment.rationale.content.quote="actual evidence does not contain this fabricated quote";
-  rows.RESULT.projection=JSON.stringify(p);
-  rows.RESULT.projection_sha256=sha256Json(p);
+  edit(rows);
   writeFileSync(file,JSON.stringify(rows));
-  writeManifest(f.root);
+  writeManifest(root);
+}
+
+function damageCitation(rows:any) {
+  const result=JSON.parse(rows.RESULT.projection);
+  result.chapters[0].calls[0].judgment.rationale.expression.quote="source never contained this fabricated quote";
+  rows.RESULT.projection=JSON.stringify(result);
+  rows.RESULT.projection_sha256=sha256Json(result);
+}
+
+test("A facts-only and B unavailable preserve RQ1 when later RQ2 citations are invalid", t=>{
+  const f=fixture();t.after(f.dispose);
+  const baseline=analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  editDisclosure(f.root,"u01","synthetic-01",damageCitation);
+  editDisclosure(f.root,"u06","synthetic-06",damageCitation);
+  const anchor=anchorFor(f.root);
+  const dataset=loadDataset(f.root,anchor);
+  const report=makeReport(dataset);
+  assert.equal(report.totals.judgeInvalid,2);
+  assert.equal(report.totals.judgeReceiptInvalid,0);
+  assert.deepEqual(report.rq1,baseline.rq1);
+  assert.deepEqual(report.rq1,analyzeJudgeStudy(readVerifiedExport(f.root,anchor)).rq1);
+  const rq1=report.rq1["fixture-preview"];
+  assert.equal(rq1.A.total,4);
+  assert.equal(rq1.A.paired,3);
+  assert.equal(rq1.B.unavailable_exposed,1);
+  assert.equal(rq1.B.mock_scores_exposed,2);
+  for (const [sid,status] of [["synthetic-01","facts_only"],["synthetic-06","unavailable"]]) {
+    const session=dataset.sessions.find(row=>row.sid===sid)!;
+    const detail=sessionDetail(session);
+    assert.equal(session.ready,true);
+    assert.match(session.judgeError,/근거/);
+    assert.equal(detail.exposure.status,status);
+    assert.equal(detail.exposure.numeric_slots,0);
+    assert.equal(detail.judge.length,0);
+  }
+  assert.equal(area(report,"R07").validation,"VALIDATION_FAILED");
+  assert.equal(area(report,"R06").validation,"AVAILABLE");
+});
+
+test("B available requires both verified result and receipt and preserves verified assignment", t=>{
+  const f=fixture();t.after(f.dispose);
+  editDisclosure(f.root,"u02","synthetic-02",damageCitation);
+  editDisclosure(f.root,"u04","synthetic-04",rows=>{rows.EXPOSURE.display_sha256="0".repeat(64);});
   const dataset=loadDataset(f.root,anchorFor(f.root));
-  assert.equal(dataset.sessions[0].judgeError,true);
-  assert.equal(dataset.sessions[0].ready,true);
-  assert.equal(makeReport(dataset).totals.judgeInvalid,1);
+  const report=makeReport(dataset);
+  const b=report.rq1["fixture-preview"].B;
+  assert.equal(b.total,3);
+  assert.equal(b.paired,3);
+  assert.equal(b.mock_scores_exposed,0);
+  assert.equal(report.totals.judgeReceiptInvalid,2);
+  assert.equal(report.totals.judgeInvalid,1);
+  for (const sid of ["synthetic-02","synthetic-04"]) {
+    const session=dataset.sessions.find(s=>s.sid===sid)!;
+    assert.equal(session.disclosure,"validation_failed");
+    assert.ok(session.judgeReceiptError);
+    assert.equal(sessionDetail(session).exposure,null);
+  }
+  const damagedReceipt=dataset.sessions.find(s=>s.sid==="synthetic-04")!;
+  assert.equal(sessionDetail(damagedReceipt).judge.length,3);
+});
+
+
+test("a synthetic Bedrock projection preserves model/repeat validation and exposure accounting",t=>{
+  const f=fixture("rich","bedrock");t.after(f.dispose);
+  const data=loadDataset(f.root,f.anchor);
+  const report=makeReport(data);
+  const official=analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  assert.deepEqual(report.rq1,official.rq1);
+  assert.equal(report.rq1["fixture-preview"].B.exposed,2);
+  assert.equal(report.rq1["fixture-preview"].B.mock_scores_exposed,0);
+  assert.ok(data.sessions.some(s=>s.mode==="bedrock"));
+  assert.ok(data.sessions.filter(s=>s.judge).every(s=>!s.judgeError));
+  const session=data.sessions.find(s=>s.sid==="synthetic-02")!;
+  assert.deepEqual(sessionDetail(session).judge.map(ch=>
+    ch.calls.map(call=>[call.model_key,call.repeat_index])),
+    Array.from({length:3},()=>[["nova",1],["nova",2],["deepseek",1],["deepseek",2]]));
 });
 
 test("different design strata are never combined and missing exports stay unknown", t=>{
@@ -260,7 +329,7 @@ test("independent Export Replay rejects event, sequence, snapshot, and acceptanc
   const session=loadDataset(f.root,f.anchor).sessions.find(s=>s.sid==="synthetic-01")!;
   const {sid,member,events,folder,files}=session;
   const meta=JSON.parse(files.get(folder+"meta.json")!);
-  const snapshots=new Map([[meta.final_seq,JSON.parse(files.get(folder+`snapshots/${meta.final_seq}.json`)!)]]);
+  const snapshots=new Map<number,unknown>([[meta.final_seq,JSON.parse(files.get(folder+`snapshots/${meta.final_seq}.json`)!)]]);
   assert.equal(verifyExportSession(meta,events,snapshots,member,sid)?.status,"verified");
   assert.match(verifyExportSession(meta,events.slice(1),snapshots,member,sid)!.reason!,/missing seq/);
   assert.match(verifyExportSession(meta,[{...events[0],content_sha256:"0".repeat(64)},...events.slice(1)],snapshots,member,sid)!.reason!,/content_sha256/);
@@ -268,4 +337,39 @@ test("independent Export Replay rejects event, sequence, snapshot, and acceptanc
   const accept={...events.at(-1),type:"ai_accept",payload:{applied_sha256:"a",candidate_sha256:"b"}};
   accept.content_sha256=eventContentHash(accept);
   assert.match(verifyExportSession(meta,[...events.slice(0,-1),accept],snapshots,member,sid)!.reason!,/applied_sha256/);
+});
+
+test("official coder sheet isolates a known dashboard-failed session and rejects global duplicate rows",t=>{
+  const f=copyrightFixture(true);t.after(f.dispose);
+  const original=loadDataset(f.root,f.anchor);
+  const ok=original.sessions.find(row=>row.sid==="new-preview")!;
+  const failed=original.sessions.find(row=>row.sid==="new-v5")!;
+  const rows=copyrightSheetRows([ok.copyright!.sheet,failed.copyright!.sheet]);
+  const path=join(f.root,"mixed-coder-sheet.csv");
+  const ai=join(f.root,failed.member,failed.sid,"ai.jsonl");
+  appendFileSync(ai,readFileSync(ai,"utf8").split("\n")[0]+"\n");
+  writeManifest(f.root);
+  rows[2]=rows[2].replace(/,,,([^,]*)$/,",K1,K2,$1");
+  const load = (csv:string[]) => {
+    const text="\ufeff"+csv.join("\r\n")+"\r\n";
+    writeFileSync(path,text);
+    return loadDataset(f.root,anchorFor(f.root),true,{path,anchor:createHash("sha256").update(text).digest("hex")});
+  };
+  const data=load(rows);
+  assert.equal(data.coder!.error,"");
+  assert.deepEqual(data.coder!.excluded,[{member:failed.member,session:failed.sid,reason:"AI 요청 ID 중복",rows:4}]);
+  assert.deepEqual(data.sessions.find(row=>row.sid===ok.sid)!.coder,[{sentence:0,coder1:"K1",coder2:"K2"}]);
+  assert.deepEqual(data.sessions.find(row=>row.sid===ok.sid)!.coderCoverage,{expected:4,supplied:4,unfilled:3,sentenceIndices:[0,1,2,3]});
+  assert.equal(data.sessions.find(row=>row.sid===failed.sid)!.coder.length,0);
+  const report=makeReport(data,new URLSearchParams({variant:ok.variant}));
+  const chart=report.teamAreas.find(a=>a.id==="T04")!.charts.find(ch=>ch.id==="teamCoder")!;
+  assert.equal(chart.rows.length,2);
+  assert.match(chart.denominator,/미입력 3행/);
+  const duplicate=load([...rows,rows.at(-1)!]);
+  assert.match(duplicate.coder!.error,/행 중복/);
+  assert.ok(duplicate.sessions.every(row=>!row.coder.length));
+  const missing=load(rows.filter((_,i)=>i!==3));
+  assert.equal(missing.sessions.find(row=>row.sid===ok.sid)!.coderCoverage!.supplied,3);
+  const unknown=load([...rows,rows[2].replace(ok.member,"unknown-member")]);
+  assert.match(unknown.coder!.error,/근거 불일치/);
 });

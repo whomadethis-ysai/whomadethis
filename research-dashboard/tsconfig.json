@@ -10,5 +10,5 @@
     "types": ["node"],
     "typeRoots": ["../editor/variants/_template/node_modules/@types"]
   },
-  "files": ["server.mts"]
+  "include": ["*.mts", "test/*.mts"]
 }
