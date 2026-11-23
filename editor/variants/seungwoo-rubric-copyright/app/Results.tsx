@@ -29,7 +29,7 @@ import { variantHooks } from "./hooks";
 import ExpectationCompare, { type PreState } from "./Compare";
 import { CopyrightDetails, VerdictSummary, loadCopyrightAnalysis, type AnalysisState } from "./Copyright";
 import SoloComparison from "./Solo";
-import { ColumnPage, Header, Loading } from "./ui";
+import { ColumnPage, Header, Loading, StepProgress } from "./ui";
 
 const STAGE_LABEL: Record<Stage, string> = {
   idea: "아이디어",
@@ -117,6 +117,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
       <>
         <Header />
         <ColumnPage>
+          <StepProgress step={3} />
           <Banner
             status="error"
             title="결과를 불러오지 못했어요."
@@ -152,12 +153,13 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
   /*
    * Results v1 order (lead decision 5): ① 결과, ② 내 예상과 비교, ③ AI 단독 초안 비교, ④ 왜 이렇게
    * 나왔나요? (open at first: the SDK fixed results and the sentence-level details), ⑤ 작성 기록 (open
-   * at first: the SDK metric table), then 재평가하기.
+   * at first: the SDK metric table), then 후속 평가하기 (preview v5: was 재평가하기).
    */
   return (
     <>
       <Header />
       <ColumnPage>
+        <StepProgress step={3} />
         <VerdictSummary state={analysis} onRetry={loadAnalysis} />
 
         <ExpectationCompare
@@ -252,7 +254,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
 
         <HStack>
           <Button
-            label="재평가하기"
+            label="후속 평가하기"
             variant="primary"
             size="lg"
             onClick={() => {

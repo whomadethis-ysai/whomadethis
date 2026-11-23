@@ -27,7 +27,7 @@ import {
 } from "@whomade/editor-sdk";
 import { useEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
-import { CardPage, Header, LengthMeter, Loading } from "./ui";
+import { CardPage, Header, LengthMeter, Loading, StepProgress } from "./ui";
 
 const SCALE = 770; // length bar scale, so the 700 maximum is not the very end
 /** buttons.yaml ids (both are instruction buttons). */
@@ -110,6 +110,7 @@ export default function Writer({
         <Header memberId={memberId} onLogout={onLogout} />
         <CardPage>
           <VStack gap={4}>
+            <StepProgress step={1} />
             <Heading level={1}>글을 열지 못했어요</Heading>
             <Banner status="error" title={cw.load.message} description="새로고침하거나, 다른 글로 다시 시작해 주세요." />
           </VStack>
@@ -172,6 +173,7 @@ export default function Writer({
         <main className="mt-paper" aria-label="글쓰기">
           <Card elevation="low" padding={0}>
             <VStack className="mt-paper-body" gap={4}>
+              <StepProgress step={1} />
               <VStack gap={1}>
                 <Heading level={1} type="display-3">
                   {session.topic}

@@ -423,3 +423,8 @@ body {
 .mt-nowrap {
   white-space: nowrap;
 }
+
+/* Four-cell axis notes (preview v5): the horizontal note sits centred under its title. */
+.mt-quad-note {
+  text-align: center;
+}

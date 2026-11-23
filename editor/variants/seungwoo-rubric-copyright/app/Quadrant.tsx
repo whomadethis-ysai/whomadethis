@@ -28,7 +28,11 @@ import { loadCopyrightAnalysis } from "./Copyright";
 /*
  * Four-cell grid (E5): horizontal = "이 글은 내 글이다" score (1–5, high from OWNERSHIP_HIGH_MIN),
  * vertical = midpoint of the provisional registration-criteria range (high from
- * GUIDE_HIGH_MIDPOINT), shown to participants as "저작권 등록 기준으로 인정될 문장 절반 이상/미만".
+ * GUIDE_HIGH_MIDPOINT). Preview v5 wording: vertical "내 글로 인정될 문장의 비율" (절반 이상/미만),
+ * horizontal "내 글이라고 느끼는 정도" (1–3 / 4–5), each with a line saying how it is counted.
+ * The midpoint (min_ratio + max_ratio) / 2 = (human + ½ × (ai_edited + human_polished)) / total,
+ * because min counts human sentences and max adds the edited-AI and AI-polished-human ones
+ * (SDK analyzeCopyright range): so "직접 쓴 문장은 1개, … 0.5개로 센 비율" is the same number.
  * The cells are the SDK's OwnershipCell values; ownershipCell() decides the computed one.
  *
  * POST asks the participant to place their own text (QuadrantPicker). The computed cell is shown
@@ -43,8 +47,13 @@ const GRID: readonly OwnershipCell[] = ["under_attribution", "aligned_high", "al
 const OWN_LOW_MAX = OWNERSHIP_HIGH_MIN - 1;
 const MID_PCT = Math.round(GUIDE_HIGH_MIDPOINT * 100);
 
-const Y_TITLE = "저작권 등록 기준으로 인정될 문장";
-const X_TITLE = "'내 글이다' 점수";
+const Y_TITLE = "내 글로 인정될 문장의 비율";
+/** How the vertical value is counted: the midpoint of the provisional range, in words. */
+const Y_NOTE = "직접 쓴 문장은 1개, AI 문장을 고쳤거나 AI가 다듬은 내 문장은 0.5개로 센 비율";
+const X_TITLE = "내 글이라고 느끼는 정도";
+const X_NOTE = `'이 글은 내 글이다' 응답 점수(1–5) 기준`;
+/** Both axes with how they are counted, for screen readers (the drawn axis titles are aria-hidden). */
+const AXES_TEXT = `세로 축은 ${Y_TITLE}로, ${Y_NOTE}이에요. 가로 축은 ${X_TITLE}로, ${X_NOTE}이에요.`;
 /** "절반" only while the SDK threshold really is one half. */
 const Y_HIGH = GUIDE_HIGH_MIDPOINT === 0.5 ? "절반 이상" : `${MID_PCT}% 이상`;
 const Y_LOW = GUIDE_HIGH_MIDPOINT === 0.5 ? "절반 미만" : `${MID_PCT}% 미만`;
@@ -105,28 +114,38 @@ function TargetGlyph(props: React.SVGProps<SVGSVGElement>) {
  */
 function YAxisTitle() {
   return (
-    <HStack gap={1} align="center" className="mt-quad-ytitle" aria-hidden="true">
-      <Icon icon="arrowUp" size="sm" color="secondary" />
-      <Text type="label">{Y_TITLE}</Text>
+    <VStack gap={0.5} align="start" className="mt-quad-ytitle" aria-hidden="true">
+      <HStack gap={1} align="center" wrap="wrap">
+        <Icon icon="arrowUp" size="sm" color="secondary" />
+        <Text type="label">{Y_TITLE}</Text>
+        <Text type="supporting" color="secondary">
+          (아래 낮음 → 위 높음)
+        </Text>
+      </HStack>
       <Text type="supporting" color="secondary">
-        (아래 낮음 → 위 높음)
+        {Y_NOTE}
       </Text>
-    </HStack>
+    </VStack>
   );
 }
 
 function XAxisTitle() {
   return (
-    <HStack gap={1} align="center" justify="center" wrap="wrap" className="mt-quad-xtitle" aria-hidden="true">
-      <Text type="label">{X_TITLE}</Text>
-      <Text type="supporting" color="secondary">
-        낮음
+    <VStack gap={0.5} align="center" className="mt-quad-xtitle" aria-hidden="true">
+      <HStack gap={1} align="center" justify="center" wrap="wrap">
+        <Text type="label">{X_TITLE}</Text>
+        <Text type="supporting" color="secondary">
+          낮음
+        </Text>
+        <Icon icon={ArrowRightGlyph} size="sm" color="secondary" />
+        <Text type="supporting" color="secondary">
+          높음
+        </Text>
+      </HStack>
+      <Text type="supporting" color="secondary" className="mt-quad-note">
+        {X_NOTE}
       </Text>
-      <Icon icon={ArrowRightGlyph} size="sm" color="secondary" />
-      <Text type="supporting" color="secondary">
-        높음
-      </Text>
-    </HStack>
+    </VStack>
   );
 }
 
@@ -161,25 +180,31 @@ export function QuadrantPicker({ value, onChange }: { value: OwnershipCell | nul
     </Card>
   );
   return (
-    <RadioList
-      label={QUADRANT_QUESTION}
-      description={QUADRANT_HINT}
-      value={value ?? ""}
-      onChange={(v) => isCell(v) && onChange(v)}
-      controlClassName="mt-quad"
-      isRequired
-    >
-      <YAxisTitle />
-      <Tick text={Y_HIGH} area="yhigh" />
-      {cell(GRID[0])}
-      {cell(GRID[1])}
-      <Tick text={Y_LOW} area="ylow" />
-      {cell(GRID[2])}
-      {cell(GRID[3])}
-      <Tick text={X_LOW} area="xlow" />
-      <Tick text={X_HIGH} area="xhigh" />
-      <XAxisTitle />
-    </RadioList>
+    <>
+      <VisuallyHidden>
+        <Text id="quad-axes">{AXES_TEXT}</Text>
+      </VisuallyHidden>
+      <RadioList
+        label={QUADRANT_QUESTION}
+        description={QUADRANT_HINT}
+        aria-describedby="quad-axes"
+        value={value ?? ""}
+        onChange={(v) => isCell(v) && onChange(v)}
+        controlClassName="mt-quad"
+        isRequired
+      >
+        <YAxisTitle />
+        <Tick text={Y_HIGH} area="yhigh" />
+        {cell(GRID[0])}
+        {cell(GRID[1])}
+        <Tick text={Y_LOW} area="ylow" />
+        {cell(GRID[2])}
+        {cell(GRID[3])}
+        <Tick text={X_LOW} area="xlow" />
+        <Tick text={X_HIGH} area="xhigh" />
+        <XAxisTitle />
+      </RadioList>
+    </>
   );
 }
 
@@ -216,7 +241,7 @@ export function QuadrantResult({ sessionId }: { sessionId: string }) {
   return (
     <VStack as="section" gap={4} width="100%" aria-labelledby="quadrant-heading">
       <Heading level={2} id="quadrant-heading">
-        4분면에서 본 내 글 (재평가 기준)
+        4분면에서 본 내 글 (후속 평가 기준)
       </Heading>
       {error ? (
         <Banner status="error" title="4분면 결과를 불러오지 못했어요." endContent={<Button label="다시 불러오기" size="sm" onClick={load} />} />
@@ -271,6 +296,7 @@ function QuadrantView({ chosen, computed }: Loaded) {
         <XAxisTitle />
       </div>
       <VisuallyHidden>
+        <Text as="p">{AXES_TEXT}</Text>
         <List aria-label="4분면 위치" density="compact">
           <ListItem label={CHOSEN} description={chosen ? `${POSITION[chosen]}, ${QUADRANT_LABEL[chosen]}` : "고른 칸이 없어요."} />
           <ListItem

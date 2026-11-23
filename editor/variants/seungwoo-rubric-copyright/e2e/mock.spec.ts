@@ -12,8 +12,10 @@ import {
   answerSoloDifference,
   askChat,
   editor,
+  expectQuadrantAxes,
   expectQuadrantResult,
   expectSoloDraft,
+  expectStep,
   expectVerdict,
   finishResearchFlow,
   insertCard,
@@ -87,7 +89,10 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   await login(page, "anything");
   // E1: the creative task wording is shown on the topic screen (recorded with the session).
   await expect(page.getByText(SCREEN.taskText, { exact: true })).toBeVisible();
+  // Progress (preview v5): the topic screen is step 1 too.
+  await expectStep(page, "write");
   await startWriting(page);
+  await expectStep(page, "write");
   await expect(page.getByRole("main", { name: SCREEN.writingMain }).getByText(SCREEN.writingTask, { exact: true })).toBeVisible();
   await expect(page.getByText(/\/ 120–700자/)).toBeVisible();
   // E4: the AI solo draft cannot be asked while writing (no button; the server refuses it too).
@@ -120,19 +125,22 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   // PRE: three sections, the AI share apart from "내 기여도".
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  await expectStep(page, "pre");
   await expectSections(page, SCREEN.preSections);
   await answerPre(page, { pct: 70, reasons: ["wrote_most", "selected_arranged"], guess: "일부 인정", ownership: 4, aiPct: 35, coauthor: 2 });
 
   // ① 결과: 5 sentences: 3 typed, 1 AI as given, 1 typed then polished by AI → 60–80% → 내 글.
   await expectVerdict(page, "mine", "60–80%");
+  await expectStep(page, "results");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   const result = page.getByRole("region", { name: SCREEN.resultHeading(SCREEN.verdictWords.mine) });
   await expect(result.getByText(SCREEN.verdictLabel, { exact: true })).toBeVisible();
   // Heading outline: ② ③ ④ ⑤ are all h2 under the h1 (④ ⑤ are folds, so their h2 is for screen readers).
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([...SCREEN.resultsSections]);
 
-  // The five parts, top to bottom, then 재평가하기.
+  // The progress line, then the five parts, top to bottom, then 후속 평가하기.
   const parts = [
+    page.getByRole("progressbar", { name: SCREEN.steps.results.bar, exact: true }),
     page.getByRole("region", { name: SCREEN.resultHeading(SCREEN.verdictWords.mine) }),
     page.getByRole("region", { name: SCREEN.compareHeading }),
     page.getByRole("region", { name: SCREEN.soloHeading }),
@@ -201,6 +209,12 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   // POST: the same new items again, required; PRE values are not filled in.
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await expectSections(page, SCREEN.postSections);
+  await expectStep(page, "post");
+  await expect(page.getByText(SCREEN.postEyebrow, { exact: true })).toBeVisible();
+  // The four-cell item: new axis titles and how each is counted, drawn and in the group's description.
+  const quadGroup = page.getByRole("radiogroup", { name: SCREEN.quadrantGroup });
+  await expectQuadrantAxes(quadGroup);
+  await expect(quadGroup).toHaveAccessibleDescription(`${SCREEN.quadrantAxesText} ${SCREEN.quadrantHint}`);
   await expect(page.getByRole("slider", { name: SCREEN.aiPct, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await expect(page.getByText(SCREEN.removedGuessNote)).toHaveCount(0);
   const reasons = page.getByRole("group", { name: SCREEN.postReasonGroup });
@@ -564,7 +578,9 @@ test.describe("mock: phone width (390px)", () => {
 
   test("writing, PRE, results (folds open and closed) and POST have no horizontal scroll", async ({ page }) => {
     await login(page, "anything");
+    await expectStep(page, "write");
     await startWriting(page);
+    await expectStep(page, "write");
     // [연구] keep this line: what the browser draws while writing.
     await expectProvenanceHidden(page);
     await write(page);
@@ -581,6 +597,7 @@ test.describe("mock: phone width (390px)", () => {
 
     await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
     await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+    await expectStep(page, "pre");
     await answerPre(page, { pct: 70, reasons: ["directed_by_prompts", "other"], other: "휴대폰에서 썼다", guess: "일부 인정", ownership: 4, aiPct: 30, coauthor: 2 }, false);
     // Long reason labels wrap instead of being cut.
     const long = page.getByRole("group", { name: SCREEN.preReasonGroup }).getByText(SCREEN.reasonOptions.directed_by_prompts, { exact: true });
@@ -591,6 +608,7 @@ test.describe("mock: phone width (390px)", () => {
     await expectSoloDraft(page, "바닷가 여행");
     // 4 typed sentences + 1 AI card → 80%: 70% is below it.
     await expectCompareRule(page, "일부 인정", "일부 인정", "larger");
+    await expectStep(page, "results");
     await expectNoHorizontalOverflow(page, "결과");
     await page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.whyToggle }).click();
     await openCriteria(page);
@@ -600,6 +618,8 @@ test.describe("mock: phone width (390px)", () => {
 
     await page.getByRole("button", { name: SCREEN.reassessButton }).click();
     await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toBeVisible();
+    await expectStep(page, "post");
+    await expectQuadrantAxes(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup }));
     await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
     await answerReasons(page, SCREEN.postReasonGroup, ["selected_arranged"]);
@@ -607,7 +627,7 @@ test.describe("mock: phone width (390px)", () => {
     await answerAiShare(page, 40, 3);
     await answerSoloDifference(page, 2);
     await answerQuadrant(page, "over_attribution");
-    await expectNoHorizontalOverflow(page, "재평가");
+    await expectNoHorizontalOverflow(page, "후속 평가");
     await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
     await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
     await expectQuadrantResult(page, "over_attribution", "aligned_high");

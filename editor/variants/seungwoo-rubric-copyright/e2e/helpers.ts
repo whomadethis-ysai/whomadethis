@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
@@ -77,6 +77,32 @@ export async function acceptRefine(page: Page, n = 3, instruction = "더 담백�
   await expect(page.locator(".cw-review")).toHaveCount(0);
 }
 
+export type Step = keyof typeof SCREEN.steps;
+
+/**
+ * The progress line at the top of a step screen: the visible "N/4 · <단계>" (or "완료"), the
+ * ProgressBar's name and value, exactly one of each, and no older wording ("재평가").
+ */
+export async function expectStep(page: Page, step: Step) {
+  const s = SCREEN.steps[step];
+  await expect(page.getByText(s.text, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(s.text, { exact: true })).toBeVisible();
+  const bar = page.getByRole("progressbar", { name: s.bar, exact: true });
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveAttribute("aria-valuenow", String(s.value));
+  await expect(bar).toHaveAttribute("aria-valuemax", "4");
+  await expect(bar).toHaveAttribute("aria-valuetext", s.valueText);
+  // Only one step bar per screen (the writing screen's length meter is the other progressbar there).
+  await expect(page.getByRole("progressbar", { name: /^진행 / })).toHaveCount(1);
+  await expect(page.getByText(SCREEN.oldReassessWord)).toHaveCount(0);
+}
+
+/** The four-cell axes as drawn (titles, notes, ticks), inside `scope`; the old axis wording is gone. */
+export async function expectQuadrantAxes(scope: Locator) {
+  for (const t of SCREEN.quadrantAxes) await expect(scope.getByText(t, { exact: true }).first()).toBeVisible();
+  for (const t of SCREEN.oldQuadrantAxes) await expect(scope.getByText(t)).toHaveCount(0);
+}
+
 export type Guess = "전체 인정" | "일부 인정" | "불인정";
 export type ReasonCode = keyof typeof SCREEN.reasonOptions;
 
@@ -152,10 +178,14 @@ export async function expectQuadrantResult(page: Page, chosen: Quadrant, compute
   const section = page.getByRole("region", { name: SCREEN.quadrantHeading });
   await expect(section).toBeVisible();
   await expect(section.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  await expectStep(page, "done");
   // The text list is for screen readers only (Astryx VisuallyHidden); the grid is what is seen.
   const list = section.getByRole("list", { name: SCREEN.quadrantList });
   await expect(list.getByRole("listitem").filter({ hasText: SCREEN.chosenMark })).toContainText(SCREEN.quadrantCells[chosen], { timeout: 15_000 });
   if (computed) await expect(list.getByRole("listitem").filter({ hasText: SCREEN.computedMark })).toContainText(SCREEN.quadrantCells[computed]);
+  // Both axes in words for screen readers, and drawn on the grid.
+  await expect(section.getByText(SCREEN.quadrantAxesText, { exact: true })).toBeAttached();
+  await expectQuadrantAxes(section.locator(".mt-quad"));
   // The picture: each mark sits in exactly one cell (the grid itself is aria-hidden; the list is its text).
   for (const cell of Object.keys(SCREEN.quadrantCells) as Quadrant[]) {
     const box = section.locator(`[data-quadrant="${cell}"]`);

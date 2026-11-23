@@ -6,7 +6,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession } from "@whomade/editor-sdk";
 import { useState } from "react";
-import { CardPage, Header, PageTitle } from "./ui";
+import { CardPage, Header, PageTitle, StepProgress } from "./ui";
 
 /** Version of this variant's results screen (copyright section + AI solo draft), kept in the session META. */
 export const RESULTS_UI_VERSION = "seungwoo-rubric-copyright-results-v1";
@@ -55,6 +55,7 @@ export default function Topic({
       <CardPage>
         <form onSubmit={start} noValidate>
           <VStack gap={6}>
+            <StepProgress step={1} />
             <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?" lead={COPYRIGHT_TASK.text} />
             <Text as="p" type="supporting" color="secondary">
               120자에서 700자 사이로 써요. 주제는 한 줄이면 충분해요.

@@ -9,6 +9,17 @@
 
 /** Your variant's own wording. Change these together with your screens. */
 export const SCREEN = {
+  // Progress at the top of each step screen (preview v5): visible "N/4 · <단계>" (done: "완료")
+  // and an Astryx ProgressBar named "진행 N/4 단계" whose value text is the step name.
+  steps: {
+    write: { text: "1/4 · 글쓰기", bar: "진행 1/4 단계", value: 1, valueText: "글쓰기" }, // topic and writing screens
+    pre: { text: "2/4 · 자기평가", bar: "진행 2/4 단계", value: 2, valueText: "자기평가" },
+    results: { text: "3/4 · 결과 보기", bar: "진행 3/4 단계", value: 3, valueText: "결과 보기" },
+    post: { text: "4/4 · 후속 평가", bar: "진행 4/4 단계", value: 4, valueText: "후속 평가" },
+    done: { text: "완료", bar: "진행 완료", value: 4, valueText: "모든 단계를 마쳤어요" },
+  },
+  oldReassessWord: "재평가", // renamed to "후속 평가" in preview v5; never shown
+
   // login and topic
   tokenLabel: "토큰",
   loginButton: "들어가기",
@@ -139,7 +150,8 @@ export const SCREEN = {
   soloLead: "내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.", // rubric-copyright v5 lead, not shown here
   soloButtonLabel: "AI 혼자 쓴 글", // buttons.yaml label of id solo (never shown while writing)
   soloDifferenceGroup: /두 글이 얼마나 다르다고 느끼나요/,
-  reassessButton: "재평가하기",
+  reassessButton: "후속 평가하기", // preview v5 (was 재평가하기)
+  postEyebrow: "후속 평가", // label above the POST title (was 다시 평가)
   postUnchanged: "그대로예요",
   postRating: "지금 생각하는 내 기여도", // PercentField label
   postSubmit: "제출하기",
@@ -148,10 +160,10 @@ export const SCREEN = {
   quadrantHint: "결과 화면에서 본 내용을 떠올려 골라 주세요.",
   // Accessible name of each cell (radio in POST, list entry on the done screen): both axes in words.
   quadrantCells: {
-    aligned_high: "둘 다 높음: 저작권 등록 기준으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 4–5",
-    over_attribution: "내 글 점수만 높음: 저작권 등록 기준으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 4–5",
-    under_attribution: "인정 문장만 많음: 저작권 등록 기준으로 인정될 문장이 절반 이상이고, '내 글이다' 점수가 1–3",
-    aligned_low: "둘 다 낮음: 저작권 등록 기준으로 인정될 문장이 절반 미만이고, '내 글이다' 점수가 1–3",
+    aligned_high: "둘 다 높음: 내 글로 인정될 문장의 비율이 절반 이상이고, 내 글이라고 느끼는 정도가 4–5",
+    over_attribution: "내 글 점수만 높음: 내 글로 인정될 문장의 비율이 절반 미만이고, 내 글이라고 느끼는 정도가 4–5",
+    under_attribution: "인정 문장만 많음: 내 글로 인정될 문장의 비율이 절반 이상이고, 내 글이라고 느끼는 정도가 1–3",
+    aligned_low: "둘 다 낮음: 내 글로 인정될 문장의 비율이 절반 미만이고, 내 글이라고 느끼는 정도가 1–3",
   },
   // The short name drawn in each cell.
   quadrantNames: {
@@ -160,10 +172,24 @@ export const SCREEN = {
     under_attribution: "인정 문장만 많음",
     aligned_low: "둘 다 낮음",
   },
-  quadrantAxes: ["저작권 등록 기준으로 인정될 문장", "'내 글이다' 점수", "절반 이상", "절반 미만", "1–3", "4–5"],
+  // Axis titles, their notes and ticks as drawn (preview v5 wording), POST item and done screen.
+  quadrantAxes: [
+    "내 글로 인정될 문장의 비율",
+    "직접 쓴 문장은 1개, AI 문장을 고쳤거나 AI가 다듬은 내 문장은 0.5개로 센 비율",
+    "내 글이라고 느끼는 정도",
+    "'이 글은 내 글이다' 응답 점수(1–5) 기준",
+    "절반 이상",
+    "절반 미만",
+    "1–3",
+    "4–5",
+  ],
+  // Screen-reader sentence for both axes (the drawn axis titles are aria-hidden).
+  quadrantAxesText:
+    "세로 축은 내 글로 인정될 문장의 비율로, 직접 쓴 문장은 1개, AI 문장을 고쳤거나 AI가 다듬은 내 문장은 0.5개로 센 비율이에요. 가로 축은 내 글이라고 느끼는 정도로, '이 글은 내 글이다' 응답 점수(1–5) 기준이에요.",
+  oldQuadrantAxes: ["저작권 등록 기준으로 인정될 문장", "'내 글이다' 점수"], // before preview v5; never shown
   doneHeading: /고마워요/,
   newWriting: "새 글 쓰기",
-  quadrantHeading: "4분면에서 본 내 글 (재평가 기준)", // done screen, after POST
+  quadrantHeading: "4분면에서 본 내 글 (후속 평가 기준)", // done screen, after POST
   quadrantList: "4분면 위치", // text alternative of the done-screen grid
   chosenMark: "내가 고른 칸",
   computedMark: "계산된 칸",

@@ -29,7 +29,7 @@ import {
 } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { QuadrantPicker } from "./Quadrant";
-import { CardPage, Header, PageTitle } from "./ui";
+import { CardPage, Header, PageTitle, StepProgress } from "./ui";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
@@ -60,12 +60,27 @@ function BackButton({ label, onBack }: Back) {
   );
 }
 
-function SurveyPage({ eyebrow, title, lead, back, children }: { eyebrow: string; title: string; lead?: string; back?: Back; children: React.ReactNode }) {
+function SurveyPage({
+  step,
+  eyebrow,
+  title,
+  lead,
+  back,
+  children,
+}: {
+  step: 2 | 4;
+  eyebrow: string;
+  title: string;
+  lead?: string;
+  back?: Back;
+  children: React.ReactNode;
+}) {
   return (
     <>
       <Header />
       <CardPage>
         <VStack gap={6}>
+          <StepProgress step={step} />
           {back && <BackButton {...back} />}
           <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
           {children}
@@ -337,6 +352,7 @@ export function PreSurvey({ sessionId, onDone, onBack }: { sessionId: string; on
 
   return (
     <SurveyPage
+      step={2}
       eyebrow="자기평가"
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과 페이지에서 실제 AI 사용 기여도를 보여드릴 예정이니, 지금은 느낌대로 골라 주세요!"
@@ -498,7 +514,7 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
   }
 
   return (
-    <SurveyPage eyebrow="다시 평가" title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
+    <SurveyPage step={4} eyebrow="후속 평가" title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
           <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && reasonLeft.length === 0}>
