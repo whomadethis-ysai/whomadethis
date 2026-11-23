@@ -226,7 +226,7 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
 });
 
 /** uniqueWords(final text, mock solo draft, "바닷가 여행") of the main test (filled from the SDK function). */
-const UNIQUE_MAIN = ["다듬음오늘", "친구", "함께", "마을", "떠났", "아침", "기차", "조용했"];
+const UNIQUE_MAIN = ["다듬음오늘", "친구", "마을", "아침", "기차", "창밖", "시장", "국수"];
 
 test("mock: PRE — required new items, 기타 text, AI share starts with no value; the old sentences are gone", async ({ page }) => {
   await login(page, "anything");
@@ -459,17 +459,28 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await insertCard(page, 1);
   await expect(editor(page)).toContainText(`${cards[0]} ${cards[1]}`);
   const cut = cards[1].split(" ")[0] + " ";
-  // Select the first word of the second card from the end. Key presses are sometimes lost while the
-  // editor settles, so check the selection and try again (at most three times) before deleting it.
-  const selected = () => page.evaluate(() => window.getSelection()?.toString() ?? "");
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await editor(page).click();
-    await page.keyboard.press(DOC_END);
-    for (let i = 0; i < cards[1].length; i++) await page.keyboard.press("ArrowLeft");
-    for (let i = 0; i < cut.length; i++) await page.keyboard.press("Shift+ArrowRight");
-    if ((await selected()) === cut) break;
-  }
-  expect(await selected()).toBe(cut);
+  // Select the cut by a DOM range on the editor text (the editor syncs DOM selections); key-by-key
+  // selection lost presses under load and made this test flaky.
+  const selectText = (text: string) =>
+    page.evaluate((t) => {
+      const root = document.querySelector(".ProseMirror") as HTMLElement;
+      root.focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let last: { node: Text; at: number } | null = null;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = (n as Text).data.lastIndexOf(t);
+        if (at >= 0) last = { node: n as Text, at };
+      }
+      if (!last) return "";
+      const range = document.createRange();
+      range.setStart(last.node, last.at);
+      range.setEnd(last.node, last.at + t.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    }, text);
+  await expect.poll(() => selectText(cut)).toBe(cut);
   await page.keyboard.press("Backspace");
   const trimmed = cards[1].slice(cut.length);
   await expect(editor(page)).toContainText(`${cards[0]} ${trimmed}`);

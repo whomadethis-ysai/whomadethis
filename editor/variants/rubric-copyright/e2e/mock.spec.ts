@@ -396,10 +396,28 @@ test("mock: deleting the start of an AI card makes it AI를 고침 (일부 지�
   await expect(editor(page)).toContainText(`${cards[0]} ${cards[1]}`);
   // Delete the first word of the second card (the teammate's case: "꿈속에서 만난 " removed).
   const cut = cards[1].split(" ")[0] + " ";
-  await editor(page).click();
-  await page.keyboard.press(DOC_END);
-  for (let i = 0; i < cards[1].length; i++) await page.keyboard.press("ArrowLeft");
-  for (let i = 0; i < cut.length; i++) await page.keyboard.press("Shift+ArrowRight");
+  // Select the cut by a DOM range on the editor text (the editor syncs DOM selections); key-by-key
+  // selection lost presses under load and made this test flaky.
+  const selectText = (text: string) =>
+    page.evaluate((t) => {
+      const root = document.querySelector(".ProseMirror") as HTMLElement;
+      root.focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let last: { node: Text; at: number } | null = null;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = (n as Text).data.lastIndexOf(t);
+        if (at >= 0) last = { node: n as Text, at };
+      }
+      if (!last) return "";
+      const range = document.createRange();
+      range.setStart(last.node, last.at);
+      range.setEnd(last.node, last.at + t.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    }, text);
+  await expect.poll(() => selectText(cut)).toBe(cut);
   await page.keyboard.press("Backspace");
   const trimmed = cards[1].slice(cut.length);
   await expect(editor(page)).toContainText(`${cards[0]} ${trimmed}`);
