@@ -151,7 +151,7 @@ export const SCREEN = {
   soloButtonLabel: "AI 혼자 쓴 글", // buttons.yaml label of id solo (never shown while writing)
   soloDifferenceGroup: /두 글이 얼마나 다르다고 느끼나요/,
   reassessButton: "후속 평가하기", // preview v5 (was 재평가하기)
-  postEyebrow: "후속 평가", // label above the POST title (was 다시 평가)
+  postEyebrow: "후속 평가", // old label above the POST title; removed in preview v5 (the step text says it)
   postUnchanged: "그대로예요",
   postRating: "지금 생각하는 내 기여도", // PercentField label
   postSubmit: "제출하기",

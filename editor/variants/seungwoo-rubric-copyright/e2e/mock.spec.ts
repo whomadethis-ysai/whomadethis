@@ -210,7 +210,8 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await expectSections(page, SCREEN.postSections);
   await expectStep(page, "post");
-  await expect(page.getByText(SCREEN.postEyebrow, { exact: true })).toBeVisible();
+  // The step name shows once, in the progress text (no separate label above the title, preview v6).
+  await expect(page.getByText(SCREEN.postEyebrow, { exact: true })).toHaveCount(0);
   // The four-cell item: new axis titles and how each is counted, drawn and in the group's description.
   const quadGroup = page.getByRole("radiogroup", { name: SCREEN.quadrantGroup });
   await expectQuadrantAxes(quadGroup);

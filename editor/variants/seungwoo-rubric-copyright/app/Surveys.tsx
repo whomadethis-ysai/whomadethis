@@ -62,14 +62,12 @@ function BackButton({ label, onBack }: Back) {
 
 function SurveyPage({
   step,
-  eyebrow,
   title,
   lead,
   back,
   children,
 }: {
   step: 2 | 4;
-  eyebrow: string;
   title: string;
   lead?: string;
   back?: Back;
@@ -82,7 +80,8 @@ function SurveyPage({
         <VStack gap={6}>
           <StepProgress step={step} />
           {back && <BackButton {...back} />}
-          <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
+          {/* The step name is in StepProgress right above, so no eyebrow label repeats it (preview v5). */}
+          <PageTitle title={title} lead={lead} />
           {children}
         </VStack>
       </CardPage>
@@ -353,7 +352,6 @@ export function PreSurvey({ sessionId, onDone, onBack }: { sessionId: string; on
   return (
     <SurveyPage
       step={2}
-      eyebrow="자기평가"
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과 페이지에서 실제 AI 사용 기여도를 보여드릴 예정이니, 지금은 느낌대로 골라 주세요!"
       back={onBack && { label: "글 다시 고치기", onBack }}
@@ -514,7 +512,7 @@ export function PostSurvey({ sessionId, onDone, onBack }: { sessionId: string; o
   }
 
   return (
-    <SurveyPage step={4} eyebrow="후속 평가" title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
+    <SurveyPage step={4} title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
           <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && reasonLeft.length === 0}>
