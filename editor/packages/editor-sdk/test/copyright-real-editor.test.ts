@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Copyright categories with the real editor plugins (prov plugin + recorder), not the synthetic
- * Session of copyright-analysis.test.ts: the plugin marks every span of a suggestion `edited`
- * once anything is typed or deleted next to it, which must not turn untouched cards into AI를 고침.
+ * Session of copyright-analysis.test.ts. Sessions from SDKs before the narrower prov rule have
+ * every span of a suggestion marked `edited` once anything was typed or deleted next to it; the
+ * analysis must not turn such untouched cards into AI를 고침. The plugin now marks only AI text
+ * whose characters changed (prov-edits.test.ts), so these flags stay off.
  */
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
@@ -111,7 +113,7 @@ describe("copyright categories with the real prov plugin", () => {
 
   it("typing the writer's own sentence after a card keeps the card AI 그대로", () => {
     const e = setup().insert(r, 0).type(" 내 문장.");
-    expect(e.edited()).toBe(true); // the plugin flagged the card, the analysis must not follow it
+    expect(e.edited()).toBe(false); // typing at the card's edge changes no AI character
     expect(e.cats([r])).toEqual([["바다는 넓다.", "ai_verbatim"], ["내 문장.", "human"]]);
   });
 
@@ -122,7 +124,7 @@ describe("copyright categories with the real prov plugin", () => {
 
   it("backspacing the writer's text next to a card keeps the card AI 그대로", () => {
     const e = setup().insert(r, 0).type("x 내 글이다.").remove("x");
-    expect(e.edited()).toBe(true);
+    expect(e.edited()).toBe(false); // the deleted "x" was the writer's own character
     expect(e.cats([r])).toEqual([["바다는 넓다.", "ai_verbatim"], ["내 글이다.", "human"]]);
   });
 

@@ -198,8 +198,8 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
                       <ProvenanceLegend />
                       <ProvenanceText words={m.text_source.words} />
                       <Text as="p" type="supporting" color="secondary">
-                        이 표시는 같은 AI 답에서 넣은 문장 옆에 직접 쓰면, 그 답에서 넣은 문장을 모두 &quot;AI 글을 사람이 고침&quot;으로
-                        셉니다. 문장마다 따로 본 출처는 아래 &quot;저작권 등록 기준으로 본 내 글&quot;의 문장 표에 있어요.
+                        AI 글자를 직접 지우거나 고치거나 그 사이에 글을 넣은 경우만 &quot;AI 글을 사람이 고침&quot;으로 셉니다. 문장마다
+                        따로 본 출처는 아래 &quot;저작권 등록 기준으로 본 내 글&quot;의 문장 표에 있어요.
                       </Text>
                     </VStack>
                   </section>
