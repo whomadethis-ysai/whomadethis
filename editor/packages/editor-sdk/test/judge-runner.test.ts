@@ -383,5 +383,7 @@ it("classifies stderr failures without copying free-form text to an attempt", ()
   expect(judgeTransportDiagnostic("ModuleNotFoundError: private-workspace-text")).toBe("python_import_failed");
   expect(judgeTransportDiagnostic("error: shell output with a credential")).toBe("uv_startup_failed");
   expect(judgeTransportDiagnostic("billable Judge transport is disabled")).toBe("billable_transport_disabled");
-  expect(judgeTransportDiagnostic("other stderr with unclassified content")).toBeUndefined();
+  expect(judgeTransportDiagnostic("other stderr with unclassified content")).toBe("unclassified");
+  expect(judgeTransportDiagnostic("traceback with private path\nRuntimeError: private value")).toBe("unclassified:RuntimeError");
+  expect(judgeTransportDiagnostic("SecretLookingClass: /private/path")).toBe("unclassified");
 });

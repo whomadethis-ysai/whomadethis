@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOC_END, DOC_START, expectProvenanceHidden } from "@whomade/editor-sdk/testing";
@@ -11,6 +12,7 @@ import { JUDGE_RESULTS_UI_VERSION } from "../app/judge-ui-version";
 import { RESULTS_UI_VERSION } from "../app/results-ui-version";
 import { judgeVisualCases } from "./judge-visual-fixture";
 import { verifyAxis } from "./judge-axis-check";
+import { watchBrowserErrors } from "./browser-errors";
 
 /** New chapter pilot is explicit opt-in; legacy accepted-episode tests remain unchanged. */
 const judgeRun = process.env.JUDGE_E2E === "1";
@@ -21,10 +23,13 @@ const cases = [
   {width:null, arm:"B"}, {width:320, arm:judgeRun ? "B" : "A"}, {width:390, arm:"B"},
   ...(judgeRun ? [{width:null, arm:"B", liveOnly:true, ordinary:true}, {width:390, arm:"B", liveOnly:true, ordinary:true}, {width:320, arm:"B", liveOnly:true, ordinary:true}] : []),
   ...(judgeRun ? [{width:null, arm:"A", liveOnly:true}, {width:390, arm:"A", liveOnly:true}] : []),
-  ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [{width:null, arm:"B" as const, liveOnly:true, unavailable:true}] : []),
+  ...(judgeRun && process.env.JUDGE_UNAVAILABLE_E2E === "1" ? [
+    {width:null, arm:"B" as const, liveOnly:true, unavailable:true},
+    {width:null, arm:"B" as const, liveOnly:true, unavailable:true, receiptRetry:true},
+  ] : []),
 ];
-for (const {width, arm, liveOnly, unavailable, ordinary} of cases) {
-test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}`,async({page}, testInfo)=>{
+for (const {width, arm, liveOnly, unavailable, ordinary, receiptRetry} of cases) {
+test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses and reveal gate${width?` at ${width}px`:""}${liveOnly?` arm ${arm}`:""}${unavailable?" unavailable":""}${ordinary?" ordinary Judge fault":""}${receiptRetry?" receipt retry after publication":""}`,async({page}, testInfo)=>{
   test.skip(liveOnly === true && testInfo.project.name !== "live", "A-arm capture uses the isolated Backend");
   test.setTimeout(300_000);
   await page.setViewportSize({width:width ?? 1280,height:width === 320 ? 720 : width === 390 ? 844 : 800});
@@ -40,14 +45,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await page.screenshot({path:join(process.env.PR32_UI_CAPTURE,String(width??"desktop"),stage+".png"),fullPage:true});
     }
   };
-  const browserErrors: string[] = [];
+  const { errors: browserErrors, expectInjectedError } = watchBrowserErrors(page);
   const exposures: string[] = [];
   page.on("response", response => {
     if (response.ok() && response.url().endsWith("/judge-exposure")) exposures.push(response.url());
-  });
-  page.on("pageerror", error => browserErrors.push(error.message));
-  page.on("console", msg => {
-    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource:")) browserErrors.push(msg.text());
   });
   const live = testInfo.project.name === "live";
   const judgeE2E = live && process.env.JUDGE_E2E==="1" && !ordinary;
@@ -72,6 +73,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   if(live){
     await page.route("**/api/v1/sessions/*/chapters",async route=>{
       if(route.request().method()==="POST" && freezeBlocked){
+        expectInjectedError(route.request().url(),409);
         await route.fulfill({status:409,headers:{"access-control-allow-origin":"http://localhost:3000"},contentType:"application/json",body:JSON.stringify({error:{code:"ai_in_progress",message:"internal English processing error",details:{}}})});
       } else await route.continue();
     });
@@ -267,6 +269,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await expect(page.getByRole("dialog")).toHaveCount(0);
       if(live) await page.route("**/api/v1/sessions/*/chapter-reviews",async route=>{
         await page.unroute("**/api/v1/sessions/*/chapter-reviews");
+        expectInjectedError(route.request().url(),503);
         await route.fulfill({status:503,headers:{"access-control-allow-origin":"http://localhost:3000"},contentType:"application/json",body:JSON.stringify({error:{code:"retry_later",message:"English transaction conflict",details:{}}})});
       });
     }else await selectRating(4,"3");
@@ -305,7 +308,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(reveal).toBeEnabled();
   if(live) await page.reload();
   await expect(review.getByText(`${countChapters}개 저장 · 0개 남음`,{exact:false})).toBeVisible();
-  if (judgeE2E && !unavailable) {
+  function publishFixture() {
     const dir=mkdtempSync(join(tmpdir(),"pr53-publication-"));
     const input=join(dir,"export"), out=join(dir,"run"), select=join(dir,"selected.json");
     execFileSync("uv",["run","python","-m","scripts.export","--out",input],{cwd:join(repo,"server/backend")});
@@ -319,6 +322,30 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       input,sha(join(input,"manifest.json")),select,out,JSON.stringify(judgeVisualCases.map(chapter => chapter.map(axis => axis.machine)))],{cwd:join(repo,"editor")});
     const projection=join(out,"judge/participant-import.json");
     execFileSync("uv",["run","python","-m","scripts.publish_judge",projection,sha(projection)],{cwd:join(repo,"server/backend")});
+  }
+  if (judgeE2E && !unavailable) publishFixture();
+  const postedReceipts: Array<{display_sha256: string; status: string}> = [];
+  let failReceipts = 2;
+  let judgeLoads = 0;
+  if (receiptRetry) {
+    page.on("request", request => {
+      if (request.url().endsWith("/judge-results")) judgeLoads++;
+    });
+    await page.route("**/api/v1/sessions/*/judge-exposure", async route => {
+      postedReceipts.push(route.request().postDataJSON());
+      if (failReceipts > 0) {
+        failReceipts--;
+        expectInjectedError(route.request().url(),503);
+        await route.fulfill({status:503,headers:{"access-control-allow-origin":"http://localhost:3000"},
+          json:{error:{code:"retry_later",message:"synthetic receipt failure",details:{}}}});
+        return;
+      }
+      const response = await route.fetch();
+      if (response.status() === 409 && postedReceipts.at(-1)?.display_sha256 === "0".repeat(64)) {
+        expectInjectedError(route.request().url(),409);
+      }
+      await route.fulfill({response});
+    });
   }
   await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
@@ -362,9 +389,57 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     const judgePanel=page.getByRole("region",{name:"독립 기계 평가"});
     if (arm === "B" && unavailable) {
       await expect(judgePanel.getByText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.")).toBeVisible();
-      await expect(page.getByRole("button",{name:SCREEN.reassessButton})).toBeEnabled();
       expect(before.status).toBe("unavailable");
       expect(before.display_sha256).toMatch(/^[0-9a-f]{64}$/);
+      const reassess = page.getByRole("button",{name:SCREEN.reassessButton});
+      if (receiptRetry) {
+        const retry = page.getByRole("button",{name:"공개 확인 다시 저장"});
+        const first = {status:"unavailable",display_sha256:before.display_sha256};
+        await expect(retry).toBeVisible();
+        expect(postedReceipts).toEqual([first]);
+        await expect(reassess).toBeDisabled();
+        publishFixture();
+        const published = await (await page.request.get(resultUrl,{headers})).json();
+        expect(published.status).toBe("available");
+        await retry.click();
+        await expect(retry).toBeVisible();
+        await expect.poll(() => postedReceipts).toEqual([first,first]);
+        expect(judgeLoads).toBe(1);
+
+        await page.reload();
+        await expect(judgePanel.getByText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.")).toBeVisible();
+        await expect(reassess).toBeEnabled();
+        expect(postedReceipts).toEqual([first,first,first]);
+        expect(judgeLoads).toBe(1);
+        const exposureUrl = `${url()}/judge-exposure`;
+        const duplicate = await page.request.post(exposureUrl,{headers,data:first});
+        expect(duplicate.status()).toBe(200);
+        const frozenReceipt = await duplicate.json();
+        const again = await page.request.post(exposureUrl,{headers,data:first});
+        expect(await again.json()).toEqual(frozenReceipt);
+        const different = await page.request.post(exposureUrl,{headers,
+          data:{status:"available",display_sha256:published.display_sha256}});
+        expect(different.status()).toBe(409);
+        expect((await different.json()).error.code).toBe("judge_result_invalid");
+
+        const key = `cowrite:judge-first-display:${sessionId(page)}`;
+        await page.evaluate(key => localStorage.setItem(key, '{"status":"unavailable","display_sha256":"'+"0".repeat(64)+'"}'), key);
+        await page.reload();
+        await expect(page.getByText("최초 공개 화면과 저장된 기록을 대조할 수 없어요.")).toBeVisible();
+        await expect(reassess).toBeDisabled();
+        await expect(retry).toHaveCount(0);
+        expect(judgeLoads).toBe(1);
+        await page.evaluate(key => localStorage.setItem(key, "invalid"), key);
+        await page.reload();
+        await expect(page.getByText("최초 공개 화면을 브라우저에 보존할 수 없어요.")).toBeVisible();
+        await expect(judgePanel).toHaveCount(0);
+        await expect(reassess).toBeDisabled();
+        expect(judgeLoads).toBe(1);
+        await page.evaluate(({key, first}) => localStorage.setItem(key,JSON.stringify(first)),{key,first});
+        await page.reload();
+        expect((await (await page.request.get(resultUrl,{headers})).json()).status).toBe("unavailable");
+      }
+      await expect(reassess).toBeEnabled();
     }
     if (!unavailable) {
       await page.reload();
@@ -460,7 +535,12 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       expect(meta.judge_arm).toBe(arm);
       expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-v3");
       if (unavailable) {
-        expect(record.RESULT).toBeUndefined();
+        if (receiptRetry) {
+          expect(record.RESULT.projection_sha256).toMatch(/^[0-9a-f]{64}$/);
+          expect(record.EXPOSURE.display_sha256).toBe(postedReceipts[0].display_sha256);
+        } else {
+          expect(record.RESULT).toBeUndefined();
+        }
         expect(record.EXPOSURE.status).toBe("unavailable");
         expect(record.EXPOSURE.confirmed_at).toBeTruthy();
       } else {
@@ -483,6 +563,38 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
 
 
 }
+
+test("browser error guard rejects unexpected 404 and 500", async ({ page }) => {
+  const { errors, expectInjectedError } = watchBrowserErrors(page);
+  const server = createServer((request, response) => {
+    if (request.url === "/") {
+      response.writeHead(200, {"Content-Type":"text/html"}).end(
+        '<title>Synthetic browser errors</title><link rel="icon" href="/favicon.ico">'
+        + '<img alt="" src="/expected"><img alt="" src="/unexpected-404"><img alt="" src="/unexpected-500">'
+      );
+    } else {
+      response.writeHead(request.url === "/unexpected-500" ? 500 : 404).end("synthetic resource");
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("Missing browser test HTTP port");
+    const origin = `http://127.0.0.1:${address.port}`;
+    await page.route(`${origin}/expected`, async route => {
+      expectInjectedError(route.request().url(),503);
+      await route.fulfill({status:503,body:"synthetic outage"});
+    });
+    await page.goto(origin);
+    await expect.poll(() => errors).toHaveLength(2);
+    expect(errors).toEqual(expect.arrayContaining([
+      expect.stringMatching(/unexpected-404.*404/),expect.stringMatching(/unexpected-500.*500/),
+    ]));
+    expect(() => expect(errors).toEqual([])).toThrow();
+  } finally {
+    server.close();
+  }
+});
 
 test("chapter pilot: an ambiguous boundary keeps a different Chapter playable", async ({page}, info) => {
   test.skip(info.project.name !== "mock", "the immutable trace is already exercised in Live");

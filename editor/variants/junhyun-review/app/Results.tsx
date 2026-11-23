@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHeaderCell, TableRow } from "@astryxd
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
+  ApiError,
   ProvenanceLegend,
   ProvenanceText,
   VerificationBadge,
@@ -123,6 +124,21 @@ function ResultsOverview({ metrics, rate }: { metrics: Metrics; rate: string | n
   );
 }
 
+type JudgeDisplay = Exclude<JudgeResults, { arm: null }>;
+type JudgeReceipt = Pick<JudgeDisplay, "status" | "display_sha256">;
+type JudgeFailure = "load" | "receipt" | "conflict" | "storage";
+
+function savedJudgeReceipt(key: string): JudgeReceipt | null {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return null;
+  const receipt = JSON.parse(raw);
+  if (!receipt || !["facts_only", "available", "unavailable"].includes(receipt.status)
+    || typeof receipt.display_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(receipt.display_sha256)) {
+    throw Error("Invalid saved Judge receipt");
+  }
+  return { status: receipt.status, display_sha256: receipt.display_sha256 };
+}
+
 function OfficialResults({ sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
@@ -140,40 +156,71 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
 
   useEffect(load, [load]);
 
-  const [judge, setJudge] = useState<JudgeResults | null>(null);
+  const [judge, setJudge] = useState<JudgeDisplay | null>(null);
   const [judgeRatings, setJudgeRatings] = useState<ChapterResponse[]>([]);
-  const [judgeError, setJudgeError] = useState(false);
-  const [judgeAttempt, setJudgeAttempt] = useState(0);
-  const [confirmedDisplay, setConfirmedDisplay] = useState<{ session: string; hash: string }>();
-  const exposure = judge?.arm ? judge : null;
-  const displayConfirmed = !exposure
-    || (confirmedDisplay?.session === sessionId && confirmedDisplay.hash === exposure.display_sha256);
-  const retryJudge = () => setJudgeAttempt(n => n + 1);
-  useEffect(() => {
-    if (!judgeActive || !m) return;
-    let current = true;
-    setJudgeError(false);
-    async function loadJudge() {
-      const result = await api.getJudgeResults(sessionId);
-      const ratings = result.arm === "B" && result.status === "available"
-        ? (await api.getChapters(sessionId)).responses : [];
-      if (current) { setJudge(result); setJudgeRatings(ratings); }
-    }
-    void loadJudge().catch(() => { if (current) setJudgeError(true); });
-    return () => { current = false; };
-  }, [judgeActive, m, sessionId, judgeAttempt]);
+  const [judgeFailure, setJudgeFailure] = useState<JudgeFailure | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [receiptAttempt, setReceiptAttempt] = useState(0);
+  const [displayConfirmed, setDisplayConfirmed] = useState(false);
 
-  // Record the committed view even when the participant leaves before POST.
   useEffect(() => {
-    if (!m || !exposure || displayConfirmed) return;
+    if (!judgeActive || !m || judge) return;
     let current = true;
-    api.confirmJudgeExposure(sessionId, { display_sha256: exposure.display_sha256, status: exposure.status })
-      .then(() => {
-        if (current) setConfirmedDisplay({ session: sessionId, hash: exposure.display_sha256 });
-      })
-      .catch(() => { if (current) setJudgeError(true); });
+    const key = `cowrite:judge-first-display:${sessionId}`;
+    setJudgeFailure(null);
+    async function loadJudge() {
+      let saved: JudgeReceipt | null;
+      try {
+        saved = savedJudgeReceipt(key);
+      } catch {
+        if (current) setJudgeFailure("storage");
+        return;
+      }
+      // Reloading an unavailable view must never replace it with a later publication.
+      const result: JudgeResults = saved?.status === "unavailable"
+        ? { arm: "B", status: saved.status, display_sha256: saved.display_sha256 }
+        : saved?.status === "facts_only"
+          ? { arm: "A", status: saved.status, display_sha256: saved.display_sha256 }
+          : await api.getJudgeResults(sessionId);
+      if (!result.arm || (saved && (result.status !== saved.status || result.display_sha256 !== saved.display_sha256))) {
+        if (current) setJudgeFailure("conflict");
+        return;
+      }
+      const ratings = result.status === "available" ? (await api.getChapters(sessionId)).responses : [];
+      if (!current) return;
+      try {
+        // Store the selected display before making it visible. A failed write must not
+        // expose a view that cannot be recovered after reload.
+        const receipt: JudgeReceipt = { status: result.status, display_sha256: result.display_sha256 };
+        const latest = savedJudgeReceipt(key);
+        if (latest && (latest.status !== receipt.status || latest.display_sha256 !== receipt.display_sha256)) {
+          setJudgeFailure("conflict");
+          return;
+        }
+        if (!latest) localStorage.setItem(key, JSON.stringify(receipt));
+      } catch {
+        setJudgeFailure("storage");
+        return;
+      }
+      setJudgeRatings(ratings);
+      setJudge(result);
+    }
+    void loadJudge().catch(() => { if (current) setJudgeFailure("load"); });
     return () => { current = false; };
-  }, [m, exposure, displayConfirmed, sessionId]);
+  }, [judgeActive, m, sessionId, judge, loadAttempt]);
+
+  useEffect(() => {
+    if (!judge || displayConfirmed) return;
+    let current = true;
+    setJudgeFailure(null);
+    const receipt: JudgeReceipt = { display_sha256: judge.display_sha256, status: judge.status };
+    api.confirmJudgeExposure(sessionId, receipt)
+      .then(() => { if (current) setDisplayConfirmed(true); })
+      .catch(error => {
+        if (current) setJudgeFailure(error instanceof ApiError && error.status === 409 ? "conflict" : "receipt");
+      });
+    return () => { current = false; };
+  }, [judge, displayConfirmed, sessionId, receiptAttempt]);
 
   function openPost() {
     markOnce(`cowrite:post_opened:${sessionId}`);
@@ -307,15 +354,19 @@ function OfficialResults({ sessionId, onReassess, seeded = false, chapter = fals
         {chapter ? <ChapterReview sessionId={sessionId} /> : seeded ? <AdoptionReview sessionId={sessionId} /> : <Review sessionId={sessionId} />}
 
         {judge?.arm === "B" && <JudgeResultsPanel result={judge} ratings={judgeRatings} />}
-        {judgeError && <Banner status="error" title="공개 결과를 확인하지 못했어요."
-          endContent={<Button label="다시 확인" onClick={retryJudge} />} />}
+        {judgeFailure === "load" && <Banner status="error" title="공개 결과를 불러오지 못했어요."
+          endContent={<Button label="결과 다시 불러오기" onClick={() => setLoadAttempt(n => n + 1)} />} />}
+        {judgeFailure === "receipt" && <Banner status="error" title="공개 확인 기록을 저장하지 못했어요."
+          endContent={<Button label="공개 확인 다시 저장" onClick={() => setReceiptAttempt(n => n + 1)} />} />}
+        {judgeFailure === "conflict" && <Banner status="error" title="최초 공개 화면과 저장된 기록을 대조할 수 없어요." />}
+        {judgeFailure === "storage" && <Banner status="error" title="최초 공개 화면을 브라우저에 보존할 수 없어요." />}
         <div className="jr-results-next">
           <Button
             label="재평가하기"
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"
-            isDisabled={!displayConfirmed || judgeError || (judgeActive && !judge?.arm)}
+            isDisabled={judgeActive && !displayConfirmed}
             onClick={openPost}
           />
           <p id="results-reassess-hint" className="mt-hint">출처 결과를 확인했다면 다음 화면에서 생각을 다시 알려 주세요.</p>

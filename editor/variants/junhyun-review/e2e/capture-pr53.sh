@@ -9,26 +9,22 @@ python3 - <<'PYPORT'
 import errno
 import socket
 import sys
-from contextlib import ExitStack
 
-with ExitStack() as stack:
-    for port in (8010, 3000, 3001):
-        for family, address in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
-            try:
-                sock = stack.enter_context(socket.socket(family))
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                if family == socket.AF_INET6:
-                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                sock.bind((address, port))
-                sock.listen()
-            except OSError as exc:
-                if family == socket.AF_INET6 and exc.errno in (
-                    errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL, errno.EPROTONOSUPPORT,
-                ):
-                    continue
-                if exc.errno == errno.EADDRINUSE:
-                    sys.exit(f"Capture port {port} is already in use. Stop its listener before testing.")
-                sys.exit(f"Could not verify capture port {port}: {exc}")
+for port in (8010, 3000, 3001):
+    for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
+                sock.settimeout(1)
+                sock.connect((address, port))
+        except OSError as exc:
+            if exc.errno == errno.ECONNREFUSED:
+                continue
+            if family == socket.AF_INET6 and exc.errno in (
+                errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL, errno.EPROTONOSUPPORT,
+            ):
+                continue
+            sys.exit(f"Could not verify capture port {address}:{port}: {exc}")
+        sys.exit(f"Capture port {port} is already in use on {address}. Stop its listener before testing.")
 PYPORT
 if [[ "${1:-}" == --check-ports ]]; then exit 0; fi
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
