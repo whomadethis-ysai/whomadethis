@@ -9,6 +9,7 @@ import {
   loadModels,
   nextModelId,
   regionLabel,
+  sessionModel,
   storeModel,
   storedModel,
   withModel,
@@ -37,8 +38,8 @@ afterEach(() => {
 });
 
 describe("model list (GET /models)", () => {
-  it("contract version is 2.14.0", () => {
-    expect(CONTRACT_VERSION).toBe("2.14.0");
+  it("contract version is 2.22.0", () => {
+    expect(CONTRACT_VERSION).toBe("2.22.0");
   });
 
   it("listModels asks GET /models and returns the server's list", async () => {
@@ -125,6 +126,38 @@ describe("chosen model", () => {
     expect(regionLabel("ap-northeast-2")).toBe("서울");
     expect(regionLabel("us-east-1")).toBe("미국 동부");
     expect(regionLabel("local")).toBe("local");
+  });
+});
+
+describe("session model (review requests after writing)", () => {
+  const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
+  const rec = (model_id: string | null, phase?: "review") => ({ suggestion_id: "x", model_id, button_id: "b", ...(phase ? { phase } : {}) });
+  function serve(requests: unknown[] | Error, list: ModelList = LIST) {
+    return stubFetch(() => Promise.reject(new Error("unused"))).mockImplementation(async (url: string) => {
+      if (url.endsWith("/models")) return json(list);
+      if (requests instanceof Error) throw requests;
+      return json({ requests });
+    });
+  }
+
+  it("is the model of the last writing request the server still offers", async () => {
+    serve([rec("deepseek.v3.2"), rec("apac.amazon.nova-pro-v1:0"), rec("global.amazon.nova-2-lite-v1:0", "review"), rec("gone-model")]);
+    storeModel("deepseek.v3.2");
+    await expect(sessionModel("s1")).resolves.toBe("apac.amazon.nova-pro-v1:0");
+  });
+
+  it("falls back to the picker's choice, then the server default", async () => {
+    serve([rec("mock")]);
+    storeModel("deepseek.v3.2");
+    await expect(sessionModel("s1")).resolves.toBe("deepseek.v3.2");
+    window.localStorage.clear();
+    serve(new Error("offline"));
+    await expect(sessionModel("s1")).resolves.toBe("apac.amazon.nova-pro-v1:0");
+  });
+
+  it("is null when the picker is off (the request names no model, as before)", async () => {
+    serve([rec("deepseek.v3.2")], MODELS_OFF);
+    await expect(sessionModel("s1")).resolves.toBeNull();
   });
 });
 

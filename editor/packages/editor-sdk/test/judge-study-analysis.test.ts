@@ -23,12 +23,78 @@ it("compares first-session assigned-arm deltas and separates missing/non-numeric
   rows("m3", "s3", "B", "a", 70);
   rows("m4", "s4", "B", "a", 70);
   rows("m5", "s5", "B", "a");
+  files.set("m5/s5/surveys.json", JSON.stringify({pre: {self_pct: 50}, post: {new_pct: null}}));
   const analysis = analyzeJudgeStudy(files);
   expect(analysis.rq1.local).toMatchObject({A: {total: 2, paired: 2, mean_delta: 5},
-    B: {total: 3, paired: 2, missing: 1, mean_delta: 20}, difference_of_mean_deltas: 15});
+    B: {total: 3, paired: 2, missing: 1, pre_completed: 3, post_completed: 2, mean_delta: 20}, difference_of_mean_deltas: 15});
   expect(analysis.rq1.local.approximate_95_interval).toHaveLength(2);
   expect(analysis.rq1.local.claim_yes.difference_of_mean_deltas).toBe(0);
-  expect(analysis.rq2.score_status_counts["local/no_run/structure/human/uncertain"]).toBe(6);
-  expect(analysis.rq2.agreement["local/no_run/content/human_nova"]).toMatchObject({total_pairs: 12, numeric_pairs: 0});
+  expect(analysis.rq2.score_status_counts["local/unpublished/structure/human/uncertain"]).toBe(6);
+  expect(analysis.rq2.agreement["local/unpublished/content/human_nova"]).toMatchObject({total_pairs: 12, numeric_pairs: 0});
   expect(analysis.rq2.chapters[0].human).not.toHaveProperty("ownership");
 });
+
+it("keeps unavailable acknowledgements separate after a later result is published", () => {
+  const base = "m/s/";
+  const uiVersion = "junhyun-review-replay-judge-ordinal-v2";
+  const manifest = {manifest_sha256:"manifest", evidence_sha256:"evidence", manifest:{chapters:[{chapter_id:"C01"}]}};
+  const facts = {metrics:null, manifest_sha256:"manifest", evidence_sha256:"evidence",
+    results_ui_version:uiVersion, chapter_responses:[]};
+  const shown = {arm:"B", status:"unavailable"};
+  const receipt = {...shown, confirmed_at:"2026-11-22T00:00:00Z",
+    display_sha256:sha256Json({...shown, facts_sha256:sha256Json(facts)})};
+  const projection = {mode:"bedrock", manifest_sha256:"manifest", evidence_sha256:"evidence",
+    final_doc_sha256:"document", chapters:[{chapter_id:"C01", calls:[]}]};
+  const files = new Map<string, string>(Object.entries({
+    "meta.json": {member_id:"m",session_id:"s",created_at:"2026-11-21",judge_arm:"B",
+      judge_disclosure_version:"chapter-judge-disclosure-v3",judge_disclosure_scope:"local",
+      results_ui_version:uiVersion,final_doc_sha256:"document"},
+    "surveys.json": {pre:{self_pct:50},post:{new_pct:50}},
+    "chapter_manifest.json": manifest,
+    "judge_disclosure.json": {EXPOSURE:receipt},
+  }).map(([name,value])=>[base+name,JSON.stringify(value)]));
+  expect(analyzeJudgeStudy(files).rq1.local.B).toMatchObject({paired:1, unavailable_exposed:1, exposed:0});
+  files.set(base+"judge_disclosure.json",JSON.stringify({EXPOSURE:receipt, RESULT:{
+    projection:JSON.stringify(projection),projection_sha256:sha256Json(projection),
+  }}));
+  const result=analyzeJudgeStudy(files);
+  expect(result.participant_sessions[0].exposure).toMatchObject({mode:"unavailable", planned_slots:0});
+  expect(result.rq1.local.B).toMatchObject({paired:1, unavailable_exposed:1, real_panels_confirmed:0, exposed:0});
+  expect(result.rq2.chapters[0].execution_mode).toBe("bedrock");
+  expect(result.sessions_by_scope.local.B).toMatchObject({
+    assigned: 1, published: 1, unavailable_exposed: 1, real_scores_exposed: 0, post_completed: 1,
+  });
+});
+
+it.each([["bedrock", "uncertain", 0], ["bedrock", "4", 1], ["mock", "uncertain", 0], ["mock", "4", 1]])(
+  "separates %s panel confirmation from numeric score exposure (%s)", (mode, score, exposed) => {
+    const base = "m/s/";
+    const ui = "junhyun-review-replay-judge-ordinal-v2";
+    const manifest = {manifest_sha256:"manifest", evidence_sha256:"evidence", manifest:{chapters:[{chapter_id:"C01"}]}};
+    const ratings = {content:score, structure:"uncertain", expression:"not_applicable", word:"uncertain"};
+    const calls = ["nova", "deepseek"].flatMap(model_key => [1, 2].map(repeat_index =>
+      ({model_key, repeat_index, status:"succeeded", judgment:{ratings}})));
+    const projection = {mode, manifest_sha256:"manifest", evidence_sha256:"evidence",
+      final_doc_sha256:"document", chapters:[{chapter_id:"C01", calls}]};
+    const shown = {arm:"B", status:"available", presentation:"ordinal-v2", is_demo:mode === "mock",
+      chapters:[{chapter_id:"C01", calls:calls.map(({status, judgment}) => ({status, ratings:judgment.ratings}))}]};
+    const facts = {metrics:null, manifest_sha256:"manifest", evidence_sha256:"evidence",
+      results_ui_version:ui, chapter_responses:[]};
+    const receipt = {...shown, display_sha256:sha256Json({...shown, facts_sha256:sha256Json(facts)})};
+    const files = new Map(Object.entries({
+      "meta.json": {member_id:"m",session_id:"s",created_at:"2026-11-21",judge_arm:"B",
+        judge_disclosure_version:"chapter-judge-disclosure-v3",judge_disclosure_scope:"local",
+        results_ui_version:ui,final_doc_sha256:"document"},
+      "chapter_manifest.json": manifest,
+      "judge_disclosure.json": {EXPOSURE:receipt, RESULT:{projection:JSON.stringify(projection), projection_sha256:sha256Json(projection)}},
+    }).map(([name,value])=>[base+name,JSON.stringify(value)]));
+    const {participant_sessions, rq1} = analyzeJudgeStudy(files);
+    expect(participant_sessions[0].exposure).toMatchObject({judged_slots:4, numeric_slots:4 * exposed});
+    expect(rq1.local.B).toMatchObject({
+      exposed: mode === "bedrock" ? exposed : 0,
+      real_panels_confirmed: Number(mode === "bedrock"),
+      mock_scores_exposed: mode === "mock" ? exposed : 0,
+      mock_exposed: Number(mode === "mock"),
+    });
+  },
+);

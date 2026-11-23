@@ -16,6 +16,12 @@ from app.model_catalog import REASONING_MIN_TOKENS, ModelSpec, default_of, parse
 
 SYSTEM = "한국어로 답합니다. 결과 텍스트만 출력하고 설명, 따옴표, 머리말을 붙이지 않습니다."
 SYSTEM_REPLACE = " 선택된 부분을 대체할 텍스트만 출력합니다."
+# Server-owned classifier calls (the form probe, app/form_probe.py) answer with JSON, so they
+# get their own system prompt: SYSTEM forbids quotes, which a JSON answer needs.
+CLASSIFY = "classify"
+SYSTEM_CLASSIFY = (
+    "주어진 자료를 분류합니다. 설명이나 머리말 없이 요청받은 JSON 객체 한 줄만 출력합니다."
+)
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 600
 
@@ -82,6 +88,14 @@ def sent_params(spec: ModelSpec, max_tokens: int) -> tuple[bool, int]:
     return spec.temperature, sent
 
 
+def system_prompt(output: str) -> str:
+    """The system prompt for a call: CLASSIFY (server-owned classifier, JSON answer) or a
+    button's output ("replace" adds SYSTEM_REPLACE)."""
+    if output == CLASSIFY:
+        return SYSTEM_CLASSIFY
+    return SYSTEM + (SYSTEM_REPLACE if output == "replace" else "")
+
+
 def _classify(e: Exception) -> str:
     if type(e).__name__ in _TIMEOUT_ERRORS:
         return "timeout"
@@ -96,7 +110,8 @@ def _classify(e: Exception) -> str:
 def complete(
     prompt: str, output: str, temperature: float, max_tokens: int, spec: ModelSpec | None = None
 ) -> Reply:
-    """spec: a picked model (its id, region and parameter rules). None = BEDROCK_MODEL_ID."""
+    """spec: a picked model (its id, region and parameter rules). None = BEDROCK_MODEL_ID.
+    output: the button's output, or CLASSIFY for a server-owned classifier call."""
     from app.aws import client
 
     s = get_settings()
@@ -109,7 +124,7 @@ def complete(
     if not _slots().acquire(timeout=s.llm_timeout_sec):
         raise LlmError("throttled", elapsed())
     try:
-        system = SYSTEM + (SYSTEM_REPLACE if output == "replace" else "")
+        system = system_prompt(output)
         messages = [{"role": "user", "content": [{"text": prompt}]}]
         if spec is None:
             r = client("bedrock-runtime").converse(

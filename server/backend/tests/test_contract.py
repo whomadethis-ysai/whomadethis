@@ -14,15 +14,21 @@ from pathlib import Path
 import pytest
 
 from app.hashing import json_sha256
+from app.protocols import COPYRIGHT_VARIANTS
 from tests.helpers import Session, doc_of, prov, resolution, session_body
 from tests.test_chapter_review import SEED as CHAPTER_SEED
 from tests.test_chapter_review import chapter_setup, freeze_body, rating
 from tests.test_chapter_segment import shifted_manifest
+from tests.test_judge_disclosure import synthetic_publication
 
 CASES_FILE = Path(__file__).resolve().parents[3] / "contract" / "cases.json"
 TABLE = json.loads(CASES_FILE.read_text(encoding="utf-8"))
 SERVER_CASES = [c for c in TABLE["cases"] if "server" in c["targets"]]
 JR = "junhyun-review"
+# Template buttons + instruction buttons (ask: panel, polish: replace). The mock side sets the
+# same public buttons (contract.test.ts INSTRUCTION_BUTTONS).
+INSTRUCTION_VARIANT = "contract-instruction"
+INSTRUCTION_YAML = Path(__file__).parent / "fixtures" / "buttons_instruction.yaml"
 ADOPTION_SEED = {**CHAPTER_SEED, "protocol": "keyword-adoption-v1"}
 
 # Every case uses the real 120-200 submit range, like the mock (conftest otherwise widens it).
@@ -34,6 +40,15 @@ def junhyun_buttons(buttons_dir):
     folder = buttons_dir / JR
     folder.mkdir(exist_ok=True)
     (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    folder = buttons_dir / INSTRUCTION_VARIANT
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes(INSTRUCTION_YAML.read_bytes())
+    # The copyright variants: their own 120–700 submit range at creation (NO_SEED_SUBMIT).
+    for variant in sorted(COPYRIGHT_VARIANTS):
+        folder = buttons_dir / variant
+        folder.mkdir(exist_ok=True)
+        template = (buttons_dir / "_template" / "buttons.yaml").read_bytes()
+        (folder / "buttons.yaml").write_bytes(template)
 
 
 def text_doc(n: int) -> dict:
@@ -56,6 +71,30 @@ def _submit(s: Session, doc: dict) -> None:
 def _pre(client, s: Session) -> None:
     r = client.post(f"{s.url}/survey/pre", json={"self_pct": 50, "reason": "판단"})
     assert r.status_code == 200, r.text
+
+
+# pre_done_reasons / post_done_reasons (contract 2.21.0): the new items with whitespace that Python
+# and JS trim differently around reason_other. Keep in step with contract.test.ts REASON_PRE/POST.
+REASON_PRE = {
+    "self_pct": 60,
+    "reason": "",
+    "registration_guess": "partial",
+    "ai_pct": 40,
+    "coauthor": 3,
+    "reason_tags": ["wrote_most", "other"],
+    "reason_other": "\ufeff 내 경험\x85 ",
+}
+REASON_POST = {
+    "changed": True,
+    "new_pct": 55,
+    "reason": "",
+    "liked": "",
+    "disliked": "",
+    "ai_pct": 45,
+    "coauthor": 3,
+    "reason_tags": ["other"],
+    "reason_other": " 다시 보니\u3000\x1c",
+}
 
 
 def _chapter_values(manifest: dict) -> dict:
@@ -86,6 +125,25 @@ def build(scenario: str, client) -> dict:
         if scenario == "revealed":
             _pre(client, s)
             assert client.get(f"{s.url}/metrics").status_code == 200
+    elif scenario in ("pre_done_reasons", "post_done_reasons"):
+        s = _start(client)
+        _submit(s, final_doc)
+        assert client.post(f"{s.url}/survey/pre", json=REASON_PRE).status_code == 200
+        if scenario == "post_done_reasons":
+            assert client.get(f"{s.url}/metrics").status_code == 200
+            assert client.post(f"{s.url}/survey/post", json=REASON_POST).status_code == 200
+    elif scenario == "writing_instruction":
+        s = _start(client, variant=INSTRUCTION_VARIANT)
+    elif scenario.endswith("_instruction"):
+        s = _start(client, variant=INSTRUCTION_VARIANT)
+        _submit(s, final_doc)
+        if scenario != "submitted_instruction":
+            _pre(client, s)
+        if scenario in ("revealed_instruction", "post_done_instruction"):
+            assert client.get(f"{s.url}/metrics").status_code == 200
+        if scenario == "post_done_instruction":
+            post = {"changed": False, "new_pct": 50, "reason": "", "liked": "", "disliked": ""}
+            assert client.post(f"{s.url}/survey/post", json=post).status_code == 200
     elif scenario == "writing_review_no_baseline":
         s = _start(client, review_enabled=True)
     elif scenario == "pre_done_adoption":
@@ -185,8 +243,64 @@ def is_subset(sub, full) -> bool:
 
 
 @pytest.mark.parametrize("case", SERVER_CASES, ids=[c["id"] for c in SERVER_CASES])
-def test_contract_case(client, case):
-    values = build(case["scenario"], client)
+def test_contract_case(client, case, monkeypatch):
+    scenario = case["scenario"]
+    if scenario.startswith("judge_"):
+        from app.config import get_settings
+        from app.judge_disclosure import SLOT_UI_VERSION
+        from scripts.publish_judge import publish
+
+        monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+        arm = "A" if scenario == "judge_facts_only" else "B"
+        client.headers["Referer"] = (
+            f"http://localhost:3000/p/junhyun-review/judge-contract-{arm.lower()}/"
+        )
+        monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
+        seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2"}
+        if scenario == "judge_writing":
+            session = _start(
+                client,
+                variant=JR,
+                review_enabled=True,
+                keyword_seed=seed,
+                results_ui_version=SLOT_UI_VERSION,
+                judge_disclosure_consent=True,
+                submit_min_chars=400,
+                submit_max_chars=700,
+            )
+            values = {"$sid": session.sid}
+        else:
+            session, manifest = chapter_setup(
+                client, seed=seed, pre_claim="yes", judge_consent=True, ui_version=SLOT_UI_VERSION
+            )
+            frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest))
+            assert frozen.status_code == 200, frozen.text
+            for chapter in manifest["chapters"]:
+                response = client.post(
+                    f"{session.url}/chapter-reviews",
+                    json=rating(chapter["chapter_id"], frozen.json()["manifest_sha256"]),
+                )
+                assert response.status_code == 200, response.text
+            assert client.get(f"{session.url}/metrics").status_code == 200
+            shown = client.get(f"{session.url}/judge-results").json()
+            assert shown["status"] == ("facts_only" if arm == "A" else "unavailable")
+            if scenario == "judge_acknowledged":
+                ack = {k: shown[k] for k in ("display_sha256", "status")}
+                assert client.post(f"{session.url}/judge-exposure", json=ack).status_code == 200
+            values = {"$sid": session.sid, "$judge_digest": shown["display_sha256"]}
+            if scenario in ("judge_published", "judge_frozen_unavailable"):
+                publish(
+                    synthetic_publication("member1", session.sid, manifest, frozen.json()),
+                    "a" * 64,
+                )
+                available = client.get(f"{session.url}/judge-results").json()
+                assert available["status"] == "available"
+                values["$judge_available_digest"] = available["display_sha256"]
+                if scenario == "judge_frozen_unavailable":
+                    ack = {k: shown[k] for k in ("display_sha256", "status")}
+                    assert client.post(f"{session.url}/judge-exposure", json=ack).status_code == 200
+    else:
+        values = build(scenario, client)
     req = case["request"]
     path = "/api/v1" + req["path"].replace("$sid", values.get("$sid", "$sid"))
     body = resolve(req.get("body"), values) if "body" in req else None

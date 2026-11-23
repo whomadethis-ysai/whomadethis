@@ -5,13 +5,15 @@
  * It does NOT check real storage, auth or the secret header: verify those against the
  * local backend. Data is lost on refresh.
  */
+import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
+import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
 import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode, submitRange } from "./protocols";
-import { CUSTOM_EVENT_TYPE, EVENT_TYPES } from "./types";
+import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
 import { chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
@@ -88,10 +90,16 @@ interface MockReq {
   proposed_sha256: string;
   output: string;
   response: Record<string, unknown>;
+  /** Instruction buttons only (trimmed), like the server's REQ item. */
+  instruction?: string;
+  /** Review buttons only (asked after PRE), like the server's REQ item. */
+  phase?: "review";
 }
 
 interface MockSession {
   reviewEnabled: boolean;
+  judgeArm?: "A" | "B";
+  judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
@@ -109,9 +117,14 @@ interface MockSession {
   reqs: Map<string, MockReq>;
   finalDoc: unknown;
   metrics: unknown;
+  /** Stored survey answers (server SURVEY#PRE / SURVEY#POST `survey` JSON). */
+  pre?: Record<string, unknown>;
+  post?: Record<string, unknown>;
 }
 
 const sessions = new Map<string, MockSession>();
+// Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
+let judgeArm: MockSession["judgeArm"];
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -135,6 +148,185 @@ function mockPanel(stage: Stage, text: string, topic: string): string {
   const size = CONTINUATIONS.length;
   const start = Array.from(text).length % size;
   return `${CONTINUATIONS[start]} ${CONTINUATIONS[(start + 1) % size]}`;
+}
+
+/** Same as server mock_ai.MOCK_REFUSE_MARKER: a request with it gets the fixed refusal, like an off-topic one. */
+const MOCK_REFUSE_MARKER = "[mock-refuse]";
+
+/** Same as server mock_ai.mock_instruction_panel: three sentences picked by the instruction length. */
+function mockInstructionPanel(instruction: string): string {
+  if (instruction.includes(MOCK_REFUSE_MARKER)) return INSTRUCTION_REFUSAL;
+  const size = CONTINUATIONS.length;
+  const start = Array.from(instruction).length % size;
+  return [0, 1, 2].map((i) => CONTINUATIONS[(start + i) % size]).join(" ");
+}
+
+/** Same as server mock_ai.mock_review_panel: the AI solo draft on the topic (review buttons). */
+function mockReviewPanel(topic: string): string {
+  const size = CONTINUATIONS.length;
+  const start = Array.from(topic).length % size;
+  const rest = [0, 1, 2].map((i) => CONTINUATIONS[(start + i) % size]).join(" ");
+  return `[mock] ${topic}에 대한 짧은 이야기. ${rest}`;
+}
+
+/** Requests of the writing process: review-button requests (after PRE) are left out, like the server. */
+const writingReqs = (s: MockSession) => [...s.reqs.values()].filter((r) => r.phase !== "review");
+
+/** Server sessions.CreateSessionRequest: optional study version ids and the shown task wording. */
+const VERSION_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+function validStudyVersions(body: Record<string, unknown>): boolean {
+  for (const name of ["analysis_version", "rubric_version", "task_version"]) {
+    const v = body[name];
+    if (v != null && (typeof v !== "string" || v.length > 64 || !VERSION_RE.test(v))) return false;
+  }
+  const text = body.task_text;
+  if (text != null && (typeof text !== "string" || Array.from(text).length > 500 || !text.trim())) return false;
+  return (text == null) === (body.task_version == null);
+}
+
+/** Same as server mock_ai.mock_instruction_rewrite. */
+function mockInstructionRewrite(selection: string, instruction: string): string {
+  if (instruction.includes(MOCK_REFUSE_MARKER)) return INSTRUCTION_REFUSAL;
+  return selection.replace(/\S+/u, (w) => `[다듬음]${w}`);
+}
+
+/** Server ai.request_ai: instruction required (1-500 after trimming) on instruction buttons, refused elsewhere. */
+/** Server buttons.INSTRUCTION_RAW_MAX: the raw value's cap; 1-500 applies after trimming. */
+const INSTRUCTION_RAW_MAX = 2000;
+/** Server buttons.INSTRUCTION_MAX (and SDK INSTRUCTION_MAX_CHARS), after trimming. */
+const INSTRUCTION_MAX = 500;
+
+function instructionOf(button: Button, body: Record<string, unknown>): string | undefined {
+  const raw = body.instruction;
+  if (raw !== undefined && raw !== null && (typeof raw !== "string" || Array.from(raw).length > INSTRUCTION_RAW_MAX)) {
+    throw new MockError(400, "invalid_request");
+  }
+  if (!button.instruction) {
+    if (raw !== undefined && raw !== null) throw new MockError(400, "invalid_request");
+    return undefined;
+  }
+  const text = typeof raw === "string" ? raw.trim() : "";
+  const n = Array.from(text).length;
+  if (n < 1 || n > INSTRUCTION_MAX) throw new MockError(400, "invalid_request");
+  return text;
+}
+
+/** Server surveys PreSurvey/PostSurvey optional items (contracts 2.15.0 and 2.21.0). */
+function validateSurveyItems(body: Record<string, unknown>) {
+  const guess = body.registration_guess;
+  if (guess != null && guess !== "full" && guess !== "partial" && guess !== "none") throw new MockError(400, "invalid_request");
+  const own = body.ownership;
+  if (own != null && !likert(own)) throw new MockError(400, "invalid_request");
+  validateReasonItems(body);
+}
+
+/**
+ * Server surveys._check_reason_items (contract 2.21.0): ai_pct a strict 0–100 integer, coauthor 1–5,
+ * reason_tags 1–7 unique known codes, reason_other (1–200 code points after trimReasonOther) iff "other".
+ */
+function validateReasonItems(body: Record<string, unknown>) {
+  const bad = () => new MockError(400, "invalid_request");
+  const pct = body.ai_pct;
+  if (pct != null && !(typeof pct === "number" && Number.isInteger(pct) && pct >= 0 && pct <= 100)) throw bad();
+  if (body.coauthor != null && !likert(body.coauthor)) throw bad();
+  const tags = body.reason_tags;
+  if (tags != null) {
+    if (!Array.isArray(tags) || tags.length < 1 || tags.length > REASON_TAGS.length) throw bad();
+    if (!tags.every((t) => (REASON_TAGS as readonly unknown[]).includes(t)) || new Set(tags).size !== tags.length) throw bad();
+  }
+  const other = body.reason_other;
+  if (other != null && typeof other !== "string") throw bad();
+  if ((Array.isArray(tags) && tags.includes("other")) !== (other != null)) throw bad();
+  if (typeof other === "string") {
+    const n = Array.from(trimReasonOther(other)).length;
+    if (n < 1 || n > REASON_OTHER_MAX_CHARS) throw bad();
+  }
+}
+
+/** Server PreSurvey: `reason` may be empty only with reason_tags (contract 2.21.0). A missing reason is not checked here. */
+function validatePreReason(body: Record<string, unknown>) {
+  const tags = body.reason_tags;
+  if (body.reason === "" && !(Array.isArray(tags) && tags.length > 0)) throw new MockError(400, "invalid_request");
+}
+
+/** The contract 2.21.0 items, in the server's field order, null = not sent; reason_other trimmed. */
+function reasonItems(body: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ai_pct: body.ai_pct ?? null,
+    coauthor: body.coauthor ?? null,
+    reason_tags: body.reason_tags ?? null,
+    reason_other: typeof body.reason_other === "string" ? trimReasonOther(body.reason_other) : null,
+  };
+}
+
+/** Server surveys.survey_pre: the PRE survey JSON as stored (server field order, unsent items left out). */
+function storedPre(s: MockSession, body: Record<string, unknown>): Record<string, unknown> {
+  const data = dropUnsent({
+    self_pct: body.self_pct,
+    reason: body.reason,
+    author_claim: body.author_claim ?? null,
+    registration_guess: body.registration_guess ?? null,
+    ownership: body.ownership ?? null,
+    ...reasonItems(body),
+  });
+  if (s.seed?.protocol !== "keyword-chapter-v2" || body.author_claim == null) delete data.author_claim;
+  for (const name of Object.keys(data)) if (data[name] === undefined) delete data[name];
+  return data;
+}
+
+/** Server surveys.SelfQuadrant (contract 2.16.0): the SDK OwnershipCell strings. */
+const SELF_QUADRANTS: readonly unknown[] = ["aligned_high", "over_attribution", "under_attribution", "aligned_low"];
+const OPTIONAL_ITEMS = ["registration_guess", "ownership"] as const;
+const POST_ONLY_ITEMS = ["solo_difference", "self_quadrant"] as const;
+const REASON_ITEMS = ["ai_pct", "coauthor", "reason_tags", "reason_other"] as const;
+/** Server surveys.CHANGE_TRACKED: items with a PRE → POST <name>_changed_computed flag. */
+const CHANGE_TRACKED = [...OPTIONAL_ITEMS, "ai_pct", "coauthor"] as const;
+
+/** Server surveys._drop_unsent: optional items are stored only when sent. */
+function dropUnsent(payload: Record<string, unknown>): Record<string, unknown> {
+  for (const name of [...OPTIONAL_ITEMS, ...POST_ONLY_ITEMS, ...REASON_ITEMS]) if (payload[name] == null) delete payload[name];
+  return payload;
+}
+
+/** Server surveys.survey_post: the POST survey JSON as stored (same fields, same computed flags). */
+function storedPost(s: MockSession, body: Record<string, unknown>): Record<string, unknown> {
+  const v2 = s.seed?.protocol === "keyword-chapter-v2";
+  const data = dropUnsent({
+    changed: body.changed,
+    author_claim: body.author_claim ?? null,
+    new_pct: body.new_pct,
+    reason: body.reason,
+    liked: body.liked,
+    disliked: body.disliked,
+    results_shown_at: body.results_shown_at ?? null,
+    post_opened_at: body.post_opened_at ?? null,
+    registration_guess: body.registration_guess ?? null,
+    ownership: body.ownership ?? null,
+    solo_difference: body.solo_difference ?? null,
+    self_quadrant: body.self_quadrant ?? null,
+    ...reasonItems(body),
+  });
+  const pre = s.pre ?? {};
+  if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
+  else delete data.author_claim;
+  data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
+  for (const name of CHANGE_TRACKED) {
+    if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
+  }
+  return data;
+}
+
+/** A strict 1–5 integer (server Field(ge=1, le=5, strict=True)). */
+const likert = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
+
+/** Server events._valid_part: one part of a panel answer (part_index in [0, part_count), text a piece of the answer). */
+function validPart(payload: Record<string, unknown>, req: MockReq): boolean {
+  const { part_index: index, part_count: count, text } = payload;
+  if (!(Number.isInteger(index) && Number.isInteger(count) && (index as number) >= 0 && (index as number) < (count as number))) return false;
+  if (typeof text !== "string" || text.length === 0) return false;
+  // Exactly the part at part_index of an answer of part_count parts (server events._valid_part).
+  const parts = splitAnswerParts(String(req.response.proposed ?? ""));
+  return count === parts.length && text === parts[index as number];
 }
 
 class MockError extends Error {
@@ -205,6 +397,23 @@ function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
   }
 }
 
+function mockJudgeResults(session: MockSession) {
+  if (!session.judgeArm) return { arm: null };
+  if (!["revealed", "post_done"].includes(session.state.status) ||
+      resultsLockedBy(session, false).length || !session.metrics || !session.chapterManifest) {
+    throw new MockError(409, "review_required");
+  }
+  const shown = { arm: session.judgeArm, status: session.judgeArm === "A" ? "facts_only" : "unavailable" };
+  const factsHash = sha256Json({
+    metrics: session.metrics,
+    manifest_sha256: sha256Json(session.chapterManifest),
+    evidence_sha256: session.chapterEvidenceHash,
+    results_ui_version: session.resultsUiVersion,
+    chapter_responses: [...session.chapterResponses].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id)),
+  });
+  return { ...shown, display_sha256: sha256Json({ ...shown, facts_sha256: factsHash }) };
+}
+
 function route(method: string, path: string, body: Record<string, unknown>): unknown {
   const [pathname, query] = path.split("?", 2);
   path = pathname;
@@ -215,17 +424,27 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
     if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
+    if (!validStudyVersions(body)) throw new MockError(400, "invalid_request");
     const seed = body.keyword_seed as KeywordSeed | undefined;
     const version = body.results_ui_version;
     if (version == null ? seed?.protocol === "keyword-chapter-v2"
       : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
       throw new MockError(400, "invalid_request");
     }
-    if (body.judge_disclosure_consent) throw new MockError(400, "invalid_request");
+    const consent = body.judge_disclosure_consent;
+    if ((consent !== undefined && typeof consent !== "boolean") ||
+        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION) ||
+        (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
+          body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
+      throw new MockError(400, "invalid_request");
+    }
+    if (consent) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      ...(seed?.protocol === "keyword-chapter-v2" && typeof version === "string" ? { resultsUiVersion: version } : {}),
+      ...(consent ? { judgeArm } : {}),
+      // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
+      ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
@@ -237,6 +456,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         topic: String(body.topic),
         ...(body.submit_min_chars === 180 ? { submit_min_chars: 180 as const } : {}),
         ...(body.submit_min_chars === 400 ? { submit_min_chars: 400 as const, submit_max_chars: 700 as const } : {}),
+        ...(body.submit_min_chars === 120 && body.submit_max_chars === 700 ? { submit_min_chars: 120 as const, submit_max_chars: 700 as const } : {}),
         status: "writing",
         last_seq: 0,
         lease_client: null,
@@ -265,9 +485,26 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   switch (`${method} ${action}`) {
     case "GET judge-results":
-      return { arm: null };
+      return mockJudgeResults(s);
+    case "POST judge-exposure": {
+      if (Object.keys(body).length !== 2 || typeof body.display_sha256 !== "string" ||
+        !/^[0-9a-f]{64}$/.test(body.display_sha256) ||
+        typeof body.status !== "string" || !["facts_only", "available", "unavailable"].includes(body.status)) {
+        throw new MockError(400, "invalid_request");
+      }
+      const shown = mockJudgeResults(s);
+      if (!shown.arm || shown.status !== body.status || shown.display_sha256 !== body.display_sha256) {
+        throw new MockError(409, "judge_result_invalid");
+      }
+      if (!s.judgeExposure) {
+        requireStatus(s, "revealed");
+        s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at: now() };
+      }
+      return { confirmed_at: s.judgeExposure.confirmed_at };
+    }
     case "GET baseline":
-      return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}) };
+      return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}),
+        ...(s.judgeArm ? {judge_disclosure_active: true} : {}) };
     case "POST baseline": {
       // Server order: review enabled, writing, protocol, lease, doc hash, frozen, seq, content.
       reviewEnabled(s);
@@ -307,9 +544,10 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if(!coverage || !Array.isArray(coverage.missing_ids) || coverage.missing_ids.length
         || typeof body.evidence_sha256!=="string" || !/^[a-f0-9]{64}$/.test(body.evidence_sha256)
         || sha256Json(expected)!==sha256Json(body.manifest))throw new MockError(400,"invalid_manifest");
-      if(hasProcessingChapterRequests(s.reqs.values()))throw new MockError(409,"ai_in_progress");
+      const chapterReqs=writingReqs(s);
+      if(hasProcessingChapterRequests(chapterReqs))throw new MockError(409,"ai_in_progress");
       if(coverage.events_expected!==st.last_seq || coverage.events_accounted!==st.last_seq
-        || coverage.ai_requests_expected!==s.reqs.size || coverage.ai_requests_accounted!==s.reqs.size)throw new MockError(400,"incomplete_coverage");
+        || coverage.ai_requests_expected!==chapterReqs.length || coverage.ai_requests_accounted!==chapterReqs.length)throw new MockError(400,"incomplete_coverage");
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
@@ -382,6 +620,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
           SK: `S#${parts[1]}#AI#${id}#REQ`, model_id: "mock", button_id: r.button_id, stage: r.stage,
           output: r.output, status: r.status, base_seq: r.base_seq, started_at: r.started_at,
           selection: JSON.stringify({ text: r.context }), response: JSON.stringify(r.response),
+          ...(r.instruction !== undefined ? { instruction: r.instruction } : {}),
+          ...(r.phase ? { phase: r.phase } : {}),
         })),
       };
     case "POST lease":
@@ -413,6 +653,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     case "POST snapshots":
       return { ok: true };
     case "POST ai": {
+      // Server ai._request_review: after PRE only review buttons answer; others keep session_closed.
+      if (st.status !== "writing") return reviewAnswer(s, body);
       writing(s);
       if (baselineMissing(s)) throw new MockError(409, "baseline_required");
       const id = String(body.request_id);
@@ -428,6 +670,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       (seen.__cowriteMockAiModels ??= []).push(typeof body.model === "string" ? body.model : null);
       const button = BUTTONS.find((b) => b.id === body.button_id);
       if (!button) throw new MockError(400, "invalid_request");
+      if (button.phase === "review") throw new MockError(409, "conflict", { status: "writing" });
+      const instruction = instructionOf(button, body);
       if (button.output === "continue") {
         const texts = mockCandidates(String(body.document ?? ""), button.candidates ?? 1);
         const response = {
@@ -456,9 +700,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       }
       const selection = button.input === "selection" ? ((body.selection as { text: string } | undefined)?.text ?? "") : "";
       const proposed =
-        button.output === "panel"
-          ? mockPanel(button.stage, selection || String(body.document ?? ""), st.topic)
-          : mockAnswer(button.stage, selection, st.topic);
+        instruction !== undefined
+          ? button.output === "panel" ? mockInstructionPanel(instruction) : mockInstructionRewrite(selection, instruction)
+          : button.output === "panel"
+            ? mockPanel(button.stage, selection || String(body.document ?? ""), st.topic)
+            : mockAnswer(button.stage, selection, st.topic);
       const response = {
         suggestion_id: id,
         button_id: button.id,
@@ -479,6 +725,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         proposed_sha256: response.proposed_sha256,
         output: button.output,
         response,
+        ...(instruction !== undefined ? { instruction } : {}),
       });
       return response;
     }
@@ -513,8 +760,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "POST survey/pre":
       validateAuthorClaimValue(body.author_claim);
+      validateSurveyItems(body);
+      validatePreReason(body);
+      // POST only (the server's PreSurvey forbids extra fields).
+      if (body.solo_difference !== undefined || body.self_quadrant !== undefined) throw new MockError(400, "invalid_request");
       requireStatus(s, "submitted");
       requireVersionedAuthorClaim(s, body.author_claim);
+      s.pre = storedPre(s, body);
       st.status = "pre_done";
       st.pre_submitted_at = now();
       return { status: "pre_done" };
@@ -526,21 +778,81 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         if (locked_by.length) throw new MockError(409, "review_required", { locked_by });
       }
       if (!s.metrics) {
-        s.metrics = computeMetrics(s.finalDoc, s.events, [...s.reqs.values()].map((r) => r.status));
+        s.metrics = computeMetrics(s.finalDoc, s.events, writingReqs(s).map((r) => r.status));
         st.metrics_first_served_at = now();
         if (st.status === "pre_done") st.status = "revealed";
       }
       return s.metrics;
     case "POST survey/post":
       validateAuthorClaimValue(body.author_claim);
+      validateSurveyItems(body);
+      if (body.solo_difference != null && !likert(body.solo_difference)) throw new MockError(400, "invalid_request");
+      if (body.self_quadrant != null && !SELF_QUADRANTS.includes(body.self_quadrant)) throw new MockError(400, "invalid_request");
       requireStatus(s, "revealed");
+      if (s.judgeArm && !s.judgeExposure) throw new MockError(409, "judge_exposure_required");
       requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
+      s.post = storedPost(s, body);
       st.status = "post_done";
       st.post_submitted_at = now();
       return { status: "post_done" };
+    case "GET survey/pre":
+      // Server surveys.get_survey_pre (contract 2.21.0): status first, read-only.
+      requireStatus(s, "pre_done", "revealed", "post_done");
+      if (!s.pre) throw new MockError(404, "not_found");
+      return structuredClone(s.pre);
+    case "GET survey/post":
+      // Server surveys.get_survey_post (contract 2.16.0): status first, read-only.
+      requireStatus(s, "post_done");
+      if (!s.post) throw new MockError(404, "not_found");
+      return structuredClone(s.post);
   }
   throw new MockError(404, "not_found");
+}
+
+/** Server ai._request_review: a review button after PRE (pre_done or revealed), topic only. */
+function reviewAnswer(s: MockSession, body: Record<string, unknown>): unknown {
+  const st = s.state;
+  const id = String(body.request_id);
+  const existing = s.reqs.get(id);
+  if (existing) return existing.response;
+  const button = BUTTONS.find((b) => b.id === body.button_id);
+  if (!button || button.phase !== "review") writing(s);
+  requireStatus(s, "pre_done", "revealed");
+  if ([body.document, body.selection, body.selection_sha256, body.instruction].some((v) => v != null)) {
+    throw new MockError(400, "invalid_request");
+  }
+  if (Number(body.base_seq) !== st.last_seq) throw new MockError(400, "invalid_request", { last_seq: st.last_seq, base_seq: body.base_seq });
+  if (body.model !== undefined && body.model !== null && !MOCK_MODELS.models.some((m) => m.id === body.model)) {
+    throw new MockError(400, "invalid_request");
+  }
+  // Mock only: the "model" each new AI request named (null = none), for the E2E picker test.
+  const seen = globalThis as { __cowriteMockAiModels?: (string | null)[] };
+  (seen.__cowriteMockAiModels ??= []).push(typeof body.model === "string" ? body.model : null);
+  const proposed = mockReviewPanel(st.topic);
+  const response = {
+    suggestion_id: id,
+    button_id: button!.id,
+    stage: button!.stage,
+    output: "panel",
+    original: "",
+    proposed,
+    proposed_sha256: sha256Text(proposed),
+    base_seq: st.last_seq,
+  };
+  s.reqs.set(id, {
+    status: "panel",
+    stage: button!.stage,
+    started_at: now(),
+    context: "",
+    button_id: button!.id,
+    base_seq: st.last_seq,
+    proposed_sha256: response.proposed_sha256,
+    output: "panel",
+    response,
+    phase: "review",
+  });
+  return response;
 }
 
 function activeSuggestion(s: MockSession): SessionState["active_suggestion"] {
@@ -564,7 +876,9 @@ function resolve(s: MockSession, ev: CowriteEvent) {
   }
   if (ev.type === "outline_copy") {
     // Same rule as the server: the card must be a panel answer of this session.
-    if (s.reqs.get(String(ev.payload.suggestion_id ?? ""))?.status !== "panel") conflict();
+    const req = s.reqs.get(String(ev.payload.suggestion_id ?? ""));
+    if (req?.status !== "panel") conflict();
+    else if (("part_index" in ev.payload || "part_count" in ev.payload) && !validPart(ev.payload, req)) conflict();
     return;
   }
   const contReq = s.reqs.get(String(ev.payload.suggestion_id ?? ""));
@@ -625,7 +939,7 @@ function sessionLockedBy(s: MockSession): ResultsLock[] | null {
 
 function adoptionState(s: MockSession, persist = true) {
   const episode = protocolOf(s.seed)?.selection_policy === "accepted-episode-v2";
-  const targets = s.adoptionTargets ?? adoptionTargets(s.events, episode ? [...s.reqs.values()] : undefined, s.state.last_seq);
+  const targets = s.adoptionTargets ?? adoptionTargets(s.events, episode ? writingReqs(s) : undefined, s.state.last_seq);
   if (persist && s.state.status !== "writing") s.adoptionTargets = targets;
   return {seed:s.seed, targets, responses:s.adoptionResponses, selection_policy:episode ? "accepted-episode-v2" : "accepted-even-v1",
     complete:targets.every((t) => s.adoptionResponses.some((r) => r.seq === t.seq && r.event_id === t.event_id && r.end_seq === t.end_seq)),

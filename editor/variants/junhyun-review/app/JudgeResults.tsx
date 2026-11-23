@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import {
@@ -44,20 +43,18 @@ function ScoreAxis({ label, self, calls }: {
   </div>;
 }
 
-export function JudgeResultsPanel({ result, ratings, onRetry }: {
+export function JudgeResultsPanel({ result, ratings }: {
   result: Extract<JudgeResults, { arm: "B" }>;
   ratings: ChapterResponse[];
-  onRetry(): void;
 }) {
   return <Card padding={4} elevation="low">
     <section className="jr-judge-panel" aria-label="독립 기계 평가">
       <Heading level={2}>독립 기계 평가</Heading>
       <p>각 글뭉치에 대한 나의 평가와 기계가 독립적으로 네 번 판단한 결과입니다.</p>
-      {result.status === "unavailable" ? <>
-        <p role="status">공개할 수 있는 평가 기록이 아직 없습니다.</p>
-        <Button label="평가 다시 확인" onClick={onRetry} />
-      </> : <>
-        {("is_demo" in result ? result.is_demo : result.mode === "mock") && <p role="status">로컬 테스트용 응답입니다.</p>}
+      {result.status === "unavailable" ?
+        <p role="status">이번 결과 화면에 공개된 기계 평가 기록이 없습니다.</p>
+      : <>
+        {result.is_demo && <p role="status">로컬 테스트용 응답입니다.</p>}
         <ul className="jr-judge-legend" aria-label="점수 표시 범례">
           <li><span className="jr-judge-self" aria-hidden="true" />빨간 원 · 나의 평가</li>
           <li><span className="jr-judge-machine" aria-hidden="true" />파란 마름모 · 기계의 독립 평가 4회</li>
@@ -69,7 +66,7 @@ export function JudgeResultsPanel({ result, ratings, onRetry }: {
             <div className="jr-judge-scale"><span>낮음</span><strong>AI의 영향</strong><span>높음</span></div>
             {CHAPTER_RUBRIC.map(axis => <ScoreAxis key={axis.id} label={axis.label} self={self?.ratings[axis.id]}
               calls={chapter.calls.map(call => ({
-                score: ("ratings" in call ? call.ratings : call.judgment?.ratings)?.[axis.id],
+                score: call.ratings?.[axis.id],
                 status: call.status,
               }))} />)}
           </section>;

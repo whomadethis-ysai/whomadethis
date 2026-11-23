@@ -65,12 +65,29 @@ pnpm --filter @whomade/editor-sdk exec vitest run test/judge-runner.test.ts
 
 ## 참가자 공개용 산출물과 분석
 
-Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. 권한이 있는 실험 담당자가 Runner에서 신뢰한 파일 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 같은 해시의 재전송은 멱등이며 다른 결과로 덮어쓸 수 없다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
+Runner는 비공개 출력 디렉터리의 `judge/participant-import.json`에 검증된 세션·Manifest·Evidence·문서 해시에 묶인 슬롯을 만든다. 종료되지 않은 슬롯, 실패, 검증 오류를 명시한다. Runner는 파일의 SHA-256을 출력과 `judge/participant-import-sha256.json`에 기록한다. 권한이 있는 실험 담당자가 이 SHA와 함께 `uv run python -m scripts.publish_judge FILE SHA256`을 실행한다. 게시에는 세션별 성공 슬롯이 하나 이상 필요하다. 같은 해시의 재전송은 멱등이며 최초 게시 시각, 실행 ID, 투영과 원본 파일 SHA를 보존한다. 참가자에게는 원본 응답이나 비공개 출처 연결표를 반환하지 않는다.
 
-Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개를 따로 센다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
+Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `node --import tsx packages/editor-sdk/tools/judge-study-analysis.ts EXPORT MANIFEST_SHA NEW_OUTPUT`으로 배정 기준 RQ1과 차원별 RQ2를 만든다. 각 환경·채널별 첫 등록 세션으로 RQ1 비교를 계산하고, 누락·실제 공개 확인·Mock 공개·공개 불가를 따로 센다. 공개 불가 영수증은 이후 게시와 독립적으로 유지된다. RQ2는 실제 비교한 점수쌍의 분모를 기록한다.
 
 ## 유료 실행 전 확인
 
-별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`, `input_token_upper_bound`를 넣고, `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. 승인된 모델별 검증 요금표와 확인된 입력 상한, 설정된 출력 상한, 자동 재시도 0이 필요하다. 상한과 요금으로 계산한 예상 총액이 예산을 넘으면 호출 전에 중단한다. 계산값은 실제 청구 보장이 아니다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
+별도 승인 이후에만 CLI config의 `bedrock` 객체에 `authorization`, `max_estimated_usd`를 넣고 `COWRITE_JUDGE_BILLABLE_TRANSPORT=explicitly-approved`를 사용한다. Runner는 실제 Converse 요청의 UTF-8 바이트와 요청 형식 여유분, 설정된 최대 출력 토큰으로 각 호출의 예산을 잡는다. 선택 항목 `input_token_upper_bound`로 이 예비 입력량을 더 제한할 수 있다. 검증 요금표와 자동 재시도 0이 필요하다. 입력량이나 예상 총액이 상한을 넘으면 호출 전에 중단하고 `judge/budget.json`에 이유를 남긴다. 이 추정은 토크나이저 실측이나 청구 보장이 아니다. 전송 오류의 안전한 진단 분류는 감사 시도 기록에 남긴다. 타깃 계정의 IAM, 리전, 추론설정·토큰 상한, 부가 비용, 실제 청구 대사가 유료 실행 전후에 필요하다.
 
 계정 승인 이후에는 실제 usage·캐시·추론 토큰, 모델 버전과 오류 영수증을 대사한다. 반복 견고성과 근거의 의미적 관련성은 인간 코더를 포함한 별도 품질 검증 대상이다.
+
+## 파일럿 공개 활성화와 운영 승인
+
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.22.0 후보다. 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 로컬 또는 파일럿 Preview의 지정 Chapter v2 세션만 서버에서 동의와 배정이 유효하다. 일반 파일럿 페이지와 본 실험에서는 동의를 받지 않는다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+
+   ```bash
+   # server/backend
+   uv run --offline --frozen python -c 'from app.config import CONTRACT_VERSION, get_settings; s = get_settings(); print(CONTRACT_VERSION, s.app_env, s.judge_disclosure_enabled)'
+   ```
+
+2. **변형을 그다음 빌드한다.** 승인된 로컬·파일럿 Preview 빌드에만 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`을 주면 Chapter v2 동의 체크박스가 나타난다. 빌드 시 번들에 포함되는 값이므로 기존 정적 번들에는 런타임 값을 바꿔도 적용되지 않는다. 참가자 Results는 저장된 동의·UI 버전·배정으로 Backend가 계산한 baseline의 `judge_disclosure_active`를 따른다. 신규 참여가 비활성화되거나 동의하지 않으면 기존 Chapter 평가와 POST 흐름이 동작한다. 이미 동의한 세션의 배정과 공개 영수증은 저장된 자극의 일부다.
+
+3. **Runner로 검증된 내보내기를 사용한다.** 원본 Export의 승인된 Manifest SHA와 파일 SHA, Chapter evidence, 선택된 unit ID를 확인한다. `scripts.judge_converse`는 Runner의 비공개 표준입력 어댑터다. 직접 사용 가능한 CLI 옵션은 없다. 유료 승인 없이 실행하면 종료한다. 유료 실행 전 계정의 모델·리전·IAM 가용성, 추론 설정, 확인된 요금표, 상한, 각 호출 1회와 자동 재시도 0을 검증한다. 위 Bedrock 절의 Runner 설정과 `COWRITE_JUDGE_BILLABLE_TRANSPORT` 가드가 모두 필요하다. 실패·비용 불명·검증 실패는 시도별로 구분한다. 전송자의 stderr 마지막 4 KiB에서 인식한 실패 유형만 남기며 원문·경로·인증정보는 감사 시도 오류에 복사하지 않는다.
+
+4. **게시 전 대상과 파일을 대조한다.** 담당자는 승인된 Backend와 같은 `APP_ENV`, `DDB_TABLE`, `DDB_ENDPOINT_URL`, `JUDGE_DISCLOSURE_ENABLED` 설정과 해당 테이블에 필요한 권한을 확인한다. 로컬 Mock 투영은 로컬에만 게시할 수 있다. `uv run python -m scripts.publish_judge --help`에서 확인한 인자는 `source`와 신뢰된 `sha256`이다. 위 게시 명령으로 원본 Import SHA를 검사하면 게시기가 저장 세션의 동의, 동결된 Manifest·Evidence·최종 문서 지문, 성공 슬롯을 확인한 뒤 `RESULT`를 조건부로 한 번 쓴다. 같은 투영의 재시도는 최초 게시 정보를 유지한다. 오류가 나면 실행 ID·Import SHA·대상 세션을 읽기 전용 Export로 확인한다. 일부 세션이 먼저 게시됐을 수 있고, 다른 투영으로 덮어쓰거나 기존 `RESULT`를 자동 철회하는 기능은 없다. 참가자가 먼저 확인한 `unavailable` 영수증도 이후 게시로 바뀌지 않는다.
+
+코드 병합, 파일럿 기능 활성화, 유료 Bedrock 실행, 11월 24일 실험 적용은 각각 별도의 팀장 결정이다. 배포 워크플로와 서버 운영 설정은 팀장이 관리한다.

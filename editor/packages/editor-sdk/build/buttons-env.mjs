@@ -19,6 +19,10 @@ export function publicButtonsJson(dir = process.cwd()) {
     input: b.input,
     output: b.output,
     ...(b.output === "continue" ? { candidates: b.candidates ?? 1 } : {}),
+    // Same as the server's public_buttons: present only on instruction buttons (contract 2.15.0).
+    ...(b.instruction === true ? { instruction: true } : {}),
+    // Review buttons (answer only after PRE), same as public_buttons (contract 2.15.0).
+    ...(b.phase === "review" ? { phase: "review" } : {}),
   }));
   return JSON.stringify(buttons);
 }

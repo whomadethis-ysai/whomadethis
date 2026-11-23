@@ -122,6 +122,14 @@ const RESEARCH_NEED = [
  * analysed apart from the others. Only the lead adds names here.
  */
 const PROVENANCE_VISIBLE = new Set(["seung-hallmark"]);
+/**
+ * Variants approved to read the participant's PRE answers back (SDK survey.getPre / api.getSurveyPre,
+ * GET /sessions/{sid}/survey/pre) and show them on the results screen before POST (root AGENTS.md
+ * 7.5 exception, option A: POST may anchor on PRE, so their data is analysed apart). Only the lead
+ * adds names here; everywhere else POST must not see PRE values (SPEC 6).
+ */
+const PRE_SHOWN_ON_RESULTS = new Set(["seungwoo-rubric-copyright"]);
+const PRE_READ = /\b(?:getPre|getSurveyPre)\s*\(/;
 /** Wording fixed by SPEC 6 (results screen). Must appear exactly. */
 const RESEARCH_TEXT = [
   "텍스트 출처 비율 (임시 지표)",
@@ -189,6 +197,11 @@ for (const variant of readdirSync(variantsDir)) {
   }
 
   for (const [re, msg] of RESEARCH_NEED) if (!re.test(appCode)) errors.push(`${rel(dir)}/app: [연구] ${msg}`);
+  if (!PRE_SHOWN_ON_RESULTS.has(variant) && PRE_READ.test(appCode)) {
+    errors.push(
+      `${rel(dir)}/app: [연구] 자기평가(PRE) 답을 다시 읽어 보여 주면(survey.getPre, api.getSurveyPre) 재평가가 그 값에 끌려요. 승인된 변형만 쓸 수 있어요(팀장에게 요청하세요)`,
+    );
+  }
 
   // Research rule 3 is also checked in the browser (SDK expectProvenanceHidden); keep that call.
   const mockSpec = join(dir, "e2e", "mock.spec.ts");
@@ -322,9 +335,23 @@ function checkButtons(raw) {
     if (typeof t !== "number" || t < 0 || t > 1) out.push(`${at}.temperature는 0~1이에요`);
     const m = b?.max_tokens ?? 600;
     if (!Number.isInteger(m) || m < 1 || m > 2000) out.push(`${at}.max_tokens는 1~2000 정수예요`);
+    // instruction: the participant writes the request (contract 2.15.0, server buttons.py).
+    if (b?.instruction !== undefined && typeof b.instruction !== "boolean") out.push(`${at}.instruction은 true 또는 false예요`);
+    if (b?.instruction === true && !((b?.output === "panel" && ["topic", "document"].includes(b?.input)) || (b?.output === "replace" && b?.input === "selection")))
+      out.push(`${at}.instruction은 output panel(input topic·document)이나 output replace(input selection)에서만 써요`);
+    // phase: review answers only after PRE, from the topic only (contract 2.15.0, server buttons.py).
+    // {{text_chars}}, {{instructions}} (contract 2.17.0): the submitted text's length as a number and the
+    // participant's own writing-phase requests (guarded by the server), review buttons only.
+    // {{form}} (contract 2.19.0): the submitted text's form and point of view from the server's form
+    // probe (validated enum values only, never the text), review buttons only.
+    if (b?.phase !== undefined && !["writing", "review"].includes(b.phase)) out.push(`${at}.phase는 writing 또는 review예요`);
+    const review = b?.phase === "review";
+    if (review && !(b?.input === "topic" && b?.output === "panel" && b?.instruction !== true))
+      out.push(`${at}.phase review는 input topic, output panel에서만 쓰고 instruction은 쓰지 않아요`);
+    const vars = review ? ["topic", "text_chars", "instructions", "form"] : b?.instruction === true ? ["selection", "topic", "document", "instruction"] : ["selection", "topic", "document"];
     if (typeof b?.prompt !== "string" || !b.prompt.trim()) out.push(`${at}.prompt가 필요해요`);
     else for (const [, v] of b.prompt.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)) {
-      if (!["selection", "topic", "document"].includes(v)) out.push(`${at}.prompt에 쓸 수 없는 변수가 있어요: {{${v}}}`);
+      if (!vars.includes(v)) out.push(`${at}.prompt에 쓸 수 없는 변수가 있어요: {{${v}}}`);
     }
   });
   return out;

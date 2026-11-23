@@ -20,7 +20,8 @@
     "sdk-hash": "node scripts/sdk-hash.mjs",
     "screens": "node --no-warnings scripts/screens.mjs",
     "issue15:replay": "bash scripts/experiments/issue15/replay.sh",
-    "verify-sessions": "tsx scripts/verify-sessions.mts"
+    "verify-sessions": "tsx scripts/verify-sessions.mts",
+    "copyright-sheet": "tsx scripts/copyright-sheet.mts"
   },
   "devDependencies": {
     "tsx": "4.23.15",

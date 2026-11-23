@@ -1,0 +1,82 @@
+version: 1
+buttons:
+  - id: outline
+    label: 개요 제안
+    stage: idea
+    input: topic
+    output: panel
+    prompt: |
+      다음 주제로 짧은 글의 개요를 3~4줄로 제안하세요. 각 줄은 번호로 시작합니다.
+      주제: {{topic}}
+  - id: storyline
+    label: 스토리라인 변경
+    stage: structure
+    input: selection
+    output: replace
+    prompt: |
+      다음 글의 내용은 유지하면서 문장 순서와 흐름을 더 자연스럽게 바꾸세요.
+      {{selection}}
+  - id: expand
+    label: 문장으로 풀어쓰기
+    stage: sentence
+    input: selection
+    output: replace
+    prompt: |
+      다음 메모나 짧은 표현을 자연스러운 문장으로 풀어 쓰세요.
+      {{selection}}
+  - id: logic
+    label: 논리 검토
+    stage: revision
+    input: selection
+    output: replace
+    prompt: |
+      다음 글에서 논리가 어색하거나 비약이 있는 부분을 고쳐 쓰세요. 고칠 곳이 없으면 그대로 돌려주세요.
+      {{selection}}
+  - id: vocab
+    label: 어휘 변경
+    stage: revision
+    input: selection
+    output: replace
+    temperature: 0.2
+    max_tokens: 600
+    prompt: |
+      다음 문장에서 단어만 바꾸세요. 문장 구조와 의미는 유지합니다.
+      {{selection}}
+  # Instruction buttons (contract 2.15.0): the participant writes the request.
+  - id: ask
+    label: AI에게 묻기
+    stage: idea
+    input: document
+    output: panel
+    instruction: true
+    prompt: |
+      주제: {{topic}}
+      지금까지 쓴 글: {{document}}
+      아래 요청에 맞게 한국어 2~4문장(200자 안팎)으로 답하세요.
+      {{instruction}}
+  - id: polish
+    label: 이 부분 다듬기
+    stage: revision
+    input: selection
+    output: replace
+    instruction: true
+    prompt: |
+      다음 글을 참가자 요청에 맞게 다듬으세요. 다듬은 글만 답하세요.
+      {{selection}}
+  # Review button (contract 2.15.0): answers only after PRE, topic only (AI solo draft).
+  # {{text_chars}} (contract 2.17.0): the submitted text's length, a number only.
+  # {{instructions}} (contract 2.17.0): the participant's writing-phase requests (guarded).
+  # {{form}} (contract 2.19.0): form and point of view of the submitted text (form probe).
+  - id: solo
+    label: AI 혼자 쓴 글
+    stage: idea
+    input: topic
+    output: panel
+    phase: review
+    prompt: |
+      짧은 창작 이야기를 써 주세요. 인물·사건·전개·결말은 자유롭게 정해요.
+      주제: {{topic}}
+      참가자가 글을 쓰는 동안 AI에게 보낸 요청들이에요.
+      {{instructions}}
+      참가자 글의 형식: {{form}}
+      한국어 {{text_chars}}자 안팎으로 쓰세요.

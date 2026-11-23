@@ -16,21 +16,13 @@ from app.routes.chapters import chapter_state
 from app.store import get_client, get_item, key, metrics_sk, now_iso, opt_s, s, table
 
 router = APIRouter()
-VERSION = "chapter-judge-disclosure-v1"
-ORDINAL_DISCLOSURE_VERSION = "chapter-judge-disclosure-v2"
-ORDINAL_UI_VERSION = "junhyun-review-replay-judge-ordinal-v1"
 SLOT_DISCLOSURE_VERSION = "chapter-judge-disclosure-v3"
 SLOT_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2"
-ORDINAL_PRESENTATIONS = {ORDINAL_UI_VERSION: "ordinal-v1", SLOT_UI_VERSION: "ordinal-v2"}
-DISCLOSURE_VERSIONS = {
-    ORDINAL_UI_VERSION: ORDINAL_DISCLOSURE_VERSION,
-    SLOT_UI_VERSION: SLOT_DISCLOSURE_VERSION,
-}
 MODEL_SLOT = {"nova": 0, "deepseek": 2}
 
 
-def disclosure_meta(member_id: str, channel: str, ui_version: str | None = None) -> dict:
-    version = DISCLOSURE_VERSIONS.get(ui_version, VERSION)
+def disclosure_meta(member_id: str, channel: str) -> dict:
+    version = SLOT_DISCLOSURE_VERSION
     scope = f"{version}#{get_settings().app_env}#{channel}"
     sk = f"JUDGE-ASSIGNMENT#{scope}"
     record = get_item(member_id, sk)
@@ -64,23 +56,28 @@ def exposure_sk(sid: str) -> str:
     return f"S#{sid}#JUDGE#EXPOSURE"
 
 
-def exposure_required(member_id: str, sid: str, meta: dict) -> None:
-    if opt_s(meta, "judge_arm") and not get_item(member_id, exposure_sk(sid)):
-        raise ApiError(409, "judge_exposure_required", "confirm the assigned results before POST")
-
-
-def _anonymous_order(slot: dict) -> tuple:
-    judgment = slot["judgment"]
-    ratings = judgment["ratings"] if judgment else {}
+def active_disclosure(meta: dict) -> bool:
     return (
-        slot["status"],
-        *(ratings.get(axis, "") for axis in ("content", "structure", "expression", "word")),
+        opt_s(meta, "judge_disclosure_version") == SLOT_DISCLOSURE_VERSION
+        and opt_s(meta, "results_ui_version") == SLOT_UI_VERSION
+        and bool(opt_s(meta, "judge_consent_at"))
     )
 
 
-def participant_results(member_id: str, sid: str, meta: dict) -> dict:
+def exposure_required(member_id: str, sid: str, meta: dict) -> None:
+    if (
+        active_disclosure(meta)
+        and opt_s(meta, "judge_arm")
+        and not get_item(member_id, exposure_sk(sid))
+    ):
+        raise ApiError(409, "judge_exposure_required", "confirm the assigned results before POST")
+
+
+def participant_results(
+    member_id: str, sid: str, meta: dict, *, acknowledge_unavailable: bool = False
+) -> dict:
     arm = opt_s(meta, "judge_arm")
-    if arm is None:
+    if arm is None or not active_disclosure(meta):
         return {"arm": None}
     if meta["status"]["S"] not in ("revealed", "post_done"):
         raise ApiError(409, "review_required", "Judge results require the existing results reveal")
@@ -92,86 +89,63 @@ def participant_results(member_id: str, sid: str, meta: dict) -> dict:
     if not metrics:
         raise ApiError(409, "review_required", "facts are unavailable")
     ui_version = opt_s(meta, "results_ui_version")
-    facts = {
-        "metrics": json.loads(metrics["metrics"]["S"]),
-        "manifest_sha256": state["manifest_sha256"],
-        "evidence_sha256": state["evidence_sha256"],
-        "results_ui_version": ui_version,
-    }
-    presentation = ORDINAL_PRESENTATIONS.get(ui_version)
-    if presentation:
-        facts["chapter_responses"] = sorted(state["responses"], key=lambda row: row["chapter_id"])
-    facts_hash = json_sha256(facts)
-    if arm == "A":
-        # Never read or serialize the Judge artifact on the A path.
-        shown = {"arm": arm, "status": "facts_only"}
-    else:
+    facts_hash = json_sha256(
+        {
+            "metrics": json.loads(metrics["metrics"]["S"]),
+            "manifest_sha256": state["manifest_sha256"],
+            "evidence_sha256": state["evidence_sha256"],
+            "results_ui_version": ui_version,
+            "chapter_responses": sorted(state["responses"], key=lambda row: row["chapter_id"]),
+        }
+    )
+    shown = {"arm": arm, "status": "facts_only" if arm == "A" else "unavailable"}
+    # A never reads the artifact. An acknowledged unavailable B view stays frozen
+    # even if a result is published later.
+    if (
+        arm == "B"
+        and not acknowledge_unavailable
+        and opt_s(get_item(member_id, exposure_sk(sid)) or {}, "status") != "unavailable"
+    ):
         item = get_item(member_id, result_sk(sid))
-        if not item:
-            return {"arm": arm, "status": "unavailable"}
-        artifact = json.loads(item["projection"]["S"])
-        if (
-            artifact["manifest_sha256"] != state["manifest_sha256"]
-            or artifact["evidence_sha256"] != state["evidence_sha256"]
-            or artifact["final_doc_sha256"] != opt_s(meta, "final_doc_sha256")
-            or json_sha256(artifact) != item["projection_sha256"]["S"]
-        ):
-            raise ApiError(
-                409, "judge_result_invalid", "Judge result does not match the frozen evidence"
-            )
-        if artifact["mode"] != "bedrock" and not get_settings().is_local:
-            return {"arm": arm, "status": "unavailable"}
-        if presentation:
-            # Ordinal v1 keeps the exact order used in existing exposure digests.
-            order = (
-                _anonymous_order
-                if presentation == "ordinal-v1"
-                else lambda slot: MODEL_SLOT[slot["model_key"]] + slot["repeat_index"]
-            )
-            shown = {
-                "arm": "B",
-                "status": "available",
-                "presentation": presentation,
-                "is_demo": artifact["mode"] == "mock",
-                "chapters": [
-                    {
-                        "chapter_id": chapter["chapter_id"],
-                        "calls": [
-                            {
-                                "status": slot["status"],
-                                "ratings": slot["judgment"]["ratings"]
-                                if slot["judgment"]
-                                else None,
-                            }
-                            for slot in sorted(chapter["calls"], key=order)
-                        ],
-                    }
-                    for chapter in artifact["chapters"]
-                ],
-            }
-        else:
-            shown = {
-                "arm": arm,
-                "status": "available",
-                "mode": artifact["mode"],
-                "chapters": [
-                    {
-                        "chapter_id": chapter["chapter_id"],
-                        "calls": [
-                            {key: slot[key] for key in ("model_key", "repeat_index", "status")}
-                            | {
-                                "judgment": {
-                                    key: slot["judgment"][key] for key in ("ratings", "rationale")
+        if item:
+            artifact = json.loads(item["projection"]["S"])
+            if (
+                artifact["manifest_sha256"] != state["manifest_sha256"]
+                or artifact["evidence_sha256"] != state["evidence_sha256"]
+                or artifact["final_doc_sha256"] != opt_s(meta, "final_doc_sha256")
+                or json_sha256(artifact) != item["projection_sha256"]["S"]
+            ):
+                raise ApiError(
+                    409, "judge_result_invalid", "Judge result does not match the frozen evidence"
+                )
+            if artifact["mode"] == "bedrock" or get_settings().is_local:
+                shown = {
+                    "arm": "B",
+                    "status": "available",
+                    "presentation": "ordinal-v2",
+                    "is_demo": artifact["mode"] == "mock",
+                    "chapters": [
+                        {
+                            "chapter_id": chapter["chapter_id"],
+                            "calls": [
+                                {
+                                    "status": slot["status"],
+                                    "ratings": slot["judgment"]["ratings"]
+                                    if slot["judgment"]
+                                    else None,
                                 }
-                                if slot["judgment"]
-                                else None
-                            }
-                            for slot in chapter["calls"]
-                        ],
-                    }
-                    for chapter in artifact["chapters"]
-                ],
-            }
+                                for slot in sorted(
+                                    chapter["calls"],
+                                    key=lambda slot: (
+                                        MODEL_SLOT[slot["model_key"]],
+                                        slot["repeat_index"],
+                                    ),
+                                )
+                            ],
+                        }
+                        for chapter in artifact["chapters"]
+                    ],
+                }
     return {**shown, "display_sha256": json_sha256({**shown, "facts_sha256": facts_hash})}
 
 
@@ -183,13 +157,17 @@ def get_judge_results(sid: str, member_id: str = Depends(current_member)):
 class ExposureAck(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    status: Literal["facts_only", "available"]
+    status: Literal["facts_only", "available", "unavailable"]
 
 
 @router.post("/sessions/{sid}/judge-exposure")
 def confirm_judge_exposure(body: ExposureAck, sid: str, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
-    shown = participant_results(member_id, sid, meta)
+    # Results may be published between rendering the unavailable view and clicking POST.
+    # The digest still binds the acknowledgement to the exact facts and unavailable view.
+    shown = participant_results(
+        member_id, sid, meta, acknowledge_unavailable=body.status == "unavailable"
+    )
     if shown.get("display_sha256") != body.display_sha256 or shown.get("status") != body.status:
         raise ApiError(
             409, "judge_result_invalid", "acknowledgement does not match displayed results"
@@ -197,7 +175,10 @@ def confirm_judge_exposure(body: ExposureAck, sid: str, member_id: str = Depends
     sk = exposure_sk(sid)
     old = get_item(member_id, sk)
     if old:
-        if opt_s(old, "display_sha256") != body.display_sha256:
+        if (
+            opt_s(old, "display_sha256") != body.display_sha256
+            or opt_s(old, "status") != body.status
+        ):
             raise ApiError(
                 409, "judge_result_invalid", "exposure already recorded for another display"
             )
@@ -219,4 +200,11 @@ def confirm_judge_exposure(body: ExposureAck, sid: str, member_id: str = Depends
         )
     except db.exceptions.ConditionalCheckFailedException:
         pass
-    return {"confirmed_at": get_item(member_id, sk)["confirmed_at"]["S"]}
+    saved = get_item(member_id, sk)
+    if (
+        not saved
+        or opt_s(saved, "display_sha256") != body.display_sha256
+        or opt_s(saved, "status") != body.status
+    ):
+        raise ApiError(409, "judge_result_invalid", "exposure already recorded for another display")
+    return {"confirmed_at": saved["confirmed_at"]["S"]}

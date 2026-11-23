@@ -54,6 +54,17 @@ export interface Button {
   output: "replace" | "panel" | "continue";
   /** output continue only: how many candidates to ask for (1–5). */
   candidates?: number;
+  /**
+   * The participant writes the request (contract 2.15.0): every AI request of this button
+   * must carry `instruction` (1–500 characters). Panel (free prompt) or replace ("다듬기").
+   */
+  instruction?: boolean;
+  /**
+   * `"review"` (contract 2.15.0): the button answers only after PRE (status pre_done or
+   * revealed), with the topic only; e.g. an AI solo draft for the results screen. Absent =
+   * a writing button. `useCowriteEditor().requestAI` ignores review buttons; use `reviewAI`.
+   */
+  phase?: "review";
 }
 
 /** One continue candidate; `text` is exactly what gets inserted (may start with a space). */
@@ -92,6 +103,10 @@ export interface AiRecord {
   context: string;
   /** The answer, once there is one. */
   suggestion: Suggestion | null;
+  /** Instruction buttons only (contract 2.15.0): the participant's request, trimmed. Absent otherwise. */
+  instruction?: string;
+  /** Review buttons only (contract 2.15.0): asked after PRE, never part of the writing. Absent otherwise. */
+  phase?: "review";
 }
 
 /** One model the writer may pick (GET /models, pilot only). */
@@ -118,7 +133,7 @@ export interface SessionState {
   variant: string;
   topic: string;
   /** Optional persisted writing policy; absent means the original 120-200 range. */
-  submit_min_chars?: 180 | 400;
+  submit_min_chars?: 120 | 180 | 400;
   submit_max_chars?: 700;
   /** Persisted results display version, when explicitly requested. */
   results_ui_version?: string;
@@ -194,6 +209,101 @@ export interface Metrics {
     panel_responses: number;
     outline_copies: number;
   };
+}
+
+/** PRE/POST optional item (contract 2.15.0): the writer's guess of copyright registration. */
+export type RegistrationGuess = "full" | "partial" | "none";
+
+/**
+ * POST-only item (contract 2.16.0, rubric-copyright): the four-cell grid cell the participant picks
+ * for their own text. The same strings as `OwnershipCell` (copyright-analysis.ts).
+ */
+export type SelfQuadrant = "aligned_high" | "over_attribution" | "under_attribution" | "aligned_low";
+
+/**
+ * PRE/POST reason as multiple choice (contract 2.21.0, seungwoo-rubric-copyright): stable codes
+ * (server surveys.ReasonTag). With at least one tag the free-text `reason` may be empty, also in PRE.
+ * `other` needs `reason_other` (1–200 code points after `trimReasonOther`); without `other` it must not be sent.
+ */
+export type ReasonTag =
+  | "idea_topic"
+  | "wrote_most"
+  | "selected_arranged"
+  | "edited_ai"
+  | "directed_by_prompts"
+  | "ai_wrote_most"
+  | "other";
+/** All reason codes in the server's order (server surveys.REASON_TAGS). */
+export const REASON_TAGS: readonly ReasonTag[] = [
+  "idea_topic",
+  "wrote_most",
+  "selected_arranged",
+  "edited_ai",
+  "directed_by_prompts",
+  "ai_wrote_most",
+  "other",
+];
+/** Longest `reason_other` (code points, after trimming); server surveys.REASON_OTHER_MAX. */
+export const REASON_OTHER_MAX_CHARS = 200;
+/**
+ * The characters trimmed from both ends of `reason_other` (server surveys.REASON_OTHER_TRIM): an
+ * explicit set, because JS `String.trim()` and Python `str.strip()` disagree (U+FEFF is JS-only,
+ * U+001C–U+001F and U+0085 Python-only). Their union.
+ */
+const REASON_OTHER_TRIM = /^[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/gu;
+/** `reason_other` as the server checks and stores it: trimmed with the server's set. */
+export function trimReasonOther(text: string): string {
+  return text.replace(REASON_OTHER_TRIM, "");
+}
+
+/**
+ * Optional PRE/POST items (contract 2.21.0), stored only when sent: `ai_pct` "AI의 기여도는 몇 %라고
+ * 생각하나요?" (0–100 integer), `coauthor` "이 글을 발표할 때 AI를 공동 저자로 표기해야 한다" (1–5),
+ * `reason_tags` (1–7 unique codes) and `reason_other` (only with `other`).
+ */
+export interface ReasonItems {
+  ai_pct?: number;
+  coauthor?: number;
+  reason_tags?: ReasonTag[];
+  reason_other?: string;
+}
+
+/**
+ * The PRE survey as the server stored it (GET /sessions/{sid}/survey/pre, contract 2.21.0): the
+ * caller's own session once PRE is saved (`pre_done`, `revealed`, `post_done`). Optional items are
+ * present only when they were sent; `reason_other` is stored trimmed.
+ */
+export interface StoredPreSurvey extends ReasonItems {
+  self_pct: number;
+  reason: string;
+  author_claim?: "yes" | "no" | "unsure";
+  registration_guess?: RegistrationGuess;
+  ownership?: number;
+  [other: string]: unknown;
+}
+
+/**
+ * The POST survey as the server stored it (GET /sessions/{sid}/survey/post, contract 2.16.0).
+ * Optional items are present only when they were sent; computed flags come from the server.
+ */
+export interface StoredPostSurvey extends ReasonItems {
+  changed: boolean;
+  new_pct: number;
+  reason: string;
+  liked: string;
+  disliked: string;
+  results_shown_at: string | null;
+  post_opened_at: string | null;
+  changed_computed: boolean;
+  author_claim?: "yes" | "no" | "unsure";
+  registration_guess?: RegistrationGuess;
+  ownership?: number;
+  solo_difference?: number;
+  self_quadrant?: SelfQuadrant;
+  /** PRE → POST change flags exist only when both surveys have the item (contract 2.21.0 adds ai_pct, coauthor). */
+  ai_pct_changed_computed?: boolean;
+  coauthor_changed_computed?: boolean;
+  [computed: string]: unknown;
 }
 
 export type SyncState = "synced" | "pending" | "offline" | "readonly" | "conflict";
