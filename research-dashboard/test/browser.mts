@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { once } from "node:events";
 import { loadDataset } from "../dataset.mts";
 import { dashboardServer } from "../server.mts";
-import { copyrightFixture, fixture } from "./fixtures.mts";
+import { anchorFor, changeRepeatAssignment, copyrightFixture, fixture } from "./fixtures.mts";
 
 const require = createRequire(new URL("../../editor/variants/_template/package.json",import.meta.url));
 const { chromium,expect } = require("@playwright/test");
@@ -17,6 +17,10 @@ data.push(loadDataset(fixtures[1].root,"0".repeat(64)));
 const copyright=copyrightFixture();
 fixtures.push(copyright);
 data.push(loadDataset(copyright.root,copyright.anchor,true));
+const assignmentConflict=fixture();
+fixtures.push(assignmentConflict);
+changeRepeatAssignment(assignmentConflict.root);
+const conflictScenario=data.push(loadDataset(assignmentConflict.root,anchorFor(assignmentConflict.root),true))-1;
 const servers = data.map(d=>dashboardServer(d).listen(0,"127.0.0.1"));
 await Promise.all(servers.map(server=>once(server,"listening")));
 const url = (i: number) => {
@@ -160,6 +164,19 @@ try {
   await select("area?area=T05&variant=seungwoo-rubric-copyright","AI 단독 초안과 주관적 비교",4);
   await expect(page.locator("[data-chart=teamOverlap]")).toContainText("quote-strip-v1");
   assert.match((await exported("csv")).toString(),/char3_jaccard 평균/);
+  const conflictDetail = "detail?"+new URLSearchParams({key:JSON.stringify(["u01","synthetic-08"])});
+  for (const width of [1280,1440]) {
+    await page.setViewportSize({width,height:width===1280 ? 800 : 900});
+    await select("compare","Human vs LLM",conflictScenario);
+    const validation=page.locator('[data-area="R07"] header [data-state="VALIDATION_FAILED"]');
+    await expect(validation).toHaveText("검증 실패");
+    const agreement=page.locator("[data-chart=agreement] .bar-row").filter({hasText:"mock · 내용 · nova 반복"});
+    await expect(agreement).toContainText("전체 15쌍");
+    await select("audit","Data Quality & Audit",conflictScenario);
+    await expect(page.getByText("Judge 독립 검증 실패",{exact:true}).locator("xpath=following-sibling::dd[1]")).toHaveText("2");
+    await select(conflictDetail,"세션 상세",conflictScenario);
+    await expect(page.getByText(/배정 불일치.*RQ2.*제외/)).toBeVisible();
+  }
   const pageFont = await page.evaluate(() => document.fonts.check('14px Pretendard','가나다') &&
     [...document.fonts].some(font=>font.family === "Pretendard" && font.status === "loaded"));
   assert.equal(pageFont,true);

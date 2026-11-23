@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
-import { fixture,anchorFor,copyrightFixture } from "./fixtures.mts";
+import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment } from "./fixtures.mts";
 import { copyrightSheetRows } from "../../editor/packages/editor-sdk/src/copyright-analysis.ts";
 import { eventContentHash, sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
+import { verifyCoderSheet } from "../coder-input.mts";
 import { verifyExportSession } from "../../editor/scripts/verify-export-session.mts";
 import { writeManifest } from "../../editor/packages/editor-sdk/test/chapter-export-fixture.ts";
 import { analyzeJudgeStudy } from "../../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
@@ -92,6 +93,44 @@ test("RQ2 counts numeric pairs and preserves invalid and missing calls", t=>{
   assert.equal(statuses.find(row=>row.label.includes("missing"))?.value,3);
   const nova=makeReport(dataset,new URLSearchParams({model:"nova",chapter:dataset.sessions[0].chapters[0].id}));
   assert.ok(area(nova,"R07").charts.flatMap(c=>c.rows).every(row=>!row.label.includes("deepseek")));
+});
+
+test("changed assignment excludes both sessions visibly and preserves the remaining official analyses", t=>{
+  const f=fixture();t.after(f.dispose);
+  const agreement = (report:ReturnType<typeof makeReport>) => area(report,"R07").charts
+    .find(chart=>chart.id==="agreement")!.rows.find(row=>row.label==="mock · 내용 · nova 반복")!;
+  const baseline=makeReport(loadDataset(f.root,f.anchor));
+  const official=analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  assert.equal(official.rq2.agreement["fixture-preview/mock/content/nova_repeat"].total_pairs,21);
+  assert.match(agreement(baseline).detail!,/전체 21쌍/);
+  assert.equal(baseline.totals.judgeInvalid,0);
+  assert.deepEqual(baseline.rq1,official.rq1);
+
+  changeRepeatAssignment(f.root);
+  const anchor=anchorFor(f.root);
+  const files=readVerifiedExport(f.root,anchor);
+  // Official analysis rejects inconsistent assignment. Compare after the existing participant exclusion.
+  assert.throws(()=>analyzeJudgeStudy(files),/assignment changed|inconsistent exposure receipt/);
+  const eligible=analyzeJudgeStudy(new Map([...files].filter(([name])=>!name.startsWith("u01/"))));
+  const data=loadDataset(f.root,anchor);
+  const report=makeReport(data);
+  assert.equal(eligible.rq2.agreement["fixture-preview/mock/content/nova_repeat"].total_pairs,15);
+  assert.match(agreement(report).detail!,/전체 15쌍/);
+  assert.equal(report.totals.judgeInvalid,2);
+  assert.equal(area(report,"R07").validation,"VALIDATION_FAILED");
+  assert.ok(area(report,"R07").statuses.includes("VALIDATION_FAILED"));
+  assert.deepEqual(report.rq1,eligible.rq1);
+  assert.deepEqual([report.rq1["fixture-preview"].A.total,report.rq1["fixture-preview"].A.paired],[3,2]);
+
+  for(const sid of ["synthetic-01","synthetic-08"]){
+    const session=data.sessions.find(s=>s.sid===sid)!;
+    assert.match(session.judgeError,/배정 불일치.*RQ2.*제외/);
+    const detail=sessionDetail(session);
+    assert.equal(detail.judgeError,session.judgeError);
+    assert.deepEqual(detail.judge,[]);
+  }
+  const normal=data.sessions.filter(s=>s.member!=="u01").flatMap(s=>sessionDetail(s).judge);
+  assert.deepEqual(normal,eligible.rq2.chapters);
 });
 
 function editDisclosure(root:string, member:string, sid:string, edit:(rows:any)=>void) {
@@ -372,4 +411,18 @@ test("official coder sheet isolates a known dashboard-failed session and rejects
   assert.equal(missing.sessions.find(row=>row.sid===ok.sid)!.coderCoverage!.supplied,3);
   const unknown=load([...rows,rows[2].replace(ok.member,"unknown-member")]);
   assert.match(unknown.coder!.error,/근거 불일치/);
+});
+
+test("coder audit prioritizes an analysis error over unfinished survey progress",t=>{
+  const f=copyrightFixture(true);t.after(f.dispose);
+  const {sessions}=loadDataset(f.root,f.anchor);
+  const ended=sessions.find(s=>s.sid==="new-preview")!;
+  const unfinished=sessions.find(s=>s.sid==="new-v5")!;
+  const rows=copyrightSheetRows([ended.copyright!.sheet,unfinished.copyright!.sheet]);
+  rows[2]=rows[2].replace(/,,,([^,]*)$/,",K1,K2,$1");
+  const result=verifyCoderSheet(rows.join("\r\n"),[
+    ended,{...unfinished,status:"pre_done",reason:"POST 미완료",copyright:null,copyrightError:"공식 저작권 분석 Replay 실패"},
+  ]);
+  assert.deepEqual(result.excluded,[{member:unfinished.member,session:unfinished.sid,reason:"공식 저작권 분석 Replay 실패",rows:4}]);
+  assert.deepEqual(result.matches.get(JSON.stringify([ended.member,ended.sid])),[{sentence:0,coder1:"K1",coder2:"K2"}]);
 });

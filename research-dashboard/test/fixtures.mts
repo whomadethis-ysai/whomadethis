@@ -98,6 +98,14 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
   return {root,anchor:anchorFor(root),dispose:()=>rmSync(root,{recursive:true,force:true})};
 }
 
+export function changeRepeatAssignment(root: string) {
+  const folder = join(root,"u01","synthetic-08");
+  const meta = read(folder,"meta.json");
+  if (meta.judge_arm !== "A") throw Error("Expected the original A assignment");
+  save(folder,"meta.json",{...meta,judge_arm:"B"});
+  writeManifest(root);
+}
+
 export function copyrightFixture(completeOnly = false) {
   const root = mkdtempSync(join(tmpdir(),"dashboard-copyright-"));
   const schema = editorSchema();

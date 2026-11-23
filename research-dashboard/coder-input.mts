@@ -45,7 +45,7 @@ export function verifyCoderSheet(text:string, sessions:readonly Session[]) {
     if (!isCopyrightVariant(s.variant)) continue;
     const key = JSON.stringify([s.member,s.sid]);
     if (s.integrity === "VALIDATION_FAILED" || s.copyrightError) {
-      excluded.set(key,{member:s.member,session:s.sid,reason:s.reason || s.copyrightError,rows:0});
+      excluded.set(key,{member:s.member,session:s.sid,reason:s.copyrightError || s.reason,rows:0});
       continue;
     }
     if (!s.copyright || s.integrity !== "AVAILABLE") continue;

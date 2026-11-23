@@ -320,6 +320,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const mixedJudge = ready.some(s => s.judgeError || s.judge?.rq2.chapters.some(ch =>
     ch.calls.some(call => call.status !== "succeeded"))) && (plots.judgeScores?.length ?? 0) > 0;
   const invalid = cohort.some(s => s.integrity === "VALIDATION_FAILED");
+  const judgeInvalid = cohort.filter(s => s.judgeError).length;
   const decorate = (area:ResearchArea) => {
     const active = area.id.startsWith("T") ? ready.filter(s => isCopyrightVariant(s.variant)) : ready;
     const coderCoverage = active.flatMap(s=>s.coderCoverage ? [s.coderCoverage] : []);
@@ -342,7 +343,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
         ((area.id === "R04" || area.id === "R07") && !ready.some(s => s.protocol.startsWith("keyword-chapter-")) ||
           area.id === "R07" && cohort.every(s=>s.disclosure==="not_applicable") ||
           area.id === "R06" && assigned.length === 0)) state = "NOT_APPLICABLE";
-      if (!rows.length && (area.id === "R07" && cohort.some(s => s.judgeError) || area.id === "R06" && error)) state = "VALIDATION_FAILED";
+      if (!rows.length && (area.id === "R07" && judgeInvalid > 0 || area.id === "R06" && error)) state = "VALIDATION_FAILED";
       const denominator = chart.id === "teamVersions" ? `검증 실패 제외 ${cohort.filter(s=>isCopyrightVariant(s.variant) && s.integrity!=="VALIDATION_FAILED").length}세션`
         : chart.id === "teamCoder" ? `실제 입력 ${active.flatMap(s=>s.coder).length}문장 / 공식 분석 ${active.reduce((count,s)=>count+(s.copyright?.analysis.total ?? 0),0)}문장${dataset.coder && !dataset.coder.error ? ` · 누락 ${coderMissing}행 · 미입력 ${coderBlank}행` : ""}`
         : area.id.startsWith("T") ? `검증된 완료 세션 ${active.length}건`
@@ -365,12 +366,13 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       dataset.integrity === "UNKNOWN" ? "UNKNOWN" : "NOT_COLLECTED";
     const evidence = area.mappings.filter(mapping => mapping.schema === "exists" && currentFields.has(mapping.field)).map(mapping => mapping.variable);
     const statuses: Status[] = [data];
+    if (area.id === "R07" && judgeInvalid > 0 && data !== "VALIDATION_FAILED") statuses.push("VALIDATION_FAILED");
     if (area.design === "DESIGN_PENDING") statuses.push("DESIGN_PENDING");
     if (area.approval === "APPROVAL_PENDING") statuses.push("APPROVAL_PENDING");
     if (area.dependencies.length) statuses.push("DEPENDENCY_PENDING");
     if (charts.some(chart => chart.state === "INSUFFICIENT_SAMPLE")) statuses.push("INSUFFICIENT_SAMPLE");
     return {...area, data, statuses, charts, evidence,
-      validation: dataset.integrity === "VALIDATION_FAILED" || invalid || area.id === "R07" && cohort.some(s => s.judgeError) ||
+      validation: dataset.integrity === "VALIDATION_FAILED" || invalid || area.id === "R07" && judgeInvalid > 0 ||
         area.id === "R06" && assigned.some(s=>s.judgeEnrollmentError || s.judgeReceiptError)
         ? "VALIDATION_FAILED" : active.length ? "AVAILABLE" : "UNKNOWN",
       mappingStatus: area.mappings.map(mapping => ({...mapping, state: mapping.schema === "proxy" ? "PROXY_INVALID" :
@@ -396,7 +398,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       allocated:participantCount(assigned),
       judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([s.scope,s.member])) !== s).length,
       excluded:selected.filter(s => s.integrity === "VALIDATION_FAILED").length,
-      judgeInvalid:cohort.filter(s => s.judgeError).length,
+      judgeInvalid,
       judgeReceiptInvalid:cohort.filter(s=>s.judgeReceiptError).length,
       judgeEnrollmentInvalid:cohort.filter(s=>s.judgeEnrollmentError).length, repeated:ready.length - participantCount(ready),
       duplicates:selected.filter(s => /중복/.test(s.reason)).length,

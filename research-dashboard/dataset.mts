@@ -313,6 +313,8 @@ export function loadDataset(root?: string, anchor?: string, synthetic = false, c
     for (const session of sessions) {
       if ((assignments.get(JSON.stringify([session.member,session.scope]))?.size ?? 0) > 1) {
         session.judgeEnrollmentError = "공개 범위 안에서 참가자의 배정이 바뀌었습니다.";
+        const exclusion = "공개 범위의 참가자 배정 불일치로 RQ2 분석에서 제외했습니다.";
+        session.judgeError = session.judgeError ? `${exclusion} ${session.judgeError}` : exclusion;
         session.disclosure = "validation_failed";
         session.judgeRQ1 = null;
         session.judgeExposure = null;
