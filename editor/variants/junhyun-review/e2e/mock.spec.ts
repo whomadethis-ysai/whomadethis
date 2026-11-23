@@ -211,7 +211,7 @@ test("mock: every Chapter is saved before any feedback", async ({page}) => {
     await chapter.click();
     await saveChapter(page);
   }
-  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
+  await review.getByRole("button",{name:"평가 완료 · 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   const acceptance = page.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
   await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 2건 / 결정 2건, 100%");
