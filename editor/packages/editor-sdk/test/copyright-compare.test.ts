@@ -73,8 +73,16 @@ describe("uniqueWords", () => {
   });
 
   it("matches a stem inside a longer word of the solo text, not across two words", () => {
-    expect(uniqueWords("기억을 조용히 꺼냈다", "오래된 기억이 남았다", "")).toEqual(["조용히", "꺼냈"]);
+    expect(uniqueWords("기억을 골목길에 묻었다", "오래된 기억이 남았다", "")).toEqual(["골목길"]);
     expect(uniqueWords("가나다라", "가나 다라", "")).toEqual(["가나다라"]);
+  });
+
+  it("v2: leaves out verbs, adjectives, adverbs and common words, keeps 와/과 on the noun", () => {
+    // The preview session that showed 청기 · 차려 · 주셨 · 우리 with v1.
+    const mine = "여름 방학이면 청기와 지붕이 있는 외갓집에 갔다. 할머니는 마당 평상에 삼계탕을 차려 주셨고, 우리는 밤마다 찌르르르 우는 벌레 소리를 들으며 잠들었다. 다음 날 아침, 찐득한 여름 볕이 평상 위를 스쳤다. 나는 토마토를 따며 웃었다.";
+    const solo = "다음 날 아침, 나는 외할머니가 부르는 목소리에 눈을 뜨고, 방문틈으로 새어 들어오는 햇살을 보았다. 마당에서는 닭이 꼬꼬댁거렸고, 부엌에서 김치찌개 냄새가 풍겼다. 어제의 지루함은 온데간데없이, 나는 이 익숙한 소리와 향기에 온몸이 편안해짐을 느꼈다. 이제 진짜 여름 방학이 시작되는구나.";
+    expect(uniqueWords(mine, solo, "여름 방학의 외갓집")).toEqual(["청기와", "지붕", "평상", "삼계탕", "찌르르르", "벌레", "토마토"]);
+    expect(uniqueWords("우리는 함께 조용히 빠르게 걸었다", "", "")).toEqual([]);
   });
 
   it("returns at most eight and nothing for an empty text", () => {
