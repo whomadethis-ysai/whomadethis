@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>WhoMadeThis · 연구 대시보드</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.mjs" type="module"></script>
+</head>
+<body>
+  <a href="#main" class="skip">본문으로 이동</a>
+  <aside class="sidebar">
+    <a href="#coverage" class="brand" aria-label="WhoMadeThis 연구 커버리지">
+      <span class="brand-symbol" aria-hidden="true">W</span>
+      <span>WhoMadeThis<small>Research Dashboard</small></span>
+    </a>
+    <nav aria-label="연구 화면">
+      <span class="nav-label">연구</span>
+      <a href="#coverage"><span aria-hidden="true">▦</span> Research Coverage</a>
+      <a href="#overview"><span aria-hidden="true">□</span> Overview</a>
+      <a href="#authorship"><span aria-hidden="true">◎</span> Authorship &amp; Ownership</a>
+      <a href="#disclosure"><span aria-hidden="true">◫</span> Disclosure Experiment</a>
+      <a href="#compare"><span aria-hidden="true">≋</span> Human vs LLM</a>
+      <a href="#writing"><span aria-hidden="true">≡</span> Writing Roles</a>
+      <a href="#extensions"><span aria-hidden="true">＋</span> Research Extensions</a>
+       <a href="#team"><span aria-hidden="true">◇</span> 팀 공동 개발 · 저작권 연구</a>
+      <span class="nav-label records-label">연구 기록</span>
+      <a href="#explorer"><span aria-hidden="true">⌕</span> Participant Explorer</a>
+      <a href="#audit"><span aria-hidden="true">◇</span> Data Quality &amp; Audit</a>
+    </nav>
+    <div class="side-note"><span class="local-dot"></span> 로컬에서 실행</div>
+  </aside>
+  <div class="work">
+    <header class="toolbar">
+      <span>RESEARCH WORKSPACE</span>
+      <div class="actions">
+        <span id="source-label"></span>
+        <details class="export-menu"><summary>내보내기</summary><div>
+          <button data-export="csv">검증된 분석 CSV</button>
+          <button data-export="summary">통계 요약 JSON</button>
+          <button data-export="coverage">Research Coverage Report</button>
+          <button data-export="gaps">Design Gap Report</button>
+          <button data-export="quality">데이터 품질 JSON</button>
+          <button data-export="print">인쇄 / PDF 저장</button>
+        </div></details>
+      </div>
+    </header>
+    <main id="main" tabindex="-1"><p role="status">로컬 Export를 확인하는 중입니다.</p></main>
+  </div>
+</body>
+</html>
