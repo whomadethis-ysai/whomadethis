@@ -9,6 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, type Suggestion } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
+import { useResultsVersion } from "./results-version";
 
 /*
  * AI solo draft (E4): after PRE, the AI writes its own short story from the same topic, the task
@@ -58,11 +59,6 @@ function aiCaption(version: number | null): string {
   return version !== null && version >= 4 ? "내 주제와 요청만 받고, 내 글은 보지 않고 쓴 글" : "내 주제만 받고, 내 글은 보지 않고 쓴 글";
 }
 
-function resultsVersion(resultsUiVersion: string | undefined): number | null {
-  const n = /^rubric-copyright-results-v(\d+)$/.exec(resultsUiVersion ?? "")?.[1];
-  return n === undefined ? null : Number(n);
-}
-
 function soloNote(version: number | null): string {
   if (version !== null && version >= 5) return SOLO_NOTE_V5;
   return version !== null && version >= 4 ? SOLO_NOTE_V4 : SOLO_NOTE_OLD;
@@ -73,21 +69,8 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 export default function SoloComparison({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   /** undefined until the session's stored results UI version is known (null: not a numbered version). */
-  const [version, setVersion] = useState<number | null | undefined>(undefined);
+  const version = useResultsVersion(sessionId);
   const note = version === undefined ? null : soloNote(version);
-
-  useEffect(() => {
-    let live = true;
-    api
-      .getSession(sessionId, { includeResultsUiVersion: true })
-      .then((s) => live && setVersion(resultsVersion(s.results_ui_version)))
-      .catch(() => {
-        /* Not known: say nothing rather than a sentence that may not match this session. */
-      });
-    return () => {
-      live = false;
-    };
-  }, [sessionId]);
 
   const load = useCallback(() => {
     setState({ status: "loading" });

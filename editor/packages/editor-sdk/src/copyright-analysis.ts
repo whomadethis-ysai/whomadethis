@@ -665,9 +665,10 @@ function fit(
 
 /**
  * Category of one sentence. The decision is per sentence, not from the span-wide `edited` attr:
- * the prov plugin sets `edited` on every span of a suggestion once anything is typed or deleted
- * next to any of it (other cards of the same answer, or a space typed after a card), which is
- * broader than editing this sentence. A sentence is AI 그대로 when it has no human or polished
+ * sessions written with SDKs before the narrower prov rule (root AGENTS.md 7.3) have `edited` on
+ * every span of a suggestion once anything was typed or deleted next to any of it (other cards of
+ * the same answer, or a space typed after a card), and even now `edited` covers the whole
+ * contiguous run of a suggestion, which can be more than this sentence. A sentence is AI 그대로 when it has no human or polished
  * characters and, for each suggestion, its AI characters (whitespace removed, in order) are one
  * contiguous piece of ONE sentence that suggestion offered, with nothing of that sentence
  * missing before or after the piece (`fit`): at the sentence's edges and also where another
