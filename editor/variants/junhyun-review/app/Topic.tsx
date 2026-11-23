@@ -6,14 +6,12 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
+import { VARIANT, createSession } from "@whomade/editor-sdk";
 import { useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
-import { FieldState } from "./FieldState";
-import { CHAPTER_TASK, CHAPTER_TASK_GUIDANCE, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
+import { CHAPTER_TASK, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
 
-const READY_STATUS = { type: "success" } as const;
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
 
 export default function Topic({
@@ -62,7 +60,7 @@ export default function Topic({
         resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
           : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
         ...(consented ? { judgeDisclosureConsent: true } : {}),
-        keywordSeed: { protocol: "keyword-chapter-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim() },
+        keywordSeed: { protocol: "keyword-chapter-v2", question: CHAPTER_TASK.text, keywords: words, intent: intent.trim() },
       });
       onStart(sessionId);
     } catch {
@@ -78,71 +76,17 @@ export default function Topic({
       <CardPage className="jr-topic">
           <form onSubmit={start} noValidate>
             <VStack gap={6}>
-              <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?"
-                lead="오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요." />
-              <div className="jr-question"><strong>오늘의 질문</strong><p>{SEED_QUESTION}</p></div>
-              <FieldState
-                label="주제"
-                help="오늘의 질문에 답할 글의 제목이나 주제를 적어 주세요."
-                ready={topicValid}
-                error={tooLong ? "주제는 100자 이내로 입력해 주세요." : topic.length > 0 && !topic.trim() ? "공백 이외의 주제를 입력해 주세요." : undefined}
-                inlineIndicator
-              >
-                <TextInput
-                  label="주제"
-                  value={topic}
-                  onChange={setTopic}
-                  placeholder="예: 지난 주말에 있었던 일"
-                  autoComplete="off"
-                  hasAutoFocus
-                  isRequired
-                  controlClassName="jr-topic-control"
-                  status={topicValid ? READY_STATUS : undefined}
-                />
-              </FieldState>
-              <FieldState
-                label="키워드"
-                help="쉼표로 구분해 중복 없이 1–8개를 적어 주세요. AI가 제안할 때 참고해요. 본문 글자 수에는 포함되지 않아요."
-                ready={keywordsValid}
-                error={keywords.length > 0 && !keywordsValid ? "중복 없이 1~8개, 각 100자 이내로 입력해 주세요." : undefined}
-                inlineIndicator
-              >
-                <TextInput
-                  label="키워드 (쉼표로 구분, 5개 내외)"
-                  value={keywords}
-                  onChange={setKeywords}
-                  placeholder="예: 여행, 바다, 친구, 기차, 변화"
-                  autoComplete="off"
-                  isRequired
-                  controlClassName="jr-topic-control"
-                  status={keywordsValid ? READY_STATUS : undefined}
-                  ref={(input) => { if (input) input.maxLength = 808; }}
-                />
-              </FieldState>
-              <FieldState
-                label={INTENT_LABEL}
-                help="이 글에서 전달하고 싶은 생각이나 메시지를 자유롭게 적어 주세요."
-                ready={intentValid}
-                error={intent.length > 0 && !intentValid ? "공백 이외의 내용을 입력해 주세요." : undefined}
-                inlineIndicator
-              >
-                <TextArea
-                  label={INTENT_LABEL}
-                  value={intent}
-                  onChange={setIntent}
-                  placeholder="예: 친구와 떠난 여행에서 작은 경험이 오래 기억에 남는 이유를 쓰고 싶어요."
-                  rows={2}
-                  isRequired
-                  controlClassName="jr-topic-control"
-                  status={intentValid ? READY_STATUS : undefined}
-                  ref={(input) => { if (input) input.maxLength = 1000; }}
-                />
-              </FieldState>
-              <section className="jr-writing-mode" aria-label="작성 방식">
-                <strong>작성 방식</strong>
-                <p>{CHAPTER_TASK_GUIDANCE[0]}</p>
-                <p className="mt-hint">{CHAPTER_TASK_GUIDANCE[1]}</p>
-              </section>
+              <PageTitle title="새 글" lead={CHAPTER_TASK.text} />
+              <TextInput label="주제" value={topic} onChange={setTopic} autoComplete="off"
+                isRequired status={tooLong ? {type:"error",message:"주제는 100자 이내로 입력해 주세요."} : undefined} />
+              <TextInput label="키워드 (쉼표로 구분, 5개 내외)" value={keywords} onChange={setKeywords}
+                placeholder="예: 여행, 바다, 친구" autoComplete="off" isRequired
+                status={keywords.length > 0 && !keywordsValid
+                  ? {type:"error",message:"쉼표로 구분해 중복 없이 1–8개, 각 100자 이내로 입력해 주세요."} : undefined}
+                ref={input => { if (input) input.maxLength = 808; }} />
+              <TextArea label={INTENT_LABEL} value={intent} onChange={setIntent} rows={2} isRequired
+                ref={input => { if (input) input.maxLength = 1000; }} />
+              <p className="mt-hint jr-task-length">400–700자로 쓰고, 배정된 역할에 따라 AI와 함께 작성해요.</p>
               {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
                 <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
                 <CheckboxInput

@@ -609,50 +609,7 @@ body {
 
 .co-popup { overflow-y: auto; overscroll-behavior: contain; }
 
-/* The Topic screen uses Astryx status icons inside the three input controls. */
-.jr-topic .jr-field {
-  border: 0;
-  padding: 0;
-}
-
-.jr-topic .jr-topic-control {
-  width: 100%;
-  height: 64px;
-  border: 2px solid var(--color-border-gray, #85919c);
-  transition-property: box-shadow;
-}
-
-.jr-topic .jr-field[data-field-state="ready"] .jr-topic-control {
-  border-color: var(--color-border-success, #0d8626);
-}
-
-.jr-topic .jr-topic-control:focus-within {
-  outline: 2px solid var(--color-accent, #0064e0);
-  outline-offset: 3px;
-}
-
-.jr-topic .jr-topic-control :is(input, textarea):focus-visible {
-  outline: none;
-}
-
-.jr-topic .jr-topic-control input {
-  padding-inline-end: 28px;
-}
-
-.jr-topic .jr-topic-control[data-status="success"] input {
-  padding-inline-end: 0;
-}
-
-.jr-topic .jr-topic-control textarea {
-  height: 100%;
-  padding: 8px 36px 8px 8px;
-  resize: none;
-}
-
-.jr-topic .astryx-text-area > span:has(> .astryx-input-status-icon) {
-  top: 50%;
-  transform: translateY(-50%);
-}
+.jr-task-length { margin: 0; }
 
 .jr-topic-start-hint {
   margin: 0;
