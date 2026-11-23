@@ -25,7 +25,24 @@ import { useCallback, useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
 import CopyrightReport from "./Copyright";
 import SoloComparison from "./Solo";
+import { useResultsVersion } from "./results-version";
 import { ColumnPage, Header, Loading } from "./ui";
+
+/**
+ * How the word marks above count "AI 글을 사람이 고침" depends on the SDK the session was written
+ * with. Results v8 sessions are built with the narrower prov rule (only AI characters deleted, typed
+ * over or written between count); earlier sessions marked every sentence put in from the same AI
+ * answer once anything was typed next to one of them, and keep the note that says so.
+ */
+const PROV_NOTE_V8 =
+  '이 표시는 AI 글자를 직접 지우거나 고치거나 그 사이에 글을 넣은 경우만 "AI 글을 사람이 고침"으로 셉니다. 문장마다 따로 본 출처는 아래 "저작권 등록 안내서 기준"의 문장 표에 있어요.';
+const PROV_NOTE_OLD =
+  '이 표시는 같은 AI 답에서 넣은 문장 옆에 직접 쓰면, 그 답에서 넣은 문장을 모두 "AI 글을 사람이 고침"으로 셉니다. 문장마다 따로 본 출처는 아래 "저작권 등록 안내서 기준"의 문장 표에 있어요.';
+
+function provNoteFor(version: number | null | undefined): string | null {
+  if (version === undefined) return null;
+  return version !== null && version >= 8 ? PROV_NOTE_V8 : PROV_NOTE_OLD;
+}
 
 const STAGE_LABEL: Record<Stage, string> = {
   idea: "아이디어",
@@ -38,6 +55,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [own, setOwn] = useState<Record<string, unknown> | null>(null);
+  const provNote = provNoteFor(useResultsVersion(sessionId));
 
   const load = useCallback(() => {
     setError(false);
@@ -126,10 +144,11 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
             <VStack gap={5}>
               <ProvenanceLegend />
               <ProvenanceText words={m.text_source.words} />
-              <Text as="p" type="supporting" color="secondary">
-                이 표시는 같은 AI 답에서 넣은 문장 옆에 직접 쓰면, 그 답에서 넣은 문장을 모두 &quot;AI 글을 사람이 고침&quot;으로
-                셉니다. 문장마다 따로 본 출처는 아래 &quot;저작권 등록 안내서 기준&quot;의 문장 표에 있어요.
-              </Text>
+              {provNote && (
+                <Text as="p" type="supporting" color="secondary">
+                  {provNote}
+                </Text>
+              )}
             </VStack>
           </section>
         </Card>

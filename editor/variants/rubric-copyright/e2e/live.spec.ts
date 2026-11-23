@@ -151,7 +151,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v7",
+    results_ui_version: "rubric-copyright-results-v8",
     analysis_version: "copyright-analysis-v5",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
@@ -269,8 +269,9 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
 });
 
 // The solo sentence follows the results UI version stored with the session (older sessions'
-// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5). The server stores v6 for
-// new sessions; the screen's reading of an older version is checked by answering the version lookup
+// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5), and so does the word-mark
+// note (the narrower prov rule from v8). New sessions store the current version (Topic.tsx); the
+// screen's reading of an older version is checked by answering the version lookup
 // as v4 or v3.
 for (const [older, note] of [
   ["rubric-copyright-results-v4", SCREEN.soloNoteV4],
@@ -280,7 +281,7 @@ for (const [older, note] of [
     await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
       const resp = await route.fetch();
       const body = await resp.json();
-      expect(body.results_ui_version).toBe("rubric-copyright-results-v7");
+      expect(body.results_ui_version).toBe("rubric-copyright-results-v8");
       await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
     });
     await login(page, "dev-member3");
@@ -297,6 +298,9 @@ for (const [older, note] of [
     await expect(solo).not.toContainText(SCREEN.soloNote);
     await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible();
     await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toHaveCount(0);
+    // Written before results v8 (wider prov rule): the word-mark note keeps its old sentence.
+    await expect(page.getByText(SCREEN.provNoteOld)).toBeVisible();
+    await expect(page.getByText(SCREEN.provNote)).toHaveCount(0);
   });
 }
 

@@ -164,11 +164,12 @@ describe("recording and replay", () => {
     expect(marks(editor)).toEqual(["human:가나다라"]);
   });
 
-  it("typing right after AI text is human + after_ai, not AI", () => {
+  it("typing right after AI text is human + after_ai, not AI; the AI text stays unedited (case 11)", () => {
     const { editor } = setup();
     acceptAI(editor, 1, 1, "AI");
     editor.view.dispatch(editor.state.tr.insertText("x"));
-    expect(marks(editor)).toEqual(["ai/edited:AI", "human/after:x"]);
+    // Typing at an edge does not change any AI character (prov rule: only changed AI text is edited).
+    expect(marks(editor)).toEqual(["ai:AI", "human/after:x"]);
   });
 
   it("replaying recorded events reproduces the document with marks", () => {
