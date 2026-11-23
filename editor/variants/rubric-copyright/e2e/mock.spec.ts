@@ -321,6 +321,9 @@ test("mock: results keep the SDK provenance view and metric table next to the co
   await expect(page.getByText(FIXED.wordSummary)).toBeAttached();
   await expect(page.getByRole("table", { name: SCREEN.metricTable }).getByRole("row")).toHaveCount(FIXED.metricRows);
   await expect(page.getByRole("rowheader", { name: FIXED.sourceRow })).toBeVisible();
+  // A new session (results v8) is written with the narrower prov rule and says so under the word marks.
+  await expect(page.getByText(SCREEN.provNote)).toBeVisible();
+  await expect(page.getByText(SCREEN.provNoteOld)).toHaveCount(0);
   // 4 sentences, the first polished by AI → min 75%, max 100%; no cards offered.
   await expect(page.getByText(SCREEN.rangeText)).toHaveText(/최소 75% – 최대 100%/);
   await expectVerdict(page, "mine", "75–100%");

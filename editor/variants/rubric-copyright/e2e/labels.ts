@@ -85,6 +85,9 @@ export const SCREEN = {
   criteriaToggle: "어떤 기준으로 판단했나요?", // Collapsible around the guide table, closed at first
   guideTable: "안내서 기준 요약",
   metricTable: "기록 지표",
+  // Note under the word marks: how "AI 글을 사람이 고침" is counted, by the SDK the session was written with.
+  provNote: '이 표시는 AI 글자를 직접 지우거나 고치거나 그 사이에 글을 넣은 경우만 "AI 글을 사람이 고침"으로 셉니다.', // results v8 (narrower prov rule)
+  provNoteOld: '이 표시는 같은 AI 답에서 넣은 문장 옆에 직접 쓰면, 그 답에서 넣은 문장을 모두 "AI 글을 사람이 고침"으로 셉니다.', // sessions before results v8
   soloHeading: "AI와 함께 쓴 내 글 vs AI가 혼자 쓴 글",
   soloMine: "내가 AI와 함께 쓴 글",
   soloAi: "AI가 혼자 쓴 글",
