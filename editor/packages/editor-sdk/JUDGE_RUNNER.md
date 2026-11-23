@@ -77,7 +77,7 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 ## 파일럿 공개 활성화와 운영 승인
 
-1. **서버부터 확인한다.** SDK와 Backend 계약은 2.22.0 후보다. 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 로컬 또는 파일럿 Preview의 지정 Chapter v2 세션만 서버에서 동의와 배정이 유효하다. 일반 파일럿 페이지와 본 실험에서는 동의를 받지 않는다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.23.0이다(Judge 공개는 2.22.0에서 추가). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 로컬 또는 파일럿 Preview의 지정 Chapter v2 세션만 서버에서 동의와 배정이 유효하다. 일반 파일럿 페이지와 본 실험에서는 동의를 받지 않는다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
 
    ```bash
    # server/backend

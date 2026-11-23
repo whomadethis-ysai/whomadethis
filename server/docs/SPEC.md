@@ -62,7 +62,7 @@ server/
     │   ├── errors.py            # 7.4 에러 형식
     │   ├── hashing.py           # RFC 8785 해시, 초기 문서
     │   ├── store.py             # DynamoDB 접근, 키 규칙
-    │   ├── blobs.py             # 큰 데이터 저장(로컬 파일 DATA_LOCAL_DIR)
+    │   ├── blobs.py             # 큰 데이터 저장(로컬 파일 DATA_LOCAL_DIR), 바이트 그대로 읽기 read_bytes(5.14)
     │   ├── buttons.py           # buttons.yaml 로딩·검증·공개 필드
     │   ├── mock_ai.py           # mock 응답 (5.9)
     │   ├── continuation.py      # continue 후보 정리 (5.7.1)
@@ -72,7 +72,8 @@ server/
     │   ├── judge_disclosure.py  # Judge 공개 배정·결과·영수증 (5.13)
     │   ├── form_probe.py        # review 버튼 {{form}} 분류 호출 form-probe-v1 (5.7.3)
     │   ├── solo_instructions.py # 단독 초안 {{instructions}} 인용 빼기 quote-strip-v1 (5.7.3)
-    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST, 저장된 PRE·POST 읽기)
+    │   ├── research_viewers.py  # RESEARCH_VIEWERS 목록 검사 (5.14. 의존성이 없어 배포 스크립트 render_taskdef.py도 씀)
+    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST, 저장된 PRE·POST 읽기), research(공유용 연구 대시보드 스냅샷 읽기, 5.14)
     ├── scripts/                 # create_table, show_session, export, reconcile, publish_judge·judge_converse(5.13) (`uv run python -m scripts.<이름>`)
     └── tests/                   # pytest (DynamoDB Local 사용, 테스트용 테이블을 만들고 지움), fixtures/buttons.yaml
 ```
@@ -192,7 +193,7 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 | 캐시·오리진 요청 정책 | `data "aws_cloudfront_cache_policy"`, `data "aws_cloudfront_origin_request_policy"` | Managed 정책 참조 |
 | 사이트 버킷 | `aws_s3_bucket` + public access block + 버킷 정책(OAC) + versioning | `s3:GetObject`, `s3:ListBucket`(없는 경로를 404로) |
 | 설정 버킷 | `aws_s3_bucket` + versioning | `config/<variant>/buttons.yaml` |
-| 데이터 버킷 | `aws_s3_bucket` + versioning + SSE-S3 + public access block | 스냅샷·대용량 원문 |
+| 데이터 버킷 | `aws_s3_bucket` + versioning + SSE-S3 + public access block | 스냅샷·대용량 원문. `research/`는 팀장이 올리는 공유용 연구 대시보드 스냅샷(6.2, 태스크 역할은 읽기만) |
 | S3 수명 주기 | `aws_s3_bucket_lifecycle_configuration` | 사이트 버킷 이전 버전 7일, 설정·데이터 버킷 이전 버전 30일 후 삭제(현재 버전은 삭제하지 않음) |
 | DynamoDB | `aws_dynamodb_table` | `cowrite-<env>`(`cowrite-pilot`, `cowrite-study`), PAY_PER_REQUEST, `PK`/`SK`, `point_in_time_recovery { enabled = true }`, `ttl { attribute_name = "expires_at", enabled = true }`(요청 한도 카운터용), `deletion_protection_enabled = true`(destroy·교체로 기록이 지워지지 않게) |
 | VPC | `aws_vpc`, 서브넷(퍼블릭 2, 프라이빗 2), `aws_internet_gateway`, 라우트 | NAT 없음. VPC origin은 IGW가 있는 VPC를 요구 |
@@ -220,6 +221,7 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 - `/api/*` 오리진에 custom header `X-Origin-Verify: <secret>`.
 - viewer protocol: `redirect-to-https`.
 - **배포 전역 custom error response는 쓰지 않습니다.** 배포 전체에 적용되어 `/api` 오류 응답까지 바뀔 수 있기 때문입니다. 없는 정적 경로는 S3의 404 응답을 그대로 돌려줍니다.
+- 연구 대시보드 화면 틀(사이트 버킷 `dash/`, 5.14)은 따로 동작을 두지 않고 기본(`*`) 동작으로 나갑니다. `rewrite-index`가 붙지 않으므로 `/dash/index.html`로 열고(`/dash/`는 404), 변형과 같은 응답 헤더 정책(CSP)이 붙습니다. 기본 동작도 캐시하므로 화면 파일을 다시 올리면 `/dash/*`를 무효화합니다. 이 경로에는 화면 틀만 올리고 데이터는 올리지 않습니다.
 - `cowrite-variant-headers`(응답 헤더 정책):
   - `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`
@@ -297,7 +299,7 @@ function handler(event) {
 
 | 역할 | 신뢰 조건(`sub`, StringLike) | 권한 |
 |---|---|---|
-| ECS 태스크 역할 | ecs-tasks | `bedrock:InvokeModel`(선택한 모델·추론 프로필 ARN만), DynamoDB(테이블 ARN만: Get/BatchGet/Put/Update/Delete/Query/TransactWrite/ConditionCheck), 데이터 버킷 Get/Put(`snapshots/*`, `blobs/*`, `verification/*`), 설정 버킷 Get(`config/*`), `ssm:GetParameter`(토큰 파라미터만) |
+| ECS 태스크 역할 | ecs-tasks | `bedrock:InvokeModel`(선택한 모델·추론 프로필 ARN만), DynamoDB(테이블 ARN만: Get/BatchGet/Put/Update/Delete/Query/TransactWrite/ConditionCheck), 데이터 버킷 Get/Put(`snapshots/*`, `blobs/*`, `verification/*`), 데이터 버킷 Get만(`research/*`: 공유용 연구 대시보드 스냅샷, 5.14. Put·Delete·ListBucket 없음), 설정 버킷 Get(`config/*`), `ssm:GetParameter`(토큰 파라미터만) |
 | ECS 실행 역할 | ecs-tasks | ECR pull, 로그 쓰기, 비밀 헤더 secret 읽기 |
 | `deploy-backend` | `repo:<owner>@*/whomadethis@*:ref:refs/heads/main:event_name:push:actor:<팀장>` 또는 `...:ref:refs/heads/main:event_name:workflow_dispatch:actor:<팀장>`(롤백) | ECR push(저장소 하나), `ecs:RegisterTaskDefinition`, `ecs:UpdateService`/`DescribeServices`(서비스 하나), `ecs:DescribeTaskDefinition`, `iam:PassRole`(위 두 역할만) |
 | `infra-plan` | `repo:<owner>@*/whomadethis@*:pull_request:event_name:pull_request:actor:<팀장>` | ReadOnly + state 버킷 목록·자기 환경 state 파일(`cowrite/<env>.tfstate`) 읽기. 그 밖의 S3 객체 읽기와 자기 환경 경로(`/cowrite/<env>/*`) 밖의 SSM 파라미터·경로 단위 조회(`ssm:GetParametersByPath`) 읽기는 명시적 Deny(다른 환경 state에 그 환경의 비밀 헤더 값이 있으므로. CloudFront·ALB 설정 조회로는 여전히 보임: `infra/README.md` 결정 8). 단 **데이터 버킷 객체 읽기와 DynamoDB 항목 읽기(`GetItem`·`Query`·`Scan`·`BatchGetItem`)는 명시적 Deny**(관리형 ReadOnly 정책은 연구 데이터도 읽을 수 있으므로) |
@@ -332,6 +334,7 @@ function handler(event) {
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
 | `BEDROCK_MAX_CONCURRENCY` | `4` | ✅ | 태스크당 동시 Bedrock 호출 |
 | `JUDGE_DISCLOSURE_ENABLED` | `false` | ✅ | Chapter Judge 공개 동의·게시 허용(5.13). 기본 false, 로컬·파일럿 미리보기에서만 의미 |
+| `RESEARCH_VIEWERS` | `["lead","member2"]` | ✅ | 공유용 연구 대시보드 스냅샷(5.14)을 볼 수 있는 `member_id`의 JSON 목록. 기본 `[]`(아무도 못 봄. `lead`도 넣어야 봄). 파일럿 값은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS` |
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 로컬의 META·AI 기록 `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
@@ -410,6 +413,7 @@ terraform {
 | GET | `/sessions/{sid}/survey/post` | - | 저장된 POST 설문 JSON (5.13, 계약 2.16.0) | post_done |
 | GET | `/sessions/{sid}/judge-results` | - | 5.13 Judge 공개(`{"arm":null}` 또는 배정된 화면 + `display_sha256`) | revealed, post_done (동의하지 않은 세션은 상태와 무관하게 `{"arm":null}`) |
 | POST | `/sessions/{sid}/judge-exposure` | `{"display_sha256","status"}` | `{"confirmed_at"}` | revealed (같은 영수증의 재전송은 그 뒤에도 처음 값) |
+| GET | `/research/dashboard` | - | 팀장이 올린 공유용 집계 스냅샷 JSON을 바이트 그대로 (5.14, 계약 2.23.0) | 세션과 무관. `RESEARCH_VIEWERS`에 있는 계정만(그 밖 `403 research_forbidden`) |
 
 - 요청 본문 모델은 모르는 필드를 받지 않습니다(`extra = forbid`). 형식 오류(pydantic 검증 실패)는 모두 `400 invalid_request` + `details.errors[{loc, msg}]`.
 
@@ -791,6 +795,28 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 - **영수증 `POST /sessions/{sid}/judge-exposure {"display_sha256", "status"}`:** 처음 보여 준 화면을 남깁니다(`S#<sid>#JUDGE#EXPOSURE`, `revealed`에서만, 조건부 쓰기). 같은 값의 재전송은 처음 `confirmed_at`을 돌려주고, 다른 화면이면 `409 judge_result_invalid`. `unavailable`을 본 영수증은 나중에 결과가 게시돼도 그대로입니다. 동의 세션의 POST(`survey/post`)는 이 영수증이 없으면 `409 judge_exposure_required`.
 - **분석:** export는 Judge 세션마다 `judge_disclosure.json`(게시 기록 RESULT와 영수증 EXPOSURE. 배정은 `meta.json`의 `judge_*`)을 냅니다. 동의자는 평가 도구가 달라 비동의자와 섞어 분석하지 않고, A/B 비교는 SDK `tools/judge-study-analysis.ts`로 만듭니다.
 
+### 5.14 공유용 연구 대시보드 스냅샷 `GET /research/dashboard` (계약 2.23.0)
+
+팀원이 파일럿 사이트에서 연구 대시보드를 보게 하는 읽기 전용 API입니다. export와 검증은 계속 팀장 PC에서 하고 원자료는 팀장 PC를 떠나지 않습니다. 팀장이 거기서 만든 **집계 전용 스냅샷** 파일 하나만 데이터 버킷에 올리고, 서버는 그 파일을 그대로 돌려줍니다(내용을 만들거나 고치지 않음).
+
+- **인증과 허용 목록:** 다른 API와 같은 Bearer 토큰으로 `member_id`를 정합니다(5.1, 실패는 `401 unauthorized`). 그 `member_id`가 설정 `RESEARCH_VIEWERS`(JSON 목록, 4.7)에 있을 때만 허용하고, 없으면 `403 research_forbidden`입니다. 기본값이 `[]`라 값을 넣기 전에는 아무도 볼 수 없습니다(`lead`도 목록에 넣어야 봄). 허용 검사를 저장소를 읽기 전에 하므로, 허용되지 않은 계정은 스냅샷이 있는지도 알 수 없습니다. 목록의 항목은 앞뒤 공백이 없는 비어 있지 않은 문자열이어야 하고(`app/research_viewers.py`), 아니면 서버가 시작하지 않습니다.
+- **읽는 곳:** blob 저장소(6.2)의 키 `research/dashboard/snapshot.json` 하나입니다. `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR` 아래 같은 키(기본 `server/.local-blobs/research/dashboard/snapshot.json`)입니다.
+
+| 경우 | 응답 |
+|---|---|
+| 스냅샷이 있음 | `200`, `Content-Type: application/json`, `Cache-Control: no-store`, 본문은 저장된 바이트 그대로 |
+| 객체가 없음(S3 `NoSuchKey`·404, 그리고 `AccessDenied`) | `404 not_found` |
+| 그 밖의 저장소 오류 | `503 retry_later` |
+| 객체가 8 MiB(8,388,608바이트)보다 큼 | `503 retry_later`. 본문을 읽지 않고 로그에 크기를 남김 |
+
+- **본문은 바이트 그대로:** 파싱하거나 다시 직렬화하지 않습니다. 팀장이 올린 파일과 응답 본문의 SHA-256이 같습니다.
+- **`AccessDenied`도 404인 이유:** 태스크 역할에 `s3:ListBucket`이 없어서(4.6) 없는 키를 읽으면 S3가 404 대신 `AccessDenied`를 줍니다. 그래서 둘 다 "아직 스냅샷이 없음"으로 봅니다.
+- **쓰지 않음:** 이 경로는 DynamoDB에도 blob 저장소에도 쓰지 않습니다. 태스크 역할도 `research/*`에는 읽기 권한만 있습니다(4.6). 스냅샷을 바꾸는 길은 팀장이 자기 자격 증명으로 다시 올리는 것뿐입니다.
+- **스냅샷 내용(`research-dashboard-share-v1`):** 저장소 루트 `research-dashboard/`가 만들고, 서버는 내용을 검사하지 않습니다. `{schema, tier: "aggregate", built_at, git_sha, export_anchor(export manifest SHA-256), synthetic, default_stratum, strata: [{id, label}], reports: {<stratum id>: <집계 보고서>}, labels}`. 집계 단계(`aggregate`)라 세션별 행, 세션·참가자 목록, 세션 상세, 설문 이유 원문, 가명·`member_id`·`session_id`는 들어가지 않고, 집계 수치·검증 상태·연구 범위와 설계 공백 목록만 남습니다.
+- **화면:** 정적 페이지 틀(`research-dashboard/public`)을 사이트 버킷 `dash/`에 올립니다(틀만, 데이터 없음. 4.3). 페이지는 같은 사이트의 `/api/v1/research/dashboard`를 `localStorage`의 `cowrite:token`으로 부르고, 코호트(stratum)와 영역만 바꿔 볼 수 있습니다.
+- **알려진 위험:** 변형과 같은 origin이라 한 변형의 스크립트가 허용된 계정의 토큰으로 이 API를 부를 수 있습니다(editor SPEC 5.11). 그래서 스냅샷에는 집계만 담고, 허용 목록은 기본이 비어 있습니다.
+- **배포:** 파일럿의 허용 목록은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`(JSON 목록, 예: `["member2","member4"]`. 없거나 비면 `[]`)이고, `backend-deploy.yml`이 `scripts/render_taskdef.py --research-viewers`로 태스크 환경 변수 `RESEARCH_VIEWERS`에 넣습니다(형식이 틀리면 배포가 새 태스크를 띄우기 전에 멈춤). 값만 바꿨을 때는 워크플로를 수동 실행해 같은 이미지로 다시 배포합니다. 롤백은 그 리비전에 들어 있던 목록을 그대로 씁니다. 스냅샷을 만들고 올리는 명령은 `research-dashboard/README.md`에 있습니다.
+
 ## 6. 데이터 모델
 
 ### 6.1 DynamoDB
@@ -848,8 +874,11 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 | `blobs/events/<member>/<sid>/<seq>-<sha12>.json` | 64 KB 초과 이벤트 payload(예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음) |
 | `blobs/ai/<member>/<sid>/<suggestion_id>-req.json` / `-res-<attempt>.json` / `-form-probe.json` | 64 KB 초과 AI 원문. 내용은 `{"rendered_prompt": ...}`, `{"raw": ...}` 또는 `{"form_probe_raw": ...}`(5.7.3) |
 | `verification/<member>/<sid>.json` | 재현 검증 결과 (배포 단계) |
+| `research/dashboard/snapshot.json` | 공유용 연구 대시보드 집계 스냅샷(`research-dashboard-share-v1`, 5.14). 팀장이 자기 자격 증명으로 올리고 서버는 읽기만 함 |
 
 이벤트 payload도 `blobs/` 아래에 두어 태스크 역할의 `blobs/*` 권한(4.6) 하나로 씁니다.
+
+`research/` 아래는 서버가 쓰지 않습니다. 태스크 역할에는 `research/*` 읽기 권한만 있고(4.6), DynamoDB에 참조가 없으며, `reconcile`의 blob 보고도 이 접두사를 보지 않습니다. 정규화 JSON이 아니어도 되고, 서버는 파일을 바이트 그대로 돌려줍니다(5.14).
 
 ### 6.3 저장 실패와 복구
 
@@ -867,7 +896,8 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 - 파일럿 환경의 데이터는 팀원 4명의 시험 글쓰기 기록입니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없습니다. 팀원에게 글에 개인 정보를 쓰지 않도록 안내합니다.
 - 본 연구 환경의 데이터는 참여자 기록입니다. 동의, 참가자 코드, 개인정보 처리, 보존 기간은 IRB와 함께 본 연구 준비에서 정합니다(1장 범위 밖). 그 전에는 본 연구 환경에 참여자를 받지 않습니다.
 - Bedrock은 서울 리전 내 추론을 쓰면 입력과 출력이 서울 리전 안에서 처리됩니다(AWS 발표). 모델 공급자 쪽 데이터 사용 정책은 모델 선택 시 팀장이 확인합니다. **[확인 필요]**
-- 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 테이블에 삭제 보호가 켜져 있으므로 `envs/pilot`에서 `table_deletion_protection = false`로 먼저 apply한 뒤 destroy합니다. 버킷과 ECR 저장소는 비어 있지 않으면 지워지지 않으므로, export 보관을 확인한 뒤 비웁니다(순서는 `infra/README.md` "파일럿 환경 지우기"). 접근은 팀장만 합니다.
+- 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 테이블에 삭제 보호가 켜져 있으므로 `envs/pilot`에서 `table_deletion_protection = false`로 먼저 apply한 뒤 destroy합니다. 버킷과 ECR 저장소는 비어 있지 않으면 지워지지 않으므로, export 보관을 확인한 뒤 비웁니다(순서는 `infra/README.md` "파일럿 환경 지우기"). 접근은 팀장만 합니다(예외는 아래 한 가지).
+- **접근의 예외 한 가지:** 공유용 집계 스냅샷(`research/dashboard/snapshot.json`, 5.14)은 `RESEARCH_VIEWERS`에 넣은 계정이 API로 읽을 수 있습니다. 집계 수치와 검증 상태만 담고 세션별 행·글·설문 이유 원문·가명·`member_id`·`session_id`는 담지 않으며, 기본은 아무도 볼 수 없습니다. 테이블, 데이터 버킷의 다른 객체, export 폴더에 접근하는 것은 그대로 팀장뿐입니다.
 
 ## 7. 공통 계약 (두 SPEC에 동일)
 
@@ -877,7 +907,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 7.0 버전
 
-- 계약 버전은 **2.22.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.23.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -1014,6 +1044,7 @@ buttons:
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
+| 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
 | 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
@@ -1233,6 +1264,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | `test_hallmark.py` | 모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label` |
 | `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님 |
 | `test_review_phase.py` | review 버튼·`{{text_chars}}`·`{{instructions}}`·인용 빼기(`quote-strip-v1`)·POST `solo_difference`·연구 버전 |
+| `test_research.py` | 공유용 연구 대시보드 스냅샷(5.14): 허용 목록(기본은 아무도 없음, 저장소를 읽기 전에 거절)·바이트 그대로·없음 404(`AccessDenied` 포함)·8 MiB 상한(읽지 않음)·저장소 오류 503·쓰지 않음·`RESEARCH_VIEWERS` 형식과 배포 렌더 |
 | `test_form_probe.py` | `{{form}}` 분류(`form-probe-v1`) |
 | `test_survey_reasons.py` | 2.21.0 설문 항목·`GET /sessions/{sid}/survey/pre` |
 | `test_judge_disclosure.py` | Judge 공개 동의·배정·결과·영수증 (5.13) |
@@ -1328,6 +1360,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 - [x] Budgets 월 예산 금액 결정: 계정 전체 월 100달러(값은 `infra/account/budget.tf`). 두 환경을 함께 켜면 기본 비용만 약 80달러라 다시 볼 것
 - [ ] AI 요청 한도 값 확정(기본: 팀원당 분당 10, 하루 200)
 - [ ] SSM 파라미터에 팀원 토큰 해시 등록
+- [ ] 공유용 연구 대시보드(5.14): 인프라 apply(태스크 역할 `research/*` 읽기), 스냅샷과 화면 틀 올리기, GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`에 볼 계정 넣기(기본은 아무도 없음)
 - [x] 이벤트 payload 키를 `blobs/events/...`로 통일(6.2)
 - [ ] 파일럿 단계 종료 후 데이터 보존·삭제 결정(6.4)
 - [ ] 본 연구 환경에 참여자를 받기 전: 동의·참가자 코드·개인정보·보존 기간(IRB), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)

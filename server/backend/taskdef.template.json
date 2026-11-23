@@ -27,6 +27,7 @@
         { "name": "LLM_TIMEOUT_SEC", "value": "25" },
         { "name": "AI_RATE_PER_MIN", "value": "10" },
         { "name": "AI_RATE_PER_DAY", "value": "200" },
+        { "name": "RESEARCH_VIEWERS", "value": "${RESEARCH_VIEWERS}" },
         { "name": "GIT_SHA", "value": "${GIT_SHA}" }
       ],
       "secrets": [{ "name": "ORIGIN_VERIFY_HEADER", "valueFrom": "${ORIGIN_VERIFY_ARN}" }],

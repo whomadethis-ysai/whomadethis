@@ -79,6 +79,15 @@ data "aws_iam_policy_document" "task" {
     ]
   }
 
+  # Shared research dashboard snapshot (research/dashboard/snapshot.json): read only. The lead
+  # uploads it from their PC; the API never writes under research/. With no s3:ListBucket on
+  # this role, a missing key comes back as AccessDenied (403), not NoSuchKey.
+  statement {
+    sid       = "ResearchObjectsReadOnly"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.this["data"].arn}/research/*"]
+  }
+
   statement {
     sid       = "ConfigObjects"
     actions   = ["s3:GetObject"]

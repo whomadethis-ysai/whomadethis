@@ -44,7 +44,7 @@ docker run --rm -p 18000:8000 -e APP_ENV=pilot -e DDB_ENDPOINT_URL= cowrite-api 
 
 # server/backend/ 에서: 배포 환경 (팀장)
 uv run python -m scripts.issue_tokens --out /tmp/member-tokens.json   # 토큰 발급: 원문은 화면에 한 번만, 해시 맵만 파일로(SSM에 넣고 파일은 지움)
-uv run python -m scripts.render_taskdef --env pilot --outputs <terraform output -json env 파일> --image <ECR>:<sha> --git-sha <sha>   # taskdef.template.json 채우기
+uv run python -m scripts.render_taskdef --env pilot --outputs <terraform output -json env 파일> --image <ECR>:<sha> --git-sha <sha>   # taskdef.template.json 채우기. CI 밖에서 배포할 때는 --bedrock-model-id, --bedrock-model-choices, --research-viewers에 저장소 변수 값을 그대로 넘김(빼면 각각 mock, 모델 선택 없음, 열람 목록 []로 돌아감)
 SMOKE_TOKEN_FILE=<토큰 파일> uv run python -m scripts.smoke --base https://<사이트> [--expect-sha <sha>]   # 배포 확인 (토큰은 파일·환경 변수로만)
 
 # server/backend/ 에서: 배포 환경 기록 내보내기 (팀장, 읽기만). 결과 폴더는 팀원 글이 들어 있으니 저장소 밖에 둠
@@ -65,6 +65,7 @@ DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report 
 - **buttons.yaml:** 세션 생성 시 `BUTTONS_LOCAL_DIR/<variant>/buttons.yaml`(`CONFIG_BUCKET`이 있으면 `s3://<버킷>/config/<variant>/buttons.yaml`, 미리보기 채널은 `config/preview/<variant>/<version>/buttons.yaml`)을 읽어 검증하고 META에 복사합니다. 기본 `BUTTONS_LOCAL_DIR`는 저장소의 `editor/variants`.
 - **채널:** 세션 META `channel`은 요청 페이지 주소(`Referer`)로 정합니다(`/p/<variant>/<version>/` → `preview:<variant>/<version>`, 그 밖 `main`). 채널이 다른 페이지가 세션을 열면 `409 channel_mismatch`(SPEC 5.2).
 - **blob:** `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR`(기본 `server/.local-blobs/`, git 제외). 키는 같음: 스냅샷 `snapshots/<member>/<sid>/<seq>-<sha12>.json`.
+- **공유용 연구 대시보드 스냅샷:** `GET /api/v1/research/dashboard`는 blob 저장소의 `research/dashboard/snapshot.json`(로컬은 `DATA_LOCAL_DIR` 아래 같은 키)을 바이트 그대로 돌려줍니다. `RESEARCH_VIEWERS='["member1"]'`(JSON 목록, 기본 `[]` = 아무도 없음)에 있는 계정만 볼 수 있고 그 밖은 `403 research_forbidden`, 파일이 없으면 `404 not_found`, 8 MiB를 넘으면 `503 retry_later`. 서버는 `research/` 아래에 쓰지 않습니다. 파일은 팀장이 `research-dashboard/`에서 만들어 올립니다(SPEC 5.14).
 - **CORS:** 기본 `http://localhost:3000`만 허용. 다른 포트를 더하려면 `CORS_ALLOW_ORIGINS='["http://localhost:3000","http://localhost:3002"]'`(JSON 목록)으로 API를 켭니다.
 - AI 요청 한도: `AI_RATE_PER_MIN`(기본 10), `AI_RATE_PER_DAY`(기본 200). `BEDROCK_MODEL_ID`가 있으면 로컬에서는 `502 llm_error`(실제 Bedrock 호출 없음), 배포 환경에서는 Bedrock Converse(`app/llm.py`, 태스크당 동시 `BEDROCK_MAX_CONCURRENCY`개, 재시도 없음, 실패는 `failed` + `error_code`로 기록하고 `502 llm_error`). 비어 있으면 어디서나 mock.
 - **export 파일 구성:** 모든 세션 공통 파일 뒤에, 프로토콜별 파일은 `scripts/export_protocols.py`의 `PROTOCOL_EXPORTS`(이름, `applies(meta)`, `write`)가 정합니다(`review` → `baseline.json`·`reviews.json`, `keyword-seed` → `seed.json`·`adoption_reviews.json`, `chapter` → `chapter_manifest.json`·`chapter_reviews.json`). 바꿀 때는 `tests/test_export.py`의 골든 테스트(`tests/export_legacy.py`와 바이트 비교)가 통과해야 합니다. `reconcile --apply-verification`은 결과 파일의 `protocol_audit`을 `replay_checked`에 넣지 않습니다(서버에 기록하지 않음).

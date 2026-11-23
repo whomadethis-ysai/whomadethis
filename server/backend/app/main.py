@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from app import channel
 from app.config import CONTRACT_VERSION, get_settings
 from app.errors import ApiError, api_error_handler, error_body, validation_error_handler
-from app.routes import ai, chapters, events, models, review, sessions, surveys
+from app.routes import ai, chapters, events, models, research, review, sessions, surveys
 from app.store import is_conflict
 
 MAX_BODY = 1024 * 1024
@@ -113,5 +113,15 @@ def health():
 
 from app import judge_disclosure  # noqa: E402
 
-for module in (sessions, events, ai, surveys, review, chapters, models, judge_disclosure):
+for module in (
+    sessions,
+    events,
+    ai,
+    surveys,
+    review,
+    chapters,
+    models,
+    judge_disclosure,
+    research,
+):
     app.include_router(module.router, prefix="/api/v1")

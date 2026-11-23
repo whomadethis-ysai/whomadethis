@@ -2,6 +2,7 @@
 DATA_LOCAL_DIR. Keys are the same in both."""
 
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,69 @@ def get_json(blob_key: str) -> Any:
     if bucket := _bucket():
         return json.loads(_s3().get_object(Bucket=bucket, Key=blob_key)["Body"].read())
     return json.loads((root() / blob_key).read_bytes())
+
+
+class BlobNotFound(Exception):
+    """read_bytes: no such blob. `reason` is the storage error code (metadata only)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class BlobTooLarge(Exception):
+    """read_bytes: the blob is over the caller's cap and was not loaded. `size` is its size
+    in bytes when the store reported one, else None."""
+
+    def __init__(self, size: int | None):
+        super().__init__(f"{size} bytes")
+        self.size = size
+
+
+# Without s3:ListBucket (the task role has none) a missing key reads as AccessDenied.
+_MISSING_CODES = ("NoSuchKey", "404", "NotFound", "AccessDenied", "403")
+
+
+def read_bytes(blob_key: str, max_bytes: int) -> bytes:
+    """The stored bytes as they are (no parsing), at most max_bytes of them.
+
+    Raises BlobNotFound when the blob is missing (S3: NoSuchKey, or AccessDenied for the
+    reason above) and BlobTooLarge when it is over max_bytes: the size is checked before the
+    body is read, and the read itself stops one byte past the cap, so an oversized blob is
+    never loaded. Any other storage error (botocore's, OSError) is left to the caller.
+    Read only."""
+    if bucket := _bucket():
+        s3 = _s3()
+        try:
+            obj = s3.get_object(Bucket=bucket, Key=blob_key)
+        except s3.exceptions.ClientError as e:
+            code = e.response.get("Error", {}).get("Code", "")
+            if code in _MISSING_CODES:
+                raise BlobNotFound(code) from e
+            raise
+        body = obj["Body"]
+        try:
+            size = obj.get("ContentLength")
+            if size is not None and size > max_bytes:
+                raise BlobTooLarge(size)
+            data = body.read(max_bytes + 1)
+        finally:
+            body.close()
+        if len(data) > max_bytes:
+            raise BlobTooLarge(None)
+        return data
+    path = root() / blob_key
+    try:
+        with path.open("rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            if size > max_bytes:
+                raise BlobTooLarge(size)
+            data = f.read(max_bytes + 1)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as e:
+        raise BlobNotFound(type(e).__name__) from e
+    if len(data) > max_bytes:
+        raise BlobTooLarge(None)
+    return data
 
 
 def location() -> str:

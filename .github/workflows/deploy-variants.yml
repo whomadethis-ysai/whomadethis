@@ -9,6 +9,9 @@
 # both server and editor starts backend-deploy at the same time, so this waits for it (up to
 # 35 minutes, longer than backend-deploy's own timeout, which may also queue behind another
 # run) and needs 3 answers in a row, so one new task in a rolling update is not enough.
+# Only editor/variants/* are deployed: editor/apps/research-dashboard (the research dashboard's
+# Astryx version) maps to dashboard=true in ci-scope.sh, never to a variant, and the lead
+# uploads it by hand (research-dashboard/README.md).
 # Teammates' variants deploy when the lead merges their PR; before that they preview locally
 # with `pnpm dev:all <variant>`. AWS lets only the lead's pushes assume the deploy role.
 name: deploy-variants
@@ -142,4 +145,4 @@ jobs:
           exit $failed
       - name: nothing to deploy
         if: steps.scope.outputs.variants == ''
-        run: echo "변형·SDK 변경 없음 (문서만 바뀜)" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "변형·SDK 변경 없음 (문서나 연구 대시보드만 바뀜)" >> "$GITHUB_STEP_SUMMARY"

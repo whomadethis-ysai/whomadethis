@@ -8,7 +8,7 @@ locals {
   buckets = {
     site   = "${local.name}-site-${local.account_id}"   # variant screens: v/<variant>/...
     config = "${local.name}-config-${local.account_id}" # config/<variant>/buttons.yaml, config/_sdk/
-    data   = "${local.name}-data-${local.account_id}"   # snapshots/, blobs/, verification/
+    data   = "${local.name}-data-${local.account_id}"   # snapshots/, blobs/, verification/, research/ (API reads only)
   }
 }
 
