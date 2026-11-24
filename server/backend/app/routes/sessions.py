@@ -12,12 +12,23 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
-from app.chapter_study import PILOT_REPLAY_UI_VERSION, study_meta
+from app.chapter_study import (
+    AB_JUDGE_UI_VERSION,
+    DEFAULTED_POST_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION,
+    INVERSE_OWNERSHIP_RUBRIC,
+    LEGACY_CHAPTER_RUBRIC,
+    MAIN_JUDGE_UI_VERSION,
+    MAIN_REPLAY_UI_VERSION,
+    MAIN_REPLAY_UI_VERSIONS,
+    PILOT_REPLAY_UI_VERSION,
+    study_meta,
+)
 from app.config import BACKEND_VERSION, CONTRACT_VERSION, get_settings
 from app.deps import current_member, load_session_meta, require_lease, require_writing
 from app.errors import ApiError
 from app.hashing import INITIAL_DOC, json_sha256, str_sha256
-from app.judge_disclosure import SLOT_UI_VERSION, disclosure_meta
+from app.judge_disclosure import DISCLOSURE_BY_UI, SLOT_UI_VERSION, disclosure_meta
 from app.protocols import (
     baseline_missing,
     check_create,
@@ -132,6 +143,30 @@ def me(member_id: str = Depends(current_member)):
     return {"member_id": member_id}
 
 
+def _judge_session_allowed(version: str | None) -> bool:
+    settings = get_settings()
+    site = channel.request_channel() or channel.MAIN
+    if not settings.judge_disclosure_enabled:
+        return False
+    if version == INDEPENDENT_JUDGE_UI_VERSION:
+        return settings.app_env == "local" or (
+            settings.app_env == "pilot"
+            and (channel.preview_of(site) is not None or settings.judge_standard_pilot_enabled)
+        )
+    return version == SLOT_UI_VERSION and (
+        settings.app_env == "local"
+        or (settings.app_env == "pilot" and channel.preview_of(site) is not None)
+    )
+
+
+@router.get("/sessions/judge-consent")
+def judge_consent_status(_member: str = Depends(current_member)):
+    return {
+        "enabled": _judge_session_allowed(INDEPENDENT_JUDGE_UI_VERSION),
+        "chapter_v6": get_settings().app_env in ("local", "pilot"),
+    }
+
+
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
     protocol = body.keyword_seed.protocol if body.keyword_seed else None
@@ -150,18 +185,60 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     env = get_settings().app_env
     pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
-    if body.judge_disclosure_consent != (body.results_ui_version == SLOT_UI_VERSION):
+    modern_replay = body.results_ui_version in MAIN_REPLAY_UI_VERSIONS
+    if body.results_ui_version in {
+        MAIN_REPLAY_UI_VERSION,
+        MAIN_JUDGE_UI_VERSION,
+        DEFAULTED_POST_UI_VERSION,
+        AB_JUDGE_UI_VERSION,
+    }:
         raise ApiError(
-            400, "invalid_request", "Judge consent requires the current Judge UI version"
+            400,
+            "invalid_request",
+            "this Chapter UI is retired for new sessions",
+            {"rule": "retired_chapter_ui"},
+        )
+    judge_version = DISCLOSURE_BY_UI.get(body.results_ui_version or "")
+    if modern_replay and (
+        env not in ("local", "pilot")
+        or body.variant != "junhyun-review"
+        or protocol != "keyword-chapter-v2"
+    ):
+        raise ApiError(
+            400,
+            "invalid_request",
+            "this Chapter UI requires junhyun-review on pilot or local",
+            {"rule": "chapter_ui_environment"},
+        )
+    if modern_replay != (body.rubric_version == INVERSE_OWNERSHIP_RUBRIC) or (
+        protocol in ("keyword-chapter-v1", "keyword-chapter-v2")
+        and body.rubric_version not in (None, LEGACY_CHAPTER_RUBRIC, INVERSE_OWNERSHIP_RUBRIC)
+    ):
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Chapter ownership rubric does not match the UI",
+            {"rule": "chapter_rubric"},
+        )
+    if body.judge_disclosure_consent != bool(judge_version):
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Judge consent requires the current Judge UI version",
+            {"rule": "judge_consent"},
         )
     if body.judge_disclosure_consent and (
         body.variant != "junhyun-review"
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
-        or not get_settings().judge_disclosure_enabled
-        or not pilot_allowed
+        or not _judge_session_allowed(body.results_ui_version)
     ):
-        raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Judge disclosure is disabled for this session",
+            {"rule": "judge_disabled"},
+        )
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
     if replay_requested and not pilot_allowed:
         raise ApiError(400, "invalid_request", "Chapter Replay is only available in pilot Preview")
@@ -175,6 +252,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         and seed is not None
         and (
             replay_requested
+            or (modern_replay and preview is not None)
             or protocol == "keyword-chapter-v1"
             or (body.judge_disclosure_consent and body.results_ui_version == SLOT_UI_VERSION)
         )
@@ -191,8 +269,8 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         study = study_meta(member_id, site, body.results_ui_version, pilot_context=pilot_context)
         seed.pop("study_role", None)  # Discard the legacy request hint before freezing the seed.
         seed["study_role"] = study["study_role"]["S"]
-    if body.judge_disclosure_consent:
-        study.update(disclosure_meta(member_id, site))
+    if judge_version and body.judge_disclosure_consent:
+        study.update(disclosure_meta(member_id, site, judge_version))
     # Chapter v2 keeps results_ui_version in its study META (above); any other session
     # stores the sent ids as they are.
     versions = {

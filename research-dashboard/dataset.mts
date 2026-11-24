@@ -204,11 +204,16 @@ function inspect(files: Map<string, string>, path: string) {
           if (ids.size) throw Error("Judge 글뭉치 누락");
         }
         record.judge = result;
-        record.mode = result.rq2.chapters.find(ch => ch.execution_mode)?.execution_mode ?? "no_run";
-        record.publication = result.participant_sessions[0]?.publication?.mode ?? "unpublished";
+        if (result.rq2.rubric_exclusions.length)
+          record.judgeError = result.rq2.rubric_exclusions.map(row => `${row.chapter_id}: ${row.reason}`).join(" · ");
+        const publication = result.participant_sessions[0]?.publication;
+        // Publication was verified above. Rubric exclusions affect comparisons, not whether Judge ran.
+        record.mode = publication?.mode ?? "no_run";
+        record.publication = publication?.mode ?? "unpublished";
       } catch (error) {
         record.judgeError = error instanceof Error ? error.message : "Judge RESULT 검증 실패";
         record.publication = "validation_failed";
+        record.mode = "unverified";
       }
 
       if (disclosure) {

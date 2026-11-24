@@ -58,6 +58,11 @@ function setSidInUrl(sid: string | null) {
 }
 
 const GUARD = "cowrite-back-guard";
+const POST_VIEW = "cowrite-post-view";
+
+function rememberPost(sid: string | null) {
+  window.history.replaceState({ ...window.history.state, [POST_VIEW]: sid }, "", window.location.href);
+}
 const SESSION_SCREENS: ReadonlySet<Screen["name"]> = new Set(["write", "pre", "results", "post", "done"]);
 
 /**
@@ -69,11 +74,12 @@ const SESSION_SCREENS: ReadonlySet<Screen["name"]> = new Set(["write", "pre", "r
  * Screen changes go only through the returned functions, which keep the SPEC 6 order
  * (no jumping to results before the self-assessment).
  */
-export function useResearchFlow() {
+export function useResearchFlow(resumePostFor?: (version: string | undefined) => boolean) {
   const [memberId, setMemberId] = useState<string | null | undefined>(undefined);
   const [sid, setSid] = useState<string | null>(null);
   const [view, setView] = useState<FlowView | null>(null);
   const [canReopen, setCanReopen] = useState(false);
+  const [resultsUiVersion, setResultsUiVersion] = useState<string>();
 
   useEffect(() => {
     restoreLogin().then((m) => {
@@ -90,12 +96,14 @@ export function useResearchFlow() {
     setSidInUrl(null);
     setSid(null);
     setView(null);
+    setResultsUiVersion(undefined);
   }, []);
 
   const refresh = useCallback(
     async (id: string) => {
       try {
-        const s = await api.getSession(id);
+        const fromPost = resumePostFor && window.history.state?.[POST_VIEW] === id;
+        const s = await api.getSession(id, resumePostFor ? { includeResultsUiVersion: true } : undefined);
         // Another variant's session is never opened here; fall back to this variant's own one.
         if (s.variant !== VARIANT) {
           setSidInUrl(null);
@@ -104,7 +112,8 @@ export function useResearchFlow() {
           setView(null);
           return;
         }
-        setView(viewFor(s.status));
+        setResultsUiVersion(s.results_ui_version);
+        setView(s.status === "revealed" && fromPost && resumePostFor(s.results_ui_version) ? "post" : viewFor(s.status));
         setCanReopen(s.can_reopen === true);
         setSidInUrl(id);
         if (s.status === "post_done") setCurrentSessionId(null);
@@ -121,7 +130,7 @@ export function useResearchFlow() {
         reset();
       }
     },
-    [reset],
+    [reset, resumePostFor],
   );
 
   useEffect(() => {
@@ -139,6 +148,7 @@ export function useResearchFlow() {
     async (via: "button" | "browser") => {
       if (!sid) return;
       if (view === "post") {
+        if (resumePostFor) rememberPost(null);
         setView("results");
       } else if (view === "pre") {
         // Right after submit the answer to "may PRE go back?" can still be on its way: ask.
@@ -150,7 +160,7 @@ export function useResearchFlow() {
         }
       }
     },
-    [sid, view, canReopen, refresh],
+    [sid, view, canReopen, refresh, resumePostFor],
   );
   const allowed = (view === "post" || (view === "pre" && canReopen)) && !!sid;
 
@@ -174,6 +184,7 @@ export function useResearchFlow() {
 
   return {
     screen,
+    resultsUiVersion,
     memberId: memberId ?? null,
     signedIn: setMemberId,
     signOut: () => {
@@ -193,8 +204,11 @@ export function useResearchFlow() {
     },
     /** PRE saved → results. */
     preDone: () => setView("results"),
-    /** "재평가하기" on the results screen → re-assessment (POST). POST opens only from results. */
-    reassess: () => setView("post"),
+    /** Results opens POST. Opted-in stimuli can restore that same tab after a reload. */
+    reassess: () => {
+      if (resumePostFor && sid) rememberPost(sid);
+      setView("post");
+    },
     /** POST saved → ask the server (lands on "done"). */
     postDone: () => (sid ? refresh(sid) : undefined),
     /** The writer found the session already closed: go where the server state says. */

@@ -146,7 +146,7 @@ export function VerificationBadge({ state }: { state: Metrics["verification"] })
 /**
  * 0–100 self-rating that starts with NO value (no anchoring, SPEC 6). The slider shows
  * no handle until a value is chosen by clicking the track or typing a number. Arrow keys
- * do not pick a first value; they explain how to choose (UX decision 5).
+ * use the existing hint by default. The explicit 5-point mode starts keyboard selection at zero.
  * Label, number box and wording are Astryx (Field, TextInput, Text). The range body stays a
  * native input drawn with Astryx tokens: Astryx Slider cannot start empty (root AGENTS.md 7.5, D4).
  */
@@ -155,16 +155,29 @@ export function PercentField({
   value,
   onChange,
   describedBy,
+  step = 1,
+  firstKey = "hint",
 }: {
   label: string;
   value: number | null;
   onChange: (v: number | null) => void;
   describedBy?: string;
+  step?: 1 | 5;
+  firstKey?: "hint" | "min";
 }) {
   const id = useId();
   const [hint, setHint] = useState(false);
   const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
   const unset = value === null;
+  // Keep incomplete number input visible while leaving the survey answer unset.
+  const [numericDraft, setNumericDraft] = useState("");
+  const [numericBlurred, setNumericBlurred] = useState(false);
+  const invalidNumber = step === 5 && numericBlurred && unset && numericDraft !== "";
+  function choose(v: number) {
+    setHint(false);
+    setNumericDraft("");
+    onChange(clamp(v));
+  }
 
   return (
     <Field label={label} inputID={`${id}-range`} className="cw-pct" data-unset={unset || undefined}>
@@ -175,24 +188,27 @@ export function PercentField({
             type="range"
             min={0}
             max={100}
-            step={1}
+            step={step}
             value={value ?? 50}
             style={{ ["--cw-pct" as string]: unset ? "0%" : `${value}%` }}
             aria-valuetext={unset ? "선택 안 함" : `${value}%`}
             aria-describedby={[`${id}-status`, describedBy].filter(Boolean).join(" ")}
-            // While unset, keyboard changes are blocked below, so a change here comes from the pointer.
+            // Keyboard handling for the first explicit choice is below.
             onChange={(e) => {
-              setHint(false);
-              onChange(clamp(Number(e.target.value)));
+              choose(Number(e.target.value));
             }}
             // A click exactly on the hidden middle position fires no change event.
             onPointerUp={(e) => {
-              if (unset) onChange(clamp(Number((e.target as HTMLInputElement).value)));
+              if (unset) choose(Number(e.currentTarget.value));
             }}
             onKeyDown={(e) => {
               if (unset && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
                 e.preventDefault();
-                setHint(true);
+                if (firstKey === "hint") setHint(true);
+                else choose(e.key === "End" ? 100 : 0);
+              } else if (step === 5 && (e.key === "PageUp" || e.key === "PageDown") && value !== null) {
+                e.preventDefault();
+                choose(value + (e.key === "PageUp" ? 5 : -5));
               }
             }}
           />
@@ -219,20 +235,39 @@ export function PercentField({
             aria-valuemax={100}
             aria-valuenow={value ?? undefined}
             aria-valuetext={unset ? "선택 안 함" : `${value}%`}
-            value={value === null ? "" : String(value)}
+            status={invalidNumber ? {type: "error"} : undefined}
+            aria-describedby={step === 5 ? `${id}-status` : undefined}
+            value={value === null ? step === 5 ? numericDraft : "" : String(value)}
+            onBlur={() => setNumericBlurred(true)}
             onChange={(text) => {
+              setNumericBlurred(false);
               // Whole numbers only: a keystroke that would add "." or "-" is ignored,
               // so "12.5" or "-3" never turns silently into 125 or 3.
               if (!/^\d*$/.test(text)) return;
               setHint(false);
-              onChange(text === "" ? null : clamp(Number(text)));
+              if (step === 1) {
+                onChange(text === "" ? null : clamp(Number(text)));
+              } else {
+                const number = Number(text);
+                const valid = text !== "" && number <= 100 && number % 5 === 0;
+                setNumericDraft(valid ? "" : text);
+                onChange(valid ? number : null);
+              }
             }}
             onKeyDown={(e) => {
-              const step = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
-              if (step === undefined) return;
+              // Keep native caret navigation in the default numeric text field.
+              if (firstKey === "min" && (e.key === "Home" || e.key === "End")) {
+                e.preventDefault();
+                choose(e.key === "Home" ? 0 : 100);
+                return;
+              }
+              const offset = { ArrowUp: step, ArrowDown: -step, PageUp: step === 5 ? 5 : 10, PageDown: step === 5 ? -5 : -10 }[e.key];
+              if (offset === undefined) return;
               e.preventDefault();
-              if (unset) setHint(true);
-              else onChange(clamp(value + step));
+              if (unset) {
+                if (firstKey === "hint") setHint(true);
+                else choose(e.key === "End" ? 100 : 0);
+              } else choose(value + offset);
             }}
           />
           <Text color="secondary" aria-hidden="true">
@@ -241,7 +276,7 @@ export function PercentField({
         </HStack>
       </HStack>
       <Text as="p" type="supporting" id={`${id}-status`} className="cw-pct-status" aria-live="polite">
-        {unset
+        {invalidNumber ? "0–100 사이의 5% 단위로 입력해 주세요." : unset
           ? hint
             ? "처음 값은 막대를 누르거나 숫자로 입력해 고르세요."
             : "아직 고르지 않았어요."

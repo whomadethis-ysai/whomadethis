@@ -262,7 +262,7 @@ export function Detail({ s }: { s: SessionDetail }) {
             <Card key={ch.id} padding={3}>
               <Disclosure title={ch.id + " · 글뭉치 " + (i + 1)} isOpen={i === 0}>
                 <Para>{ch.text}</Para>
-                <Para>{"소유감 " + (ch.answer?.ownership ?? "—") + " · " + (ch.answer?.reason ?? "—")}</Para>
+                <Para>{ownershipDirection(ch.answer)}</Para>
                 {ch.sha ? <Note>{"응답 SHA-256 " + ch.sha}</Note> : null}
                 <ChapterReplay trace={s.chapterReplay?.[ch.id]} reason={s.projectionError} />
                 <DataTable
@@ -303,4 +303,15 @@ export function Detail({ s }: { s: SessionDetail }) {
       </Panel>
     </>
   );
+}
+
+function ownershipDirection(answer: { ownership?: string | number; rubric_version?: string; reason?: string } | null | undefined) {
+  if (!answer || answer.ownership == null) return "소유감 미기록";
+  const raw = Number(answer.ownership);
+  if (!Number.isInteger(raw) || raw < 1 || raw > 5) return "소유감 검증 필요";
+  if (!answer.rubric_version) return `소유감 원점수 ${raw} · 루브릭 방향 미기록`;
+  const inverse = answer.rubric_version === "chapter-contribution-ownership-inverse-v2";
+  const rawDirection = inverse ? "1=나, 5=AI" : "1=내 글 같지 않음, 5=내 글 같음";
+  const normalized = inverse ? 6 - raw : raw;
+  return `소유감 원점수 ${answer.ownership} (${rawDirection}) · 분석용 ${normalized} (높을수록 내 글 같음) · ${answer.rubric_version} · ${answer.reason ?? "—"}`;
 }

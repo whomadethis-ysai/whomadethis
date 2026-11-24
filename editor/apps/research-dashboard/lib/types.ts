@@ -245,7 +245,7 @@ export interface SessionDetail {
     id: string;
     text: string;
     sha?: string;
-    answer?: { ownership?: string | number; reason?: string; ratings?: Record<string, string | number> } | null;
+    answer?: { ownership?: string | number; rubric_version?: string; reason?: string; ratings?: Record<string, string | number> } | null;
   }[];
   chapterReplay?: Record<string, ChapterTrace> | null;
   projectionError?: string;

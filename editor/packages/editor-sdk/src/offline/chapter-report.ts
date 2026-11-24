@@ -14,7 +14,8 @@ export interface ComparisonInput {
   manifest_sha256: string;
   packet_sha256: string;
   execution_mode: string;
-  human: {ratings: Ratings; ownership: number; reason: string; response_sha256: string} | null;
+  results_ui_version?: string;
+  human: {ratings: Ratings; ownership: number; ownership_raw?: number; rubric_version?: string; reason: string; response_sha256: string} | null;
   judges: {ratings: Ratings | null; ref: string | null; status: string}[];
   exclusion_reasons: string[];
 }
@@ -25,7 +26,7 @@ export function comparisonRow(input: ComparisonInput) {
   const human_sum = sumRatings(human?.ratings ?? null);
   return {...input, human_content: human?.ratings.content ?? null, human_structure: human?.ratings.structure ?? null,
     human_expression: human?.ratings.expression ?? null, human_word: human?.ratings.word ?? null,
-    human_sum, human_ownership: human?.ownership ?? null, nova_r1_sum: n1, nova_r2_sum: n2,
+    human_sum, human_ownership: human?.ownership ?? null, human_ownership_raw: human?.ownership_raw ?? null, rubric_version: human?.rubric_version ?? null, nova_r1_sum: n1, nova_r2_sum: n2,
     deepseek_r1_sum: d1, deepseek_r2_sum: d2,
     nova_mean_sum: n1 !== null && n2 !== null ? (n1 + n2) / 2 : null,
     deepseek_mean_sum: d1 !== null && d2 !== null ? (d1 + d2) / 2 : null,

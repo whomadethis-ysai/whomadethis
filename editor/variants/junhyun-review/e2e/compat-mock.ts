@@ -59,7 +59,7 @@ export async function installCompatMock(
   const prefix = "/__e2e/api/v1";
   let nextFailure: string | undefined;
   let creation: Record<string, unknown> | undefined;
-  await page.route(`http://localhost:3003${prefix}/**`, async (route) => {
+  await page.route(`http://localhost:{3003,3004}${prefix}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.slice(prefix.length);

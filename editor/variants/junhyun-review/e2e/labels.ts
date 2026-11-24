@@ -18,7 +18,7 @@ export const SCREEN = {
   // login and topic
   tokenLabel: "토큰",
   loginButton: "들어가기",
-  topicHeading: "무엇에 대해 쓸까요?",
+  topicHeading: "새 글",
   topicLabel: "주제",
   keywordsLabel: "키워드 (쉼표로 구분, 5개 내외)",
   intentLabel: "글에서 전하고 싶은 내용",

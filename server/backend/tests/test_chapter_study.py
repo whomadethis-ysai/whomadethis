@@ -52,12 +52,17 @@ def create(buttons_dir):
                 review_enabled=True,
                 keyword_seed=seed,
                 results_ui_version=ui_version if seed["protocol"] == "keyword-chapter-v2" else None,
+                **(
+                    {"rubric_version": "chapter-contribution-ownership-inverse-v2"}
+                    if ui_version == "junhyun-review-pilot-chapter-v6"
+                    else {}
+                ),
                 submit_min_chars=400,
                 submit_max_chars=700,
             ),
         )
         assert response.status_code == 200, response.text
-        assert response.headers["X-Contract-Version"] == "2.23.0"
+        assert response.headers["X-Contract-Version"] == "2.24.0"
         return Session(client, response.json()["session_id"], str(uuid.uuid4()))
 
     return start
@@ -151,12 +156,18 @@ def test_legacy_requests_and_export_use_authoritative_metadata(create, tmp_path)
     )
 
 
-def test_rendered_prompt_snapshots(create):
+@pytest.mark.parametrize("ui_version", [PILOT_REPLAY_UI_VERSION, "junhyun-review-pilot-chapter-v6"])
+def test_rendered_prompt_snapshots(create, ui_version):
     preview = uuid.uuid4().hex[:12]
     prompts = {}
     for member in ("member1", "member2", "member3", "member4"):
         seed = {**SEED, "protocol": "keyword-chapter-v1"} if member == "member4" else SEED
-        session = create(member, preview=preview, seed=seed, ui_version=PILOT_REPLAY_UI_VERSION)
+        session = create(
+            member,
+            preview=preview,
+            seed=seed,
+            ui_version=PILOT_REPLAY_UI_VERSION if member == "member4" else ui_version,
+        )
         assert session.lease().status_code == 200
         rid = str(uuid.uuid4())
         answer = session.ai(button_id="continue", request_id=rid, document="첫 문장입니다.")

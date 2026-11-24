@@ -14,3 +14,10 @@ export function judgeAxisMarkers(self: ChapterRatingValue | undefined, scores: r
     ...scores.flatMap((score, index) => isAxisScore(score) ? [{ slot: index + 1, row: machineRows[index], score }] : []),
   ];
 }
+
+/** Percent position on the continuous 1–5 display axis. Source ratings keep their schema. */
+export function axisScorePosition(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value))) return null;
+  const score = Number(value);
+  return Number.isFinite(score) && score >= 1 && score <= 5 ? (score - 1) * 25 : null;
+}

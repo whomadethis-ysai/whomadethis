@@ -609,47 +609,49 @@ body {
 
 .co-popup { overflow-y: auto; overscroll-behavior: contain; }
 
-/* The Topic screen uses Astryx status icons inside the three input controls. */
-.jr-topic .jr-field {
+.jr-task-length { margin: 0; }
+
+/* Preserve the original study v3 controls for the unchanged task stimulus. */
+.jr-topic-v3 .jr-field {
   border: 0;
   padding: 0;
 }
 
-.jr-topic .jr-topic-control {
+.jr-topic-v3 .jr-topic-control {
   width: 100%;
   height: 64px;
   border: 2px solid var(--color-border-gray, #85919c);
   transition-property: box-shadow;
 }
 
-.jr-topic .jr-field[data-field-state="ready"] .jr-topic-control {
+.jr-topic-v3 .jr-field[data-field-state="ready"] .jr-topic-control {
   border-color: var(--color-border-success, #0d8626);
 }
 
-.jr-topic .jr-topic-control:focus-within {
+.jr-topic-v3 .jr-topic-control:focus-within {
   outline: 2px solid var(--color-accent, #0064e0);
   outline-offset: 3px;
 }
 
-.jr-topic .jr-topic-control :is(input, textarea):focus-visible {
+.jr-topic-v3 .jr-topic-control :is(input, textarea):focus-visible {
   outline: none;
 }
 
-.jr-topic .jr-topic-control input {
+.jr-topic-v3 .jr-topic-control input {
   padding-inline-end: 28px;
 }
 
-.jr-topic .jr-topic-control[data-status="success"] input {
+.jr-topic-v3 .jr-topic-control[data-status="success"] input {
   padding-inline-end: 0;
 }
 
-.jr-topic .jr-topic-control textarea {
+.jr-topic-v3 .jr-topic-control textarea {
   height: 100%;
   padding: 8px 36px 8px 8px;
   resize: none;
 }
 
-.jr-topic .astryx-text-area > span:has(> .astryx-input-status-icon) {
+.jr-topic-v3 .astryx-text-area > span:has(> .astryx-input-status-icon) {
   top: 50%;
   transform: translateY(-50%);
 }
@@ -869,3 +871,74 @@ body {
 .jr-judge-self, .jr-judge-machine { display: inline-block; grid-column: 1; }
 .jr-judge-self { width: 20px; height: 20px; border-radius: 50%; background: #b42332; }
 .jr-judge-machine { width: 10px; height: 10px; background: #1756a9; transform: rotate(45deg); }
+
+.jr-chapter-tab[data-complete] {
+  --color-background-secondary: var(--color-background-green);
+  background: var(--color-background-green);
+  color: var(--color-text-green);
+}
+.jr-chapter-tab[aria-current="step"] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.jr-replay-timeline { display: grid; gap: 6px; justify-items: end; }
+.jr-replay-seek {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.jr-replay-seek [role="slider"] { touch-action: none; }
+.jr-ordinal-field {
+  min-inline-size: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 10px);
+}
+.jr-ordinal-field p { margin: 0 0 8px; }
+.jr-ordinal-field [role="radiogroup"] { flex-wrap: wrap; row-gap: 8px; }
+
+.jr-replay-seek [data-mark-value]:not([role="slider"])::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+
+.jr-judge-combined { margin-inline: 9px; padding-block: 1.5rem .25rem; }
+.jr-judge-combined-track {
+  position: relative;
+  height: 24px;
+  border-radius: 12px;
+  background: #ebedeb;
+}
+.jr-judge-combined-tick {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  translate: -50% 0;
+  font-variant-numeric: tabular-nums;
+}
+.jr-judge-bar, .jr-judge-dot {
+  position: absolute;
+  top: 50%;
+  border-radius: 999px;
+}
+.jr-judge-bar, .jr-judge-bar-key { background-color: #258142; height: 8px; }
+.jr-judge-bar { inset-inline-start: 0; translate: 0 -50%; min-width: 8px; }
+.jr-judge-bar-key { width: 22px; border-radius: 999px; }
+.jr-judge-dot, .jr-judge-dot-key { background-color: rgb(0 0 0 / 45%); width: 13px; height: 13px; border-radius: 50%; }
+.jr-judge-dot { translate: -50% -50%; }
+
+.jr-judge-overlaps, .jr-ownership-endpoints {
+  display: flex;
+  gap: .5rem;
+  font-size: .875rem;
+}
+.jr-judge-overlaps { flex-wrap: wrap; }
+.jr-ownership-endpoints { justify-content: space-between; }

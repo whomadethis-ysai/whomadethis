@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, hasProcessingChapterRequests, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
@@ -101,6 +101,8 @@ interface MockSession {
   judgeArm?: "A" | "B";
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
+  rubricVersion?: string;
+  comparisonSeenAt?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
   chapterManifest?:ChapterManifest;
@@ -124,7 +126,7 @@ interface MockSession {
 
 const sessions = new Map<string, MockSession>();
 // Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
-let judgeArm: MockSession["judgeArm"];
+const judgeArms = new Map<string, "A" | "B">();
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -310,6 +312,8 @@ function storedPost(s: MockSession, body: Record<string, unknown>): Record<strin
   if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
   else delete data.author_claim;
   data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
+  if (usesIndependentSurveys(s.resultsUiVersion)) delete data.changed;
+  else if (usesServerComputedChange(s.resultsUiVersion)) data.changed = data.changed_computed;
   for (const name of CHANGE_TRACKED) {
     if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
   }
@@ -414,12 +418,17 @@ function mockJudgeResults(session: MockSession) {
   return { ...shown, display_sha256: sha256Json({ ...shown, facts_sha256: factsHash }) };
 }
 
-function route(method: string, path: string, body: Record<string, unknown>): unknown {
+function route(method: string, path: string, body: Record<string, unknown>, environment: "local" | "pilot" | "study"): unknown {
+  const chapterV6 = environment === "local" || environment === "pilot";
+  const pilotAllowed = environment === "local" || (environment === "pilot" && !!process.env.NEXT_PUBLIC_PREVIEW);
+  const judgeEnabled = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && pilotAllowed;
+  const invalidRule = (rule: string) => new MockError(400, "invalid_request", {rule});
   const [pathname, query] = path.split("?", 2);
   path = pathname;
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
+  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeEnabled, chapter_v6: chapterV6 };
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
@@ -427,24 +436,34 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     if (!validStudyVersions(body)) throw new MockError(400, "invalid_request");
     const seed = body.keyword_seed as KeywordSeed | undefined;
     const version = body.results_ui_version;
-    if (version == null ? seed?.protocol === "keyword-chapter-v2"
-      : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
+    if (version != null && (typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version))) {
       throw new MockError(400, "invalid_request");
     }
     const consent = body.judge_disclosure_consent;
-    if ((consent !== undefined && typeof consent !== "boolean") ||
-        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION) ||
-        (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
-          body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
-      throw new MockError(400, "invalid_request");
-    }
-    if (consent) judgeArm ??= Math.random() < 0.5 ? "A" : "B";
+    if (consent !== undefined && typeof consent !== "boolean") throw new MockError(400, "invalid_request");
+    if ([MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION].some(ui => version === ui))
+      throw invalidRule("retired_chapter_ui");
+    const modern = usesPilotChapterUI(version);
+    if (modern && (!chapterV6 || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+      throw invalidRule("chapter_ui_environment");
+    if (modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC) ||
+        (protocolOf(seed)?.review_kind === "chapter" && body.rubric_version != null &&
+          body.rubric_version !== LEGACY_CHAPTER_RUBRIC && body.rubric_version !== INVERSE_OWNERSHIP_RUBRIC))
+      throw invalidRule("chapter_rubric");
+    if ((consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || usesBarDotsJudge(version)))
+      throw invalidRule("judge_consent");
+    if (consent && (!judgeEnabled || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+      throw invalidRule("judge_disabled");
+    if (version == null && seed?.protocol === "keyword-chapter-v2") throw new MockError(400, "invalid_request");
+    const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
+    if (consent && !judgeArms.has(scope)) judgeArms.set(scope, Math.random() < 0.5 ? "A" : "B");
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
-      ...(consent ? { judgeArm } : {}),
+      ...(consent ? { judgeArm: judgeArms.get(scope) } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
+      ...(typeof body.rubric_version === "string" ? { rubricVersion: body.rubric_version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
@@ -525,7 +544,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "GET chapters": {
       requireChapter(s);
-      return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
+      return {rubric_version:storedChapterRubric(s.resultsUiVersion, s.rubricVersion),manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
         evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:chaptersRated(s),
         revealed:st.status!=="pre_done",
@@ -551,7 +570,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
-      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
+      return {rubric_version:storedChapterRubric(s.resultsUiVersion, s.rubricVersion),manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
         evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false,
         proposed_manifest:null,segmentation_server_checked:true};
     }
@@ -559,12 +578,13 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       const rating=body as unknown as ChapterResponse;
       // Server order: body validation, protocol and status, manifest, then the chapter id.
       if(Object.keys(body).length!==6 || !validRubricAnswer(rating) || typeof rating.chapter_id!=="string"
-        || typeof rating.manifest_sha256!=="string" || rating.rubric_version!=="chapter-contribution-v1")throw new MockError(400,"invalid_request");
+        || typeof rating.manifest_sha256!=="string" || ![LEGACY_CHAPTER_RUBRIC, INVERSE_OWNERSHIP_RUBRIC].includes(rating.rubric_version))throw new MockError(400,"invalid_request");
       requireChapter(s);
       if(st.status!=="pre_done")throw new MockError(409,"conflict");
       // No manifest yet, or a different one, is 409 manifest_missing.
       if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
       if(!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_chapter");
+      if (rating.rubric_version !== storedChapterRubric(s.resultsUiVersion, s.rubricVersion)) throw new MockError(400,"invalid_request");
       rating.reason=rating.reason.trim();
       const previous=s.chapterResponses.find(r=>r.chapter_id===rating.chapter_id);
       if(previous&&sha256Json(previous)!==sha256Json(rating))throw new MockError(409,"review_conflict");
@@ -765,6 +785,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       // POST only (the server's PreSurvey forbids extra fields).
       if (body.solo_difference !== undefined || body.self_quadrant !== undefined) throw new MockError(400, "invalid_request");
       requireStatus(s, "submitted");
+      if (usesIndependentSurveys(s.resultsUiVersion) &&
+          (!Number.isInteger(body.self_pct) || Number(body.self_pct) < 0 || Number(body.self_pct) > 100 ||
+           Number(body.self_pct) % 5 || typeof body.reason !== "string" || !body.reason.trim())) throw new MockError(400, "invalid_request");
       requireVersionedAuthorClaim(s, body.author_claim);
       s.pre = storedPre(s, body);
       st.status = "pre_done";
@@ -789,7 +812,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (body.solo_difference != null && !likert(body.solo_difference)) throw new MockError(400, "invalid_request");
       if (body.self_quadrant != null && !SELF_QUADRANTS.includes(body.self_quadrant)) throw new MockError(400, "invalid_request");
       requireStatus(s, "revealed");
+      if (usesIndependentSurveys(s.resultsUiVersion)) {
+        if ("changed" in body || !Number.isInteger(body.new_pct) || Number(body.new_pct) < 0 || Number(body.new_pct) > 100 ||
+            Number(body.new_pct) % 5 || typeof body.reason !== "string" || !body.reason.trim()) throw new MockError(400, "invalid_request");
+      } else if (body.changed == null) throw new MockError(400, "invalid_request");
       if (s.judgeArm && !s.judgeExposure) throw new MockError(409, "judge_exposure_required");
+      if (usesIndependentSurveys(s.resultsUiVersion) && !s.pre) throw new MockError(409, "conflict");
       requireVersionedAuthorClaim(s, body.author_claim);
       console.log("[cowrite mock] POST survey", body);
       s.post = storedPost(s, body);
@@ -798,7 +826,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       return { status: "post_done" };
     case "GET survey/pre":
       // Server surveys.get_survey_pre (contract 2.21.0): status first, read-only.
-      requireStatus(s, "pre_done", "revealed", "post_done");
+      if (usesIndependentSurveys(s.resultsUiVersion)) requireStatus(s, "post_done");
+      else requireStatus(s, "pre_done", "revealed", "post_done");
       if (!s.pre) throw new MockError(404, "not_found");
       return structuredClone(s.pre);
     case "GET survey/post":
@@ -806,6 +835,23 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       requireStatus(s, "post_done");
       if (!s.post) throw new MockError(404, "not_found");
       return structuredClone(s.post);
+    case "GET survey/comparison":
+    case "POST survey/comparison-view": {
+      if (!usesIndependentSurveys(s.resultsUiVersion)) throw new MockError(404, "not_found");
+      requireStatus(s, "post_done");
+      if (!s.pre || !s.post) throw new MockError(409, "conflict");
+      if (method === "POST") {
+        s.comparisonSeenAt ??= now();
+        return { first_viewed_at: s.comparisonSeenAt };
+      }
+      const { self_pct, author_claim, reason } = s.pre;
+      const { new_pct, changed_computed } = s.post;
+      return structuredClone({
+        pre: { self_pct, author_claim, reason },
+        post: { new_pct, changed_computed, author_claim: s.post.author_claim, reason: s.post.reason },
+        difference_pp: Number(new_pct) - Number(self_pct),
+      });
+    }
   }
   throw new MockError(404, "not_found");
 }
@@ -908,10 +954,10 @@ function resolve(s: MockSession, ev: CowriteEvent) {
 }
 
 /** Answer a request in memory, or throw {status, code, details} like the real API. */
-export async function mockRequest(method: string, path: string, body: unknown): Promise<unknown> {
+export async function mockRequest(method: string, path: string, body: unknown, environment: "local" | "pilot" | "study" = "local"): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120)); // feel like a network call
   try {
-    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>));
+    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>, environment));
   } catch (e) {
     if (e instanceof MockError) throw { status: e.status, code: e.code, details: e.details };
     throw e;

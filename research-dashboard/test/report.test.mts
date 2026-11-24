@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
+import { redactReport } from "../share.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
-import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment } from "./fixtures.mts";
+import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment,changeFixtureRubric } from "./fixtures.mts";
 import { copyrightSheetRows } from "../../editor/packages/editor-sdk/src/copyright-analysis.ts";
 import { eventContentHash, sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
 import { verifyCoderSheet } from "../coder-input.mts";
@@ -176,6 +177,26 @@ test("A facts-only and B unavailable preserve RQ1 when later RQ2 citations are i
   }
   assert.equal(area(report,"R07").validation,"VALIDATION_FAILED");
   assert.equal(area(report,"R06").validation,"AVAILABLE");
+});
+
+test("execution filters separate validated mode, missing and unverifiable publication", t=>{
+  for (const mode of ["bedrock","mock"] as const) {
+    const f=fixture("rich",mode);t.after(f.dispose);
+    const baseline=loadDataset(f.root,f.anchor);
+    assert.equal(baseline.sessions.find(s=>s.sid==="synthetic-01")!.mode,mode);
+    assert.equal(baseline.sessions.find(s=>s.sid==="synthetic-07")!.mode,"no_run");
+    editDisclosure(f.root,"u01","synthetic-01",damageCitation);
+    const dataset=loadDataset(f.root,anchorFor(f.root));
+    const damaged=dataset.sessions.find(s=>s.sid==="synthetic-01")!;
+    assert.equal(damaged.mode,"unverified");
+    assert.equal(damaged.publication,"validation_failed");
+    assert.equal(damaged.disclosure,"facts_only");
+    assert.equal(sessionDetail(damaged).publicationEvidence,null);
+    const filtered=makeReport(dataset,new URLSearchParams({mode:"unverified"}));
+    assert.deepEqual(filtered.sessions.map(row=>row.session),["synthetic-01"]);
+    assert.equal(area(filtered,"R07").validation,"VALIDATION_FAILED");
+    assert.deepEqual(makeReport(dataset).rq1,makeReport(baseline).rq1);
+  }
 });
 
 test("B available requires both verified result and receipt and preserves verified assignment", t=>{
@@ -425,6 +446,143 @@ test("coder audit prioritizes an analysis error over unfinished survey progress"
   ]);
   assert.deepEqual(result.excluded,[{member:unfinished.member,session:unfinished.sid,reason:"공식 저작권 분석 Replay 실패",rows:4}]);
   assert.deepEqual(result.matches.get(JSON.stringify([ended.member,ended.sid])),[{sentence:0,coder1:"K1",coder2:"K2"}]);
+});
+
+test("the standard-pilot Judge B-only cohort keeps paired PRE/POST without an A/B effect", t => {
+  const f = fixture("rich"); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-b-only-v1#pilot#main";
+  const ui = "junhyun-review-pilot-chapter-judge-b-v4";
+  const folder = join(f.root, "u02", "synthetic-02");
+  const metaPath = join(folder, "meta.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  writeFileSync(metaPath, JSON.stringify({
+    ...meta, judge_arm: "B", results_ui_version: ui,
+    judge_disclosure_version: "chapter-judge-disclosure-b-only-v1",
+    judge_disclosure_scope: scope,
+  }));
+  editDisclosure(f.root, "u02", "synthetic-02", rows => { delete rows.EXPOSURE; });
+  const anchor = anchorFor(f.root);
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, anchor));
+  const data = loadDataset(f.root, anchor);
+  const single = data.sessions.find(s => s.sid === "synthetic-02")!;
+  assert.equal(official.rq1[scope].B.paired, 1);
+  assert.equal(official.rq1[scope].difference_of_mean_deltas, null);
+  const report = makeReport(data, new URLSearchParams({ stratum: single.stratum }));
+  const chart = area(report, "R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(chart.state, "NOT_APPLICABLE");
+  assert.equal(chart.rows.length, 0);
+  assert.deepEqual(report.rq1[scope], official.rq1[scope]);
+  assert.ok(sessionDetail(single).judge.length > 0);
+});
+
+test("restored randomized pilot compares A/B in its own version and verifies new chart receipts", t => {
+  const f = fixture("rich", "bedrock", true); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-ab-v4#pilot#main";
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, f.anchor));
+  assert.equal(official.rq1[scope].A.paired, 2);
+  assert.equal(official.rq1[scope].B.paired, 2);
+  assert.ok(official.rq1[scope].difference_of_mean_deltas !== null);
+  const data = loadDataset(f.root, f.anchor);
+  const fresh = data.sessions.find(s => s.scope === scope)!;
+  const report = makeReport(data, new URLSearchParams({ stratum: fresh.stratum }));
+  assert.equal(report.areas.find(a => a.id === "R06")?.charts.find(c => c.id === "rq1")?.state, "AVAILABLE");
+  assert.deepEqual(report.rq1, { [scope]: official.rq1[scope] });
+  assert.ok(data.sessions.filter(s => s.scope === scope).every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
+  assert.ok(report.strata.length > 1);
+});
+
+test("v6 keeps participant assignment across versions while analyzing independent responses separately", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const scope = "chapter-judge-disclosure-ab-v4#pilot#main";
+  const independent = scope + "#independent-post-v6";
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, f.anchor));
+  assert.equal(official.rq1[scope].A.total, 1);
+  assert.equal(official.rq1[independent].A.total, 3);
+  assert.equal(official.rq1[independent].B.total, 2);
+  const data = loadDataset(f.root, f.anchor);
+  const [earlier, later] = ["synthetic-01","synthetic-08"].map(sid => data.sessions.find(row => row.sid === sid)!);
+  assert.equal(earlier.scope, later.scope);
+  assert.equal(earlier.arm, later.arm);
+  assert.notEqual(earlier.stratum, later.stratum);
+  const report = makeReport(data, new URLSearchParams({stratum: later.stratum}));
+  assert.deepEqual(report.rq1, { [independent]: official.rq1[independent] });
+  assert.ok(data.sessions.every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
+});
+
+test("a B-only design does not hide a valid randomized comparison in the same dashboard selection", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const ab = "chapter-judge-disclosure-ab-v4#pilot#main#independent-post-v6";
+  const single = "chapter-judge-disclosure-b-only-v1#pilot#main";
+  const metaPath = join(f.root, "u01", "synthetic-01", "meta.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  writeFileSync(metaPath, JSON.stringify({...meta, judge_arm:"B", judge_disclosure_scope:single,
+    judge_disclosure_version:"chapter-judge-disclosure-b-only-v1",
+    results_ui_version:"junhyun-review-pilot-chapter-judge-b-v4"}));
+  editDisclosure(f.root, "u01", "synthetic-01", rows => { delete rows.EXPOSURE; });
+  const anchor = anchorFor(f.root);
+  const dataset = loadDataset(f.root, anchor);
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, anchor));
+  // Deliberately co-select independently validated historical design / UI strata.
+  for (const session of dataset.sessions) session.stratum = "mixed";
+  const report = makeReport(dataset, new URLSearchParams({ stratum:"mixed" }));
+  const comparison = area(report,"R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(comparison.state,"AVAILABLE");
+  assert.ok(comparison.rows.some(row => row.label.includes("B − A") && row.value === official.rq1[ab].difference_of_mean_deltas && row.value !== null));
+  assert.deepEqual(report.rq1[ab],official.rq1[ab]);
+  assert.deepEqual(report.rq1[single],official.rq1[single]);
+  const shared = redactReport(report);
+  assert.equal(shared.areas.find(a => a.id === "R06")?.charts.find(c => c.id === "rq1")?.state, "AVAILABLE");
+  assert.equal((shared.rq1[ab] as { difference_of_mean_deltas: number }).difference_of_mean_deltas, official.rq1[ab].difference_of_mean_deltas);
+  assert.equal((shared.rq1[single] as { difference_of_mean_deltas: null }).difference_of_mean_deltas, null);
+  // Keep only actual B observations in the randomized v6 scope: never relabel the study as B-only.
+  const randomizedB = dataset.sessions.filter(s => s.ui.endsWith("ab-v6") && s.arm === "B");
+  const onlyObservedB = makeReport({...dataset,sessions:randomizedB}, new URLSearchParams({stratum:"mixed"}));
+  const census = area(onlyObservedB,"R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(census.state,"INSUFFICIENT_SAMPLE");
+  assert.equal(onlyObservedB.rq1[ab].difference_of_mean_deltas,null);
+  assert.equal(onlyObservedB.rq1[ab].B.unavailable_exposed,1);
+});
+
+test("rubric disagreement excludes the Chapter from RQ2 while preserving the A/B denominator and original receipt", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const before = analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  changeFixtureRubric(f.root);
+  const anchor = anchorFor(f.root);
+  const after = analyzeJudgeStudy(readVerifiedExport(f.root,anchor));
+  assert.deepEqual(after.rq1,before.rq1);
+  assert.ok(after.rq2.rubric_exclusions.some(row => row.session_id === "synthetic-04" && row.reason === "human_rubric_mismatch"));
+  assert.ok(!after.rq2.chapters.some(row => row.session_id === "synthetic-04"));
+  const dataset = loadDataset(f.root,anchor);
+  const session = dataset.sessions.find(s => s.sid === "synthetic-04")!;
+  assert.equal(session.disclosure,"available");
+  assert.match(session.judgeError,/human_rubric_mismatch/);
+  assert.equal(session.mode,"bedrock");
+  const filtered = makeReport(dataset, new URLSearchParams({mode:"bedrock", stratum:session.stratum}));
+  assert.ok(filtered.sessions.some(row=>row.session === session.sid));
+  assert.equal(area(filtered,"R07").validation,"VALIDATION_FAILED");
+  assert.equal(sessionDetail(session).publicationEvidence?.mode,"bedrock");
+  assert.deepEqual(sessionDetail(session).judge,[]);
+
+  const cohortReport = makeReport(dataset,new URLSearchParams({stratum:session.stratum}));
+  const shared = redactReport(cohortReport);
+  assert.equal(shared.areas.find(row=>row.id === "R07")?.validation,"VALIDATION_FAILED");
+  assert.equal(cohortReport.rq1[session.judge!.participant_sessions[0].scope].B.paired,1);
+  assert.equal(cohortReport.rq1[session.judge!.participant_sessions[0].scope].B.real_panels_confirmed,1);
+});
+
+test("partial rubric disagreement keeps both verified execution and eligible Chapter pairs", t=>{
+  const f=fixture("rich","bedrock","v6"); t.after(f.dispose);
+  const before=analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  changeFixtureRubric(f.root,true);
+  const anchor=anchorFor(f.root);
+  const official=analyzeJudgeStudy(readVerifiedExport(f.root,anchor));
+  const session=loadDataset(f.root,anchor).sessions.find(row=>row.sid==="synthetic-01")!;
+  assert.equal(session.mode,"bedrock");
+  assert.equal(session.disclosure,"facts_only");
+  assert.deepEqual(official.rq1,before.rq1);
+  assert.match(session.judgeError,/human_rubric_mismatch/);
+  assert.equal(sessionDetail(session).judge.length,before.rq2.chapters.filter(ch=>ch.session_id===session.sid).length-1);
+  assert.deepEqual(sessionDetail(session).judge,official.rq2.chapters.filter(ch=>ch.session_id===session.sid));
 });
 
 // Shared-snapshot and Astryx-serving tests run with this file, so the CI command (which names only this file) covers them.

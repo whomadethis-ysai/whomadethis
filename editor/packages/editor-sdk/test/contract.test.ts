@@ -29,6 +29,7 @@ type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 interface Case {
   id: string;
   scenario: string;
+  environment?: "study";
   targets: ("mock" | "server")[];
   reason?: string;
   request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
@@ -50,9 +51,9 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });
 afterAll(() => { vi.useRealTimers(); });
 
 type Outcome = { status: number; code: string | null; details: Record<string, unknown>; body?: unknown };
-async function call(method: string, path: string, body?: unknown): Promise<Outcome> {
+async function call(method: string, path: string, body?: unknown, environment?: Case["environment"]): Promise<Outcome> {
   const { mockRequest: request } = await import("../src/mock");
-  const settled = request(method, path, body ?? {}).then(
+  const settled = request(method, path, body ?? {}, environment).then(
     (r) => ({ status: 200, code: null, details: {}, body: r }),
     (e: { status: number; code: string; details?: Record<string, unknown> }) => ({ status: e.status, code: e.code, details: e.details ?? {} }),
   );
@@ -157,28 +158,34 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
       steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
     await submit(s, finalDoc);
     await pre(s);
-  } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2")) {
+  } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2") || scenario.startsWith("independent_")) {
     const judge = scenario.startsWith("judge_");
+    const independent = scenario.startsWith("independent_");
+    const rubric = independent ? "chapter-contribution-ownership-inverse-v2" : "chapter-contribution-v1";
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
-      results_ui_version: judge ? JUDGE_RESULTS_UI_VERSION : "results-test-v1",
+      results_ui_version: judge ? JUDGE_RESULTS_UI_VERSION : independent ? "junhyun-review-pilot-chapter-v6" : "results-test-v1",
+      ...(independent ? { rubric_version: rubric } : {}),
       ...(judge ? { judge_disclosure_consent: true } : {}), keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
     finalDoc = textDoc(CHAPTER_TEXT);
     if (scenario === "judge_writing") return { $sid: s.sid };
     await submit(s, finalDoc);
-    if (scenario !== "submitted_chapter_v2") {
-      await ok("POST", `${s.url}/survey/pre`, { self_pct: 0, reason: "판단", author_claim: "yes" });
+    if (scenario !== "submitted_chapter_v2" && scenario !== "independent_submitted") {
+      await ok("POST", `${s.url}/survey/pre`, { self_pct: independent ? 50 : 0, reason: independent ? "처음 판단" : "판단", author_claim: "yes" });
     }
     const manifest = chapterManifest(finalDoc, s.lastSeq);
     const values = chapterValues(manifest, s.lastSeq);
     extra = values;
-    if (judge || scenario === "rated_chapter_v2" || scenario === "revealed_chapter_v2") {
+    if (judge || scenario === "rated_chapter_v2" || scenario === "revealed_chapter_v2" || (independent && scenario !== "independent_submitted")) {
       await ok("POST", `${s.url}/chapters`, { manifest, evidence_schema: "chapter-evidence-v2", evidence_sha256: "c".repeat(64), coverage: values.$coverage });
       for (const { chapter_id } of manifest.chapters) {
         await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
-          rubric_version: "chapter-contribution-v1", ratings: { content: "3", structure: "3", expression: "3", word: "3" },
+          rubric_version: rubric, ratings: { content: "3", structure: "3", expression: "3", word: "3" },
           ownership: 3, reason: "판단" });
       }
-      if (judge || scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
+      if (judge || independent || scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
+      if (scenario === "independent_post_done") await ok("POST", `${s.url}/survey/post`, {
+        new_pct: 65, author_claim: "no", reason: "사후 판단", liked: "", disliked: "",
+      });
       if (judge) {
         const view = await ok("GET", `${s.url}/judge-results`);
         extra.$judge_digest = view.display_sha256;
@@ -244,7 +251,7 @@ describe("contract table (mock)", () => {
   async function check(c: Case) {
     const values = await build(c.scenario);
     const path = c.request.path.replace("$sid", String(values.$sid));
-    const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values));
+    const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment);
     expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
     if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);

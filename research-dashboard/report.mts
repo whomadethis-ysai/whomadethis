@@ -5,6 +5,9 @@ import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-stu
 import { DIMENSIONS, MODEL_DEFAULTS } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
 import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
 
+import { chapterOwnershipStrength } from "../editor/packages/editor-sdk/src/chapter-review.ts";
+import { judgeMeasurementScope, SINGLE_ARM_DISCLOSURE_VERSION } from "../editor/packages/editor-sdk/src/judge-results.ts";
+
 export const AXES = {content:"내용",structure:"구성",expression:"표현",word:"단어"};
 export type Datum = { label: string; value: number | null; detail?: string; reference?: string };
 type JudgeAnalysis = ReturnType<typeof analyzeJudgeStudy>;
@@ -180,6 +183,17 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
     if (!first.has(key)) first.set(key,row);
   }
   const rq1: Record<string,DisclosureSummary> = analysis?.rq1 ?? {};
+  const modesByScope = new Map<string, Set<unknown>>();
+  for (const session of enrolled) {
+    if (!session.scope || session.arm !== "B" || session.disclosure !== "available") continue;
+    const scope = judgeMeasurementScope(session.scope, session.ui);
+    const modes = modesByScope.get(scope) ?? new Set<unknown>();
+    modes.add(session.judgeExposure?.mode);
+    modesByScope.set(scope, modes);
+  }
+  const mixedModes = new Set([...modesByScope].filter(([,modes]) => modes.size > 1).map(([scope]) => scope));
+  const scopeLabel = (scope: string, label: string) =>
+    Object.keys(rq1).length > 1 ? `${label} · ${scope}` : label;
   const officialRq2 = judgeStudy(ready,"rq2").analysis?.rq2;
   const judgeChapters = officialRq2?.chapters.filter(ch => !requestedChapter || ch.chapter_id === requestedChapter) ?? [];
   const model = val(filters,"model");
@@ -211,8 +225,8 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
     claims: count(ready.filter(claim).map(s => `${s.surveys.pre.author_claim} → ${s.surveys.post.author_claim}`)),
     claimBands: count(ready.filter(claim).map(s => `${band(pre(s))}% · ${s.surveys.pre.author_claim}`)),
     dimensions: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} · ${answer.ratings[axis]}`))),
-    ownership: count(answers.map(answer => `${answer.ownership}점`)),
-    ownerDimension: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} ${answer.ratings[axis]} × 소유감 ${answer.ownership}`))),
+    ownership: count(answers.map(answer => `${chapterOwnershipStrength(answer)}점`)),
+    ownerDimension: count(answers.flatMap(answer => DIMENSIONS.map(axis => `${AXES[axis]} ${answer.ratings[axis]} × 소유감 ${chapterOwnershipStrength(answer)}`))),
     roles: distinct(ready.map(s => s.role).filter(role => role !== "미기록")).flatMap(role => {
       const rows = ready.filter(s => s.role === role);
       const roleAnswers = answersFor(rows);
@@ -220,7 +234,7 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
       return [output(`${role} · 입력·수정`, rows.flatMap(s => s.events).filter(ev => ev.type === "human_input").length,
         `세션 ${rows.length} · 역할 프롬프트 ${prompts || "미기록"}`),
       output(`${role} · AI 수락`, rows.flatMap(s => s.events).filter(ev => ev.type === "ai_accept").length),
-      output(`${role} · 소유감 평균`, mean(roleAnswers.map(answer => answer.ownership)), `글뭉치 ${roleAnswers.length}`),
+      output(`${role} · 소유감 평균`, mean(roleAnswers.map(chapterOwnershipStrength)), `글뭉치 ${roleAnswers.length}`),
       output(`${role} · 기여율 변화 평균`, mean(rows.map(s => post(s) - pre(s))), `쌍 ${rows.length}`),
       output(`${role} · POST 저자 주장`, rows.filter(s => s.surveys.post.author_claim === "yes").length,
         `응답 ${rows.filter(s => s.surveys.post.author_claim).length}`), ...count(roleAnswers.flatMap(answer =>
@@ -229,45 +243,46 @@ function chartsFor(ready: Session[], enrolled: Session[], cohort: Session[], fil
     repeat: count(count(ready.map(s => s.member)).map(row => `${row.value}회 참여`)),
     uiVersions: count(ready.filter(s => s.ui !== "미기록").map(s => s.ui)),
     rq1: Object.entries(rq1).flatMap(([scope,row]) => {
+      if (scope.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#") || mixedModes.has(scope)) return [];
       const participants = [...first.values()].filter(p => p.scope === scope && p.delta !== null);
       const armSummary = (arm: "A" | "B") => {
         const pairs = participants.filter(p => p.arm === arm);
-        return [output(`${arm} · PRE 평균`,mean(pairs.map(p => p.pre!.contribution)), `쌍 ${pairs.length}`),
-          output(`${arm} · POST 평균`,mean(pairs.map(p => p.post!.contribution)),`쌍 ${pairs.length}`),
-          output(`${arm} · 변화 평균`,row[arm].mean_delta,`쌍 ${row[arm].paired} / 배정 ${row[arm].total}`)];
+        return [output(scopeLabel(scope,`${arm} · PRE 평균`),mean(pairs.map(p => p.pre!.contribution)), `쌍 ${pairs.length}`),
+          output(scopeLabel(scope,`${arm} · POST 평균`),mean(pairs.map(p => p.post!.contribution)),`쌍 ${pairs.length}`),
+          output(scopeLabel(scope,`${arm} · 변화 평균`),row[arm].mean_delta,`쌍 ${row[arm].paired} / 배정 ${row[arm].total}`)];
       };
-      if (!participants.length) return [];
-      return [...armSummary("A"),...armSummary("B"),output("B − A · 평균 변화량 차이",row.difference_of_mean_deltas,
+      return [...armSummary("A"),...armSummary("B"),output(scopeLabel(scope,"B − A · 평균 변화량 차이"),row.difference_of_mean_deltas,
         scope + " · " + (row.approximate_95_interval
           ? `근사 95% 구간 ${row.approximate_95_interval.map(v => v.toFixed(2)).join(" ~ ")}`
-          : "표본 부족으로 불확실성 구간 없음")),
-        output("B − A · 저자 주장 변화 차이",row.claim_yes.difference_of_mean_deltas,
+          : !row.A.paired || !row.B.paired ? `유효 완료쌍 부족 (A ${row.A.paired} / B ${row.B.paired})`
+            : "표본 부족으로 불확실성 구간 없음")),
+        output(scopeLabel(scope,"B − A · 저자 주장 변화 차이"),row.claim_yes.difference_of_mean_deltas,
           `A ${row.A.claim_yes.paired}쌍 / B ${row.B.claim_yes.paired}쌍`)];
     }),
-    rq1People: [...first.values()].filter(row => row.delta !== null).map(row => output(
+    rq1People: [...first.values()].filter(row => row.delta !== null && !mixedModes.has(row.scope)).map(row => output(
       `${row.arm} · ${row.participant_id}`, row.delta,
       `PRE ${row.pre?.contribution}% (${row.pre?.author_claim ?? "미기록"}) ${row.pre?.reason} / POST ${row.post?.contribution}% (${row.post?.author_claim ?? "미기록"}) ${row.post?.reason}`,
       JSON.stringify([row.participant_id,row.session_id]))),
-    armAudit: Object.values(rq1).flatMap(row => (["A","B"] as const).flatMap(arm => [
-      output(`${arm} · 전체 배정`,row[arm].total),
-      output(`${arm} · PRE 완료`,row[arm].pre_completed ?? null),
-      output(`${arm} · POST 완료`,row[arm].post_completed ?? null),
-      output(`${arm} · 완결 쌍`,row[arm].paired),
-      output(`${arm} · 쌍 결측`,row[arm].missing),
-      output(`${arm} · POST 미완료`,row[arm].post_completed === undefined ? null : row[arm].total - row[arm].post_completed),
-      output(`${arm} · 평가 없음 공개 영수증`,row[arm].unavailable_exposed ?? null),
-      output(`${arm} · 렌더링 확인 · Mock`,row[arm].mock_exposed),
-      output(`${arm} · 숫자 점수 공개 · Mock`,row[arm].mock_scores_exposed ?? null),
-      output(`${arm} · 렌더링 확인 · 실모델`,row[arm].real_panels_confirmed),
-      output(`${arm} · 숫자 점수 공개 · 실모델`,row[arm].mock_scores_exposed === undefined ? null : row[arm].exposed),
-      output(`${arm} · 네 슬롯 완결 · 실모델`,row[arm].real_complete_panels),
-      output(`${arm} · 사실 화면 영수증`,[...first.values()].filter(p => p.arm === arm && p.exposure?.mode === "facts_only").length),
+    armAudit: Object.entries(rq1).flatMap(([scope,row]) => (["A","B"] as const).flatMap(arm => [
+      output(scopeLabel(scope,`${arm} · 전체 배정`),row[arm].total),
+      output(scopeLabel(scope,`${arm} · PRE 완료`),row[arm].pre_completed ?? null),
+      output(scopeLabel(scope,`${arm} · POST 완료`),row[arm].post_completed ?? null),
+      output(scopeLabel(scope,`${arm} · 완결 쌍`),row[arm].paired),
+      output(scopeLabel(scope,`${arm} · 쌍 결측`),row[arm].missing),
+      output(scopeLabel(scope,`${arm} · POST 미완료`),row[arm].post_completed === undefined ? null : row[arm].total - row[arm].post_completed),
+      output(scopeLabel(scope,`${arm} · 평가 없음 공개 영수증`),row[arm].unavailable_exposed ?? null),
+      output(scopeLabel(scope,`${arm} · 렌더링 확인 · Mock`),row[arm].mock_exposed),
+      output(scopeLabel(scope,`${arm} · 숫자 점수 공개 · Mock`),row[arm].mock_scores_exposed ?? null),
+      output(scopeLabel(scope,`${arm} · 렌더링 확인 · 실모델`),row[arm].real_panels_confirmed),
+      output(scopeLabel(scope,`${arm} · 숫자 점수 공개 · 실모델`),row[arm].mock_scores_exposed === undefined ? null : row[arm].exposed),
+      output(scopeLabel(scope,`${arm} · 네 슬롯 완결 · 실모델`),row[arm].real_complete_panels),
+      output(scopeLabel(scope,`${arm} · 사실 화면 영수증`),[...first.values()].filter(p => p.scope === scope && p.arm === arm && p.exposure?.mode === "facts_only").length),
     ])),
     ...judgeRows(judgeChapters, model),
     agreement,
     ...teamPlots(cohort),
   };
-  return {plots, rq1, error};
+  return {plots, rq1, error, mixedModes};
 }
 
 export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
@@ -277,7 +292,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
     experiment:sourced.map(s => s.experiment), variant:sourced.map(s => s.variant), protocol:sourced.map(s => s.protocol),
     role:sourced.map(s => s.role), arm:sourced.map(s => s.arm), participant:sourced.map(s => s.member),
     session:sourced.map(s => s.sid), chapter:trusted.flatMap(s => s.chapters.map(ch => ch.id)), model:MODEL_DEFAULTS.map(model => model.key),
-    mode:["mock","bedrock","no_run"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
+    mode:["mock","bedrock","no_run","unverified"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
     disclosure:sourced.map(s=>s.disclosure), progress:sourced.map(s=>s.progress),
   }).map(([name,values]) => [name,distinct(values.filter(Boolean))]));
   const start = val(filters,"from"), end = val(filters,"through");
@@ -300,23 +315,24 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const allAssignments = new Map<string,Session>();
   const ordered = sourced.filter(s => s.arm && s.scope).sort((a,b) => a.date.localeCompare(b.date) || a.sid.localeCompare(b.sid));
   for (const session of ordered) {
-    const key = JSON.stringify([session.scope,session.member]);
+    const key = JSON.stringify([judgeMeasurementScope(session.scope, session.ui),session.member]);
     if (!allAssignments.has(key)) allAssignments.set(key,session);
   }
   const assigned = [...allAssignments.values()].filter(s => s.stratum === chosen);
   const judgeEnrolled = assigned.map(s => ready.includes(s) ? s : {...s, ready:false});
-  const {plots,rq1,error} = chartsFor(ready,judgeEnrolled,cohort,filters);
-  const modeSet = new Set(assigned.filter(s => s.arm === "B" && s.disclosure === "available").map(s => s.judgeExposure?.mode));
+  const {plots,rq1,error,mixedModes} = chartsFor(ready,judgeEnrolled,cohort,filters);
+  const scopes = Object.keys(rq1);
+  const hasSingleArm = scopes.some(scope => scope.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#"));
+  const singleArm = scopes.length > 0 && scopes.every(scope => scope.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#"));
   const rq1Restricted = ["role","arm","from","through","participant","session","chapter","model","mode","validation","disclosure","progress"].some(key => val(filters,key));
-  const judgeError = error || (modeSet.size > 1 ? "공개 범위에 Mock과 실모델이 함께 들어 있어 RQ1 집단 간 비교를 차단했습니다."
+  const judgeError = error || (singleArm ? "B 단일군의 PRE/POST는 기술통계로 확인할 수 있습니다. 집단 간 효과 비교는 적용되지 않습니다." : mixedModes.size ? "Mock과 실모델이 함께 들어 있는 공개 범위에서 집단 간 비교를 차단했습니다."
     : assigned.some(s => !s.judgeRQ1 || s.integrity === "VALIDATION_FAILED")
       ? "일부 배정을 집계에서 검증하지 못했습니다. 데이터 품질의 전체 배정자 수와 확인된 배정 분모를 함께 확인하세요."
       : assigned.some(s=>s.judgeReceiptError)
         ? "검증에 실패한 최초 영수증은 공개 분모에서 제외했습니다. 유효한 배정과 PRE/POST는 유지합니다."
-        : rq1Restricted ? "세부 필터를 적용한 기술통계입니다. 전체 비교 코호트에서 A/B 변화량 차이를 확인할 수 있습니다." : "");
-  if (rq1Restricted || modeSet.size > 1) plots.rq1 = [];
-  if (rq1Restricted) plots.armAudit = [];
-  if (modeSet.size > 1) plots.rq1People = [];
+        : rq1Restricted ? "세부 필터를 적용한 기술통계입니다. 전체 비교 코호트에서 A/B 변화량 차이를 확인할 수 있습니다."
+          : hasSingleArm ? "B 단일군은 해당 범위의 기술통계로만 집계했습니다." : "");
+  if (rq1Restricted) { plots.rq1 = []; plots.armAudit = []; }
   const mixedJudge = ready.some(s => s.judgeError || s.judge?.rq2.chapters.some(ch =>
     ch.calls.some(call => call.status !== "succeeded"))) && (plots.judgeScores?.length ?? 0) > 0;
   const invalid = cohort.some(s => s.integrity === "VALIDATION_FAILED");
@@ -331,9 +347,9 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       const rows = plots[chart.id] ?? [];
       let state: Status = rows.length ? "AVAILABLE" : dataset.integrity === "VALIDATION_FAILED" ? "VALIDATION_FAILED" :
         chart.gap ?? (dataset.integrity === "UNKNOWN" ? "UNKNOWN" : "NOT_COLLECTED");
-      if (chart.id === "rq1" && rows.length && rows.find(row => row.label.startsWith("B − A"))?.value == null) state = "INSUFFICIENT_SAMPLE";
+      if (chart.id === "rq1" && rows.length && !rows.some(row => row.label.startsWith("B − A · 평균 변화량 차이") && row.value !== null)) state = "INSUFFICIENT_SAMPLE";
       if (chart.id === "agreement" && rows.length && rows.every(row => row.value === null)) state = "INSUFFICIENT_SAMPLE";
-      if (chart.id === "rq1" && rq1Restricted || chart.id === "agreement" && val(filters,"chapter")) state = "NOT_APPLICABLE";
+      if (chart.id === "rq1" && (singleArm || rq1Restricted) || chart.id === "agreement" && val(filters,"chapter")) state = "NOT_APPLICABLE";
       if (area.id.startsWith("T") && ready.length && !active.length) state = "NOT_APPLICABLE";
       if (chart.id === "teamCoder" && dataset.coder?.error) state = "VALIDATION_FAILED";
       if (["teamAiShare","teamCoauthor","teamReasons"].includes(chart.id) && !rows.length &&
@@ -351,7 +367,8 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
         : chart.unit === "글뭉치" ? `평가 글뭉치 ${active.flatMap(s=>s.chapters).filter(ch=>ch.answer).length}개`
         : `검증된 완료 세션 ${active.length}건`;
       return {...chart, rows, state, denominator,
-        missingReason: chart.id === "teamCoder" ? dataset.coder?.error ||
+        missingReason: chart.id === "rq1" && singleArm ? "기계평가 공개에 동의한 B 단일군에는 비교 집단이 없습니다." :
+        chart.id === "rq1" && state === "INSUFFICIENT_SAMPLE" ? "공개 범위별로 양 군의 유효한 PRE/POST 완료쌍이 필요합니다." : chart.id === "teamCoder" ? dataset.coder?.error ||
           (dataset.coder ? "선택 코호트의 코더 입력 셀 부재" : "공식 시트의 코더 입력 코드 부재") : "",
         version:area.id.startsWith("T") ? distinct(active.map(s=>s.copyright?.analysis.schema ?? s.analysisVersion)).join(", ")
           : area.id==="R06" || area.id==="R07" ? "chapter-judge-disclosure-analysis-v1" : REGISTRY_VERSION};
@@ -390,13 +407,13 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
   const participantCount = (sessions: Session[]) => new Set(sessions.map(s => s.member)).size;
   return {
     schema: REGISTRY_VERSION, source: {integrity:dataset.integrity,anchor:dataset.anchor,message:dataset.message,synthetic:dataset.synthetic,coder:dataset.coder},
-    strata, chosen, options, areas, teamAreas, rq1: plots.rq1.length ? rq1 : {}, judgeError,
+    strata, chosen, options, areas, teamAreas, rq1: rq1Restricted ? {} : Object.fromEntries(Object.entries(rq1).filter(([scope]) => !mixedModes.has(scope))), judgeError,
     judgeStatuses: judgeRows(cohort.filter(s => s.integrity !== "VALIDATION_FAILED")
       .flatMap(s => s.judge?.rq2.chapters ?? []).filter(ch => !val(filters,"chapter") || ch.chapter_id === val(filters,"chapter")),
       val(filters,"model")).judgeStatus,
     totals: {selected:selected.length, cohort:cohort.length, complete:ready.length, participants:participantCount(ready),
       allocated:participantCount(assigned),
-      judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([s.scope,s.member])) !== s).length,
+      judgeRepeatSessions:cohort.filter(s=>s.arm && s.scope && allAssignments.get(JSON.stringify([judgeMeasurementScope(s.scope, s.ui),s.member])) !== s).length,
       excluded:selected.filter(s => s.integrity === "VALIDATION_FAILED").length,
       judgeInvalid,
       judgeReceiptInvalid:cohort.filter(s=>s.judgeReceiptError).length,

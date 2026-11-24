@@ -8,7 +8,7 @@ from app.model_catalog import parse_choices
 from app.research_viewers import check_viewers
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.23.0"
+CONTRACT_VERSION = "2.24.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     tokens_param_name: str | None = None
     origin_verify_header: str | None = None
     judge_disclosure_enabled: bool = False
+    judge_standard_pilot_enabled: bool = False
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.

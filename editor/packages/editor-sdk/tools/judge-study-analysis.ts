@@ -3,11 +3,13 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
-import { JUDGE_RESULTS_UI_VERSION, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
-import type { ChapterResponse } from "../src/chapter-review";
+import { AB_DISCLOSURE_VERSION, JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeMeasurementScope, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
+import { MAIN_JUDGE_UI_VERSION, LEGACY_CHAPTER_RUBRIC, storedChapterRubric, usesBarDotsJudge, type ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
 import { privateOutputPath } from "./private-output";
+
+type PublishedJudgeCall = JudgeCallView & { judgment: (NonNullable<JudgeCallView["judgment"]> & {rubric_version?: string}) | null };
 
 type Score = ChapterResponse["ratings"][keyof ChapterResponse["ratings"]];
 const mean = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
@@ -28,6 +30,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   const read = (folder: string, name: string) => JSON.parse(files.get(folder + name) ?? "null");
   const participants = [];
   const chapters = [];
+  const rubricExclusions: {participant_id: string; session_id: string; chapter_id: string; reason: string}[] = [];
   const comparisons = new Map<string, {differences: number[]; total: number}>();
   const statuses = new Map<string, number>();
   function count(key: string) { statuses.set(key, (statuses.get(key) ?? 0) + 1); }
@@ -38,17 +41,32 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     if (delta !== null) row.differences.push(delta);
     comparisons.set(key, row);
   }
+  const assignedArms = new Map<string, "A" | "B">();
   for (const [path, text] of files) {
     if (!path.endsWith("/meta.json")) continue;
     const meta = JSON.parse(text);
     if (!meta.judge_disclosure_version) continue;
     if (meta.judge_arm !== "A" && meta.judge_arm !== "B") throw Error("invalid disclosure assignment");
+    const singleArm = meta.judge_disclosure_version === SINGLE_ARM_DISCLOSURE_VERSION;
+    if (singleArm !== (meta.results_ui_version === MAIN_JUDGE_UI_VERSION)
+      || (singleArm && (meta.judge_arm !== "B" || !meta.judge_disclosure_scope?.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#")))) {
+      throw Error("inconsistent single-arm disclosure scope");
+    }
+    const restoredAB = meta.judge_disclosure_version === AB_DISCLOSURE_VERSION;
+    if (restoredAB !== usesBarDotsJudge(meta.results_ui_version)
+      || (restoredAB && !meta.judge_disclosure_scope?.startsWith(AB_DISCLOSURE_VERSION + "#"))) {
+      throw Error("inconsistent versioned A/B disclosure scope");
+    }
     const folder = path.slice(0, -"meta.json".length);
     const surveys = read(folder, "surveys.json") ?? {};
     const disclosure = read(folder, "judge_disclosure.json");
     if (!disclosure) throw Error("opted-in session missing disclosure export");
+    const assignment = JSON.stringify([meta.judge_disclosure_scope, meta.member_id]);
+    const arm = assignedArms.get(assignment);
+    if (arm && arm !== meta.judge_arm) throw Error("participant assignment changed");
+    assignedArms.set(assignment, meta.judge_arm);
     const identity = { participant_id: meta.member_id, session_id: meta.session_id, arm: meta.judge_arm,
-      scope: meta.judge_disclosure_scope, study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
+      scope: judgeMeasurementScope(meta.judge_disclosure_scope, meta.results_ui_version), study_role: meta.keyword_seed ? JSON.parse(meta.keyword_seed).study_role : null,
       started_at: meta.created_at };
     const core = (value: Record<string, unknown> | undefined, key: string) => {
       const contribution = value?.[key];
@@ -95,7 +113,8 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       if (sha256Json(response) !== row.response_sha256) throw Error("Chapter answer hash mismatch");
       return response;
     }) as ChapterResponse[];
-    const presentation = meta.results_ui_version === JUDGE_RESULTS_UI_VERSION ? "ordinal-v2"
+    const presentation = usesBarDotsJudge(meta.results_ui_version) ? "bar-dots-v1"
+      : (meta.results_ui_version === JUDGE_RESULTS_UI_VERSION || singleArm) ? "ordinal-v2"
       : meta.results_ui_version === "junhyun-review-replay-judge-ordinal-v1" ? "ordinal-v1" : null;
     if (receipt) {
       const shown = receipt.arm === "A" ? {arm: "A", status: "facts_only"}
@@ -104,7 +123,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
           arm: "B", status: "available", presentation, is_demo: projection.mode === "mock",
           chapters: projection.chapters.map((ch: { chapter_id: string; calls: JudgeCallView[] }) => ({
             chapter_id: ch.chapter_id, calls: [...ch.calls].sort((a,b) => {
-              if (presentation === "ordinal-v2") return slotOrder(a) - slotOrder(b);
+              if (presentation !== "ordinal-v1") return slotOrder(a) - slotOrder(b);
               const left = anonymousOrder(a), right = anonymousOrder(b);
               return left < right ? -1 : left > right ? 1 : 0;
             }).map(({status, judgment}) => ({
@@ -132,11 +151,22 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
         throw Error("exposure display hash mismatch");
       }
     }
+    const effectiveRubric = storedChapterRubric(meta.results_ui_version, meta.rubric_version);
     for (const { chapter_id } of chapterManifest?.manifest.chapters ?? []) {
-      const human = answers.find(answer => answer.chapter_id === chapter_id)?.ratings ?? null;
-      const calls: JudgeCallView[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls
+      const answer = answers.find(row => row.chapter_id === chapter_id);
+      const human = answer?.ratings ?? null;
+      const calls: PublishedJudgeCall[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls
         ?? (["nova", "deepseek"] as const).flatMap(model_key => ([1, 2] as const).map(repeat_index =>
           ({model_key, repeat_index, status: "missing", judgment: null})));
+      // Ownership polarity is human-only. All supported human rubrics share v1 Judge anchors.
+      const rubricError = !effectiveRubric || (answer && answer.rubric_version !== effectiveRubric)
+        ? "human_rubric_mismatch"
+        : calls.some(call => call.judgment && call.judgment.rubric_version !== LEGACY_CHAPTER_RUBRIC)
+          ? "judge_rubric_mismatch" : null;
+      if (rubricError) {
+        rubricExclusions.push({participant_id:identity.participant_id, session_id:identity.session_id, chapter_id, reason:rubricError});
+        continue;
+      }
       const score = (key: JudgeCallView["model_key"], repeat: 1 | 2, axis: keyof NonNullable<typeof human>) =>
         calls.find(call => call.model_key === key && call.repeat_index === repeat)?.judgment?.ratings[axis];
       const differences = Object.fromEntries(DIMENSIONS.map(axis => {
@@ -166,7 +196,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   for (const row of participants) {
     const key = JSON.stringify([row.scope, row.participant_id]);
     if (!first.has(key)) first.set(key, row);
-    else if (first.get(key)!.arm !== row.arm) throw Error("participant assignment changed");
+
   }
   const rq1 = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
     const arm = (label: string) => {
@@ -197,7 +227,10 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
       return { difference_of_mean_deltas: estimate,
         approximate_95_interval: estimate === null || margin === null ? null : [estimate - margin, estimate + margin] };
     };
-    return [scope, { A, B, ...compareArms(A, B), claim_yes: compareArms(A.claim_yes, B.claim_yes) }];
+    const singleArm = scope.startsWith(SINGLE_ARM_DISCLOSURE_VERSION + "#");
+    const effect = { difference_of_mean_deltas: null, approximate_95_interval: null };
+    return [scope, { A, B, ...(singleArm ? effect : compareArms(A, B)),
+      claim_yes: singleArm ? effect : compareArms(A.claim_yes, B.claim_yes) }];
   }));
   const sessionCounts = Object.fromEntries([...new Set(participants.map(row => row.scope))].map(scope => {
     const countSessions = (arm: "A" | "B") => {
@@ -218,8 +251,8 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   return {
     schema: "chapter-judge-disclosure-analysis-v1",
     sessions_by_scope: sessionCounts,
-    interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
-    participant_sessions: participants, rq1, rq2: { chapters, score_status_counts: Object.fromEntries(statuses),
+    interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Single-arm B scopes provide descriptive pairs only and no A/B effect. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
+    participant_sessions: participants, rq1, rq2: { chapters, rubric_exclusions: rubricExclusions, score_status_counts: Object.fromEntries(statuses),
       agreement: Object.fromEntries([...comparisons].map(([key, value]) => [key, {
         total_pairs: value.total, numeric_pairs: value.differences.length,
         exact_matches: value.differences.filter(n => n === 0).length,

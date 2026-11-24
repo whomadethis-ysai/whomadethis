@@ -33,7 +33,9 @@
     ".next-mock/types/**/*.ts",
     ".next-mock/dev/types/**/*.ts",
     ".next-mock-resume/types/**/*.ts",
-    ".next-mock-resume/dev/types/**/*.ts"
+    ".next-mock-resume/dev/types/**/*.ts",
+    ".next-judge-off/types/**/*.ts",
+    ".next-judge-off/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

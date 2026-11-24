@@ -6,14 +6,14 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, SEED_QUESTION } from "@whomade/editor-sdk";
-import { useId, useState } from "react";
+import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
+import { useEffect, useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
-import { CHAPTER_TASK, CHAPTER_TASK_GUIDANCE, COWRITE_RESULTS_UI_VERSION, PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-ui-version";
+import { CHAPTER_TASK, LEGACY_CHAPTER_TASK, COWRITE_RESULTS_UI_VERSION } from "./results-ui-version";
 
 const READY_STATUS = { type: "success" } as const;
+const legacyGuidance = LEGACY_CHAPTER_TASK.text.split("\n");
 const INTENT_LABEL = "글에서 전하고 싶은 내용";
 
 export default function Topic({
@@ -34,7 +34,19 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
-  const canOfferJudgeConsent = PILOT_REPLAY_AVAILABLE && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
+  const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof api.judgeConsentStatus>>>();
+  const [capabilitiesError, setCapabilitiesError] = useState(false);
+  const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void api.judgeConsentStatus().then((settings) => {
+      if (live) setCapabilities(settings);
+    }).catch(() => { if (live) setCapabilitiesError(true); });
+    return () => { live = false; };
+  }, [capabilitiesAttempt]);
+  const v6 = capabilities?.chapter_v6 === true;
+  const legacy = capabilities?.chapter_v6 === false;
+  const canOfferJudgeConsent = v6 && capabilities?.enabled && process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -47,7 +59,7 @@ export default function Topic({
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
-    if (!topic.trim() || tooLong || !seedValid || busy) return;
+    if (!capabilities || !topic.trim() || tooLong || !seedValid || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -58,11 +70,13 @@ export default function Topic({
         reviewEnabled: true,
         submitMinChars: 400,
         submitMaxChars: 700,
-        studyVersions: { task: CHAPTER_TASK },
-        resultsUiVersion: consented ? JUDGE_RESULTS_UI_VERSION
-          : PILOT_REPLAY_AVAILABLE ? RESULTS_UI_VERSION : COWRITE_RESULTS_UI_VERSION,
+        studyVersions: v6
+          ? { task: CHAPTER_TASK, rubricVersion: INVERSE_OWNERSHIP_RUBRIC }
+          : { task: LEGACY_CHAPTER_TASK },
+        resultsUiVersion: !v6 ? COWRITE_RESULTS_UI_VERSION
+          : consented ? INDEPENDENT_JUDGE_UI_VERSION : INDEPENDENT_POST_UI_VERSION,
         ...(consented ? { judgeDisclosureConsent: true } : {}),
-        keywordSeed: { protocol: "keyword-chapter-v2", question: SEED_QUESTION, keywords: words, intent: intent.trim() },
+        keywordSeed: { protocol: "keyword-chapter-v2", question: v6 ? CHAPTER_TASK.text : SEED_QUESTION, keywords: words, intent: intent.trim() },
       });
       onStart(sessionId);
     } catch {
@@ -75,9 +89,10 @@ export default function Topic({
   return (
     <>
       <Header memberId={memberId} onLogout={onLogout} />
-      <CardPage className="jr-topic">
+      <CardPage className={legacy ? "jr-topic jr-topic-v3" : "jr-topic"}>
           <form onSubmit={start} noValidate>
             <VStack gap={6}>
+              {legacy ? <>
               <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?"
                 lead="오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요." />
               <div className="jr-question"><strong>오늘의 질문</strong><p>{SEED_QUESTION}</p></div>
@@ -140,13 +155,31 @@ export default function Topic({
               </FieldState>
               <section className="jr-writing-mode" aria-label="작성 방식">
                 <strong>작성 방식</strong>
-                <p>{CHAPTER_TASK_GUIDANCE[0]}</p>
-                <p className="mt-hint">{CHAPTER_TASK_GUIDANCE[1]}</p>
+                <p>{legacyGuidance[0]}</p>
+                <p className="mt-hint">{legacyGuidance[1]}</p>
               </section>
+              </> : <>
+              <PageTitle title="새 글" lead={v6 ? CHAPTER_TASK.text : undefined} />
+              <TextInput label="주제" value={topic} onChange={setTopic} autoComplete="off"
+                isRequired status={tooLong ? {type:"error",message:"주제는 100자 이내로 입력해 주세요."} : undefined} />
+              <TextInput label="키워드 (쉼표로 구분, 5개 내외)" value={keywords} onChange={setKeywords}
+                placeholder="예: 여행, 바다, 친구" autoComplete="off" isRequired
+                status={keywords.length > 0 && !keywordsValid
+                  ? {type:"error",message:"쉼표로 구분해 중복 없이 1–8개, 각 100자 이내로 입력해 주세요."} : undefined}
+                ref={input => { if (input) input.maxLength = 808; }} />
+              <TextArea label={INTENT_LABEL} value={intent} onChange={setIntent} rows={2} placeholder="예: 여행에서 용기를 낸 순간" isRequired
+                ref={input => { if (input) input.maxLength = 1000; }} />
+              {v6 && <p className="mt-hint jr-task-length">400–700자로 쓰고, 배정된 역할에 따라 AI와 함께 작성해요.</p>}
+              </>}
+              {capabilitiesError && <Banner role="alert" status="error" title="작성 과제를 불러오지 못했어요." />}
+              {capabilitiesError && <Button label="다시 시도" onClick={() => {
+                setCapabilitiesError(false);
+                setCapabilitiesAttempt(attempt => attempt + 1);
+              }} />}
               {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
-                <p>글뭉치 기록으로 AI 영향도를 평가합니다. 무작위 배정에 따라 이 평가를 볼 수도 있습니다.</p>
+                <p>원하면 글뭉치 기록에 기반한 독립 기계평가 공개 연구에 참여할 수 있어요. 동의한 참가자는 두 집단 중 하나에 무작위로 배정돼요. 동의하더라도 배정이나 평가 준비 상태에 따라 기계평가가 공개되지 않을 수 있어요.</p>
                 <CheckboxInput
-                label="기계 평가 공개 연구에 참여합니다"
+                label="기계 평가 공개에 동의합니다"
                 value={judgeConsent} onChange={setJudgeConsent} /></section>}
               {error && <Banner role="alert" status="error" title={error} />}
               <div className="jr-topic-actions">
@@ -156,7 +189,7 @@ export default function Topic({
                   type="submit"
                   size="lg"
                   isLoading={busy}
-                  isDisabled={!topicValid || !seedValid}
+                  isDisabled={!capabilities || !topicValid || !seedValid}
                   aria-describedby={missingFields.length > 0 ? startHintId : undefined}
                 />
                 {missingFields.length > 0 && (

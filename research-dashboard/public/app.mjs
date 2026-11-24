@@ -21,7 +21,7 @@ const progressLabel = value => ({COMPLETE:"완료",INCOMPLETE:"진행 중",MISSI
   VALIDATION_FAILED:"검증 실패",UNKNOWN:"확인 필요"}[value] ?? value);
 const axes={content:"내용",structure:"구성",expression:"표현",word:"단어"};
 const scoreLabels={uncertain:"판단 불가",not_applicable:"해당 없음",succeeded:"성공",timeout:"시간 초과",failed:"실패",invalid_response:"검증 실패",missing:"미실행"};
-const scores = text => String(text).replace(/no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
+const scores = text => String(text).replace(/unverified|no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="unverified" ? "게시 검증 실패 · 실행 확인 불가" : key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
 let report, loadId = 0;
 let keepFiltersOpen = false;
 // Hosted mode is the shell built by build-hosted.mts and served by the pilot site under
@@ -86,7 +86,7 @@ function showFilters(target,query) {
     if (key === "from" || key === "through") return node("label",{},label,node("input",{name:key,type:"date",value:current}));
     const choices = report.options[key] ?? (key === "stratum" ? report.strata : []);
     const options = choices.map(value=>node("option",{value,selected:value === current || (key === "stratum" && !current && value === report.chosen)},
-      key === "stratum" ? formatCohort(value) : key === "validation" ? report.labels[value] : value));
+      key === "stratum" ? formatCohort(value) : key === "validation" ? report.labels[value] : key === "mode" ? scores(value) : value));
     return node("label",{},label,node("select",{name:key},node("option",{value:""},key === "stratum" ? "자동 선택" : "전체"),options));
   });
   const apply = event => {
@@ -310,7 +310,7 @@ function detail(s) {
     s.copyright ? copyrightDetail(s) : s.copyrightError ? p(s.copyrightError) : null,
     node("section",{class:"panel"},node("h2",{},"글뭉치 평가 및 판정 근거"),
       (s.chapters ?? []).map((ch,i)=>node("details",{open:i === 0},
-        node("summary",{},ch.id+" · 글뭉치 "+(i+1)),p(ch.text),p("소유감 "+(ch.answer?.ownership ?? "—")+" · "+(ch.answer?.reason ?? "—")),
+        node("summary",{},ch.id+" · 글뭉치 "+(i+1)),p(ch.text),p(ownershipDirection(ch.answer)),
         ch.sha ? p("응답 SHA-256 "+ch.sha,"note") : null,
         chapterTrace(s.chapterReplay?.[ch.id],s.projectionError),
         table(["평가","내용","구성","표현","단어","근거"],
@@ -531,3 +531,14 @@ if (hosted) {
 }
 window.addEventListener("hashchange",()=>{window.scrollTo(0,0);void render();});
 void render();
+
+function ownershipDirection(answer) {
+  if (!answer || answer.ownership == null) return "소유감 미기록";
+  const raw = Number(answer.ownership);
+  if (!Number.isInteger(raw) || raw < 1 || raw > 5) return "소유감 검증 필요";
+  if (!answer.rubric_version) return `소유감 원점수 ${raw} · 루브릭 방향 미기록`;
+  const inverse = answer.rubric_version === "chapter-contribution-ownership-inverse-v2";
+  const rawDirection = inverse ? "1=나, 5=AI" : "1=내 글 같지 않음, 5=내 글 같음";
+  const normalized = inverse ? 6 - raw : raw;
+  return `소유감 원점수 ${answer.ownership} (${rawDirection}) · 분석용 ${normalized} (높을수록 내 글 같음) · ${answer.rubric_version} · ${answer.reason ?? "—"}`;
+}

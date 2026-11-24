@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import blobs
 from app.buttons import is_review_req
+from app.chapter_study import INDEPENDENT_SURVEY_UI_VERSIONS, SERVER_COMPUTED_POST_UI_VERSIONS
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.judge_disclosure import exposure_required
@@ -23,6 +24,7 @@ from app.store import (
     meta_sk,
     metrics_sk,
     now_iso,
+    opt_s,
     query_prefix,
     s,
     survey_sk,
@@ -113,7 +115,7 @@ class PreSurvey(BaseModel):
 class PostSurvey(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    changed: bool
+    changed: bool | None = None
     author_claim: Literal["yes", "no", "unsure"] | None = None
     new_pct: int = Field(ge=0, le=100, strict=True)
     reason: str = Field(max_length=1000)
@@ -192,6 +194,12 @@ def _transition(member_id: str, sid: str, old: str, new: str, stamp: str, extra:
 def survey_pre(sid: str, body: PreSurvey, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "submitted")
+    if opt_s(meta, "results_ui_version") in INDEPENDENT_SURVEY_UI_VERSIONS and (
+        body.self_pct % 5 or not body.reason.strip()
+    ):
+        raise ApiError(
+            400, "invalid_request", "a five-point increment and written reason are required"
+        )
     v2 = _author_claim_v2(meta, body.author_claim)
     payload = _drop_unsent(body.model_dump())
     if not v2:
@@ -265,9 +273,19 @@ def get_metrics(sid: str, member_id: str = Depends(current_member)):
 def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     _require_status(meta, "revealed")
+    ui_version = opt_s(meta, "results_ui_version")
+    if ui_version in INDEPENDENT_SURVEY_UI_VERSIONS:
+        if "changed" in body.model_fields_set or body.new_pct % 5 or not body.reason.strip():
+            raise ApiError(
+                400, "invalid_request", "a five-point increment and written reason are required"
+            )
+    elif body.changed is None:
+        raise ApiError(400, "invalid_request", "changed is required")
     exposure_required(member_id, sid, meta)
     v2 = _author_claim_v2(meta, body.author_claim)
     pre = get_item(member_id, survey_sk(sid, "PRE"))
+    if ui_version in INDEPENDENT_SURVEY_UI_VERSIONS and pre is None:
+        raise ApiError(409, "conflict", "the earlier assessment is missing")
     self_pct = int(pre["self_pct"]["N"]) if pre else None
     data = _drop_unsent(body.model_dump())
     if v2:
@@ -276,6 +294,10 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     else:
         data.pop("author_claim", None)
     data["changed_computed"] = self_pct is not None and body.new_pct != self_pct
+    if ui_version in INDEPENDENT_SURVEY_UI_VERSIONS:
+        data.pop("changed", None)
+    elif ui_version in SERVER_COMPUTED_POST_UI_VERSIONS:
+        data["changed"] = data["changed_computed"]
     # Like changed_computed, but only when both PRE and POST have the item.
     pre_items = json.loads(pre["survey"]["S"]) if pre else {}
     for name in CHANGE_TRACKED:
@@ -297,7 +319,10 @@ def get_survey_pre(sid: str, member_id: str = Depends(current_member)):
     Once PRE is saved (pre_done, revealed, post_done); read-only, never writes META and does not
     open results. seungwoo-rubric-copyright shows it on its results screen (AGENTS.md 7.5)."""
     meta = load_session_meta(member_id, sid)
-    _require_status(meta, "pre_done", "revealed", "post_done")
+    if opt_s(meta, "results_ui_version") in INDEPENDENT_SURVEY_UI_VERSIONS:
+        _require_status(meta, "post_done")
+    else:
+        _require_status(meta, "pre_done", "revealed", "post_done")
     item = get_item(member_id, survey_sk(sid, "PRE"))
     if item is None:
         raise ApiError(404, "not_found", "survey not found")
@@ -315,3 +340,43 @@ def get_survey_post(sid: str, member_id: str = Depends(current_member)):
     if item is None:
         raise ApiError(404, "not_found", "survey not found")
     return json.loads(item["survey"]["S"])
+
+
+def _survey_comparison(member_id: str, sid: str) -> dict:
+    meta = load_session_meta(member_id, sid)
+    if opt_s(meta, "results_ui_version") not in INDEPENDENT_SURVEY_UI_VERSIONS:
+        raise ApiError(404, "not_found", "survey comparison is not available for this version")
+    _require_status(meta, "post_done")
+    pre_item = get_item(member_id, survey_sk(sid, "PRE"))
+    post_item = get_item(member_id, survey_sk(sid, "POST"))
+    if pre_item is None or post_item is None:
+        raise ApiError(409, "conflict", "both assessments are required")
+    pre = json.loads(pre_item["survey"]["S"])
+    post = json.loads(post_item["survey"]["S"])
+    return {
+        "pre": {field: pre[field] for field in ("self_pct", "author_claim", "reason")},
+        "post": {
+            field: post[field]
+            for field in ("new_pct", "author_claim", "reason", "changed_computed")
+        },
+        "difference_pp": post["new_pct"] - pre["self_pct"],
+    }
+
+
+@router.get("/sessions/{sid}/survey/comparison")
+def get_survey_comparison(sid: str, member_id: str = Depends(current_member)):
+    return _survey_comparison(member_id, sid)
+
+
+@router.post("/sessions/{sid}/survey/comparison-view")
+def mark_survey_comparison(sid: str, member_id: str = Depends(current_member)):
+    _survey_comparison(member_id, sid)
+    receipt = get_client().update_item(
+        TableName=table(),
+        Key=key(member_id, meta_sk(sid)),
+        UpdateExpression="SET #viewed = if_not_exists(#viewed, :now)",
+        ExpressionAttributeNames={"#viewed": "survey_comparison_first_viewed_at"},
+        ExpressionAttributeValues={":now": s(now_iso())},
+        ReturnValues="UPDATED_NEW",
+    )
+    return {"first_viewed_at": receipt["Attributes"]["survey_comparison_first_viewed_at"]["S"]}

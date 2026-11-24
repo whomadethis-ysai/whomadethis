@@ -286,8 +286,19 @@ export interface StoredPreSurvey extends ReasonItems {
  * The POST survey as the server stored it (GET /sessions/{sid}/survey/post, contract 2.16.0).
  * Optional items are present only when they were sent; computed flags come from the server.
  */
-export interface StoredPostSurvey extends ReasonItems {
+export type StoredIndependentPostSurvey = StoredPostSurveyFields & { changed?: never };
+
+export interface SurveyComparison {
+  pre: Pick<StoredPreSurvey, "self_pct" | "author_claim" | "reason">;
+  post: Pick<StoredPostSurvey, "new_pct" | "author_claim" | "reason" | "changed_computed">;
+  difference_pp: number;
+}
+
+export interface StoredPostSurvey extends StoredPostSurveyFields {
   changed: boolean;
+}
+
+interface StoredPostSurveyFields extends ReasonItems {
   new_pct: number;
   reason: string;
   liked: string;

@@ -333,7 +333,8 @@ function handler(event) {
 | `LLM_TIMEOUT_SEC` | `25` | ✅ | CloudFront 오리진 응답 제한(기본 30초)보다 짧게. 로컬에서는 `processing_until` 계산에만 씀 |
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
 | `BEDROCK_MAX_CONCURRENCY` | `4` | ✅ | 태스크당 동시 Bedrock 호출 |
-| `JUDGE_DISCLOSURE_ENABLED` | `false` | ✅ | Chapter Judge 공개 동의·게시 허용(5.13). 기본 false, 로컬·파일럿 미리보기에서만 의미 |
+| `JUDGE_DISCLOSURE_ENABLED` | `false` | ✅ | Chapter Judge 공개 동의·게시 허용(5.13). 기본 false, 로컬·파일럿 미리보기에서만 의미(일반 파일럿 /v의 Chapter v6는 아래 값도 필요) |
+| `JUDGE_STANDARD_PILOT_ENABLED` | `false` | ✅ | 일반 파일럿 /v의 Chapter v6 Judge 공개 동의 허용(계약 2.24.0, 5.13). `JUDGE_DISCLOSURE_ENABLED`도 켜져 있어야 의미. 기본 false이고, 켜려면 팀장의 별도 연구 결정이 필요. 로컬·미리보기 정책은 이 값과 무관 |
 | `RESEARCH_VIEWERS` | `["lead","member2"]` | ✅ | 공유용 연구 대시보드 스냅샷(5.14)을 볼 수 있는 `member_id`의 JSON 목록. 기본 `[]`(아무도 못 봄. `lead`도 넣어야 봄). 파일럿 값은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS` |
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 로컬의 META·AI 기록 `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
@@ -396,6 +397,7 @@ terraform {
 | GET | `/health` | - | `{"status":"ok","git_sha","contract_version"}` | 인증·비밀 헤더 없음 |
 | GET | `/me` | - | `{"member_id"}` | |
 | POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1~100자),"sdk_version","sdk_tree_sha256","schema_version"}` + 선택: 연구 버전·과제 문구, `review_enabled`·`keyword_seed`, `submit_min_chars`·`submit_max_chars`, `judge_disclosure_consent`(5.6) | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | |
+| GET | `/sessions/judge-consent` | - | `{"enabled","chapter_v6"}` (5.6, 계약 2.24.0): 이 환경·채널에서 Chapter v6 Judge 동의를 받는지, Chapter v6 세션을 만들 수 있는지(`local`·`pilot`) | 세션과 무관 |
 | GET | `/sessions/{sid}` | 쿼리 `include_results_ui_version`(선택, 기본 false, 계약 2.14.0. true면 저장된 `results_ui_version`도) | `{"session_id","variant","channel","topic","status","submit_min_chars","submit_max_chars"(저장된 경우만),"last_seq","final_seq","final_doc_sha256"(제출 뒤),"lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen","results_locked_by"}` | 모든 상태 (새로고침 복구용) |
 | GET | `/sessions/{sid}/doc` | 쿼리 `from_start`(선택, 기본 false) | `{"snapshot_seq","doc","doc_sha256","events":[커밋된 Event, seq > snapshot_seq]}`. 기본은 가장 최근 스냅샷부터, `?from_start=true`면 초기 문서(seq 0)와 모든 이벤트 | 모든 상태 (새로고침 복구용, `from_start`는 제출 후 변형 자체 지표 계산용) |
 | GET | `/sessions/{sid}/buttons` | - | `{"buttons":[{"id","label","stage","input","output","candidates"(continue만),"instruction"(true만),"phase"(review만)}]}` | 모든 상태 (프롬프트 본문 제외) |
@@ -409,8 +411,10 @@ terraform {
 | POST | `/sessions/{sid}/survey/pre` | 5.13 | `{"status":"pre_done"}` | submitted |
 | GET | `/sessions/{sid}/metrics` | - | 7.6 (`verification` 포함) | pre_done, revealed, post_done |
 | POST | `/sessions/{sid}/survey/post` | 5.13 | `{"status":"post_done"}` | revealed |
-| GET | `/sessions/{sid}/survey/pre` | - | 저장된 PRE 설문 JSON (5.13, 계약 2.21.0) | pre_done, revealed, post_done |
+| GET | `/sessions/{sid}/survey/pre` | - | 저장된 PRE 설문 JSON (5.13, 계약 2.21.0) | pre_done, revealed, post_done (Chapter v6는 post_done만, 계약 2.24.0) |
 | GET | `/sessions/{sid}/survey/post` | - | 저장된 POST 설문 JSON (5.13, 계약 2.16.0) | post_done |
+| GET | `/sessions/{sid}/survey/comparison` | - | `{"pre":{"self_pct","author_claim","reason"},"post":{"new_pct","author_claim","reason","changed_computed"},"difference_pp"}` (5.13, 계약 2.24.0) | post_done (Chapter v6 세션만, 그 밖 `404 not_found`) |
+| POST | `/sessions/{sid}/survey/comparison-view` | - | `{"first_viewed_at"}` (5.13, 계약 2.24.0. 재시도해도 처음 값) | post_done (Chapter v6 세션만) |
 | GET | `/sessions/{sid}/judge-results` | - | 5.13 Judge 공개(`{"arm":null}` 또는 배정된 화면 + `display_sha256`) | revealed, post_done (동의하지 않은 세션은 상태와 무관하게 `{"arm":null}`) |
 | POST | `/sessions/{sid}/judge-exposure` | `{"display_sha256","status"}` | `{"confirmed_at"}` | revealed (같은 영수증의 재전송은 그 뒤에도 처음 값) |
 | GET | `/research/dashboard` | - | 팀장이 올린 공유용 집계 스냅샷 JSON을 바이트 그대로 (5.14, 계약 2.23.0) | 세션과 무관. `RESEARCH_VIEWERS`에 있는 계정만(그 밖 `403 research_forbidden`) |
@@ -522,9 +526,11 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 - 세션 생성 시 초기 문서(7.1)의 해시를 `seq = 0` 스냅샷으로 기록합니다.
 - **연구 버전과 과제 문구(선택, 계약 2.15.0):** `POST /sessions`에 `results_ui_version`, `analysis_version`, `rubric_version`, `task_version`(각각 소문자·숫자를 하이픈으로 이은 1~64자), `task_text`(앞뒤 공백을 지운 1~500자, 참가자에게 보인 과제 문구 그대로)를 보낼 수 있습니다. `task_text`와 `task_version`은 함께 보내야 합니다. 어긋나면 `400 invalid_request`. 보낸 것만 같은 이름으로 META에 저장하고(`task_text`는 `task_text_sha256`도), export `meta.json`에 그대로 나갑니다. 응답과 `GET /sessions/{sid}`는 바뀌지 않습니다. Chapter v2의 `results_ui_version`은 예전처럼 연구 META(필수)에 들어가고, 그 밖의 세션은 보냈을 때만 저장합니다(예전에는 버림). 서버 안내문 버전은 AI 요청마다 `instruction_guard`로 남습니다(5.7).
 - **키워드 프로토콜과 제출 글자 수 정책(선택):** `review_enabled`(불리언), `keyword_seed`(`{protocol, question, keywords(1–8개, 서로 다르고 각 100자 이하), intent}`, `protocol`은 `keyword-adoption-v1`·`-v2`, `keyword-chapter-v1`·`-v2`), `submit_min_chars`(120·180·400)·`submit_max_chars`(700)를 보낼 수 있습니다. 판단은 `app/protocols.py`의 `check_create` 하나입니다: 씨앗은 `review_enabled`가 있어야 하고, 글자 수 조합은 7.1 표에 있는 것만 받습니다(아니면 `400 invalid_request`). 보낸 값만 META에 저장하고, 이후의 모든 판단(제출 범위 5.10, 평가 방식, mock, SDK `submitRange`)은 저장된 META로 합니다. 저장된 범위가 없으면 120–200자이고, 모르는 프로토콜이 저장된 세션은 `500 unknown_protocol`입니다.
-- **Chapter v2 세션(`keyword-chapter-v2`, `app/chapter_study.py`):** `results_ui_version`이 필수입니다(없으면 `400 invalid_request`). 서버가 참가자마다 작성 역할(`free`·`ai_ideas_human_writes`·`human_ideas_ai_writes`)을 세 개씩 섞은 블록 순서로 한 번 배정하고(실험 ID·채널별, 조건부 쓰기, `participant-permuted-block-3-v1`), `experiment_id`, `study_role`, 역할 안내 문구·버전·해시, 역할 프롬프트(`role_prompt`, 그 세션의 AI 요청 프롬프트 앞에 붙음)·버전·해시, `results_ui_version`을 META에 남깁니다. 씨앗의 `study_role`은 보낸 값을 버리고 배정 값으로 고정합니다. `junhyun-review`는 새 세션을 모두 이 프로토콜(400–700자)로 만들고, 화면의 과제 문구를 `task_version`(`junhyun-review-chapter-v2-default-v1`)·`task_text`로 보냅니다. `results_ui_version`은 일반 빌드에서 `junhyun-review-cowrite-chapter-v3`, 로컬 개발·미리보기 빌드에서 재생 버전(아래), Judge에 동의하면 Judge 버전(5.13)입니다. 예전 `keyword-adoption-v1`·`-v2`, `keyword-chapter-v1` 세션은 저장된 규칙 그대로 이어 씁니다.
-- **글뭉치 누적 재생(Chapter Replay, 로컬·파일럿 미리보기만, 계약 2.14.0):** `results_ui_version`이 `junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2`인 세션은 로컬(`APP_ENV=local`)이나 파일럿 서버의 미리보기 채널(5.2)에서 `keyword-chapter-v2`로만 만들 수 있고, 버튼에 `pilot_prompt`(7.3)가 있어야 합니다(아니면 `400 invalid_request`). 이 세션과 Judge 동의 세션(5.13), 로컬·파일럿 미리보기의 `keyword-chapter-v1` 세션은 버튼에 `pilot_prompt`가 있으면 META에 `pilot_button_prompts`를 켜고, 그 세션의 continue 요청은 로컬·파일럿에서 `pilot_prompt`(커서 앞 문장과 최근 전개를 먼저 보고 키워드는 2개까지만 참고)를 씁니다. 파일럿 문맥의 `ai_ideas_human_writes` 역할은 역할 프롬프트에 우선순위 문장을 더합니다(`chapter-v2-pilot-ideas-prompt-v1`). 재생 화면은 서버에 아무것도 쓰지 않는 표시용 계산입니다: 변형이 PRE 뒤 `GET /sessions/{sid}?include_results_ui_version=true`로 UI 버전을 확인하고, SDK `buildChapterReplay`가 기록된 이벤트를 초기 문서부터 재생해 확정된 글뭉치마다 사람·AI 차례를 쌓아 보여 줍니다(재생 결과가 확정된 manifest와 다르면 오류로 멈춤, AI로 표시하는 것은 수락 기록과 저장된 후보로 확인되는 AI 원어절만, 경계가 모호하면 그 seq를 알림).
-- **Judge 공개 동의(선택, 계약 2.22.0):** `judge_disclosure_consent: true`. 조건과 배정은 5.13.
+- **Chapter v2 세션(`keyword-chapter-v2`, `app/chapter_study.py`):** `results_ui_version`이 필수입니다(없으면 `400 invalid_request`). 서버가 참가자마다 작성 역할(`free`·`ai_ideas_human_writes`·`human_ideas_ai_writes`)을 세 개씩 섞은 블록 순서로 한 번 배정하고(실험 ID·채널별, 조건부 쓰기, `participant-permuted-block-3-v1`), `experiment_id`, `study_role`, 역할 안내 문구·버전·해시, 역할 프롬프트(`role_prompt`, 그 세션의 AI 요청 프롬프트 앞에 붙음)·버전·해시, `results_ui_version`을 META에 남깁니다. 씨앗의 `study_role`은 보낸 값을 버리고 배정 값으로 고정합니다. `junhyun-review`는 새 세션을 모두 이 프로토콜(400–700자)로 만들고, 화면의 과제 문구를 `task_version`·`task_text`로 보냅니다. 주제 화면은 `GET /sessions/judge-consent`의 `chapter_v6`로 화면을 고릅니다(이 요청이 실패하면 변형은 세션을 시작하지 않고 재시도를 안내합니다). `chapter_v6`이면(`local`·`pilot`, 일반 /v와 미리보기 모두) **Chapter v6**: `results_ui_version`은 `junhyun-review-pilot-chapter-v6`(Judge에 동의하면 `junhyun-review-pilot-chapter-judge-ab-v6`, 5.13), `rubric_version`은 `chapter-contribution-ownership-inverse-v2`(필수, 아래)입니다. 두 값은 서버가 강제합니다(아래 생성 규칙). 과제는 `task_version` `junhyun-review-chapter-creative-v1`(저작권 변형과 같은 창작 과제 문구, 씨앗 `question`도 같은 문구)이고, 이 둘은 변형이 보내는 값으로 서버는 검사하지 않습니다. 아니면(`study`) 예전 Chapter v3: `junhyun-review-cowrite-chapter-v3`, 과제 `junhyun-review-chapter-v2-default-v1`, Judge 동의 없음. 예전 재생 버전과 Judge 버전(`junhyun-review-replay-judge-ordinal-v2`)은 변형이 더 이상 만들지 않지만 서버는 아래 규칙 그대로 받습니다. 예전 `keyword-adoption-v1`·`-v2`, `keyword-chapter-v1` 세션은 저장된 규칙 그대로 이어 씁니다.
+- **Chapter v6 생성 규칙(계약 2.24.0):** 서버가 아래 순서로 검사하고 첫 위반을 `400 invalid_request` + `details.rule`로 돌려줍니다(mock도 같은 순서, `contract/cases.json`). ① 철회한 UI(`junhyun-review-pilot-chapter-v4`, `-judge-b-v4`, `-v5`, `-judge-ab-v5`)의 새 세션 → `retired_chapter_ui`. 이미 만든 세션은 저장된 META 그대로 이어 쓰고 설문·응답·영수증·export를 보존합니다. ② v6 UI는 `local`·`pilot`의 `junhyun-review` + `keyword-chapter-v2`에서만 → `chapter_ui_environment`(본 연구 `study`는 거절). ③ v6 UI는 `rubric_version`이 `chapter-contribution-ownership-inverse-v2`여야 하고 이 값은 v6에서만 씀. Chapter 프로토콜의 그 밖 세션은 `rubric_version`이 없거나 `chapter-contribution-v1` → `chapter_rubric`. ④ `judge_disclosure_consent`는 Judge UI 버전과 짝 → `judge_consent`. ⑤ 동의를 받을 수 없는 환경·채널·설정(5.13) → `judge_disabled`. v6 세션은 미리보기 채널(5.2)이고 버튼에 `pilot_prompt`가 있을 때만 `pilot_button_prompts`와 파일럿 역할 문맥(아이디어 역할의 우선순위 문장)을 씁니다(재생 세션과 달리 로컬 일반 페이지는 해당 없음). 그 밖의 v6 세션(일반 /v, 로컬 일반 페이지)은 세 역할의 기존 지시 그대로입니다.
+- **Chapter 평가 루브릭(계약 2.24.0):** `POST /sessions/{sid}/chapter-reviews`의 `rubric_version`은 `chapter-contribution-v1` 또는 `chapter-contribution-ownership-inverse-v2`이고 세션의 루브릭과 같아야 합니다(아니면 `400 invalid_request`). 세션의 루브릭은 META `rubric_version`이고, 없으면 v1만 있던 예전 계약의 세션으로 보고 `chapter-contribution-v1`(v6는 저장값 필수)입니다. `GET /sessions/{sid}/chapters`는 이 값을 `rubric_version`으로 더해 줍니다. inverse-v2는 소유감(`ownership`)의 방향만 바꿉니다: 1 = 나, 5 = AI(앞의 네 AI 영향 문항처럼 높을수록 AI 쪽). 원점수와 루브릭 버전을 그대로 저장·export하고, 연구 비교용 소유감 강도는 inverse-v2에만 `6 − 원점수`를 적용합니다(높을수록 내 글처럼 느낌, SDK `src/chapter-review.ts`의 `chapterOwnershipStrength`, index에서 내보내지 않는 tools 전용 함수). 네 AI 영향 문항과 Judge 지시문의 기준은 v1과 같습니다.
+- **글뭉치 누적 재생(Chapter Replay, 로컬·파일럿 미리보기만, 계약 2.14.0):** `results_ui_version`이 `junhyun-review-results-kpi-bars-acceptance-chapter-replay-v2`인 세션은 로컬(`APP_ENV=local`)이나 파일럿 서버의 미리보기 채널(5.2)에서 `keyword-chapter-v2`로만 만들 수 있고, 버튼에 `pilot_prompt`(7.3)가 있어야 합니다(아니면 `400 invalid_request`). 이 세션과 Judge 동의 세션(5.13), 로컬·파일럿 미리보기의 `keyword-chapter-v1` 세션은 버튼에 `pilot_prompt`가 있으면 META에 `pilot_button_prompts`를 켜고, 그 세션의 continue 요청은 로컬·파일럿에서 `pilot_prompt`(커서 앞 문장과 최근 전개를 먼저 보고 키워드는 2개까지만 참고)를 씁니다. 파일럿 문맥의 `ai_ideas_human_writes` 역할은 역할 프롬프트에 우선순위 문장을 더합니다(`chapter-v2-pilot-ideas-prompt-v1`). 재생 화면은 서버에 아무것도 쓰지 않는 표시용 계산입니다: 변형이 PRE 뒤 `GET /sessions/{sid}?include_results_ui_version=true`로 UI 버전을 확인하고, SDK `buildChapterReplay`가 기록된 이벤트를 초기 문서부터 재생해 확정된 글뭉치마다 사람·AI 차례를 쌓아 보여 줍니다(재생 결과가 확정된 manifest와 다르면 오류로 멈춤, AI로 표시하는 것은 수락 기록과 저장된 후보로 확인되는 AI 원어절만, 경계가 모호하면 그 seq를 알림). Chapter v6 세션은 일반 /v에서도 PRE 뒤 같은 재생을 보여 줍니다(표시용, 서버에 쓰지 않음).
+- **Judge 공개 동의(선택, 계약 2.22.0, Chapter v6는 2.24.0):** `judge_disclosure_consent: true`. 조건과 배정은 5.13.
 
 ### 5.7 AI 요청 처리
 
@@ -760,11 +766,13 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
   - 문자열 각 최대 1000자(빈 문자열 허용, PRE의 `reason`만 1자 이상. 단 PRE도 `reason_tags`가 있으면 빈 문자열 허용, 계약 2.21.0). `self_pct`·`new_pct`는 정수만(엄격 검사). 서버가 `post_submitted_at` 기록.
   - `results_shown_at`(선택): 결과 화면에서 지표 카드가 처음 그려진 시각. `post_opened_at`(선택): 사용자가 [재평가하기]를 눌러 POST 화면을 처음 연 시각. 두 값은 클라이언트 시계 기준이며 서버 시각과 함께 저장합니다.
-  - 서버는 `changed_computed = (new_pct ≠ self_pct)`도 저장합니다. 사용자가 고른 `changed`와 다르면 두 값을 모두 남기고 덮어쓰지 않습니다.
+  - 서버는 `changed_computed = (new_pct ≠ self_pct)`도 저장합니다. 사용자가 고른 `changed`와 다르면 두 값을 모두 남기고 덮어쓰지 않습니다(Chapter v5·v6 예외는 아래).
   - 선택 항목이 PRE와 POST에 모두 있으면 `registration_guess_changed_computed`·`ownership_changed_computed`(PRE 값과 다른지)도 저장합니다. 계약 2.21.0부터 `ai_pct_changed_computed`·`coauthor_changed_computed`도 같은 규칙입니다(`reason_tags`·`reason_other`는 비교하지 않음). 한쪽에만 있으면 저장하지 않습니다.
 - `GET /sessions/{sid}/survey/post`(계약 2.16.0): 저장된 POST 설문 JSON 그대로(서버가 더한 `changed_computed` 등 포함). `post_done`에서만, 그 밖은 `409 conflict`(`details.status`). 읽기만 하고 META를 바꾸지 않습니다. `rubric-copyright` 완료 화면이 새로고침 뒤에도 고른 칸(`self_quadrant`)을 보여 주려고 씁니다.
 - `GET /sessions/{sid}/survey/pre`(계약 2.21.0): 저장된 PRE 설문 JSON 그대로. 자기 세션만(5.1), `pre_done`·`revealed`·`post_done`에서만, 그 밖은 `409 conflict`(`details.status`). 읽기만 하고 META를 바꾸거나 결과를 열지 않습니다. 결과 화면에서 PRE 답을 다시 보여 주는 것은 연구 조건 예외라 `editor/scripts/check-rules.mjs`의 `PRE_SHOWN_ON_RESULTS`에 있는 변형(지금은 `seungwoo-rubric-copyright`)만 씁니다(editor 8.1).
 - 두 읽기 API 모두 설문 항목이 없으면 `404 not_found`입니다.
+- **Chapter v6 독립 PRE·POST(계약 2.24.0, `results_ui_version`이 `junhyun-review-pilot-chapter-v6`·`-judge-ab-v6`인 세션만):** PRE `self_pct`와 POST `new_pct`는 5의 배수, `reason`은 공백만이면 안 됩니다(어긋나면 `400 invalid_request`). POST는 PRE 값을 보여 주지 않고 따로 묻는 독립 평가라 `changed`를 보내지 않으며(보내면 `400 invalid_request`), PRE가 없으면 `409 conflict`. 서버는 불변 PRE와 비교한 `changed_computed`만 저장합니다(`changed` 키 없음). 그 밖 세션의 POST는 예전처럼 `changed`가 필수(빠지면 `400 invalid_request`)이고, 철회한 v5 세션(`-v5`·`-judge-ab-v5`)은 보낸 `changed` 대신 `changed_computed`를 `changed`로 저장합니다. v6의 `GET survey/pre`는 `post_done`에서만 됩니다(그 전 `409 conflict`). 5% 간격과 "첫 방향키가 최솟값"은 v6 화면만 고르는 SDK `PercentField` 선택 옵션이고(editor 5.14), 다른 변형·버전의 기본(1% 간격, 첫 방향키는 안내만)은 그대로입니다.
+- **v6 PRE·POST 비교 `GET /sessions/{sid}/survey/comparison`(계약 2.24.0):** v6 비교는 이 경로로만 제공합니다. 두 설문을 저장한 뒤(`post_done`, 그 전 `409 conflict`) 자기 세션만(5.1, 남의 세션은 `404 not_found`), v6가 아닌 세션은 `404 not_found`. PRE의 `self_pct`·`author_claim`·`reason`, POST의 `new_pct`·`author_claim`·`reason`·`changed_computed`, `difference_pp`(`new_pct − self_pct`)를 돌려주고 읽기만 합니다. 화면이 비교를 그린 뒤 `POST /sessions/{sid}/survey/comparison-view`로 META `survey_comparison_first_viewed_at`을 처음 한 번만 기록합니다(`if_not_exists`, 재시도는 처음 값 `first_viewed_at`을 돌려줌, export `meta.json`에 나감). 같은 조건을 다시 검사하므로 비교를 볼 수 없는 세션에는 기록하지 않습니다.
 
 **기록하는 시점 (최소 집합)**
 
@@ -775,6 +783,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | 지표 화면 표시 | POST 본문 `results_shown_at` | 클라이언트 |
 | POST 화면 진입 | POST 본문 `post_opened_at` | 클라이언트 |
 | POST 제출 | META `post_submitted_at` | 서버 |
+| PRE·POST 비교 첫 표시(Chapter v6) | META `survey_comparison_first_viewed_at` | 서버(화면이 그린 뒤 요청) |
 
 결과 화면을 본 시간은 `post_opened_at − results_shown_at`으로 계산합니다. 화면을 실제로 읽었는지는 알 수 없습니다.
 
@@ -784,16 +793,16 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 - POST가 없는 세션: PRE와 지표의 비교에는 포함하고, 변화량 분석에서는 제외합니다. 분석 표에 `post_missing`으로 표시합니다.
 - `results_shown_at`이 없거나 `post_opened_at`보다 늦은 세션: 변화량 분석에 포함하되 "노출 시점 불명"으로 표시합니다.
 
-**Chapter Judge 공개 (계약 2.22.0, `junhyun-review` Chapter v2, `app/judge_disclosure.py`)**
+**Chapter Judge 공개 (계약 2.22.0, Chapter v6는 2.24.0, `junhyun-review` Chapter v2, `app/judge_disclosure.py`)**
 
 기계 평가를 보여 준 집단(B)과 보여 주지 않은 집단(A)의 자기평가 변화를 비교하는 파일럿 조건입니다. 동의한 세션만 해당하며, 동의하지 않은 세션의 Chapter·POST 흐름은 Judge API에 의존하지 않습니다.
 
 - **기계 평가:** 확정된 글뭉치마다 두 모델(Nova `global.amazon.nova-2-lite-v1:0`, DeepSeek `deepseek.v3.2`) × 두 번 = 네 칸의 독립 호출입니다. 호출은 서버 API가 아니라 연구자 PC의 오프라인 실행기(SDK `tools/chapter-judge-runner.ts`, 승인된 지시문 `JUDGE_PROMPT_V1.md`의 해시 고정, 기본 mock)가 하고, 유료 호출은 `scripts.judge_converse`와 명시적 승인 설정이 있을 때만 됩니다. 결과는 `scripts.publish_judge <파일> <SHA-256>`으로 세션에 게시합니다(`S#<sid>#JUDGE#RESULT`). 게시는 로컬·파일럿이고 `JUDGE_DISCLOSURE_ENABLED`일 때만 되고, manifest·evidence·최종 문서 해시, 글뭉치 목록, 네 칸(모델·반복), 승인된 모델과 리전, 응답 해시를 확인하며 성공한 칸이 하나도 없으면 거절합니다. 조건부 쓰기라 한 번 게시하면 바꿀 수 없고 같은 해시의 재전송만 통과합니다. 운영 순서는 `editor/packages/editor-sdk/JUDGE_RUNNER.md`.
-- **동의(세션 생성):** `judge_disclosure_consent: true`(엄격한 불리언)는 `results_ui_version`이 `junhyun-review-replay-judge-ordinal-v2`인 것과 짝이어야 하고(한쪽만 있으면 `400 invalid_request`), `junhyun-review` + `keyword-chapter-v2` + 서버 `JUDGE_DISCLOSURE_ENABLED`(기본 false) + 로컬 또는 파일럿 미리보기 채널일 때만 받습니다(일반 파일럿 페이지와 본 연구는 받지 않음, `400 invalid_request`). 변형은 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`로 빌드한 로컬·미리보기에서만 동의 체크박스를 보입니다.
-- **배정:** 동의자는 참가자·범위(공개 버전·환경·채널)마다 한 번 A/B로 무작위 배정됩니다(`JUDGE-ASSIGNMENT#<범위>`, 조건부 쓰기, 다시 뽑지 않음). META에 `judge_disclosure_version`(`chapter-judge-disclosure-v3`), `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`을 남깁니다.
-- **결과 `GET /sessions/{sid}/judge-results`:** 동의하지 않은 세션은 `{"arm": null}`. 결과 공개(`revealed`·`post_done`) 전이면 `409 review_required`. A는 `status: "facts_only"`(점수·상태·원문을 받지 않음). B는 게시된 결과가 없으면 `unavailable`, 있으면 `available`(`presentation: "ordinal-v2"`, 글뭉치마다 네 칸의 `status`와 `ratings`만. 모델 이름과 근거 원문은 없고, 칸 순서가 Nova 1·2, DeepSeek 1·2로 고정이라 위치로 모델 계열은 짐작할 수 있음). 로컬이 아니면 실제 모델(`mode: "bedrock"`) 결과만 보여 줍니다(mock 게시는 로컬 전용, `is_demo`). A·B 응답에는 `display_sha256`(보여 준 내용과 지표·manifest·evidence·UI 버전·글뭉치 평가의 해시)이 붙습니다. 게시된 결과가 고정된 증거와 맞지 않으면 `409 judge_result_invalid`.
+- **동의(세션 생성):** `judge_disclosure_consent: true`(엄격한 불리언)는 `results_ui_version`이 Judge UI 버전(`junhyun-review-replay-judge-ordinal-v2`, 계약 2.24.0부터 `junhyun-review-pilot-chapter-judge-ab-v6`도)인 것과 짝이어야 하고(한쪽만 있으면 `400 invalid_request`, `details.rule: judge_consent`), `junhyun-review` + `keyword-chapter-v2` + 서버 `JUDGE_DISCLOSURE_ENABLED`(기본 false)일 때만 받습니다(아니면 `judge_disabled`). 채널: ordinal-v2는 로컬 또는 파일럿 미리보기만. v6는 로컬, 파일럿 미리보기, 그리고 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜진 파일럿 일반 /v. 본 연구(`study`)는 어느 버전도 받지 않습니다. 일반 파일럿 /v의 공개는 기본으로 꺼져 있고, 켜려면 팀장의 별도 연구 결정이 필요합니다(미리보기 정책은 그대로). `GET /sessions/judge-consent`의 `enabled`가 이 v6 판단을 돌려주고, 변형은 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`로 빌드했고 `enabled`가 true일 때만 동의 체크박스를 보입니다.
+- **배정:** 동의자는 참가자·범위(공개 버전·환경·채널)마다 한 번 A/B로 무작위 배정됩니다(`JUDGE-ASSIGNMENT#<범위>`, 조건부 쓰기, 다시 뽑지 않음). META에 `judge_disclosure_version`(`chapter-judge-disclosure-v3`), `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`을 남깁니다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`로, 철회한 v5 A/B와 같은 배정 키라 환경·채널별 기존 군이 유지됩니다. 분석은 같은 배정 범위 안에서도 v6를 따로 측정 코호트로 셉니다(SDK `src/judge-results.ts`의 `judgeMeasurementScope`, 패키지 index에서 내보내지 않는 tools 전용 함수, 첫 등록·완료쌍·최초 배정과 실제 점수 노출을 따로 집계). 철회한 `-judge-b-v4` 세션은 `chapter-judge-disclosure-b-only-v1`(늘 B)입니다.
+- **결과 `GET /sessions/{sid}/judge-results`:** 동의하지 않은 세션은 `{"arm": null}`. 결과 공개(`revealed`·`post_done`) 전이면 `409 review_required`. A는 `status: "facts_only"`(점수·상태·원문을 받지 않음). B는 게시된 결과가 없으면 `unavailable`, 있으면 `available`(`presentation: "ordinal-v2"`, v6와 철회한 v5 A/B는 `"bar-dots-v1"`, 글뭉치마다 네 칸의 `status`와 `ratings`만. 모델 이름과 근거 원문은 없고, 칸 순서가 Nova 1·2, DeepSeek 1·2로 고정이라 위치로 모델 계열은 짐작할 수 있음). 로컬이 아니면 실제 모델(`mode: "bedrock"`) 결과만 보여 줍니다(mock 게시는 로컬 전용, `is_demo`). A·B 응답에는 `display_sha256`(보여 준 내용과 지표·manifest·evidence·UI 버전·글뭉치 평가의 해시)이 붙습니다. 게시된 결과가 고정된 증거와 맞지 않으면 `409 judge_result_invalid`.
 - **영수증 `POST /sessions/{sid}/judge-exposure {"display_sha256", "status"}`:** 처음 보여 준 화면을 남깁니다(`S#<sid>#JUDGE#EXPOSURE`, `revealed`에서만, 조건부 쓰기). 같은 값의 재전송은 처음 `confirmed_at`을 돌려주고, 다른 화면이면 `409 judge_result_invalid`. `unavailable`을 본 영수증은 나중에 결과가 게시돼도 그대로입니다. 동의 세션의 POST(`survey/post`)는 이 영수증이 없으면 `409 judge_exposure_required`.
-- **분석:** export는 Judge 세션마다 `judge_disclosure.json`(게시 기록 RESULT와 영수증 EXPOSURE. 배정은 `meta.json`의 `judge_*`)을 냅니다. 동의자는 평가 도구가 달라 비동의자와 섞어 분석하지 않고, A/B 비교는 SDK `tools/judge-study-analysis.ts`로 만듭니다.
+- **분석:** export는 Judge 세션마다 `judge_disclosure.json`(게시 기록 RESULT와 영수증 EXPOSURE. 배정은 `meta.json`의 `judge_*`)을 냅니다. 동의자는 평가 도구가 달라 비동의자와 섞어 분석하지 않고, A/B 비교는 SDK `tools/judge-study-analysis.ts`로 만듭니다. RQ2는 사람 평가의 `rubric_version`이 세션 루브릭(META 저장값, 없으면 예전 세션은 `chapter-contribution-v1`)과 같고 Judge 결과의 `rubric_version`이 `chapter-contribution-v1`인 글뭉치만 씁니다. 사람 평가가 다르거나 세션 루브릭을 정할 수 없으면(v6인데 META 값이 없음) `human_rubric_mismatch`, Judge 결과가 v1이 아니면 `judge_rubric_mismatch`로 뺍니다. inverse-v2 세션도 Judge 결과는 v1 기준이라 RQ2에 들어갑니다(RQ1의 최초 배정·영수증·완료쌍은 그대로).
 
 ### 5.14 공유용 연구 대시보드 스냅샷 `GET /research/dashboard` (계약 2.23.0)
 
@@ -907,7 +916,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 7.0 버전
 
-- 계약 버전은 **2.23.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.24.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -1039,7 +1048,7 @@ buttons:
 
 | HTTP | code | 의미 |
 |---|---|---|
-| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors` |
+| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6) |
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
@@ -1227,6 +1236,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 | `results_shown_at`(클라이언트, 선택) | 지표 카드가 **처음** 화면에 그려진 시각, POST 본문으로 전달 |
 | `post_opened_at`(클라이언트, 선택) | POST 화면을 **처음** 연 시각, POST 본문으로 전달 |
 | `post_submitted_at` | POST 저장 |
+| `survey_comparison_first_viewed_at` | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 뒤 `POST /sessions/{sid}/survey/comparison-view`(계약 2.24.0, 재시도해도 처음 값, server 5.13) |
 
 ## 8. 로컬 개발
 
@@ -1267,7 +1277,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | `test_research.py` | 공유용 연구 대시보드 스냅샷(5.14): 허용 목록(기본은 아무도 없음, 저장소를 읽기 전에 거절)·바이트 그대로·없음 404(`AccessDenied` 포함)·8 MiB 상한(읽지 않음)·저장소 오류 503·쓰지 않음·`RESEARCH_VIEWERS` 형식과 배포 렌더 |
 | `test_form_probe.py` | `{{form}}` 분류(`form-probe-v1`) |
 | `test_survey_reasons.py` | 2.21.0 설문 항목·`GET /sessions/{sid}/survey/pre` |
-| `test_judge_disclosure.py` | Judge 공개 동의·배정·결과·영수증 (5.13) |
+| `test_judge_disclosure.py` | Judge 공개 동의·배정·결과·영수증, Chapter v6 생성 규칙·루브릭·독립 PRE·POST·비교, 철회한 버전의 과거 세션 (5.6, 5.13, 계약 2.24.0) |
 | `test_spec_sync.py` | 계약 버전이 코드·문서에서 같은지, 두 SPEC 7장이 같은지 |
 
 기본 제출 길이 120–200자(저장된 범위가 없는 세션)는 `real_submit_length` 표시가 붙은 테스트만 실제 범위로 검사하고, 나머지 테스트는 짧은 문서를 제출하도록 이 기본값만 넓힙니다(`conftest.py`). 세션에 저장된 범위는 그대로 검사합니다.

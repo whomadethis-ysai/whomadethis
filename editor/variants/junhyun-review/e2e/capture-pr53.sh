@@ -35,7 +35,7 @@ if [[ ! "$contract" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Could not read CONTRACT_VERSION from editor/packages/editor-sdk/src/api.ts." >&2
   exit 1
 fi
-run=$(mktemp -d /tmp/cowrite-pr53-capture.XXXXXXXX)
+run=$(mktemp -d "${TMPDIR:-/tmp}/cowrite-pr53-capture.XXXXXXXX")
 export JUDGE_UI_CAPTURE=${JUDGE_UI_CAPTURE:-"$variant/docs/pr53-ui"}
 mkdir -p "$JUDGE_UI_CAPTURE"
 export JUDGE_UI_CAPTURE=$(cd "$JUDGE_UI_CAPTURE" && pwd)
@@ -51,10 +51,10 @@ export AI_RATE_PER_MIN=500 AI_RATE_PER_DAY=10000
 cd "$root/server/backend"
 uv run python -m scripts.create_table
 uv run python - <<'PY'
-from app.judge_disclosure import SLOT_DISCLOSURE_VERSION
+from app.judge_disclosure import AB_DISCLOSURE_VERSION
 from app.store import get_client, key, now_iso, s, table
 for member, arm in (("member3", "A"), ("member4", "B")):
-    sk = f"JUDGE-ASSIGNMENT#{SLOT_DISCLOSURE_VERSION}#local#main"
+    sk = f"JUDGE-ASSIGNMENT#{AB_DISCLOSURE_VERSION}#local#main"
     get_client().put_item(TableName=table(), Item={**key(member, sk), "arm": s(arm), "at": s(now_iso())})
 PY
 export JUDGE_E2E_SEEDED=1

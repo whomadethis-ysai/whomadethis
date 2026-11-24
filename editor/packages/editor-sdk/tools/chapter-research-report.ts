@@ -1,3 +1,4 @@
+import { chapterOwnershipStrength, storedChapterRubric } from "../src/chapter-review";
 import {mkdirSync, realpathSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve, sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -119,12 +120,14 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
         try {
           const h = JSON.parse(record.response);
           if (record.response_sha256 !== sha256Json(h) || h.manifest_sha256 !== manifest_sha256) reasons.push("human_hash_mismatch");
-          else if (h.rubric_version !== judge.plan.rubric_version) reasons.push("human_rubric_mismatch");
+          else if (h.rubric_version !== storedChapterRubric(meta.results_ui_version, meta.rubric_version)) reasons.push("human_rubric_mismatch");
+          // loadJudgeRun already rejects any plan that differs from the approved v1
+          // Judge anchors. Inverse-v2 changes only the human ownership question.
           else if (h.chapter_id !== chapter_id || record.PK !== meta.PK || !h.ratings || Object.keys(h.ratings).length !== DIMENSIONS.length
             || !DIMENSIONS.every(d => rating(h.ratings[d])) || !Number.isInteger(h.ownership)
             || h.ownership < 1 || h.ownership > 5 || typeof h.reason !== "string") reasons.push("human_invalid");
           else {
-            human = {ratings: h.ratings, ownership: h.ownership, reason: h.reason, response_sha256: record.response_sha256};
+            human = {ratings: h.ratings, ownership: chapterOwnershipStrength(h), ownership_raw: h.ownership, rubric_version: h.rubric_version, reason: h.reason, response_sha256: record.response_sha256};
             for (const d of DIMENSIONS) if (!numeric(human.ratings[d])) reasons.push(`human_${human.ratings[d]}:${d}`);
           }
         } catch {reasons.push("human_invalid");}
@@ -142,7 +145,7 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
       });
       if (judges.some(j => j.ref) && judges.some(j => j.status !== "succeeded")) reasons.push("incomplete_repeats");
       rows.push(comparisonRow({document_id, session_id, chapter_id, chapter_order: index + 1, manifest_sha256,
-        packet_sha256: packet.packet_sha256, execution_mode: judge.executionMode, human, judges, exclusion_reasons: reasons}));
+        results_ui_version: meta.results_ui_version, packet_sha256: packet.packet_sha256, execution_mode: judge.executionMode, human, judges, exclusion_reasons: reasons}));
     }
   }
   cumulative(rows);
@@ -243,7 +246,7 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
       '<svg xmlns="http://www.w3.org/2000/svg" width="820" height="850" viewBox="0 0 820 850" role="img" aria-labelledby="panel-title">',
       '<title id="panel-title">챕터별 AI 출처 잔존 글자 수와 주관적 소유감</title>',
       panel("AI 출처 잔존 글자 수", "글자 수", "최종 문서에 남은 AI 출처 표시", aiChars, "record", 0),
-      panel("주관적 소유감", "평정 (1–5점)", "참가자가 응답한 소유감", r => r.human_ownership, "ownership", 425, [1, 2, 3, 4, 5]),
+      panel("주관적 소유감", "분석용 점수 (1–5점)", "높을수록 내 글 같음", r => r.human_ownership, "ownership", 425, [1, 2, 3, 4, 5]),
       "</svg>\n",
     ].join("\n"));
     perceptionFigures.push(`![챕터별 AI 출처 잔존 글자 수와 소유감](${base}/record-and-ownership.svg)`);
@@ -300,8 +303,9 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
     "PRE·POST는 전체 문서의 자기평가 퍼센트다. 챕터 AI 영향 합계와 별도의 척도로 제시한다.",
     table(["문서", "PRE (%)", "POST (%)", "변화 (%p)", "PRE 저자 주장", "POST 저자 주장", "변경"],
       documents.map(d => [d.document_id, d.pre.self_pct, d.post.self_pct, d.self_pct_change_pp, d.pre.author_claim, d.post.author_claim, d.author_claim_changed])),
-    table(["문서", "챕터", ...DIMENSIONS, "소유감", "이유"], rows.map(r =>
-      [r.document_id, r.chapter_id, ...DIMENSIONS.map(d => r.human?.ratings[d]), r.human_ownership, r.human?.reason])),
+    table(["문서", "챕터", ...DIMENSIONS, "화면 버전", "루브릭", "소유감 원점수", "소유감 변환 (5=나)", "이유"], rows.map(r =>
+      [r.document_id, r.chapter_id, ...DIMENSIONS.map(d => r.human?.ratings[d]), r.results_ui_version, r.rubric_version, r.human_ownership_raw, r.human_ownership, r.human?.reason])),
+    "소유감 원점수 방향은 루브릭 버전에 따른다. 역방향 v2의 원점수는 1=나, 5=AI이며 분석에는 6−원점수를 쓴다. 분석용 점수는 높을수록 내 글 같음을 뜻한다.",
     "잔존 글자 수와 소유감은 행동 기록과 자기평가의 병렬 비교다. 두 패널로 실제 창작 기여율이나 의미적 영향을 추정할 수 없다.",
     ...perceptionFigures,
     "## 3. 독립 Judge 요약",

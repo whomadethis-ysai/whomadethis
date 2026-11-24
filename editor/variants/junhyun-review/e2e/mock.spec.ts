@@ -1,3 +1,4 @@
+import { CHAPTER_TASK, MAIN_REPLAY_UI_VERSION } from "./pilot-versions";
 import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import { candidates, editor, finishResearchFlow, login, startWriting, toEnd, write, completeChapter, saveChapter, chooseAuthorClaim, TEXT, fitForSubmission } from "./helpers";
@@ -5,7 +6,6 @@ import { FIXED, SCREEN, literal } from "./labels";
 import { acceptContinue, completeAdoption, sessionId, waitSaved } from "./helpers";
 import { installCompatMock, startCompatMock } from "./compat-mock";
 import { watchBrowserErrors } from "./browser-errors";
-import { CHAPTER_TASK, RESULTS_UI_VERSION } from "../app/results-ui-version";
 
 // Mock mode (SPEC 9 Playwright "mock"): no backend; any token logs in.
 // CoAuthor flow (Lee et al., CHI 2022): Tab → up to five candidates at the cursor.
@@ -103,7 +103,7 @@ test("mock: typing closes the list, Shift+Tab reopens it, Esc closes it, Esc the
   await expect(editor(page)).toBeFocused();
 });
 
-test("mock: self-rating starts with no value and arrow keys do not pick one", async ({ page }) => {
+test("mock: Chapter PRE starts unanswered and supports five-point keyboard and numeric input", async ({ page }) => {
   await login(page, "anything");
   await startWriting(page);
   await write(page, TEXT.repeat(3));
@@ -114,12 +114,40 @@ test("mock: self-rating starts with no value and arrow keys do not pick one", as
   await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await slider.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
-  await expect(page.getByText(FIXED.firstValueHint)).toBeVisible();
-  await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "5%");
+  await slider.press("PageUp");
+  await expect(slider).toHaveAttribute("aria-valuetext", "10%");
+  await slider.press("PageDown");
+  await expect(slider).toHaveAttribute("aria-valuetext", "5%");
+  await slider.press("End");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "100%");
+  await slider.press("Home");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
 
-  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("63");
-  await expect(slider).toHaveAttribute("aria-valuetext", "63%");
+  const number = page.getByLabel(FIXED.ratingNumber(SCREEN.preRating));
+  await number.press("End");
+  await expect(number).toHaveValue("100");
+  await number.press("Home");
+  await expect(number).toHaveValue("0");
+  await number.press("PageUp");
+  await expect(number).toHaveValue("5");
+  await number.press("PageDown");
+  await expect(number).toHaveValue("0");
+  await number.fill("6");
+  await expect(number).not.toHaveAttribute("aria-invalid", "true");
+  await number.press("5");
+  await expect(slider).toHaveAttribute("aria-valuetext", "65%");
+  await number.fill("63");
+  await expect(number).not.toHaveAttribute("aria-invalid", "true");
+  await number.blur();
+  await expect(number).toHaveAttribute("aria-invalid", "true");
+  await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await number.fill("65");
+  await expect(slider).toHaveAttribute("aria-valuetext", "65%");
   await page.getByLabel(SCREEN.preReason).fill("테스트");
   // Chapter v2 also requires the existing authorship response.
   await expect(page.getByRole("button", { name: SCREEN.preDone })).toBeDisabled();
@@ -211,7 +239,7 @@ test("mock: every Chapter is saved before any feedback", async ({page}) => {
     await chapter.click();
     await saveChapter(page);
   }
-  await review.getByRole("button",{name:"모든 글뭉치 평가를 마치고 결과 보기"}).click();
+  await review.getByRole("button",{name:"평가 완료 · 결과 보기"}).click();
   await expect(page.getByRole("heading",{name:FIXED.resultsTitle})).toBeVisible();
   const acceptance = page.getByRole("progressbar", { name: "처리한 AI 제안 중 수락 비율" });
   await expect(acceptance).toHaveAttribute("aria-valuetext", "수락 2건 / 결정 2건, 100%");
@@ -242,7 +270,14 @@ test.describe("mock compatibility across reloads", () => {
       expect(sessionId(page)).toBe(sid);
 
       await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
-      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
+      const slider = page.getByRole("slider", {name: SCREEN.preRating, exact: true});
+      await expect(slider).toHaveAttribute("step", "1");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
+      await expect(page.getByText("처음 값은 막대를 누르거나 숫자로 입력해 고르세요.")).toBeVisible();
+      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("79");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute("aria-valuetext", "80%");
       await page.getByLabel(SCREEN.preReason).fill("이전 작성 기록에 대한 응답입니다.");
       const pre = page.getByRole("button", { name: SCREEN.preDone });
       if (protocol === "keyword-adoption-v2") {
@@ -294,11 +329,139 @@ test.describe("mock compatibility across reloads", () => {
     expect(errors).toEqual([]);
   });
 
+  for (const postPct of [70, 55]) {
+    test(`independent POST restores its draft and compares only after saving ${postPct}%`, async ({page}, info) => {
+      test.setTimeout(120_000);
+      const console = watchBrowserErrors(page);
+      await installCompatMock(page, sdkMock);
+      await login(page); await startWriting(page); await write(page, TEXT.repeat(3)); await waitSaved(page);
+      await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
+      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
+      await page.getByLabel(SCREEN.preReason).fill("사전 응답 원문");
+      await chooseAuthorClaim(page);
+      await page.getByRole("button",{name:SCREEN.preDone}).click();
+      await completeChapter(page);
+      const requests: string[] = [];
+      page.on("request", request => { if (request.method() === "GET") requests.push(new URL(request.url()).pathname); });
+      await page.getByRole("button",{name:SCREEN.reassessButton}).click();
+      const sid = sessionId(page);
+      const endpoint = `/sessions/${sid}/survey/`;
+      await expect(sdkMock.request("GET", endpoint + "pre", undefined)).rejects.toMatchObject({status:409});
+      await expect(sdkMock.request("GET", endpoint + "post", undefined)).rejects.toMatchObject({status:409});
+      const pct = page.getByLabel(FIXED.ratingNumber(SCREEN.postRating));
+      const reason = page.getByLabel(SCREEN.postReason);
+      const slider = page.getByRole("slider",{name:SCREEN.postRating,exact:true});
+      const submit = page.getByRole("button",{name:SCREEN.postSubmit,exact:true});
+      await expect(slider).toHaveAttribute("step","5");
+      await expect(slider).toHaveAttribute("aria-valuetext",FIXED.noValue);
+      await expect(pct).toHaveValue("");
+      await expect(reason).toHaveValue("");
+      await expect(page.getByRole("radio",{checked:true})).toHaveCount(0);
+      await expect(page.getByText("사전 응답 원문")).toHaveCount(0);
+      await expect(page.getByRole("button",{name:"작성 전후 평가 비교 보기"})).toHaveCount(0);
+      await expect(submit).toBeDisabled();
+      await page.reload();
+      await expect(pct).toHaveValue("");
+      await pct.fill("56");
+      await pct.blur();
+      await expect(pct).toHaveAttribute("aria-invalid","true");
+      await expect(submit).toBeDisabled();
+      await pct.fill(String(postPct));
+      await reason.fill("복원할 독립 응답");
+      await page.getByRole("radio",{name:"아니요",exact:true}).check();
+      await expect.poll(() => page.evaluate(id => JSON.parse(sessionStorage.getItem("cowrite:post_draft:" + id + ":independent") ?? "{}").reason,sid))
+        .toBe("복원할 독립 응답");
+      await page.reload();
+      await expect(pct).toHaveValue(String(postPct));
+      await expect(reason).toHaveValue("복원할 독립 응답");
+      await expect(page.getByRole("radio",{name:"아니요",exact:true})).toBeChecked();
+      await page.screenshot({path:info.outputPath("post-independent.png")});
+      expect(requests.filter(path => /\/survey\/(?:pre|post)$/.test(path))).toEqual([]);
+      await submit.click();
+      await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible();
+      await page.getByRole("button",{name:"작성 전후 평가 비교 보기"}).click();
+      await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText(`${postPct - 70}%p`);
+      await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText("사전 응답 원문");
+      expect(await sdkMock.request("GET", endpoint + "post", undefined)).toMatchObject({
+        new_pct:postPct, author_claim:"no", reason:"복원할 독립 응답",
+        changed_computed:postPct !== 70, author_claim_changed_computed:true,
+      });
+      expect(await sdkMock.request("GET", endpoint + "post", undefined)).not.toHaveProperty("changed");
+      expect(await sdkMock.request("GET", endpoint + "comparison", undefined)).toMatchObject({difference_pp:postPct-70});
+      expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toMatchObject({self_pct:70,reason:"사전 응답 원문",author_claim:"yes"});
+      expect(console.errors).toEqual([]);
+    });
+  }
+
+  test("study capability keeps the previous Chapter task and UI without Judge consent", async ({page}) => {
+    await installCompatMock(page, sdkMock);
+    await page.route("**/sessions/judge-consent", route =>
+      route.fulfill({json:{enabled:false,chapter_v6:false}}));
+    await page.goto("./");
+    await page.getByLabel(SCREEN.tokenLabel).fill("anything");
+    await page.getByRole("button", {name:SCREEN.loginButton}).click();
+    await expect(page.getByRole("heading", {name:"무엇에 대해 쓸까요?"})).toBeVisible();
+    await expect(page.getByText("오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요.")).toBeVisible();
+    const question = page.locator(".jr-question");
+    await expect(question).toContainText("오늘의 질문");
+    await expect(question).toContainText("최근 내 생각을 바꾼 작은 순간은 무엇인가요?");
+    for (const help of [
+      "오늘의 질문에 답할 글의 제목이나 주제를 적어 주세요.",
+      "쉼표로 구분해 중복 없이 1–8개를 적어 주세요. AI가 제안할 때 참고해요. 본문 글자 수에는 포함되지 않아요.",
+      "이 글에서 전달하고 싶은 생각이나 메시지를 자유롭게 적어 주세요.",
+    ]) await expect(page.getByText(help, {exact:true})).toBeVisible();
+    const writingMode = page.getByRole("region", {name:"작성 방식"});
+    await expect(writingMode).toBeVisible();
+    const legacyGuidance = [
+      "400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.",
+      "AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.",
+    ];
+    for (const line of legacyGuidance) await expect(writingMode.getByText(line, {exact:true})).toBeVisible();
+    await expect(page.getByLabel("기계 평가 공개에 동의합니다")).toHaveCount(0);
+    const sent = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/sessions"));
+    await startWriting(page);
+    expect((await sent).postDataJSON()).toMatchObject({
+      results_ui_version:"junhyun-review-cowrite-chapter-v3",
+      task_version:"junhyun-review-chapter-v2-default-v1",
+      task_text:legacyGuidance.join("\n"),
+      keyword_seed:{protocol:"keyword-chapter-v2",question:"최근 내 생각을 바꾼 작은 순간은 무엇인가요?"},
+    });
+    expect((await sent).postDataJSON()).not.toHaveProperty("rubric_version");
+  });
+
+  for (const [build, enabled, chapter_v6, shown] of [
+    ["on", true, true, true],
+    ["on", false, true, false],
+    ["on", true, false, false],
+    ["on", false, false, false],
+    ["off", true, true, false],
+  ] as const) {
+    test(`Judge consent capability: build ${build}, enabled ${enabled}, v6 ${chapter_v6}`, async ({ page }) => {
+      await installCompatMock(page, sdkMock);
+      await page.route("**/sessions/judge-consent", route => route.fulfill({json:{enabled, chapter_v6}}));
+      const capability = page.waitForResponse(response => response.url().endsWith("/sessions/judge-consent"));
+      if (build === "off") await page.goto("http://localhost:3004/v/junhyun-review/");
+      else await page.goto("./");
+      await page.getByLabel(SCREEN.tokenLabel).fill("anything");
+      await page.getByRole("button", {name:SCREEN.loginButton}).click();
+      expect(await (await capability).json()).toEqual({enabled, chapter_v6});
+      // A rendered task and an enabled CTA ensure that the client applied the response.
+      await expect(page.getByText(chapter_v6 ? CHAPTER_TASK.text : "최근 내 생각을 바꾼 작은 순간은 무엇인가요?", {exact:true})).toBeVisible();
+      await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
+      await page.getByLabel(SCREEN.keywordsLabel).fill("바다");
+      await page.getByLabel(SCREEN.intentLabel).fill("여행 이야기");
+      await expect(page.getByRole("button", {name:SCREEN.startButton})).toBeEnabled();
+      const consent = page.getByRole("checkbox", {name:"기계 평가 공개에 동의합니다"});
+      if (shown) await expect(consent).toBeVisible();
+      else await expect(consent).toHaveCount(0);
+    });
+  }
+
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);
     const mock = await installCompatMock(page, sdkMock, console.expectInjectedError);
     await login(page);
-    const guidance = await page.getByRole("region", {name:"작성 방식"}).locator("p").allTextContents();
+    await expect(page.getByText(CHAPTER_TASK.text, { exact:true })).toBeVisible();
     await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
     await page.getByLabel(SCREEN.keywordsLabel).fill("여행, 바다");
     await page.getByLabel(SCREEN.intentLabel).fill("여행을 돌아봅니다.");
@@ -312,11 +475,11 @@ test.describe("mock compatibility across reloads", () => {
       keyword_seed: {protocol:"keyword-chapter-v2"},
       submit_min_chars:400,
       submit_max_chars:700,
-      results_ui_version:RESULTS_UI_VERSION,
+      results_ui_version:MAIN_REPLAY_UI_VERSION,
       task_version:CHAPTER_TASK.version,
-      task_text:guidance.join("\n"),
+      task_text:CHAPTER_TASK.text,
+      rubric_version:"chapter-contribution-ownership-inverse-v2",
     });
-    expect(guidance.join("\n")).toBe(CHAPTER_TASK.text);
     expect(console.errors).toEqual([]);
   });
 });

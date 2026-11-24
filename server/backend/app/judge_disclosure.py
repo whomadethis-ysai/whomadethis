@@ -7,6 +7,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.chapter_study import (
+    AB_JUDGE_UI_VERSION,
+    BAR_DOTS_JUDGE_UI_VERSIONS,
+    INDEPENDENT_JUDGE_UI_VERSION,
+    MAIN_JUDGE_UI_VERSION,
+)
 from app.config import get_settings
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
@@ -18,16 +24,24 @@ from app.store import get_client, get_item, key, metrics_sk, now_iso, opt_s, s, 
 router = APIRouter()
 SLOT_DISCLOSURE_VERSION = "chapter-judge-disclosure-v3"
 SLOT_UI_VERSION = "junhyun-review-replay-judge-ordinal-v2"
+SINGLE_ARM_DISCLOSURE_VERSION = "chapter-judge-disclosure-b-only-v1"
+AB_DISCLOSURE_VERSION = "chapter-judge-disclosure-ab-v4"
+DISCLOSURE_BY_UI = {
+    SLOT_UI_VERSION: SLOT_DISCLOSURE_VERSION,
+    MAIN_JUDGE_UI_VERSION: SINGLE_ARM_DISCLOSURE_VERSION,
+    AB_JUDGE_UI_VERSION: AB_DISCLOSURE_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION: AB_DISCLOSURE_VERSION,
+}
 MODEL_SLOT = {"nova": 0, "deepseek": 2}
 
 
-def disclosure_meta(member_id: str, channel: str) -> dict:
-    version = SLOT_DISCLOSURE_VERSION
+def disclosure_meta(member_id: str, channel: str, version: str = SLOT_DISCLOSURE_VERSION) -> dict:
     scope = f"{version}#{get_settings().app_env}#{channel}"
     sk = f"JUDGE-ASSIGNMENT#{scope}"
     record = get_item(member_id, sk)
     if not record:
-        candidate = {**key(member_id, sk), "arm": s(secrets.choice(("A", "B"))), "at": s(now_iso())}
+        arm = "B" if version == SINGLE_ARM_DISCLOSURE_VERSION else secrets.choice(("A", "B"))
+        candidate = {**key(member_id, sk), "arm": s(arm), "at": s(now_iso())}
         db = get_client()
         try:
             db.put_item(
@@ -37,7 +51,7 @@ def disclosure_meta(member_id: str, channel: str) -> dict:
             record = get_item(member_id, sk)
         else:
             record = candidate
-    if not record:
+    if not record or (version == SINGLE_ARM_DISCLOSURE_VERSION and opt_s(record, "arm") != "B"):
         raise ApiError(503, "retry_later", "disclosure assignment unavailable")
     return {
         "judge_disclosure_version": s(version),
@@ -57,10 +71,12 @@ def exposure_sk(sid: str) -> str:
 
 
 def active_disclosure(meta: dict) -> bool:
-    return (
-        opt_s(meta, "judge_disclosure_version") == SLOT_DISCLOSURE_VERSION
-        and opt_s(meta, "results_ui_version") == SLOT_UI_VERSION
-        and bool(opt_s(meta, "judge_consent_at"))
+    ui = opt_s(meta, "results_ui_version")
+    version = DISCLOSURE_BY_UI.get(ui or "")
+    return bool(
+        version
+        and opt_s(meta, "judge_disclosure_version") == version
+        and opt_s(meta, "judge_consent_at")
     )
 
 
@@ -81,7 +97,9 @@ def participant_results(
         return {"arm": None}
     if meta["status"]["S"] not in ("revealed", "post_done"):
         raise ApiError(409, "review_required", "Judge results require the existing results reveal")
-    if arm not in ("A", "B"):
+    if arm not in ("A", "B") or (
+        opt_s(meta, "results_ui_version") == MAIN_JUDGE_UI_VERSION and arm != "B"
+    ):
         raise ApiError(409, "judge_result_invalid", "unknown disclosure arm")
     require_results_open(member_id, sid, meta)
     state = chapter_state(member_id, sid, meta)
@@ -122,7 +140,9 @@ def participant_results(
                 shown = {
                     "arm": "B",
                     "status": "available",
-                    "presentation": "ordinal-v2",
+                    "presentation": "bar-dots-v1"
+                    if ui_version in BAR_DOTS_JUDGE_UI_VERSIONS
+                    else "ordinal-v2",
                     "is_demo": artifact["mode"] == "mock",
                     "chapters": [
                         {
