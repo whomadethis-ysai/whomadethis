@@ -7,10 +7,15 @@ export async function verifyAxis(axis: Locator, self: ChapterRatingValue, machin
   const overlaps = [...new Set(dots)].filter(score => dots.filter(value => value === score).length > 1);
   const result = await axis.evaluate(element => {
     const track = element.querySelector(".jr-judge-combined-track")!.getBoundingClientRect();
+    // End-point dots intentionally straddle the track. Their enclosing dimension reserves
+    // the inline margin that keeps the full dot visible on both mobile and desktop.
+    const dimension = element.closest(".jr-judge-dimension")!.getBoundingClientRect();
+    const left = Math.max(0, dimension.left);
+    const right = Math.min(window.innerWidth, dimension.right);
     const marks = Array.from(element.querySelectorAll<HTMLElement>(".jr-judge-dot"), dot => {
       const rect = dot.getBoundingClientRect();
       return {score:dot.dataset.score, x:(rect.x + rect.width / 2 - track.x) / track.width, y:rect.y, inside:
-        rect.x >= element.getBoundingClientRect().left && rect.right <= element.getBoundingClientRect().right};
+        rect.x >= left && rect.right <= right};
     });
     return {marks, self:element.querySelector<HTMLElement>(".jr-judge-bar")?.dataset.score,
       labels:Array.from(element.querySelectorAll(".jr-judge-overlaps span"), span => span.textContent)};
