@@ -1,67 +1,305 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WhoMadeThis — 참가자 안내 초안</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CoWrite · 참가자 안내</title>
 <style>
-:root{font-family:system-ui,-apple-system,sans-serif;color:#20242b;background:#f1f3f6;line-height:1.55;--blue:#235ecb;--line:#d9dee7;--muted:#5c6573}
-*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{min-height:46px;cursor:pointer;font-weight:650;border:1px solid var(--line);border-radius:10px;background:white;color:inherit;padding:9px 15px}button:disabled{background:#eceff3;color:#858e9b;cursor:not-allowed}button.primary:not(:disabled){background:var(--blue);border-color:var(--blue);color:white}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #679cf5;outline-offset:3px}h1{font-size:clamp(24px,5vw,32px);line-height:1.25;letter-spacing:-.035em;margin:12px 0}h2{font-size:21px;line-height:1.35;letter-spacing:-.02em;margin:5px 0}p{margin:0 0 12px}small,.muted{color:var(--muted)}.shell{width:min(100%,600px);margin:auto;min-height:100vh;min-height:100svh;background:#fff;padding:clamp(16px,5vw,32px);display:flex;flex-direction:column;gap:12px}.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 8px;border-bottom:1px solid var(--line)}.brand{font-weight:800;letter-spacing:-.03em}.stage{font-size:12px;color:var(--muted)}.draft{font-size:12px;color:var(--muted);text-align:center;margin:4px 0}.choices{display:grid;gap:12px;margin:8px 0}.choice{display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;cursor:pointer;min-height:154px}.choice:has(input:checked){border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);background:#f5f8ff}.choice input{width:19px;height:19px;accent-color:var(--blue);flex:none;margin:5px 0}.choice strong{font-size:18px;display:block;margin-bottom:5px}.choice p{font-size:14px;margin:0;color:var(--muted)}.symbol{display:flex;align-items:center;gap:6px;height:36px;margin:0 0 9px}.chip{border-radius:7px;padding:4px 9px;font-size:12px;background:#e9eef8;color:#36578b}.sheet{border:1px solid #9ca9ba;width:29px;height:30px;border-radius:4px;background:repeating-linear-gradient(to bottom,white 0px,white 5px,#d8dfe9 6px,white 7px)}.actions{margin-top:auto;display:flex;gap:8px;align-items:stretch}.actions .primary{flex:1}.full{width:100%}.consent{background:#f5f7fa;border:1px solid #e7eaf0;border-radius:14px;padding:16px}.consent section+section{margin-top:13px}.consent p{font-size:14px;color:var(--muted);margin:3px 0}.check{display:flex;align-items:flex-start;gap:10px;padding:9px 0;cursor:pointer}.check input{width:20px;height:20px;flex:none;accent-color:var(--blue);margin:2px 0}.textbtn{background:transparent;border:0;color:var(--muted);text-decoration:underline}.tutorial{min-height:60vh;min-height:60svh;border:1px solid #e0e6ee;border-radius:16px;background:#f5f7fb;padding:clamp(16px,5vw,26px);display:flex;flex-direction:column;justify-content:center;gap:12px}.tutorial p{color:var(--muted);font-size:15px}.step{font-size:12px;color:var(--blue);font-weight:700}.demo{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;overflow-wrap:anywhere}.demo-label{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:8px}.field{border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}.candidate{padding:9px;background:#edf3ff;border:1px solid #dce7fb;border-radius:7px;margin:7px 0}.fakebtn{display:inline-block;padding:6px 10px;border-radius:7px;color:#fff;background:var(--blue);font-size:12px;margin-top:6px}.tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}.line{height:6px;background:#dce2ea;border-radius:4px;margin:9px 0}.pager{display:grid;grid-template-columns:minmax(64px,86px) 1fr minmax(64px,86px);gap:6px;align-items:center;margin-top:auto}.pager button{padding:9px 5px}.dots{display:flex;gap:9px;align-items:center;justify-content:center}.dot{display:block;width:7px;height:7px;border-radius:50%;background:#afb7c3}.dot.active{width:13px;height:13px;background:var(--blue)}.count{text-align:center;font-size:12px;color:var(--muted)}.center{margin:auto 0;text-align:center}.statusmark{width:64px;height:64px;margin:0 auto 22px;border-radius:50%;background:#eaf1ff;color:var(--blue);font-size:32px;display:grid;place-items:center}h1:focus{outline:none}@media(max-height:500px){.tutorial{min-height:auto}}@media(min-width:800px){.shell{margin:20px auto;min-height:calc(100svh - 40px);border-radius:16px}}
-</style></head>
-<body><main id="app" class="shell"><p>참가자 안내를 불러오는 중입니다.</p></main><noscript>이 검토용 프로토타입에는 JavaScript가 필요합니다.</noscript>
+  :root {
+    color-scheme: light;
+    font-family: system-ui, -apple-system, sans-serif;
+    color: #182238;
+    background: #f5f6f8;
+    line-height: 1.58;
+    --muted: #515e72;
+    --line: #d8dfe8;
+    --panel: #f6f8fb;
+    --blue: #1955bd;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+  h1, h2, p, ul, figure { margin: 0; }
+  h1 { font-size: clamp(1.65rem, 1.35rem + 1.3vw, 2.35rem); line-height: 1.2; letter-spacing: -.035em; }
+  h2 { font-size: 1.08rem; line-height: 1.35; letter-spacing: -.02em; }
+  p, legend { overflow-wrap: anywhere; }
+  button, input { font: inherit; }
+  button {
+    min-block-size: 2.9rem; border: 1px solid var(--line); border-radius: .6rem;
+    background: #fff; color: inherit; padding: .55rem .95rem; cursor: pointer; font-weight: 650;
+  }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button:disabled, button.primary:disabled {
+    background: #eef1f5; border-color: var(--line); color: #5b6779; cursor: default;
+  }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  .shell { max-inline-size: 44rem; min-block-size: 100svh; margin: auto; background: #fff; }
+  header, main { padding-inline: clamp(1rem, 5vw, 2.25rem); }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    gap: .3rem 1rem; padding-block: .85rem; border-block-end: 1px solid var(--line);
+  }
+  .brand { font-weight: 800; letter-spacing: -.02em; }
+  .preview { color: var(--muted); font-size: .79rem; }
+  main { container-type: inline-size; padding-block: clamp(1.25rem, 4vw, 2rem) 1.5rem; }
+  .lead { color: var(--muted); margin-block-start: .55rem; }
+  .choices { border: 0; margin: 1.2rem 0 0; padding: 0; min-inline-size: 0; }
+  legend { font-weight: 650; padding: 0; }
+  .choices-grid { display: grid; grid-auto-rows: 1fr; gap: .65rem; margin-block-start: .6rem; }
+  .choice {
+    display: grid; grid-template-columns: auto minmax(0,1fr); gap: .55rem;
+    border: 1px solid var(--line); border-radius: .85rem; padding: .8rem; cursor: pointer;
+  }
+  .choice:has(input:checked) { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+  .choice:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 3px; }
+  input { inline-size: 1.15rem; block-size: 1.15rem; accent-color: var(--blue); margin: .2rem 0 0; }
+  .choice-body { display: grid; gap: .35rem; align-content: start; }
+  .choice-title { font-weight: 750; }
+  .choice-copy, .range { font-size: .9rem; color: var(--muted); }
+  .range { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .mini, .demo { background: var(--panel); border: 1px solid var(--line); border-radius: .65rem; }
+  .mini { display: grid; gap: .25rem; align-content: center; min-block-size: 3.5rem; padding: .45rem .7rem; }
+  .mini span { background: white; border: 1px solid var(--line); border-radius: .3rem; padding: .12rem .4rem; font-size: .75rem; }
+  .mini.chat span:first-child { justify-self: end; }
+  .mini.chat span:last-child { justify-self: start; }
+  .mini.continue span:nth-child(2) { margin-inline-start: 1rem; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block-start: 1rem; }
+  .actions .primary { flex: 1; }
+  .notice { margin-block: .85rem; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--panel); }
+  .consent { display: grid; gap: .55rem; }
+  .consent section { padding-block-end: .5rem; border-block-end: 1px solid var(--line); }
+  .consent section p { margin-block-start: .15rem; color: var(--muted); }
+  details { border: 1px solid var(--line); border-radius: .6rem; margin-block: .8rem; padding: .55rem .75rem; }
+  summary { cursor: pointer; font-weight: 650; padding-block: .25rem; }
+  details p { margin-block-start: .35rem; color: var(--muted); }
+  .check { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; gap: .65rem; cursor: pointer; }
+  .decline { margin-block-start: .7rem; background: transparent; border-color: transparent; color: var(--muted); text-decoration: underline; }
+  .deck {
+    display: grid; min-block-size: 60svh; margin-block-start: .9rem;
+    background: var(--panel); border: 1px solid var(--line); border-radius: .85rem;
+  }
+  .lesson {
+    grid-area: 1 / 1; min-inline-size: 0; display: grid; align-content: center;
+    gap: .55rem; padding: clamp(.8rem,4vw,1.6rem);
+  }
+  .lesson[aria-hidden="true"] { visibility: hidden; }
+  .lesson p { color: var(--muted); }
+  .demo { background: #fff; padding: .8rem; display: grid; align-content: center; min-block-size: clamp(8rem, 24svh, 11rem); gap: .45rem; font-size: .9rem; overflow-wrap: anywhere; }
+  .example-label { color: var(--muted); font-size: .82rem; }
+  .mock-field { border: 1px solid var(--line); border-radius: .45rem; padding: .5rem; background: var(--panel); }
+  .mock-button { justify-self: start; border: 1px solid #aab7c9; border-radius: .38rem; padding: .18rem .48rem; font-weight: 650; }
+  .demo-list { list-style-position: inside; padding: 0; display: grid; gap: .35rem; }
+  .demo-list li { padding: .36rem .45rem; border: 1px solid var(--line); border-radius: .36rem; }
+  mark { background: #e6ebf1; color: inherit; }
+  .caret { border-inline-end: 2px solid #344054; padding-inline-end: .08rem; }
+  .meter { background: #e0e6ee; border-radius: .25rem; block-size: .4rem; }
+  .meter span { display: block; height: 100%; width: 72%; border-radius: inherit; background: #6e7c91; }
+  .pager { display: grid; grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); align-items: center; gap: .5rem; margin-block-start: .85rem; }
+  .dots { display: flex; gap: .35rem; align-items: center; justify-content: center; }
+  .dot { display: grid; place-items: center; inline-size: .77rem; block-size: 1rem; }
+  .dot::before { content: ""; inline-size: .38rem; block-size: .38rem; border-radius: 50%; background: #939eae; }
+  .dot.current::before { inline-size: .72rem; block-size: .72rem; background: var(--blue); }
+  #handoff { margin-block-start: .65rem; color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @container (max-width: 16rem) {
+    .pager { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .dots { grid-area: 1 / 1 / 2 / -1; }
+  }
+  @media (min-width: 38rem) { .choices-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+  @media (min-width: 48rem) { .shell { margin-block: 1.5rem; border: 1px solid var(--line); border-radius: 1rem; min-block-size: auto; } }
+  @media (max-height: 31rem) { .deck { min-block-size: 0; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header><span class="brand">CoWrite</span><span class="preview">팀 검토용 · 실제 참여 불가</span></header>
+  <main id="app"><noscript>검토용 화면을 열려면 JavaScript가 필요합니다.</noscript></main>
+</div>
 <script>
 "use strict";
-const app=document.getElementById("app");
-const variants={
- copyright:{name:"대화형 글쓰기",description:"AI에게 자유롭게 요청하고, 제안받은 문장을 활용하거나 수정하면서 이야기를 완성합니다.",symbol:'<span class="chip">AI에게 요청</span><span class="chip">문장 제안</span>'},
- chapter:{name:"이어쓰기형 글쓰기",description:"주제와 키워드를 바탕으로 직접 글을 쓰고, AI의 이어쓰기 제안을 선택하면서 이야기를 완성합니다.",symbol:'<span class="sheet"></span><span class="chip">이어쓰기 제안</span>'}
+
+const variants = {
+  "rubric-copyright": {
+    name: "대화형 글쓰기",
+    description: "AI에게 원하는 내용을 요청하고, 제안받은 문장을 활용해 글을 씁니다.",
+    range: "120–700자",
+    schematic: '<span class="mini chat" aria-hidden="true"><span>다음 장면을 제안해 줘</span><span>문장 제안</span></span>',
+    cards: [
+      ["AI에게 요청하기", "‘AI에게 할 말’에 요청을 쓰고 ‘보내기’를 누릅니다.",
+        '<span class="example-label">AI에게 할 말</span><div class="mock-field">다음 장면을 제안해 줘.</div><span class="mock-button">보내기</span>'],
+      ["문장 가져오기", "원하는 문장 카드의 ‘본문에 넣기’를 누릅니다.",
+        '<span class="example-label">AI 답 · 문장 1개</span><div class="mock-field">서랍 구석에 봉투가 놓여 있었다.</div><span class="mock-button">본문에 넣기</span>'],
+      ["글 다듬기", "고칠 글을 선택하고, 어떻게 다듬을지 적은 뒤 ‘이 부분 다듬기’를 누릅니다.",
+        '<div class="mock-field"><mark>서랍 구석에 봉투가 놓여 있었다.</mark></div><span class="example-label">어떻게 다듬을까요?</span><div class="mock-field">더 짧고 담백하게</div><span class="mock-button">이 부분 다듬기</span>'],
+    ],
+  },
+  "junhyun-review": {
+    name: "이어쓰기형 글쓰기",
+    description: "글을 쓰다가 AI에게 이어질 문장을 요청하고, 원하는 후보를 골라 글을 씁니다.",
+    range: "400–700자",
+    schematic: '<span class="mini continue" aria-hidden="true"><span>서랍을 열었다. │</span><span>이어 쓸 후보</span></span>',
+    cards: [
+      ["AI 이어쓰기 요청하기", "본문에 커서를 놓고 ‘AI 이어쓰기’를 누릅니다. 물리 키보드에서는 Tab으로도 요청할 수 있어요.",
+        '<span class="example-label">본문</span><div class="mock-field"><span class="caret">서랍을 열었다.</span></div><span class="mock-button">AI 이어쓰기</span>'],
+      ["제안 고르기", "원하는 후보를 누르면 그 문장이 커서 위치에 들어갑니다.",
+        '<span class="example-label">AI 제안</span><ul class="demo-list"><li>서랍 구석에 봉투가 놓여 있었다.</li><li>안쪽에서 종이가 바스락거렸다.</li></ul>'],
+      ["직접 수정하기", "후보 밖을 누르거나 Esc를 눌러 제안을 닫을 수 있어요. 가져온 문장도 본문에서 고칠 수 있어요. 화면에 표시된 작성 방식 안내를 따라 주세요.",
+        '<span class="example-label">본문에서 직접 편집</span><div class="mock-field"><span class="caret">서랍 안쪽에 봉투가 있었다.</span></div>'],
+    ],
+  },
 };
-const finalCard={title:"글을 완성하고 질문에 답하세요.",description:"제출 조건에 맞게 글을 완성한 뒤, 이어지는 질문에 자신의 생각대로 답해 주세요.",demo:'<div class="demo-label">작성한 글</div><div class="line"></div><div class="line" style="width:91%"></div><div class="line" style="width:66%"></div><span class="fakebtn">제출하기</span>'};
-const cards={
- copyright:[
- {title:"글의 주제를 정하세요.",description:"안내된 과제를 읽고 어떤 이야기를 쓸지 생각해 보세요.",demo:'<div class="demo-label">주제</div><div class="field">작은 정원의 비밀</div><span class="fakebtn">쓰기 시작</span>'},
- {title:"AI와 대화해 보세요.",description:"아이디어나 이야기 전개, 문장 표현에 관해 자유롭게 요청할 수 있어요.",demo:'<div class="demo-label">AI에게 요청</div><div class="field">다음 장면의 아이디어를 제안해 줘.</div><span class="fakebtn">보내기</span>'},
- {title:"제안받은 문장을 활용하세요.",description:"마음에 드는 문장을 선택하고 필요하면 직접 수정할 수 있어요.",demo:'<div class="demo-label">문장 제안</div><div class="candidate">정원 한쪽에서 작은 새가 날아올랐다.</div><div class="candidate">나뭇잎 사이로 햇살이 비쳤다.</div>'},finalCard],
- chapter:[
- {title:"글의 재료를 준비하세요.",description:"주제와 키워드를 입력하고 화면에 안내된 작성 방식을 확인해 주세요.",demo:'<div class="demo-label">주제</div><div class="field">작은 정원의 비밀</div><div class="tags"><span class="chip">정원</span><span class="chip">새</span><span class="chip">산책</span></div>'},
- {title:"직접 글을 쓰고 AI 제안을 받아 보세요.",description:"이야기를 작성하면서 필요할 때 AI에게 이어쓰기 제안을 요청할 수 있어요.",demo:'<div class="demo-label">글쓰기</div><div class="field">나는 작은 정원에 들어섰다.</div><span class="fakebtn">이어쓰기 제안</span>'},
- {title:"마음에 드는 제안을 선택하세요.",description:"후보를 읽고 원하는 제안을 선택하거나 사용하지 않을 수 있어요. 선택한 글도 직접 수정할 수 있습니다.",demo:'<div class="demo-label">이어쓰기 후보</div><div class="candidate">1. 정원 한쪽에서 작은 새가 날아올랐다.</div><div class="candidate">2. 나뭇잎 사이로 햇살이 비쳤다.</div>'},finalCard]
-};
-function getOrder(){
- const key="wmt-onboarding-prototype-v01-order";
- try{const saved=sessionStorage.getItem(key);if(saved==="copyright,chapter"||saved==="chapter,copyright")return saved.split(",");}catch{}
- const order=Math.random()<0.5?["copyright","chapter"]:["chapter","copyright"];
- try{sessionStorage.setItem(key,order.join(","));}catch{}
- return order;
+
+const app = document.getElementById("app");
+const ids = Object.keys(variants);
+const orderKey = "wmt-onboarding-v02-order";
+function visitOrder() {
+  try {
+    const saved = sessionStorage.getItem(orderKey);
+    if (saved === "forward") return ids;
+    if (saved === "reverse") return [...ids].reverse();
+  } catch {}
+  const forward = Math.random() < 0.5;
+  try { sessionStorage.setItem(orderKey, forward ? "forward" : "reverse"); } catch {}
+  return forward ? ids : [...ids].reverse();
 }
-const order=getOrder();
-let screen="welcome",selected=null,agreed=false,index=0;
-function header(stage){return '<header class="top"><span class="brand">WhoMadeThis.</span><span class="stage">'+stage+'</span></header>'}
-const draft='<p class="draft">팀 검토용 화면 초안 · 실제 연구 참여 또는 데이터 저장 없음</p>';
-function go(next){screen=next;render();document.getElementById("heading")?.focus({preventScroll:true});window.scrollTo(0,0)}
-function on(id,fn){document.getElementById(id).addEventListener("click",fn)}
-function render(){
- if(screen==="welcome"){
-  app.innerHTML=header("01 / 03")+'<h1 id="heading" tabindex="-1">AI와 함께 글을<br>써 볼까요?</h1><p class="muted">AI와 함께 글을 쓰는 경험에 관한 연구입니다. 아래 두 가지 글쓰기 방식 중 하나를 선택해 주세요.</p><div class="choices" role="group" aria-label="글쓰기 방식">'+order.map(key=>'<label class="choice"><input type="radio" name="variant" value="'+key+'" '+(selected===key?"checked":"")+'><div><div class="symbol" aria-hidden="true">'+variants[key].symbol+'</div><strong>'+variants[key].name+'</strong><p>'+variants[key].description+'</p></div></label>').join("")+'</div><div class="actions"><button class="primary full" id="next" '+(selected?"":"disabled")+'>다음</button></div>'+draft;
-  app.querySelectorAll('input[name="variant"]').forEach(el=>el.addEventListener("change",()=>{selected=el.value;agreed=false;document.getElementById("next").disabled=false}));
-  on("next",()=>{if(selected)go("consent")});
- }else if(screen==="consent"){
-  app.innerHTML=header("02 / 03")+'<h1 id="heading" tabindex="-1">참여하기 전에</h1><p class="muted">아래 연구 참여 안내를 읽어 주세요.</p><div class="consent"><section><strong>어떤 활동을 하나요?</strong><p>AI와 함께 짧은 이야기를 작성하고, 글쓰기 경험에 관한 질문에 답합니다.</p></section><section><strong>어떤 기록을 활용하나요?</strong><p>작성한 글, AI와의 상호작용과 수정 기록, 설문 응답을 연구에 활용합니다.</p></section><section><strong>개인정보는 어떻게 하나요?</strong><p>글에 이름이나 연락처 등 개인을 식별할 수 있는 정보를 입력하지 말아 주세요.</p></section><section><strong>참여는 자유롭습니다.</strong><p>원하지 않으면 참여하지 않거나 진행 중에 중단할 수 있습니다.</p></section></div><label class="check"><input type="checkbox" id="agree" '+(agreed?"checked":"")+'><span>위 내용을 읽었으며 연구 참여 및 안내된 기록의 수집·이용에 동의합니다.</span></label><p class="draft">정식 동의서는 연구 담당자·연락처·보존·철회 등 승인된 내용으로 보완합니다.</p><div class="actions"><button id="back">이전</button><button class="primary" id="next" '+(agreed?"":"disabled")+'>동의하고 계속</button></div><button class="textbtn" id="decline">참여하지 않기</button>'+draft;
-  document.getElementById("agree").addEventListener("change",e=>{agreed=e.target.checked;document.getElementById("next").disabled=!agreed});
-  on("back",()=>{agreed=false;go("welcome")});
-  on("decline",()=>{agreed=false;go("declined")});
-  on("next",()=>{if(agreed&&selected){index=0;go("tutorial")}});
- }else if(screen==="tutorial"){
-  const list=cards[selected],c=list[index],last=index===list.length-1;
-  app.innerHTML=header("03 / 03")+'<h1 id="heading" tabindex="-1">이렇게 사용해요</h1><p class="muted">'+variants[selected].name+'</p><article class="tutorial" aria-labelledby="card-title"><span class="step">STEP '+(index+1)+'</span><div class="demo" aria-label="설명용 화면 예시">'+c.demo+'</div><h2 id="card-title">'+c.title+'</h2><p>'+c.description+'</p></article><nav class="pager" aria-label="사용법 카드 이동"><button id="prev" '+(index===0?"disabled":"")+' aria-label="이전 카드">‹ 이전</button><div class="dots" aria-hidden="true">'+list.map((_,i)=>'<span class="dot '+(i===index?"active":"")+'"></span>').join("")+'</div><button id="advance" class="'+(last?"primary":"")+'">'+(last?"시작":"다음 ›")+'</button></nav><div class="count" role="status" aria-live="polite">'+(index+1)+' / '+list.length+'</div><button class="textbtn" id="back">연구 참여 안내로 돌아가기</button>'+draft;
-  on("prev",()=>{if(index>0){index--;render();document.getElementById(index===0?"advance":"prev").focus()}});
-  on("advance",()=>{if(last){if(agreed)go("ready")}else{index++;render();document.getElementById("advance").focus()}});
-  on("back",()=>go("consent"));
- }else{
-  const ready=screen==="ready";
-  app.innerHTML=header(ready?"준비 완료":"참여 종료")+'<div class="center"><div class="statusmark" aria-hidden="true">'+(ready?"✓":"–")+'</div><h1 id="heading" tabindex="-1">'+(ready?"준비됐어요!":"참여를 종료했어요.")+'</h1><p class="muted">'+(ready?variants[selected].name+"를 시작할 준비가 됐습니다. 실제 서비스에서는 선택한 에디터로 이동합니다.":"동의나 연구 기록은 저장되지 않았습니다.")+'</p></div><div class="actions"><button class="full" id="reset">프로토타입 처음으로</button></div>'+draft;
-  on("reset",()=>{selected=null;agreed=false;index=0;go("welcome")});
- }
+const order = visitOrder();
+let selected = null;
+let agreed = false;
+
+function heading(title) {
+  return '<h1 id="heading" tabindex="-1">' + title + '</h1>';
 }
-render();
+function focusHeading() {
+  document.getElementById("heading").focus({preventScroll: true});
+  window.scrollTo(0, 0);
+}
+function visit(screen) {
+  history.pushState({screen}, "");
+  render(screen, true);
+}
+function showWelcome() {
+  app.innerHTML = heading("AI와 함께 글을 써 볼까요?") +
+    '<p class="lead">AI와 함께 짧은 이야기를 쓰고, 글쓰기 경험에 관한 질문에 답하는 연구입니다.</p>' +
+    '<fieldset class="choices"><legend>글쓰기 방식을 하나 선택해 주세요.</legend><div class="choices-grid">' +
+    order.map(id => {
+      const {name,description,range,schematic} = variants[id];
+      return '<label class="choice"><input type="radio" name="writing" value="' + id +
+        '" aria-labelledby="name-' + id + '" aria-describedby="copy-' + id + ' range-' + id + '"' +
+        (selected === id ? " checked" : "") + '><span class="choice-body">' + schematic +
+        '<span class="choice-title" id="name-' + id + '">' + name + '</span><span class="choice-copy" id="copy-' + id + '">' +
+        description + '</span><span class="range" id="range-' + id + '">분량 ' + range + '</span></span></label>';
+    }).join("") + '</div></fieldset><div class="actions"><button class="primary" id="next">다음</button></div>';
+  const next = document.getElementById("next");
+  next.disabled = !selected;
+  app.querySelector(".choices").addEventListener("change", event => {
+    selected = event.target.value;
+    agreed = false;
+    next.disabled = false;
+  });
+  next.onclick = () => { if (selected) visit("consent"); };
+}
+
+function showConsent() {
+  agreed = false;
+  app.innerHTML = heading("연구 참여 안내") +
+    '<p class="notice">검토 중인 동의 문구입니다. 정식 동의서를 승인한 뒤 참가자에게 제공합니다.</p>' +
+    '<div class="consent">' +
+    '<section><h2>어떤 활동을 하나요?</h2><p>AI와 함께 짧은 이야기를 쓰고, 글쓰기 경험에 관한 질문에 답합니다.</p></section>' +
+    '<section><h2>어떤 기록을 활용하나요?</h2><p>작성한 글, AI 요청과 응답, 글의 수정 과정, 설문 응답을 연구에 활용합니다.</p></section>' +
+    '<section><h2>AI 처리는 어디에서 하나요?</h2><p>AI 처리를 위해 작성한 글, 선택한 부분, AI에게 보낸 요청이 미국 클라우드에서 처리될 수 있습니다.</p></section>' +
+    '<section><h2>개인정보는 어떻게 하나요?</h2><p>글이나 AI 요청에 이름이나 연락처 등 개인을 식별할 수 있는 정보를 입력하지 말아 주세요.</p></section>' +
+    '<section><h2>참여는 자유롭습니다</h2><p>원하지 않으면 참여하지 않거나 진행 중에 중단할 수 있습니다. 이미 제출한 자료의 철회 절차와 처리 범위는 정식 동의서에서 안내할 예정입니다.</p></section></div>' +
+    '<details><summary>상세 동의서</summary><p>정식 동의서 원문은 승인 대기 중입니다. 연구 담당자·연락처, 소요 시간, 부담과 위험, 접근·보존, 철회 방법, 보상은 확인된 내용으로 채울 예정입니다.</p></details>' +
+    '<label class="check"><input type="checkbox" id="agree"><span>연구 참여 안내를 읽었으며, 연구 참여와 안내된 기록의 수집·이용에 동의합니다.</span></label>' +
+    '<div class="actions"><button id="back">이전</button><button class="primary" id="next" disabled>동의하고 계속</button></div>' +
+    '<button class="decline" id="decline">참여하지 않기</button>';
+  const next = document.getElementById("next");
+  document.getElementById("agree").onchange = event => {
+    agreed = event.target.checked;
+    next.disabled = !agreed;
+  };
+  document.getElementById("back").onclick = () => history.back();
+  document.getElementById("decline").onclick = () => {
+    selected = null;
+    agreed = false;
+    visit("declined");
+  };
+  next.onclick = () => { if (agreed && selected) visit("tutorial"); };
+}
+
+function showTutorial() {
+  const {name, range, cards} = variants[selected];
+  const lessons = [...cards, ["글 완성하기", "글자 수를 확인하고 ‘제출하기’를 누른 뒤 이어지는 질문에 답해 주세요.",
+    '<span class="example-label">520자 · 목표 ' + range + '</span><div class="meter" aria-hidden="true"><span></span></div><span class="mock-button">제출하기</span>']];
+  let index = 0;
+  app.innerHTML = heading("이렇게 사용해요") + '<p class="lead">' + name + '</p>' +
+    '<div class="deck">' + lessons.map(([title,description,demo]) =>
+      '<article class="lesson"><figure class="demo">' + demo +
+      '</figure><h2>' + title + '</h2><p>' + description + '</p></article>').join("") + '</div>' +
+    '<nav class="pager" aria-label="사용법 카드 이동"><button id="back">이전</button><div class="dots" aria-hidden="true">' +
+    lessons.map(() => '<span class="dot"></span>').join("") +
+    '</div><button class="primary" id="next">다음</button></nav>' +
+    '<p id="card-position" class="sr-only" role="status"></p><p id="handoff" role="status" tabindex="-1" hidden></p>';
+  const slides = [...app.querySelectorAll(".lesson")];
+  const dots = [...app.querySelectorAll(".dot")];
+  const back = document.getElementById("back");
+  const next = document.getElementById("next");
+  function showCard() {
+    slides.forEach((slide,i) => slide.setAttribute("aria-hidden", String(i !== index)));
+    dots.forEach((dot,i) => dot.classList.toggle("current", i === index));
+    back.disabled = index === 0;
+    next.textContent = index === lessons.length - 1 ? "시작" : "다음";
+    document.getElementById("card-position").textContent =
+      "사용법 " + (index + 1) + " / " + lessons.length + ". " + lessons[index][0];
+  }
+  back.onclick = () => {
+    if (index > 0) {
+      index -= 1;
+      showCard();
+      if (back.disabled) next.focus();
+    }
+  };
+  next.onclick = () => {
+    if (index < lessons.length - 1) {
+      index += 1;
+      showCard();
+      return;
+    }
+    if (!agreed || !selected) return;
+    next.disabled = true;
+    back.disabled = true;
+    // Prototype interface only. No URL, credentials, research data, nor network request.
+    document.dispatchEvent(new CustomEvent("cowrite:onboarding-preview", {
+      detail: {variant: selected, status: "entry-preview"},
+    }));
+    const handoff = document.getElementById("handoff");
+    handoff.hidden = false;
+    handoff.textContent = name + " 진입을 확인했어요. 검토용 화면에서는 에디터를 열지 않아요.";
+    handoff.focus();
+  };
+  showCard();
+}
+
+function render(screen, moveFocus = false) {
+  if (screen === "declined") {
+    app.innerHTML = heading("참여를 종료했어요") +
+      '<p class="lead">검토 화면에서 언제든 처음부터 다시 살펴볼 수 있어요.</p>' +
+      '<div class="actions"><button id="restart">처음 화면으로</button></div>';
+    document.getElementById("restart").onclick = () => visit("welcome");
+  } else if (screen === "tutorial" && selected && agreed) {
+    showTutorial();
+  } else if ((screen === "consent" || screen === "tutorial") && selected) {
+    showConsent();
+  } else {
+    showWelcome();
+  }
+  if (moveFocus) focusHeading();
+}
+
+history.replaceState({screen:"welcome"}, "");
+window.addEventListener("popstate", event => render(event.state?.screen, true));
+render("welcome");
 </script>
-</body></html>
+</body>
+</html>
