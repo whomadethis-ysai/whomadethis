@@ -13,14 +13,17 @@
 ```text
 editor/
 ├── packages/editor-sdk/   # 공통 SDK (팀원도 PR로 고칠 수 있음. 팀장이 리뷰·일반화, 루트 AGENTS.md 3장)
-│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov(출처 mark와 플러그인: 실제로 바뀐 AI 글자만 `edited`, 경계 입력은 human+after_ai, 한글 조합 다시 읽기는 바뀐 가운데만. 루트 `AGENTS.md` 7.3, 테스트 `test/prov-edits.test.ts`), replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), submit-checks(제출 조건과 이유 문구, `useCowriteEditor`의 `submitRange`·`submitChecks`·`submitBlockReason`), errors(오류 코드 → 한국어 문장 `errorMessage`), answer-parts(답을 문장 카드로 나누기), copyright-analysis(저작권 변형 `COPYRIGHT_VARIANTS`(`protocols.ts`): 최종 문서의 문장별 출처 분류(분석 `copyright-analysis-v5`: 내 글을 다듬은 문장은 내 원래 글이 남아 있을 때만 "내 글을 AI가 다듬음", 다듬기가 새로 쓴 문장은 AI 글로 셈. `polish-retention-v1`, 상수 `POLISH_KEEP_LCS`·`POLISH_KEEP_SHARE3`·`POLISH_CLAIM_MIN_LCS`·`POLISH_MIN_PIECE_LETTERS`)·임시 범위·K4 힌트·AI 단독 초안 겹침(`textOverlap`)·네 칸 분류(`ownershipCell`: 코더 시트와, POST 저장 뒤 rubric-copyright 완료 화면)·코더 시트 행. 순수 함수, `node:fs` 없음), copyright-compare(`seungwoo-rubric-copyright` 결과 화면용 순수 함수: `registrationByRange`(잠정 범위 → 등록 예상 코드), `selfVsRange`(PRE 기여도와 범위 비교), `uniqueWords`(내 글에만 있는 낱말, 고정 조사·어미 목록 `UNIQUE_WORD_SUFFIXES`, AI 호출 없음)), audit(export 세션의 프로토콜별 검사, 별도 진입점 `@whomade/editor-sdk/audit`. `node:fs` 없음), testing(변형 E2E용 [연구] 검사)
+│   ├── src/               # api, session(로그인), flow(화면 순서 useResearchFlow), editor(훅), recorder, queue, prov(출처 mark와 플러그인: 실제로 바뀐 AI 글자만 `edited`, 경계 입력은 human+after_ai, 한글 조합 다시 읽기는 바뀐 가운데만. 루트 `AGENTS.md` 7.3, 테스트 `test/prov-edits.test.ts`), replay, hash, schema, protocols(키워드 프로토콜 표), reveal(결과 공개 관문 useRevealGate), rubric(평가 척도 답의 공통 모양), ai-record(export 행 → AiRecord), submit-checks(제출 조건과 이유 문구, `useCowriteEditor`의 `submitRange`·`submitChecks`·`submitBlockReason`), errors(오류 코드 → 한국어 문장 `errorMessage`), answer-parts(답을 문장 카드로 나누기), copyright-analysis(저작권 변형 `COPYRIGHT_VARIANTS`(`protocols.ts`): 최종 문서의 문장별 출처 분류(분석 `copyright-analysis-v5`: 내 글을 다듬은 문장은 내 원래 글이 남아 있을 때만 "내 글을 AI가 다듬음", 다듬기가 새로 쓴 문장은 AI 글로 셈. `polish-retention-v1`, 상수 `POLISH_KEEP_LCS`·`POLISH_KEEP_SHARE3`·`POLISH_CLAIM_MIN_LCS`·`POLISH_MIN_PIECE_LETTERS`)·임시 범위·K4 힌트·AI 단독 초안 겹침(`textOverlap`)·네 칸 분류(`ownershipCell`: 코더 시트와, POST 저장 뒤 rubric-copyright 완료 화면)·코더 시트 행. 순수 함수, `node:fs` 없음), copyright-compare(`rubric-copyright` 결과 v9(처음엔 미리보기 `seungwoo-rubric-copyright`) 결과 화면용 순수 함수: `registrationByRange`(잠정 범위 → 등록 예상 코드), `selfVsRange`(PRE 기여도와 범위 비교), `uniqueWords`(내 글에만 있는 낱말, 고정 조사·어미 목록 `UNIQUE_WORD_SUFFIXES`, AI 호출 없음)), audit(export 세션의 프로토콜별 검사, 별도 진입점 `@whomade/editor-sdk/audit`. `node:fs` 없음), testing(변형 E2E용 [연구] 검사)
 │   └── test/              # Vitest (contract.test.ts는 저장소 루트 contract/cases.json을 mock에 돌림. fixtures/chapter-segmentation-cases.json은 gen-chapter-segmentation-cases.ts가 만들고 서버 tests/fixtures/에 같은 바이트로 복사)
 ├── apps/research-dashboard/  # 연구 대시보드의 Astryx 버전(팀장, `@whomade/research-dashboard-ui`). 변형이 아님: 배포 대상이 아니고 check-rules는 `[디자인]` 검사(raw 요소·다른 UI 라이브러리·Astryx 버전)만 함(`--apps`), `/astryx/`(로컬)·`/dash/astryx/`(손으로 올림)에서 열림. 사용법은 research-dashboard/README.md
 ├── scripts/               # check-setup, new-variant, dev-all, check, e2e, check-rules, sdk-hash, verify-sessions(+export-dir: export 폴더 읽기), copyright-sheet(코더 시트), upload-variant·smoke-routes(배포 CI용)
-└── variants/
-    ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
-    ├── _template/         # 기본 틀: Astryx(neutral)로 만든 에디터 (Next.js 정적 사이트, /v/_template/), buttons.yaml
-    └── <만든 사람>-<아이디어>/   # 각자의 변형 (pnpm new-variant로 _template 복사)
+├── variants/
+│   ├── AGENTS.md          # 팀원용 안내 (바꿔도 되는 것, 연구 조건, 막혔을 때)
+│   ├── _template/         # 기본 틀: Astryx(neutral)로 만든 에디터 (Next.js 정적 사이트, /v/_template/), buttons.yaml
+│   ├── junhyun-review/    # 글뭉치 평가(Chapter) 변형
+│   ├── rubric-copyright/  # 저작권 비교 변형 (결과 v9: 미리보기 seungwoo-rubric-copyright의 화면을 정식 이름으로)
+│   └── <만든 사람>-<아이디어>/   # 각자의 변형 (pnpm new-variant로 _template 복사)
+└── archive/variants/      # 보관한 변형: seung-coauthor, seung-hallmark, seung-meta-template, seung-wmt, rubric-copyright(결과 v1–v8). pnpm 워크스페이스·`pnpm check`·CI·파일럿 자동 배포에서 빠짐(이미 배포된 파일럿 화면과 설정은 그대로). 평소 작업에서는 읽지 않음. 세션 기록이 섞이지 않게 같은 이름으로 새 변형을 만들 수 없음(`pnpm new-variant`가 거절)
 ```
 
 화면 순서: 로그인(토큰) → 주제 → 글쓰기 → 자기평가(PRE) → 결과 공개 → 재평가(POST) → 완료. 어느 화면을 보여 줄지는 서버의 세션 상태로 정하고, `?sid=`나 브라우저에 저장한 현재 세션으로 새로고침 뒤에도 이어집니다.
@@ -33,7 +36,7 @@ pnpm 워크스페이스입니다. 변형은 SDK를 `@whomade/editor-sdk`로 가�
 - 편집 기록(이벤트)과 출처 표시(`prov` mark)를 건너뛰거나 우회하는 코드를 만들지 않습니다. 연구 데이터가 깨집니다.
 - 기록·출처·서버 통신 코드는 SDK에만 둡니다. 변형에는 화면만 둡니다.
 - `src/mock.ts`는 서버와 같은 상태·오류 코드를 같은 순서로 줍니다. 바꾸면 저장소 루트 `contract/cases.json`에 줄을 더해 서버(`server/backend/tests/test_contract.py`)와 함께 확인합니다.
-- 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다. 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않고, 변형의 mock 테스트에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`, 실제로 그려진 모양을 비교)를 둡니다. 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 `seung-hallmark`).
+- 글 쓰는 화면에서 사람/AI 글자를 다르게 보이게 하지 않습니다. 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않고, 변형의 mock 테스트에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`, 실제로 그려진 모양을 비교)를 둡니다. 출처가 보이면 자기평가 연구가 깨집니다. 예외는 승인된 변형만(`scripts/check-rules.mjs`의 `PROVENANCE_VISIBLE`, 지금은 없음. 유일한 예외였던 `seung-hallmark`는 `archive/variants/`에 보관).
 - 외부 폰트·이미지·스크립트(CDN)를 쓰지 않습니다. 필요하면 npm 패키지나 변형 폴더 안의 파일로 넣습니다.
 - 화면 부품은 Astryx 0.7.10으로만 만듭니다. SDK도 Astryx 위에 있어서 `@whomade/editor-sdk`와 변형의 Astryx 버전이 같아야 합니다. 변형은 `app/providers.tsx`에서 SDK `CowriteProviders`로 감쌉니다. `<button>`·`<input>`·`<select>`·`<textarea>`·`<table>`·`<dialog>`·`<progress>`·`<meter>`·`<details>` 대신 Button·IconButton·ToggleButton·ClickableCard / TextInput·NumberInput·RadioList·CheckboxInput·Switch / Selector / TextArea / Table / Dialog·AlertDialog / ProgressBar / Collapsible을 씁니다. 다른 UI 라이브러리와 직접 만든 부품 CSS는 쓰지 않습니다. `globals.css`에는 배치와 토큰 값만 둡니다. `pnpm check`의 `[디자인]` 검사가 확인합니다(아직 옮기지 않은 변형은 `ASTRYX_PENDING`에 있어 경고만 나옴).
 - SDK에 새 화면 부품을 더할 때는 Astryx 컴포넌트로 만들고, 연구 조건 때문에 Astryx로 표현할 수 없는 부분만 Astryx 토큰으로 직접 그립니다. 그 부분은 루트 `AGENTS.md` 7.6 예외 목록에 적습니다.
@@ -52,7 +55,7 @@ pnpm check-setup         # 준비물 확인 (pnpm이 없으면 node scripts/chec
 pnpm install
 pnpm dev                 # 기본 에디터: http://localhost:3000/v/_template/ (API는 localhost:8010, 토큰 dev-member1 등)
 pnpm dev:all <변형>      # DynamoDB Local + API + 변형을 한 번에 (이미 켜진 것은 재사용, Ctrl+C로 함께 끔). --mock: 서버 없이 :3001
-pnpm --filter <변형> dev  # 변형만: http://localhost:3000/v/<변형>/ (예: seung-wmt). 서버 CORS가 3000번만 허용하므로 한 번에 하나씩(동시에 둘: 루트 AGENTS.md 6장)
+pnpm --filter <변형> dev  # 변형만: http://localhost:3000/v/<변형>/ (예: rubric-copyright). 서버 CORS가 3000번만 허용하므로 한 번에 하나씩(동시에 둘: 루트 AGENTS.md 6장)
 pnpm dev:mock            # 서버 없이 화면만: http://localhost:3001/v/_template/ (영문·숫자로 된 아무 토큰, 기록은 콘솔, 새로고침하면 사라짐)
 pnpm check               # 타입 검사 + SDK 테스트 + 규칙 검사 + 빌드 + 빌드 결과 검사 (모든 변형, push 전에 항상)
 pnpm check <변형>        # 그 변형만 (약 10초)
@@ -62,11 +65,11 @@ pnpm typecheck           # 타입 검사만
 pnpm build               # 정적 빌드 (variants/<변형>/out/)
 pnpm check-rules         # 정적 export 금지 항목 검사 (--built: out/ 구조도 검사)
 pnpm sdk-hash            # SDK 트리 해시 (빌드 때 NEXT_PUBLIC_SDK_TREE_SHA256으로 넣음)
-pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # _template 복사로 새 변형 만들기 (예: seung-wmt)
+pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # _template 복사로 새 변형 만들기 (예: myname-quiz. `archive/variants/`의 이름과 예전 미리보기 이름 `seungwoo-rubric-copyright`는 거절)
 pnpm verify-sessions --input <export 폴더> --output <결과 폴더>         # 기록 재현 검증 + 프로토콜별 검사(결과의 protocol_audit, 실패하면 종료 코드 1)
-pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>         # 저작권 변형(`rubric-copyright`, `seungwoo-rubric-copyright`) 세션의 코더 시트: copyright-sheet.csv(README 줄 + 문장마다 임시 분류·연결된 AI 요청 글, 빈 coder1_code·coder2_code(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 typed·polished·deleted, 그리고 다듬기가 내 글 없이 새로 쓴 문장 `ai_new_in_polish`, 분석 `copyright-analysis-v5`), copyright-sessions.csv(세션별 개수·임시 범위·K4 힌트·프롬프트 수, AI 단독 초안과 겹침 점수(3-gram Jaccard·최장 공통 부분 문자열 비율), 단독 초안 프롬프트에 들어간 내 글의 형식(`solo_form`·`solo_pov`, 서버 분류 `solo_form_probe` = `<버전>/<ok|invalid|failed>`, 계약 2.19.0), PRE·POST 설문 항목과 임시 네 칸 분류, POST에서 고른 칸(`self_quadrant`)과 계산 칸 일치 여부(`quadrant_match`), 세션에 기록된 연구 버전, 그 뒤에 단독 초안 요청의 인용 빼기 감사 기록 `solo_instructions_*`(서버 `quote-strip-v1`, 그 전에 요청한 초안은 빈칸), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸)). 재현이 최종 문서 해시와 다른 세션은 빼고 종료 코드 1
+pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>         # 저작권 변형(`rubric-copyright`, `seungwoo-rubric-copyright`) 세션의 코더 시트(`rubric-copyright`의 결과 v9와 예전 v1–v8은 세션 시트의 `results_ui_version`으로 나눔): copyright-sheet.csv(README 줄 + 문장마다 임시 분류·연결된 AI 요청 글, 빈 coder1_code·coder2_code(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 typed·polished·deleted, 그리고 다듬기가 내 글 없이 새로 쓴 문장 `ai_new_in_polish`, 분석 `copyright-analysis-v5`), copyright-sessions.csv(세션별 개수·임시 범위·K4 힌트·프롬프트 수, AI 단독 초안과 겹침 점수(3-gram Jaccard·최장 공통 부분 문자열 비율), 단독 초안 프롬프트에 들어간 내 글의 형식(`solo_form`·`solo_pov`, 서버 분류 `solo_form_probe` = `<버전>/<ok|invalid|failed>`, 계약 2.19.0), PRE·POST 설문 항목과 임시 네 칸 분류, POST에서 고른 칸(`self_quadrant`)과 계산 칸 일치 여부(`quadrant_match`), 세션에 기록된 연구 버전, 그 뒤에 단독 초안 요청의 인용 빼기 감사 기록 `solo_instructions_*`(서버 `quote-strip-v1`, 그 전에 요청한 초안은 빈칸), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸)). 재현이 최종 문서 해시와 다른 세션은 빼고 종료 코드 1
 ```
 
-**배포:** `main`에 `editor/` 변경이 합쳐지면 `deploy-variants.yml`이 바뀐 변형만 파일럿에 배포합니다(SDK·스크립트·잠금 파일이 바뀌면 모든 변형). 문서(`*.md`)만 바뀐 push는 배포하지 않습니다(`.github/scripts/ci-scope.sh`). 서버 계약 버전이 SDK보다 낮으면 서버 배포를 기다립니다(루트 AGENTS.md 7.7).
+**배포:** `main`에 `editor/` 변경이 합쳐지면 `deploy-variants.yml`이 바뀐 변형만 파일럿에 배포합니다(SDK·스크립트·잠금 파일이 바뀌면 모든 변형). 문서(`*.md`)만 바뀐 push는 검사·배포하지 않습니다. `editor/archive/`의 문서 아닌 파일이 바뀌면(변형을 보관으로 옮기는 `git mv`는 `git diff`에 보관 경로로만 나옴) 모든 변형을 검사·배포합니다(`.github/scripts/ci-scope.sh`). 배포 대상은 `editor/variants/*/`뿐입니다. 서버 계약 버전이 SDK보다 낮으면 서버 배포를 기다립니다(루트 AGENTS.md 7.7).
 
 **기록 재현 검증 전체 순서:** `server/backend`에서 `uv run python -m scripts.export --out <A>` → `editor`에서 `pnpm verify-sessions --input <A> --output <B>` → `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <B>`.

@@ -1,14 +1,16 @@
-"""PRE/POST items of seungwoo-rubric-copyright (contract 2.21.0): ai_pct, coauthor, reason_tags,
-reason_other, the empty PRE reason with reason_tags, and GET /sessions/{sid}/survey/pre."""
+"""PRE/POST items of contract 2.21.0 (made for seungwoo-rubric-copyright, used by rubric-copyright
+from results v9 on): ai_pct, coauthor, reason_tags, reason_other, the empty PRE reason with
+reason_tags, and GET /sessions/{sid}/survey/pre."""
 
 import json
+import uuid
 
 import pytest
 
 from app import protocols
 from app.routes.surveys import REASON_OTHER_TRIM, REASON_TAGS
 from app.store import get_item, meta_sk, survey_sk
-from tests.helpers import Session, doc_of, prov
+from tests.helpers import Session, doc_of, prov, session_body
 
 NEW_PRE = {
     "self_pct": 60,
@@ -214,3 +216,41 @@ def test_reason_other_trim_set_is_python_and_js_whitespace():
     """str.isspace() plus U+FEFF (JS-only); the SDK test checks the JS side."""
     want = {chr(c) for c in range(0x110000) if chr(c).isspace() or c == 0xFEFF}
     assert set(REASON_OTHER_TRIM) == want
+
+
+@pytest.mark.parametrize(
+    ("variant", "results_ui_version"),
+    [
+        # The official variant from results v9 on (made from the seungwoo preview, 2.25.0) ...
+        ("rubric-copyright", "rubric-copyright-results-v9"),
+        # ... the preview's own sessions, and the earlier official screens (v1-v8).
+        ("seungwoo-rubric-copyright", "seungwoo-rubric-copyright-results-v1"),
+        ("rubric-copyright", "rubric-copyright-results-v8"),
+    ],
+)
+def test_items_and_pre_read_do_not_depend_on_the_variant_name(
+    client, buttons_dir, variant, results_ui_version
+):
+    # The server never keys these rules on a variant name: every copyright cohort keeps them,
+    # and the stored results_ui_version tells the cohorts apart in the export.
+    folder = buttons_dir / variant
+    folder.mkdir(exist_ok=True)
+    (folder / "buttons.yaml").write_bytes((buttons_dir / "_template" / "buttons.yaml").read_bytes())
+    body = session_body(
+        variant=variant,
+        submit_min_chars=120,
+        submit_max_chars=700,
+        results_ui_version=results_ui_version,
+    )
+    created = client.post("/api/v1/sessions", json=body)
+    assert created.status_code == 200, created.text
+    sess = Session(client, created.json()["session_id"], str(uuid.uuid4()))
+    assert sess.lease().status_code == 200
+    sess.send()
+    assert sess.submit(doc_of([("가" * 150, prov())])).status_code == 200
+    meta = get_item("member1", meta_sk(sess.sid))
+    assert meta["variant"]["S"] == variant
+    assert meta["results_ui_version"]["S"] == results_ui_version
+    assert client.get(f"{sess.url}/survey/pre").status_code == 409
+    assert client.post(f"{sess.url}/survey/pre", json=NEW_PRE).status_code == 200
+    assert client.get(f"{sess.url}/survey/pre").json() == {**NEW_PRE, "reason_other": "내 경험"}

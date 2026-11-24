@@ -4,11 +4,12 @@ from pathlib import Path
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.model_catalog import parse_choices
+from app.model_catalog import BY_ID, parse_choices
 from app.research_viewers import check_viewers
+from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.24.0"
+CONTRACT_VERSION = "2.25.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -46,6 +47,9 @@ class Settings(BaseSettings):
     # Members who may read the shared research dashboard snapshot (GET /research/dashboard,
     # contract 2.23.0): a JSON list of member ids. Default [] -> nobody, in every environment.
     research_viewers: list[str] = []
+    # Variants that may start sessions in the study (POST /sessions, contract 2.25.0): a JSON
+    # list of variant names. Default [] -> nobody can start one. Ignored outside APP_ENV=study.
+    study_variants: list[str] = []
     git_sha: str = "local"
 
     @field_validator("bedrock_model_choices")
@@ -59,6 +63,11 @@ class Settings(BaseSettings):
     def check_research_viewers(cls, v: list[str]) -> list[str]:
         return check_viewers(v)
 
+    @field_validator("study_variants")
+    @classmethod
+    def check_study_variant_names(cls, v: list[str]) -> list[str]:
+        return check_study_variants(v)
+
     @model_validator(mode="after")
     def model_choices_pilot_only(self) -> Settings:
         # The study keeps one model for every request (research condition, AGENTS 7.4).
@@ -66,9 +75,24 @@ class Settings(BaseSettings):
             raise ValueError("BEDROCK_MODEL_CHOICES is pilot only (APP_ENV=study)")
         return self
 
+    @model_validator(mode="after")
+    def study_needs_a_catalog_model(self) -> Settings:
+        # The study never answers with the mock model, and its one model must be a reviewed
+        # catalog entry (its region and parameters are known): refuse to start otherwise.
+        if self.app_env == "study" and (self.bedrock_model_id or "") not in BY_ID:
+            raise ValueError(
+                "APP_ENV=study needs BEDROCK_MODEL_ID set to a model of app/model_catalog.py, "
+                f"got {self.bedrock_model_id!r}"
+            )
+        return self
+
     @property
     def is_local(self) -> bool:
         return self.app_env == "local"
+
+    def study_variant_allowed(self, variant: str) -> bool:
+        """POST /sessions: in the study only the listed variants start sessions."""
+        return self.app_env != "study" or variant in self.study_variants
 
     @property
     def reopen_allowed(self) -> bool:

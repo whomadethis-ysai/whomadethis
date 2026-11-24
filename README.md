@@ -54,13 +54,14 @@ whomadethis/
 ├── server/      # 공용 백엔드 (기록 저장, AI 요청, 지표). 팀원도 PR로 더할 수 있음
 └── editor/
     ├── packages/editor-sdk/   # 공통 SDK: 기록·출처·연구 흐름·공통 화면 부품. 팀원도 PR로 더할 수 있음
-    └── variants/              # 에디터 변형. 팀원은 자기 폴더만 수정
-        ├── _template/             # 기본 틀 (새 변형은 이것을 복사)
-        ├── seung-wmt/             # 모던 미니멀 화면
-        ├── seung-meta-template/   # Astryx 디자인 시스템으로 새로 만든 화면
-        ├── seung-coauthor/        # 논문 CoAuthor(CHI 2022): Tab으로 이어쓰기 후보
-        ├── seung-hallmark/        # 논문 HaLLMark(CHI 2024): 쓰는 동안 출처 표시 (승인된 예외)
-        └── junhyun-review/        # 키워드로 시작하는 이어쓰기 + AI 채택도 평가 (다른 연구 조건)
+    ├── variants/              # 에디터 변형. 팀원은 자기 폴더만 수정
+    │   ├── _template/             # 기본 틀 (새 변형은 이것을 복사)
+    │   ├── junhyun-review/        # 키워드로 시작하는 이어쓰기 + Chapter 평가 (다른 연구 조건, Chapter v6)
+    │   └── rubric-copyright/      # AI 대화 + 저작권 안내서 기준 비교 (결과 v9)
+    └── archive/variants/      # 보관한 변형: 빌드·검사·배포하지 않음 (editor/archive/AGENTS.md)
+        └── seung-wmt/, seung-meta-template/, seung-coauthor/, seung-hallmark/, rubric-copyright/ (결과 v1–v8)
 ```
+
+본 연구(`study.whomadethis.dev`)는 `junhyun-review`와 `rubric-copyright` 두 변형만 운영합니다.
 
 파일럿 사이트 https://pilot.whomadethis.dev/v/<변형>/ 에서 팀원이 받은 토큰으로 실제 AI(Amazon Nova 2 Lite)와 함께 써 볼 수 있습니다. `main`에 합쳐진 변경은 자동으로 배포됩니다. 내 컴퓨터에서 실행할 때는 AI가 가짜 답(mock)을 씁니다.

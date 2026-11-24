@@ -11,7 +11,7 @@ export const TEAM_SCOPE: ResearchArea[] = [
     missing:"실제 노출·이해 여부와 변형 간 비교 설계",why:"연구 버전은 참가자의 이해를 증명하지 않습니다.",
     design:"DEFINED",approval:"DOCUMENTED",dependencies:["#64 운영 검증"],
     designRequirements:["변형·과제·분석·루브릭 버전을 구분","실제 과제 문구와 저장 기록 대조"],
-    next:"rubric-copyright와 미리보기 범위의 seungwoo-rubric-copyright를 각각 선택해 버전과 완료 자료를 확인합니다.",
+    next:"rubric-copyright와 미리보기 범위의 seungwoo-rubric-copyright를 각각 선택해 버전과 완료 자료를 확인합니다. AI 기여율·공동저자·이유 선택은 미리보기와 rubric-copyright 결과 v9부터만 묻고, 결과 v1–v8에는 없습니다.",
     interpretation:"서로 다른 변형의 결과를 하나의 무작위 실험으로 합치지 않습니다.",source,
     mappings:[m("분석·루브릭 버전","meta.json → analysis_version, rubric_version, task_version","studyVersions")],
     charts:[c("teamVersions","연구·과제 버전별 세션","변형 × 실험 × 프로토콜 × UI × 과제 × 분석 × 루브릭","세션")],

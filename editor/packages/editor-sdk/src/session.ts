@@ -212,12 +212,13 @@ export const survey = {
   getPost: (sid: string) => api.getSurveyPost(sid),
   /**
    * The stored PRE survey of this session, once PRE is saved (`pre_done`, `revealed`, `post_done`;
-   * 409 conflict before). Contract 2.21.0. Only seungwoo-rubric-copyright shows it (AGENTS.md 7.5).
+   * 409 conflict before). Contract 2.21.0. Only the variants in check-rules PRE_SHOWN_ON_RESULTS show it
+   * (rubric-copyright from results v9 on, first the seungwoo-rubric-copyright preview; AGENTS.md 7.5).
    */
   getPre: (sid: string) => api.getSurveyPre(sid),
 };
 
-/** PRE/POST items of contract 2.21.0 (seungwoo-rubric-copyright), camelCase; each sent only when given. */
+/** PRE/POST items of contract 2.21.0 (seungwoo-rubric-copyright, rubric-copyright results v9), camelCase; each sent only when given. */
 export interface ReasonValues {
   /** 0–100 integer: "AI의 기여도는 몇 %라고 생각하나요?". */
   aiPct?: number;

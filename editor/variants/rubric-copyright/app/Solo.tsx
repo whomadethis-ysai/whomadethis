@@ -3,13 +3,16 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, type Suggestion } from "@whomade/editor-sdk";
+import { api, editorSchema, errorMessage, replay, reviewAI, sessionModel, uniqueWords, type Suggestion } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
-import { useResultsVersion } from "./results-version";
+import { useSessionVersion } from "./results-version";
 
 /*
  * AI solo draft (E4): after PRE, the AI writes its own short story from the same topic, the task
@@ -48,15 +51,27 @@ const SOLO_NOTE_V5 =
   "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청, 내 글의 글자 수와 형식(예: 수필·에세이, 1인칭)만 주었어요. 내 글은 형식을 알아보는 데만 따로 쓰고, 초안을 쓸 때는 보여 주지 않았어요.";
 const SOLO_NOTE_V4 = "AI에게는 주제, 과제 문구, 내가 AI에게 한 요청과 내 글의 글자 수만 주었어요. 내가 쓴 글은 보여 주지 않았어요.";
 const SOLO_NOTE_OLD = "AI에게는 주제와 과제 문구만 주었어요. 내가 쓴 글과 AI에게 한 요청은 보여 주지 않았어요.";
-/** One plain sentence above the two texts (results v5). */
-const SOLO_LEAD = "내용이 다른 부분은 AI가 혼자서는 쓰지 않은 내 생각일 수 있어요.";
+/*
+ * ③ (results v9, from the seungwoo-rubric-copyright preview's results v1): a plain opening line, the facts note above, one line
+ * on what the comparison is for, the two texts, then the words only my text has (SDK uniqueWords:
+ * a fixed suffix list, no AI call) and a folded "왜 비교하나요?". rubric-copyright's v5 lead
+ * sentence ("내용이 다른 부분은 …") is left out: the purpose line says the same.
+ */
+const SOLO_INTRO = "같은 주제로 AI 혼자 글을 쓰게 해 봤어요.";
+const SOLO_PURPOSE = "두 글을 비교하면 AI 혼자서도 쓸 수 있는 부분과 나 때문에 생긴 부분을 나눠 볼 수 있어요.";
+const UNIQUE_LABEL = "내 글에만 있는 것:";
+const WHY_TOGGLE = "왜 비교하나요?";
+const WHY_TEXT =
+  '위의 글자 비율은 "누가 타자를 쳤는지"만 세요. 하지만 저작권은 "사람의 생각과 개성이 드러났는지"를 봐요. 내가 직접 쳤어도 AI가 혼자 쓸 수 있는 문장이면 내 개성이 적고, AI가 다듬었어도 내 기억에서 나온 장면이라면 내 기여예요.';
+const WHY_NOTE = "AI는 쓸 때마다 글이 조금씩 달라져요. 이 비교는 참고용이고, 저작권 등록 기준은 아니에요.";
 /** The two texts, named for how each was written. */
 const MINE_TITLE = "내가 AI와 함께 쓴 글";
 const MINE_CAPTION = "AI 답을 골라 넣고 고치며 쓴 글";
 const AI_TITLE = "AI가 혼자 쓴 글";
 /** What the solo prompt was given, by session version (same split as soloNote). */
 function aiCaption(version: number | null): string {
-  return version !== null && version >= 4 ? "내 주제와 요청만 받고, 내 글은 보지 않고 쓴 글" : "내 주제만 받고, 내 글은 보지 않고 쓴 글";
+  if (version !== null && version >= 5) return "내 주제·요청·글자 수·형식만 받고, 내 글은 보지 않고 쓴 글";
+  return version !== null && version >= 4 ? "내 주제·요청·글자 수만 받고, 내 글은 보지 않고 쓴 글" : "내 주제만 받고, 내 글은 보지 않고 쓴 글";
 }
 
 function soloNote(version: number | null): string {
@@ -68,8 +83,13 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 
 export default function SoloComparison({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
-  /** undefined until the session's stored results UI version is known (null: not a numbered version). */
-  const version = useResultsVersion(sessionId);
+  /**
+   * The session's results version (results-version.ts; undefined until known, null: not a numbered
+   * version) and topic: words in the topic are not "only in my text" (they were given to the AI too).
+   */
+  const info = useSessionVersion(sessionId);
+  const version = info?.version;
+  const topic = info?.topic ?? null;
   const note = version === undefined ? null : soloNote(version);
 
   const load = useCallback(() => {
@@ -84,18 +104,22 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
 
   useEffect(load, [load]);
 
+  const unique = state.status === "done" && topic !== null ? uniqueWords(state.mine, state.ai, topic) : [];
+
   return (
     <Card padding={6} elevation="low">
       <VStack as="section" gap={4} aria-labelledby="solo-heading">
-        <VStack gap={1}>
+        <VStack gap={2}>
           <Heading level={2} id="solo-heading">
-            AI와 함께 쓴 내 글 vs AI가 혼자 쓴 글
+            AI 단독 초안 비교
           </Heading>
+          <Text as="p">{SOLO_INTRO}</Text>
           {note && (
             <Text as="p" type="supporting" color="secondary">
               {note}
             </Text>
           )}
+          <Text as="p">{SOLO_PURPOSE}</Text>
         </VStack>
 
         {state.status === "loading" && <Spinner size="sm" label="AI가 같은 주제로 글을 쓰는 중이에요." />}
@@ -107,7 +131,6 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
             endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
           />
         )}
-        {state.status === "done" && version != null && version >= 5 && <Text as="p">{SOLO_LEAD}</Text>}
         {state.status === "done" && (
           <div className="mt-solo">
             <Card variant="muted" padding={4}>
@@ -140,6 +163,24 @@ export default function SoloComparison({ sessionId }: { sessionId: string }) {
             </Card>
           </div>
         )}
+        {/* Words only my text has (deterministic; hidden when there are none). */}
+        {unique.length > 0 && (
+          <Text as="p" className="mt-unique">
+            <Text weight="semibold">{UNIQUE_LABEL}</Text> {unique.join(" · ")}
+          </Text>
+        )}
+
+        <Collapsible trigger={<Text weight="semibold">{WHY_TOGGLE}</Text>} defaultIsOpen={false}>
+          <VStack gap={3}>
+            <Text as="p">{WHY_TEXT}</Text>
+            <HStack gap={2} align="start">
+              <Icon icon="info" size="sm" color="secondary" />
+              <Text as="p" type="supporting" color="secondary">
+                {WHY_NOTE}
+              </Text>
+            </HStack>
+          </VStack>
+        </Collapsible>
       </VStack>
     </Card>
   );

@@ -74,6 +74,17 @@ function judgeRows(chapters: JudgeAnalysis["rq2"]["chapters"], model: string) {
   return {judgeScores: count(scores), judgeStatus: count(statuses)};
 }
 
+/**
+ * Sessions whose screen asked the AI share, co-author and reason items (contract 2.21.0): the
+ * seungwoo-rubric-copyright preview and rubric-copyright from results v9. The earlier
+ * rubric-copyright screens (results v1–v8, or no version) never asked them.
+ */
+export function expectsTeamReasonItems(s: Pick<Session,"variant"|"ui">): boolean {
+  if (s.variant === "seungwoo-rubric-copyright") return true;
+  const n = /^rubric-copyright-results-v(\d+)$/.exec(s.ui)?.[1];
+  return s.variant === "rubric-copyright" && n !== undefined && Number(n) >= 9;
+}
+
 function teamPlots(sessions: Session[]): Record<string,Datum[]> {
   const study = sessions.filter(s => isCopyrightVariant(s.variant) && s.protocol === "none" && s.integrity !== "VALIDATION_FAILED");
   const ready = study.filter(s => s.ready);
@@ -110,7 +121,7 @@ function teamPlots(sessions: Session[]): Record<string,Datum[]> {
       output("검증된 완료 세션",ready.length),
       output("등록 예상 유효 응답쌍",guesses.length), output("등록 예상 쌍 결측",ready.length-guesses.length),
       output("소유감 유효 응답쌍",owned.length), output("소유감 쌍 결측",ready.length-owned.length),
-      ...(ready[0].variant === "seungwoo-rubric-copyright" || ai.length || coauthor.length ? [
+      ...(ready.some(expectsTeamReasonItems) || ai.length || coauthor.length ? [
         output("AI 기여율 유효 응답쌍",ai.length),output("AI 기여율 쌍 결측",ready.length-ai.length),
         output("공동저자 유효 응답쌍",coauthor.length),output("공동저자 쌍 결측",ready.length-coauthor.length),
       ] : []),
@@ -353,7 +364,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       if (area.id.startsWith("T") && ready.length && !active.length) state = "NOT_APPLICABLE";
       if (chart.id === "teamCoder" && dataset.coder?.error) state = "VALIDATION_FAILED";
       if (["teamAiShare","teamCoauthor","teamReasons"].includes(chart.id) && !rows.length &&
-        active.length && active.every(s=>s.variant==="rubric-copyright")) state = "NOT_APPLICABLE";
+        active.length && !active.some(expectsTeamReasonItems)) state = "NOT_APPLICABLE";
       if (!rows.length && ["teamGuide","teamSentences","teamOverlap"].includes(chart.id) && active.some(s=>s.copyrightError)) state = "VALIDATION_FAILED";
       if (!chart.gap && !rows.length && ready.length &&
         ((area.id === "R04" || area.id === "R07") && !ready.some(s => s.protocol.startsWith("keyword-chapter-")) ||

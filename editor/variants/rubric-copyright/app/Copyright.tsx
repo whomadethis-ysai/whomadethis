@@ -26,9 +26,14 @@ import {
   type CopyrightCategory,
   type CopyrightSentence,
 } from "@whomade/editor-sdk";
-import { useCallback, useEffect, useState } from "react";
 
 /*
+ * Copyright-guide comparison on the results screen (after PRE), results v9 layout (made from the
+ * seungwoo-rubric-copyright preview's results v1): the verdict card ① (VerdictSummary) at the top,
+ * the sentence-level details in ④ "왜 이렇게 나왔나요?" (CopyrightDetails). Results.tsx loads the
+ * analysis once for both. The rest of this note is the history of the earlier rubric-copyright
+ * screens (results v1–v8, editor/archive/variants/rubric-copyright).
+ *
  * Copyright-guide comparison on the results screen (after PRE). The numbers come from the SDK
  * (copyrightAnalysis over the final document, every event and the AI requests); this file only
  * shows them. Provisional research calculation; coders give the final K1–K7 codes.
@@ -94,9 +99,10 @@ const VERDICT_REASON: Record<Verdict, string> = {
   half: "AI가 고치거나 다듬은 문장을 어떻게 보느냐에 따라 달라져요.",
 };
 const QUADRANT_NOTE = "4분면은 최소·최대의 가운데 값으로 나눠요.";
+const RANGE_NOTE = "최소는 직접 쓴 문장만, 최대는 AI 문장을 고친 것과 AI가 다듬은 내 문장까지 센 값이에요.";
 
 /** "60–80%", or "70%" when both ends are the same. */
-function rangeWords(range: { min_ratio: number; max_ratio: number }): string {
+export function rangeWords(range: { min_ratio: number; max_ratio: number }): string {
   const lo = Math.round(range.min_ratio * 100);
   const hi = Math.round(range.max_ratio * 100);
   return lo === hi ? `${lo}%` : `${lo}–${hi}%`;
@@ -127,7 +133,7 @@ function sentenceReason(s: CopyrightSentence): string {
 const deletedOnly = (s: CopyrightSentence) => s.category === "ai_edited" && s.edits.length === 1 && s.edits[0] === "deleted";
 
 /** Band position on the track; a single value (min = max) is drawn as a short mark centred on it. */
-function bandStyle(lo: number, hi: number): React.CSSProperties {
+export function bandStyle(lo: number, hi: number): React.CSSProperties {
   if (hi - lo >= 0.02) return { insetInlineStart: `${lo * 100}%`, width: `${(hi - lo) * 100}%` };
   return { insetInlineStart: `clamp(0px, calc(${lo * 100}% - 4px), calc(100% - 8px))`, width: "8px" };
 }
@@ -137,44 +143,28 @@ function bandStyle(lo: number, hi: number): React.CSSProperties {
  * range as a band. A picture with no Astryx counterpart: plain boxes placed by globals.css with
  * theme tokens only; one text alternative names the verdict and the range.
  */
-function VerdictBar({ range }: { range: { min_ratio: number; max_ratio: number } }) {
+export function VerdictBar({ range }: { range: { min_ratio: number; max_ratio: number } }) {
   const verdict = verdictOf(range);
   const lo = Math.min(Math.max(range.min_ratio, 0), 1);
   const hi = Math.min(Math.max(range.max_ratio, lo), 1);
   return (
-    <VStack gap={3}>
-      <Text type="label" color="secondary">
-        잠정 결론
-      </Text>
-      <div className="mt-verdict" role="img" aria-label={`잠정 결론: ${VERDICT_WORD[verdict]}. 인정될 수 있는 문장은 ${rangeWords(range)}.`}>
-        <div className="mt-verdict-words">
-          {VERDICT_ORDER.map((v) => (
-            <span key={v} className={`mt-verdict-word mt-verdict-${v}`} data-on={v === verdict ? "true" : undefined}>
-              <Text color="inherit" size={v === verdict ? "xl" : "base"} weight={v === verdict ? "bold" : "normal"}>
-                {VERDICT_WORD[v]}
-              </Text>
-            </span>
-          ))}
-        </div>
-        <div className="mt-verdict-scale">
-          <div className="mt-verdict-track">
-            <div className="mt-verdict-band" style={bandStyle(lo, hi)} />
-          </div>
-          <div className="mt-verdict-mid" />
-        </div>
+    <div className="mt-verdict" role="img" aria-label={`잠정 결론: ${VERDICT_WORD[verdict]}. 인정될 수 있는 문장은 ${rangeWords(range)}.`}>
+      <div className="mt-verdict-words">
+        {VERDICT_ORDER.map((v) => (
+          <span key={v} className={`mt-verdict-word mt-verdict-${v}`} data-on={v === verdict ? "true" : undefined}>
+            <Text color="inherit" size={v === verdict ? "xl" : "base"} weight={v === verdict ? "bold" : "normal"}>
+              {VERDICT_WORD[v]}
+            </Text>
+          </span>
+        ))}
       </div>
-      <Text as="p" weight="semibold">
-        {VERDICT_REASON[verdict]}
-      </Text>
-      <VStack gap={1}>
-        <Text as="p" type="supporting" color="secondary">
-          {`잠정 인정 문장 비율 최소 ${pct(range.min_ratio)} – 최대 ${pct(range.max_ratio)}`}
-        </Text>
-        <Text as="p" type="supporting" color="secondary">
-          {QUADRANT_NOTE}
-        </Text>
-      </VStack>
-    </VStack>
+      <div className="mt-verdict-scale">
+        <div className="mt-verdict-track">
+          <div className="mt-verdict-band" style={bandStyle(lo, hi)} />
+        </div>
+        <div className="mt-verdict-mid" />
+      </div>
+    </div>
   );
 }
 
@@ -203,161 +193,204 @@ export async function loadCopyrightAnalysis(sessionId: string): Promise<Copyrigh
   return copyrightAnalysis(doc, d.events, records);
 }
 
-export default function CopyrightReport({ sessionId }: { sessionId: string }) {
-  const [a, setA] = useState<CopyrightAnalysis | null>(null);
-  const [error, setError] = useState(false);
+/** Loading state of the analysis shared by ① and ④ (Results.tsx loads it once). */
+export type AnalysisState = { status: "loading" } | { status: "error" } | { status: "done"; a: CopyrightAnalysis };
 
-  const load = useCallback(() => {
-    setError(false);
-    loadCopyrightAnalysis(sessionId)
-      .then(setA)
-      .catch(() => setError(true));
-  }, [sessionId]);
+function AnalysisError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Banner
+      status="error"
+      title="저작권 등록 기준 계산을 불러오지 못했어요."
+      endContent={<Button label="다시 불러오기" size="sm" onClick={onRetry} />}
+    />
+  );
+}
 
-  useEffect(load, [load]);
-
+/**
+ * ① 결과: the verdict in one sentence ("이 글은 「반반」이에요"), the provisional range as "저작권 기준으로
+ * 내 글로 인정될 부분 60–80%", the verdict bar and its reason, and the fixed disclaimer (always shown,
+ * also while loading or after an error). The page's h1, under a "잠정 결론" label as in the earlier rubric-copyright screens.
+ */
+export function VerdictSummary({ state, onRetry }: { state: AnalysisState; onRetry: () => void }) {
+  const a = state.status === "done" ? state.a : null;
+  const verdict = a?.range ? verdictOf(a.range) : null;
   return (
     <Card padding={6} elevation="low">
-      <VStack as="section" gap={5} aria-labelledby="copyright-heading">
+      <VStack as="section" gap={4} aria-labelledby="result-heading">
         <VStack gap={2}>
-          <Heading level={2} id="copyright-heading">
-            저작권 등록 기준으로 본 내 글
-          </Heading>
-          <Text as="p" type="supporting" color="secondary">
-            {GUIDE_SOURCE_LINE}
+          {/* The earlier rubric-copyright screens' "잠정 결론" label, kept next to the verdict sentence so it never reads as final. */}
+          <Text type="label" color="secondary">
+            {verdict ? "잠정 결론" : "결과"}
           </Text>
+          <Heading level={1} id="result-heading">
+            {a?.range && verdict ? `이 글은 「${VERDICT_WORD[verdict]}」이에요` : "결과"}
+          </Heading>
+          {a?.range && (
+            <Text as="p" size="lg" weight="semibold">
+              저작권 기준으로 내 글로 인정될 부분 <span className="mt-nowrap">{rangeWords(a.range)}</span>
+            </Text>
+          )}
         </VStack>
-
-        {a &&
-          (a.range ? (
-            <VerdictBar range={a.range} />
-          ) : (
-            <VStack gap={1}>
-              <Text type="label" color="secondary">
-                잠정 결론
-              </Text>
-              <Text as="p" weight="semibold">
-                계산할 문장이 없어요.
-              </Text>
-            </VStack>
-          ))}
-        {/* Always shown, also while loading or after an error. */}
-        <Banner status="info" title={DISCLAIMER} />
-
-        {error ? (
-          <Banner
-            status="error"
-            title="저작권 등록 기준 계산을 불러오지 못했어요."
-            endContent={<Button label="다시 불러오기" size="sm" onClick={load} />}
-          />
-        ) : !a ? (
-          <Spinner size="sm" label="저작권 등록 기준으로 계산하는 중이에요." />
-        ) : (
+        {state.status === "loading" && <Spinner size="sm" label="저작권 등록 기준으로 계산하는 중이에요." />}
+        {state.status === "error" && <AnalysisError onRetry={onRetry} />}
+        {a && !a.range && (
+          <Text as="p" weight="semibold">
+            계산할 문장이 없어요.
+          </Text>
+        )}
+        {a?.range && verdict && (
           <>
-            {a.replay_error && (
-              <Banner status="warning" title="기록 일부를 다시 확인하지 못했어요." description="그래서 위아래 계산이 실제와 조금 다를 수 있어요." />
-            )}
-
-            <VStack gap={2}>
-              <Heading level={3}>문장마다 본 출처</Heading>
-              <Table density="balanced" dividers="rows" verticalAlign="top" aria-label="문장별 출처">
-                <TableHeader>
-                  <TableRow>
-                    {/* A narrow column: "#" on screen, "번호" for screen readers. */}
-                    <TableHeaderCell scope="col" className="mt-num">
-                      <VisuallyHidden>번호</VisuallyHidden>
-                      <span aria-hidden="true">#</span>
-                    </TableHeaderCell>
-                    <TableHeaderCell scope="col">문장과 판단</TableHeaderCell>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {a.sentences.map((s) => {
-                    const v = SENTENCE_VERDICT[s.category];
-                    return (
-                      <TableRow key={s.index}>
-                        <TableCell className="mt-num">
-                          <Text color="secondary" hasTabularNumbers>
-                            {s.index + 1}
-                          </Text>
-                        </TableCell>
-                        <TableCell>
-                          <VStack gap={2}>
-                            <Text>{s.text}</Text>
-                            <HStack gap={1} align="center" wrap="wrap">
-                              <Badge variant={CATEGORY_BADGE[s.category]} label={COPYRIGHT_CATEGORY_LABELS_KO[s.category]} />
-                              <Badge variant={v.badge} label={v.label} />
-                              {deletedOnly(s) && (
-                                <Text type="supporting" color="secondary">
-                                  {DELETED_ONLY_NOTE}
-                                </Text>
-                              )}
-                            </HStack>
-                            <Text type="supporting" color="secondary">
-                              {sentenceReason(s)}
-                            </Text>
-                          </VStack>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </VStack>
-
-            <VStack gap={2}>
-              <Heading level={3}>골라서 배열하기 (K4)</Heading>
-              <Text as="p">{k4Text(a)}</Text>
-            </VStack>
-
-            <VStack gap={2}>
-              <Heading level={3}>AI에게 보낸 요청</Heading>
-              <Text as="p">
-                {`모두 ${a.prompts.total}번 (대화 요청 ${a.prompts.panel}번, 다듬기 요청 ${a.prompts.replace}번). 요청 글 자체는 따로 판단해요(K1-p).`}
-              </Text>
-            </VStack>
-
-            <Collapsible trigger={<Text weight="semibold">어떤 기준으로 판단했나요?</Text>} defaultIsOpen={false}>
-              <VStack gap={3} className="mt-criteria">
-                <Text as="p">
-                  사람이 직접 쓴 문장은 인정되고, AI가 쓴 문장을 그대로 넣은 것은 인정되기 어려워요. AI 문장을 고쳤거나 내
-                  문장을 AI가 다듬었으면 얼마나, 어떻게 바꿨는지에 따라 달라서 연구자가 문장마다 판단해요. 그래서 위의 비율은
-                  최소(직접 쓴 문장만)와 최대(고치거나 다듬은 문장까지)로 보여 줘요. AI 문장을 골라서 배열한 방식은 K4에서 따로
-                  봐요.
-                </Text>
-                <Table density="compact" dividers="rows" verticalAlign="top" aria-label="안내서 기준 요약">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHeaderCell scope="col">이런 글은</TableHeaderCell>
-                      <TableHeaderCell scope="col">보호</TableHeaderCell>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {COPYRIGHT_GUIDE.map((g) => (
-                      <TableRow key={g.code}>
-                        <TableCell>
-                          <VStack gap={0.5}>
-                            <Text>{g.summary_ko}</Text>
-                            <Text type="supporting" color="secondary">
-                              {SHOW_PAGES && g.pages ? `${g.code}, 안내서 ${g.pages}` : g.code}
-                            </Text>
-                          </VStack>
-                        </TableCell>
-                        <TableCell>
-                          <Text>{PROTECTION_KO[g.protected] ?? g.protected}</Text>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                <Text as="p" type="supporting" color="secondary">
-                  {`출처: ${COPYRIGHT_GUIDE_SOURCE_KO}`}
-                </Text>
-              </VStack>
-            </Collapsible>
+            <VerdictBar range={a.range} />
+            <Text as="p" weight="semibold">
+              {VERDICT_REASON[verdict]}
+            </Text>
           </>
         )}
+        <Banner status="info" title={DISCLAIMER} />
       </VStack>
     </Card>
+  );
+}
+
+/**
+ * ④ part: how the verdict came out, sentence by sentence (the earlier screens' copyright section
+ * without its verdict bar): the range in words, the sentence table, K4, the request count, the
+ * guide criteria (folded) and the disclaimer.
+ */
+export function CopyrightDetails({ state, onRetry }: { state: AnalysisState; onRetry: () => void }) {
+  if (state.status === "loading") return <Spinner size="sm" label="저작권 등록 기준으로 계산하는 중이에요." />;
+  if (state.status === "error") return <AnalysisError onRetry={onRetry} />;
+  const a = state.a;
+  return (
+    <VStack as="section" gap={5} aria-labelledby="copyright-heading">
+      <VStack gap={2}>
+        <Heading level={3} id="copyright-heading">
+          저작권 등록 기준으로 본 내 글
+        </Heading>
+        <Text as="p" type="supporting" color="secondary">
+          {GUIDE_SOURCE_LINE}
+        </Text>
+      </VStack>
+
+      {a.range ? (
+        <VStack gap={1}>
+          <Text as="p">{`잠정 인정 문장 비율 최소 ${pct(a.range.min_ratio)} – 최대 ${pct(a.range.max_ratio)}`}</Text>
+          <Text as="p" type="supporting" color="secondary">
+            {RANGE_NOTE}
+          </Text>
+          <Text as="p" type="supporting" color="secondary">
+            {QUADRANT_NOTE}
+          </Text>
+        </VStack>
+      ) : (
+        <Text as="p">계산할 문장이 없어요.</Text>
+      )}
+
+      {a.replay_error && (
+        <Banner status="warning" title="기록 일부를 다시 확인하지 못했어요." description="그래서 위아래 계산이 실제와 조금 다를 수 있어요." />
+      )}
+
+      <VStack gap={2}>
+        <Heading level={4}>문장마다 본 출처</Heading>
+        <Table density="balanced" dividers="rows" verticalAlign="top" aria-label="문장별 출처">
+          <TableHeader>
+            <TableRow>
+              {/* A narrow column: "#" on screen, "번호" for screen readers. */}
+              <TableHeaderCell scope="col" className="mt-num">
+                <VisuallyHidden>번호</VisuallyHidden>
+                <span aria-hidden="true">#</span>
+              </TableHeaderCell>
+              <TableHeaderCell scope="col">문장과 판단</TableHeaderCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {a.sentences.map((s) => {
+              const v = SENTENCE_VERDICT[s.category];
+              return (
+                <TableRow key={s.index}>
+                  <TableCell className="mt-num">
+                    <Text color="secondary" hasTabularNumbers>
+                      {s.index + 1}
+                    </Text>
+                  </TableCell>
+                  <TableCell>
+                    <VStack gap={2}>
+                      <Text>{s.text}</Text>
+                      <HStack gap={1} align="center" wrap="wrap">
+                        <Badge variant={CATEGORY_BADGE[s.category]} label={COPYRIGHT_CATEGORY_LABELS_KO[s.category]} />
+                        <Badge variant={v.badge} label={v.label} />
+                        {deletedOnly(s) && (
+                          <Text type="supporting" color="secondary">
+                            {DELETED_ONLY_NOTE}
+                          </Text>
+                        )}
+                      </HStack>
+                      <Text type="supporting" color="secondary">
+                        {sentenceReason(s)}
+                      </Text>
+                    </VStack>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </VStack>
+
+      <VStack gap={2}>
+        <Heading level={4}>골라서 배열하기 (K4)</Heading>
+        <Text as="p">{k4Text(a)}</Text>
+      </VStack>
+
+      <VStack gap={2}>
+        <Heading level={4}>AI에게 보낸 요청</Heading>
+        <Text as="p">
+          {`모두 ${a.prompts.total}번 (대화 요청 ${a.prompts.panel}번, 다듬기 요청 ${a.prompts.replace}번). 요청 글 자체는 따로 판단해요(K1-p).`}
+        </Text>
+      </VStack>
+
+      <Collapsible trigger={<Text weight="semibold">어떤 기준으로 판단했나요?</Text>} defaultIsOpen={false}>
+        <VStack gap={3} className="mt-criteria">
+          <Text as="p">
+            사람이 직접 쓴 문장은 인정되고, AI가 쓴 문장을 그대로 넣은 것은 인정되기 어려워요. AI 문장을 고쳤거나 내
+            문장을 AI가 다듬었으면 얼마나, 어떻게 바꿨는지에 따라 달라서 연구자가 문장마다 판단해요. 그래서 위의 비율은
+            최소(직접 쓴 문장만)와 최대(고치거나 다듬은 문장까지)로 보여 줘요. AI 문장을 골라서 배열한 방식은 K4에서 따로
+            봐요.
+          </Text>
+          <Table density="compact" dividers="rows" verticalAlign="top" aria-label="안내서 기준 요약">
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell scope="col">이런 글은</TableHeaderCell>
+                <TableHeaderCell scope="col">보호</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {COPYRIGHT_GUIDE.map((g) => (
+                <TableRow key={g.code}>
+                  <TableCell>
+                    <VStack gap={0.5}>
+                      <Text>{g.summary_ko}</Text>
+                      <Text type="supporting" color="secondary">
+                        {SHOW_PAGES && g.pages ? `${g.code}, 안내서 ${g.pages}` : g.code}
+                      </Text>
+                    </VStack>
+                  </TableCell>
+                  <TableCell>
+                    <Text>{PROTECTION_KO[g.protected] ?? g.protected}</Text>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <Text as="p" type="supporting" color="secondary">
+            {`출처: ${COPYRIGHT_GUIDE_SOURCE_KO}`}
+          </Text>
+        </VStack>
+      </Collapsible>
+
+      <Text as="p" type="supporting" color="secondary">
+        {DISCLAIMER}
+      </Text>
+    </VStack>
   );
 }

@@ -30,6 +30,8 @@ interface Case {
   id: string;
   scenario: string;
   environment?: "study";
+  /** STUDY_VARIANTS for an environment "study" case (default []). */
+  study_variants?: string[];
   targets: ("mock" | "server")[];
   reason?: string;
   request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
@@ -51,9 +53,9 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });
 afterAll(() => { vi.useRealTimers(); });
 
 type Outcome = { status: number; code: string | null; details: Record<string, unknown>; body?: unknown };
-async function call(method: string, path: string, body?: unknown, environment?: Case["environment"]): Promise<Outcome> {
+async function call(method: string, path: string, body?: unknown, environment?: Case["environment"], studyVariants?: string[]): Promise<Outcome> {
   const { mockRequest: request } = await import("../src/mock");
-  const settled = request(method, path, body ?? {}, environment).then(
+  const settled = request(method, path, body ?? {}, environment, studyVariants).then(
     (r) => ({ status: 200, code: null, details: {}, body: r }),
     (e: { status: number; code: string; details?: Record<string, unknown> }) => ({ status: e.status, code: e.code, details: e.details ?? {} }),
   );
@@ -251,7 +253,7 @@ describe("contract table (mock)", () => {
   async function check(c: Case) {
     const values = await build(c.scenario);
     const path = c.request.path.replace("$sid", String(values.$sid));
-    const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment);
+    const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment, c.study_variants);
     expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
     if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);

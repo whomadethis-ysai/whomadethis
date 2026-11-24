@@ -31,6 +31,11 @@ while IFS= read -r f; do
     # The dashboard's Astryx version: a workspace package but not a variant, so it never
     # reaches editor=all/variants (deploy-variants.yml must not upload it; the lead uploads it by hand).
     editor/apps/research-dashboard/*) dashboard=true ;;
+    # Archived variants: outside the pnpm workspace, never built, checked or deployed (their pilot
+    # pages stay as they were). `git diff --name-only` detects renames, so a variant moved here
+    # (git mv) is listed only by its archive paths, never as editor/variants/<v>/* deletions.
+    # Check every variant then, so the workspace and lockfile still match after the move.
+    editor/archive/*) editor=all ;;
     editor/packages/editor-sdk/* | editor/package.json | editor/pnpm-*.yaml)
       editor=all; dashboard=true ;;
     editor/variants/_template/package.json) add_variant _template; dashboard=true ;;

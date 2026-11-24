@@ -159,3 +159,9 @@ variable "alarm_topic_name" {
   type        = string
   default     = "cowrite-alerts"
 }
+
+variable "enable_preview_deploy" {
+  description = "Create the deploy-preview GitHub role (anyone with write access pushes preview/* to p/* and config/preview/*, no review; editor SPEC 8.7). Off for study: only the lead deploys the fixed final editor there (editor SPEC 8.5)."
+  type        = bool
+  default     = true
+}

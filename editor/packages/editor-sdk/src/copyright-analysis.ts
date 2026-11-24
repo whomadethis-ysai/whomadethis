@@ -1,6 +1,7 @@
 /**
  * Copyright-rubric analysis of a submitted session (COPYRIGHT_VARIANTS: rubric-copyright and
- * seungwoo-rubric-copyright, contract 2.15.0).
+ * seungwoo-rubric-copyright, contract 2.15.0; rubric-copyright results v9 is the preview's screen
+ * under the official name).
  *
  * Splits the final text into sentences (the same rules as `splitAnswerParts`, and a paragraph
  * or line break also ends a sentence) and sorts each sentence by the recorded provenance of
@@ -1193,7 +1194,7 @@ export function copyrightSurveyCells(s: Pick<CopyrightSheetSession, "analysis" |
     // POST self-placement (contract 2.16.0) and whether it is the computed POST cell (null when either is missing).
     self_quadrant: selfQuadrant,
     quadrant_match: selfQuadrant && cellPost ? selfQuadrant === cellPost : null,
-    // Contract 2.21.0 items (seungwoo-rubric-copyright); null when the survey lacks them.
+    // Contract 2.21.0 items (seungwoo-rubric-copyright, rubric-copyright results v9); null when the survey lacks them.
     ai_pct_pre: num(pre?.ai_pct),
     ai_pct_post: num(post?.ai_pct),
     coauthor_pre: num(pre?.coauthor),
@@ -1232,7 +1233,7 @@ export const COPYRIGHT_SHEET_README =
   (COPYRIGHT_GUIDE_PAGES_CHECKED
     ? ` (쪽 번호 확인: ${COPYRIGHT_GUIDE_PAGES_CHECKED.by}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.date}, ${COPYRIGHT_GUIDE_PAGES_CHECKED.edition})`
     : " (쪽 번호는 아직 PDF와 대조하지 않았어요)") +
-  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로), 그리고 ai_new_in_polish=내 글을 AI가 다듬으면서 새로 쓴 문장(내 원래 글이 거의 남지 않아 내 글을 AI가 다듬음이 아니라 AI 그대로, 그 뒤 직접 친 글자가 있으면 AI를 고침. 기준 ${POLISH_RETENTION_METHOD}: 원래 문장과 같은 글자가 이어서 ${POLISH_KEEP_LCS}자 이상, 문장의 3글자 묶음 중 ${Math.round(POLISH_KEEP_SHARE3 * 100)}% 이상이 원래 글에 있음, 원래 문장 하나와 글 전체에서 가장 가까운 문장이 다듬은 문장이면(바뀌지 않고 남은 내 문장은 새 문장을 다듬음으로 만들지 않음), 또는 낱말·구절만 다듬어 그 문장의 선택하지 않은 내 글이 남아 있으면 다듬음으로 남김). rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요. 문장은 변형과 상관없이 같은 기준으로 코딩해요. 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
+  `. provisional_category는 기록으로 계산한 임시 분류예요(human=직접 씀, ai_verbatim=AI 그대로, ai_edited=AI를 고침(일부를 지운 것 포함), human_polished=내 글을 AI가 다듬음). provisional_detail은 AI를 고침의 이유예요(typed=직접 친 글자가 있음, polished=AI가 다듬은 내 글이 섞임, deleted=AI 문장 일부를 지움. AI 다듬기가 AI 문장 일부를 바꾼 것은 사람이 고친 것이 아니라 AI 그대로), 그리고 ai_new_in_polish=내 글을 AI가 다듬으면서 새로 쓴 문장(내 원래 글이 거의 남지 않아 내 글을 AI가 다듬음이 아니라 AI 그대로, 그 뒤 직접 친 글자가 있으면 AI를 고침. 기준 ${POLISH_RETENTION_METHOD}: 원래 문장과 같은 글자가 이어서 ${POLISH_KEEP_LCS}자 이상, 문장의 3글자 묶음 중 ${Math.round(POLISH_KEEP_SHARE3 * 100)}% 이상이 원래 글에 있음, 원래 문장 하나와 글 전체에서 가장 가까운 문장이 다듬은 문장이면(바뀌지 않고 남은 내 문장은 새 문장을 다듬음으로 만들지 않음), 또는 낱말·구절만 다듬어 그 문장의 선택하지 않은 내 글이 남아 있으면 다듬음으로 남김). rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요. rubric-copyright는 세션 시트의 results_ui_version으로 결과 v9(미리보기 seungwoo-rubric-copyright 화면을 옮긴 정식 판)와 예전 v1–v8을 나눠요. 문장은 변형과 상관없이 같은 기준으로 코딩해요. 출처: ${COPYRIGHT_GUIDE_SOURCE_KO}. ${COPYRIGHT_DISCLAIMER_KO}`;
 
 function csvCell(value: string | number): string {
   const s = String(value);
@@ -1336,8 +1337,8 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "solo_instructions_dropped",
   "solo_instructions_stripped_chars",
   // Contract 2.21.0: the variant (from meta.json, filled for every session, so the two copyright
-  // variants can be split), then the seungwoo-rubric-copyright items, empty for rubric-copyright
-  // sessions: the felt AI share and the co-author item, the reason codes (space-separated) and the
+  // variants can be split), then the seungwoo-rubric-copyright items (also asked by rubric-copyright
+  // from results v9 on), empty for earlier rubric-copyright sessions: the felt AI share and the co-author item, the reason codes (space-separated) and the
   // "other" text, and self share + AI share (PRE self_pct + ai_pct, POST new_pct + ai_pct; 100 = they add up).
   "variant",
   "ai_pct_pre",

@@ -1,7 +1,7 @@
 /**
  * Create a new editor variant from _template (SPEC 8.2).
  *
- *   pnpm new-variant <owner>-<idea> [--owner <github user>] [--branch]   e.g. seung-wmt
+ *   pnpm new-variant <owner>-<idea> [--owner <github user>] [--branch]   e.g. myname-quiz
  *
  * Copies variants/_template to variants/<name>, sets the package name (the folder name sets basePath),
  * writes OWNER and the variant notes (AGENTS.md). With --branch it first creates the git
@@ -20,7 +20,7 @@ const NAME_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
 
 if (!name || !NAME_RE.test(name)) {
   console.error("변형 이름은 <만든 사람>-<아이디어> 형식이에요. 소문자·숫자·하이픈만 쓰고, 하이픈이 하나 이상 있어야 해요.");
-  console.error("예: pnpm new-variant seung-wmt");
+  console.error("예: pnpm new-variant myname-quiz");
   process.exit(2);
 }
 
@@ -28,6 +28,20 @@ const src = join(root, "variants", "_template");
 const dest = join(root, "variants", name);
 if (existsSync(dest)) {
   console.error(`이미 있는 변형이에요: variants/${name}`);
+  process.exit(1);
+}
+// Archived variants (editor/archive/variants/) are no longer built, but their sessions keep the
+// name: a new variant with the same name would mix with them in the data.
+if (existsSync(join(root, "archive", "variants", name))) {
+  console.error(`보관된 변형과 이름이 같아요: archive/variants/${name}. 세션 기록이 섞이지 않게 다른 이름을 써 주세요.`);
+  process.exit(1);
+}
+// Names with pilot sessions but no folder in variants/ or archive/ (preview-only variants). The
+// server and SDK still treat them specially (seungwoo-rubric-copyright is in COPYRIGHT_VARIANTS:
+// 120–700 characters and the copyright sheet), so a new variant must not take one.
+const RETIRED_NAMES = new Set(["seungwoo-rubric-copyright"]);
+if (RETIRED_NAMES.has(name)) {
+  console.error(`예전 미리보기 변형의 이름이라 쓸 수 없어요: ${name}. 세션 기록이 섞이지 않게 다른 이름을 써 주세요.`);
   process.exit(1);
 }
 

@@ -1,6 +1,7 @@
 /**
  * Coder sheet for the copyright-rubric study (COPYRIGHT_VARIANTS: rubric-copyright and
- * seungwoo-rubric-copyright, one sheet; the session sheet's `variant` column tells them apart).
+ * seungwoo-rubric-copyright, one sheet; the session sheet's `variant` column tells them apart, and
+ * its `results_ui_version` tells rubric-copyright results v9, made from the preview, from v1–v8).
  *
  *   pnpm copyright-sheet --input <export dir> --output <dir>
  *
