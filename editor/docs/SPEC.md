@@ -33,7 +33,7 @@
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
 - 변형은 Next.js 정적 파일로 빌드합니다. 모든 API 호출은 공용 백엔드(`/api/v1`)로 가고, Next.js용 서버는 두지 않습니다. 빌드 결과를 S3에 올려 CloudFront로 제공하는 것은 배포 단계입니다.
 - 팀원끼리 변형을 써 보고 같은 형식의 기록을 비교해 최종 실험 에디터를 고릅니다.
-- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안. 새 세션은 120–700자, 7.1), `junhyun-review`(키워드로 시작하는 이어쓰기 + PRE 뒤 결과 공개 전에 평가 단계가 있는 다른 연구 조건. 새 세션은 모두 Chapter v2(`keyword-chapter-v2`, 400–700자)이고 화면의 과제 문구를 `task_version`·`task_text`로 남김. 로컬 개발·미리보기 빌드에서는 PRE 뒤 글뭉치 누적 재생이 있고, Judge 공개 빌드(`NEXT_PUBLIC_JUDGE_DISCLOSURE=1`)에서는 주제 화면에서 Judge 공개 동의를 받음, server 5.6·5.13). `seungwoo-rubric-copyright`(`rubric-copyright` 복사본, 저작권 변형 목록 `COPYRIGHT_VARIANTS`에 들어 있음)는 미리보기(8.7)로만 배포되고 `main`에는 폴더가 없습니다.
+- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안. 새 세션은 120–700자, 7.1), `junhyun-review`(키워드로 시작하는 이어쓰기 + PRE 뒤 결과 공개 전에 평가 단계가 있는 다른 연구 조건. 새 세션은 모두 Chapter v2(`keyword-chapter-v2`, 400–700자)이고 화면의 과제 문구를 `task_version`·`task_text`로 남김. 로컬·파일럿의 새 세션은 Chapter v6(계약 2.24.0): 저작권 변형과 같은 창작 과제, PRE 뒤 글뭉치 누적 재생, 5% 간격의 독립 PRE·POST, 소유감 역방향 루브릭(1 = 나, 5 = AI), POST 뒤 본인만 보는 PRE·POST 비교. 본 연구 `study`는 예전 Chapter v3. Judge 공개 빌드(`NEXT_PUBLIC_JUDGE_DISCLOSURE=1`)에서는 서버가 허용할 때만 주제 화면에서 Judge 공개 동의를 받음(일반 파일럿 /v는 기본 꺼짐), server 5.6·5.13). `seungwoo-rubric-copyright`(`rubric-copyright` 복사본, 저작권 변형 목록 `COPYRIGHT_VARIANTS`에 들어 있음)는 미리보기(8.7)로만 배포되고 `main`에는 폴더가 없습니다.
 
 **범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
 
@@ -174,9 +174,10 @@ logout(): void                                        // 토큰과 이 변형의
 restoreLogin(): Promise<string | null>                // 저장된 토큰을 /me로 확인 (401이면 지움)
 
 // 연구 흐름 (flow.ts, 5.13) — 모든 변형의 page.tsx가 반드시 사용
-useResearchFlow(): {
+useResearchFlow(resumePostFor?: (resultsUiVersion?: string) => boolean): {   // resumePostFor(선택): 참이면 POST 화면을 새로고침 뒤에도 다시 엶(5.13)
   screen: { name: 'booting' | 'login' | 'topic' } | { name: 'write' | 'pre' | 'results' | 'post' | 'done'; sid: string };
   memberId: string | null;
+  resultsUiVersion: string | undefined;  // 현재 세션의 저장된 results_ui_version(resumePostFor를 줄 때만 받음)
   signedIn(memberId): void; signOut(): void;
   started(sid): void;          // 주제 화면에서 createSession 직후
   submitted(): void;           // 글쓰기 → PRE
@@ -190,7 +191,7 @@ useResearchFlow(): {
 
 // 세션 (session.ts)
 VARIANT: string                                       // NEXT_PUBLIC_VARIANT (폴더 이름)
-createSession(opts: { variant: string; topic: string; reviewEnabled?; keywordSeed?; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?; studyVersions?: { analysisVersion?, rubricVersion?, task?: { version, text } }; judgeDisclosureConsent?: true }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사). 연구 버전은 META에만(2.15.0), 글자 수 범위는 정해진 조합만(7.1), Judge 동의는 2.22.0(server 5.6, 5.13)
+createSession(opts: { variant: string; topic: string; reviewEnabled?; keywordSeed?; submitMinChars?: 120 | 180 | 400; submitMaxChars?: 700; resultsUiVersion?; studyVersions?: { analysisVersion?, rubricVersion?, task?: { version, text } }; judgeDisclosureConsent?: true }): Promise<{ sessionId: string }>  // 변형은 { variant: VARIANT, ... }로만 ([연구] 검사). 연구 버전은 META에만(2.15.0), 글자 수 범위는 정해진 조합만(7.1), Judge 동의는 2.22.0(server 5.6, 5.13). Chapter v6(2.24.0)는 studyVersions.rubricVersion `chapter-contribution-ownership-inverse-v2` 필수, 생성 규칙 위반은 400 + details.rule(server 5.6)
 reviewAI(sid, button, { model? }?): Promise<Suggestion>  // phase: review 버튼(2.15.0): PRE 뒤 참가자 글 없이 답(주제, 프롬프트에 쓰면 글자 수·글쓰기 중 요청·글의 형식. 2.17.0·2.19.0, server 5.7.3). 세션에 이미 답이 있으면 그것을, 응답을 잃으면 같은 request_id로(오류로 끝나면 다음 요청은 새 id). model: 고른 모델(주지 않으면 보내지 않음). useCowriteEditor().requestAI는 review 버튼을 무시
 sessionModel(sid): Promise<string | null>  // review 요청에 쓸 모델(models.ts): 이 세션 마지막 글쓰기 요청의 모델(서버가 아직 제공할 때), 없으면 선택 칸 값, 선택이 꺼져 있으면 null
 INSTRUCTION_REFUSAL, isInstructionRefusal(text)        // instruction 버튼의 고정 거절 문장(서버 app/buttons.py와 같음, 앞뒤 공백을 지운 뒤 같을 때만). 거절 답은 문장 카드가 아님(answer-parts.ts)
@@ -200,10 +201,12 @@ markOnce(key: string): string                         // sessionStorage에 처�
 survey.submitPre(sid, { selfPct, reason, authorClaim?, registrationGuess?, ownership?, aiPct?, coauthor?, reasonTags?, reasonOther? })   // authorClaim: "yes"|"no"|"unsure", `keyword-chapter-v2` 세션만, 그 세션에서는 필수(없거나 다른 세션에 보내면 400, server 5.13). 선택 항목(2.15.0): "full"|"partial"|"none", 1–5 정수. 2.21.0: aiPct 0–100, coauthor 1–5, reasonTags(REASON_TAGS 코드 1–7개, 있으면 reason은 빈칸 가능), reasonOther(reasonTags에 "other"가 있을 때만, trimReasonOther 뒤 1–200자). 보낸 것만 전송 (server 5.13)
 survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
 survey.submitPost(sid, { changed, newPct, reason, liked, disliked, authorClaim?, registrationGuess?, ownership?, soloDifference?, selfQuadrant?, aiPct?, coauthor?, reasonTags?, reasonOther? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임. authorClaim은 submitPre와 같은 규칙. selfQuadrant(2.16.0): SelfQuadrant 네 칸 중 하나
-survey.getPost(sid): Promise<StoredPostSurvey>        // 저장된 POST 설문(2.16.0). post_done에서만, 그 밖은 409 conflict
-survey.getPre(sid): Promise<StoredPreSurvey>          // 저장된 PRE 설문(2.21.0). pre_done·revealed·post_done에서만. 변형은 PRE_SHOWN_ON_RESULTS에 있을 때만 씀(8.1)
+survey.submitIndependentPost(sid, { newPct, reason, authorClaim, liked, disliked })  // Chapter v6 POST(2.24.0): changed를 보내지 않음, newPct는 5의 배수, reason은 공백만이면 안 됨. 서버가 changed_computed만 저장(server 5.13)
+survey.getPost(sid): Promise<StoredPostSurvey | StoredIndependentPostSurvey>  // 저장된 POST 설문(2.16.0). post_done에서만, 그 밖은 409 conflict. v6 설문은 changed 키 없음
+survey.getPre(sid): Promise<StoredPreSurvey>          // 저장된 PRE 설문(2.21.0). pre_done·revealed·post_done에서만(Chapter v6는 post_done만, 2.24.0). 변형은 PRE_SHOWN_ON_RESULTS에 있을 때만 씀(8.1)
 api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
-                                                      //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
+                                                      //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13).
+                                                      //   2.24.0: submitIndependentPost, surveyComparison(GET survey/comparison), markSurveyComparison(POST survey/comparison-view), judgeConsentStatus(GET /sessions/judge-consent)(server 5.6, 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
 ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
 
@@ -243,6 +246,8 @@ SyncStatus, ProvenanceText, ProvenanceLegend, VerificationBadge, PercentField, E
 replay(events, schema, start?, startSeq?), editorSchema(), baseExtensions(), INITIAL_DOC, schemaVersion()
 buildChapterReplay(events, initialDoc, requests, manifest), verifiedReplayCandidates(events, requests)   // 글뭉치 누적 재생: 표시용 계산, 기록하지 않음(server 5.6)
 judgeScoreDifference(a, b)                            // Judge 결과 화면용 점수 차(judge-results.ts, server 5.13)
+INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, usesIndependentSurveys(v), usesServerComputedChange(v), usesPilotChapterUI(v)   // chapter-review.ts: Chapter v6(와 철회한 v4·v5) UI 버전 판단(2.24.0, server 5.6)
+INVERSE_OWNERSHIP_RUBRIC, chapterRubricVersion(ui), storedChapterRubric(ui, rubric)   // 새 세션의 루브릭, 저장된 META로 정하는 세션 루브릭(없으면 예전 세션은 v1). 분석용 소유감 강도 chapterOwnershipStrength는 inverse-v2에만 6 − 원점수(src/chapter-review.ts, index에서 내보내지 않음, tools 전용)
 Prov, Influence (mark 정의), sha256Text, sha256Json, eventContentHash
 
 // 표시·비교용 (서버와 같은 식, 서버가 만든 fixture로 테스트)
@@ -275,7 +280,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.23.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.24.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -502,7 +507,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - 화면 순서(6장)는 SDK가 정하고 모든 변형의 `page.tsx`가 `useResearchFlow()`를 씁니다(`[연구]` 검사). 변형마다 흐름 코드를 따로 두면 순서가 바뀔 수 있기 때문입니다(자기평가 전 결과 공개 등).
 - 시작: 저장된 토큰을 `/me`로 확인(`restoreLogin`) → 세션은 URL `?sid=`, 없으면 `cowrite:current_sid:<변형>` → `GET /sessions/{sid}`의 상태로 화면을 정함(`writing`→write, `submitted`→pre, `pre_done`·`revealed`→results, `post_done`→done). 세션을 찾지 못하면 주제 화면.
 - **변형별 세션:** 다른 변형에서 시작한 세션은 열지 않습니다. 흐름은 URL의 `sid`를 지우고 이 변형의 현재 세션(없으면 주제 화면)으로 갑니다. 에디터(`useCowriteEditor`)도 `session.variant !== VARIANT`면 기록하지 않고 오류를 보여 줍니다. 모든 변형이 같은 origin을 써서, 다른 변형의 글이 다른 화면으로 기록되는 것을 막기 위해서입니다.
-- 화면 전환은 순서를 지키는 함수(`started`, `submitted`, `preDone`, `reassess`, `postDone`, `closedTo`, `newWriting`)로만 합니다. POST는 결과 화면의 `reassess()`로만 열리고, 새로고침하면 결과 화면으로 돌아갑니다. `post_done`이 되면 현재 세션 저장값을 지웁니다.
+- 화면 전환은 순서를 지키는 함수(`started`, `submitted`, `preDone`, `reassess`, `postDone`, `closedTo`, `newWriting`)로만 합니다. POST는 결과 화면의 `reassess()`로만 열리고, 새로고침하면 결과 화면으로 돌아갑니다. 예외: 변형이 `useResearchFlow(resumePostFor)`를 주고 그 세션의 `results_ui_version`에 대해 참이면(지금은 `junhyun-review`의 서버 계산 POST 버전, `usesServerComputedChange`), `reassess()`가 표시용 기록(`history.state`)에 세션을 남겨 같은 탭의 새로고침 뒤에도 `revealed` 세션의 POST 화면을 다시 엽니다(POST → 결과로 돌아가면 지움). 순서는 그대로입니다. `post_done`이 되면 현재 세션 저장값을 지웁니다.
 - 어느 요청이든 401이면 로그인 화면으로 갑니다(`onUnauthorized`).
 - **이전 단계로(`back`)는 두 곳만:** POST → 결과(둘 다 결과를 본 뒤라 연구에 영향 없음, 입력 중인 값은 `cowrite:post_draft:<sid>`에 남음), PRE → 글쓰기(PRE 저장 전, `api.reopen(sid, via)` → server SPEC 5.3. 서버의 `can_reopen`이 `true`일 때만, 본 연구에서는 기본으로 꺼짐). 결과 → PRE, 완료 → 앞 화면, 글쓰기 → 주제는 없습니다. 다른 화면에서 `back`은 `null`이라 변형이 버튼을 그리지 않습니다. 다시 고치기가 실패하면 `back()`이 거절(reject)되고 서버 상태의 화면을 보여 줍니다.
 - **브라우저 뒤로가기:** 세션 화면(글쓰기~완료)에서는 지금 기록 위에 표시용 기록(`history.pushState`)을 하나 더 두어, 뒤로가기를 눌러도 앱을 벗어나지 않습니다. 누르면 위 `back`과 같은 일을 하고(다시 고치기는 `via: "browser"`로 기록), 갈 수 없는 화면에서는 그대로 머뭅니다. 주소의 `?sid=`는 `replaceState`로 바꾸므로 화면마다 기록이 쌓이지 않습니다.
@@ -518,7 +523,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | `<ProvenanceText words>` | 결과 화면 어절별 출처(사람 / AI / AI 글을 사람이 고침), 색과 밑줄 모양으로 구분, 스크린 리더용 요약(사람 n어절, AI n어절, …) |
 | `<ProvenanceLegend>` | 범례 |
 | `<VerificationBadge state>` | 검증 전 잠정 값 / 기록 재현 검증 완료 / 기록 재현 검증 실패 |
-| `<PercentField>` | 0~100 자기평가. **값 없이 시작**(손잡이·채움 없음), 첫 방향키는 값을 정하지 않고 안내, 숫자 입력 대안. 기준점 효과 방지 |
+| `<PercentField>` | 0–100 자기평가. **값 없이 시작**(손잡이·채움 없음), 첫 방향키는 값을 정하지 않고 안내, 숫자 입력 대안. 기준점 효과 방지. 선택 옵션(계약 2.24.0, 지금은 `junhyun-review` Chapter v6만): `step={5}`(5% 간격, PageUp/Down도 5, 5의 배수가 아닌 숫자 입력은 입력란을 벗어날 때 안내하고 값 없음), `firstKey="min"`(첫 방향키가 최솟값 0을 고름, End는 100). 기본은 `step={1}`·`firstKey="hint"`로 예전과 같음 |
 | `<EditorContent>` | TipTap 그대로 다시 내보냄 |
 
 - 디자인 토큰은 `styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 **Astryx neutral 팔레트**: 주요 동작 `--cw-action` 거의 검정(#1B1B1B), AI `--cw-ai` 파랑(#0067CE), 주의 `--cw-alert` 빨강(#C0262C). 글꼴 Pretendard(npm). 색을 바꾸면 글자 대비(4.5:1 이상)를 다시 확인합니다.
@@ -563,7 +568,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 7.0 버전
 
-- 계약 버전은 **2.23.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.24.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -695,7 +700,7 @@ buttons:
 
 | HTTP | code | 의미 |
 |---|---|---|
-| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors` |
+| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6) |
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
@@ -883,6 +888,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 | `results_shown_at`(클라이언트, 선택) | 지표 카드가 **처음** 화면에 그려진 시각, POST 본문으로 전달 |
 | `post_opened_at`(클라이언트, 선택) | POST 화면을 **처음** 연 시각, POST 본문으로 전달 |
 | `post_submitted_at` | POST 저장 |
+| `survey_comparison_first_viewed_at` | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 뒤 `POST /sessions/{sid}/survey/comparison-view`(계약 2.24.0, 재시도해도 처음 값, server 5.13) |
 
 ## 8. 변형 규칙, 배포, 보안
 
