@@ -10,3 +10,9 @@ export const CHAPTER_TASK = {
   version: "junhyun-review-chapter-creative-v1",
   text: COPYRIGHT_TASK.text,
 } as const;
+
+export const LEGACY_CHAPTER_TASK = {
+  version: "junhyun-review-chapter-v2-default-v1",
+  text: "400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.\n" +
+    "AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.",
+} as const;

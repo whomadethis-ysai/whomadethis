@@ -39,6 +39,7 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
       const guidance = "합성 안내", footer = "합성 버전", rolePrompt = "합성 역할 안내";
       const meta = {...read(folder,"meta.json"),created_at:`2026-10-0${i+1}T00:00:00Z`,experiment_id:"synthetic-judge-study",
         study_role:role,keyword_seed:JSON.stringify(seed),
+        rubric_version:ab ? "chapter-contribution-ownership-inverse-v2" : "chapter-contribution-v1",
         results_ui_version:v6 ? "junhyun-review-pilot-chapter-judge-ab-v6" : ab ? "junhyun-review-pilot-chapter-judge-ab-v5" : ui,role_assignment_id:`fixture-${member}`,
         role_assignment_policy_version:"fixture-v1",role_guidance_version:"fixture-v1",role_guidance:guidance,role_guidance_footer:footer,
         role_guidance_sha256:sha256Text(guidance+"\n"+footer),role_prompt_version:"fixture-v1",role_prompt:rolePrompt,

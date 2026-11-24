@@ -14,7 +14,7 @@ import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
-  CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, usesPilotChapterUI, usesIndependentSurveys, INVERSE_OWNERSHIP_RUBRIC,
+  CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, storedChapterRubric, usesPilotChapterUI, usesIndependentSurveys, INVERSE_OWNERSHIP_RUBRIC,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
 } from "@whomade/editor-sdk";
@@ -111,10 +111,13 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       ));
       try{if(enabled)timelines=buildChapterReplay(raw.events,raw.doc,ai,result.manifest);}
       catch{/* full immutable evidence remains accessible below */}
+      const activeRubric = storedChapterRubric(session.results_ui_version, frozen.rubric_version);
+      if (!activeRubric || frozen.responses.some(answer => answer.rubric_version !== activeRubric))
+        throw Error("글뭉치 평가 기준이 저장된 세션 기록과 일치하지 않아요.");
       if(live){
         setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
-        setRubricVersion(chapterRubricVersion(session.results_ui_version));
-        setShowOwnershipEndpoints(usesIndependentSurveys(session.results_ui_version));
+        setRubricVersion(activeRubric);
+        setShowOwnershipEndpoints(activeRubric === INVERSE_OWNERSHIP_RUBRIC && usesIndependentSurveys(session.results_ui_version));
         setShowRatingAnchors(modern || (enabled && hasJudgeRatingGuide(session.results_ui_version)));
         setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
       }

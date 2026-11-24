@@ -290,6 +290,14 @@ def is_subset(sub, full) -> bool:
 @pytest.mark.parametrize("case", SERVER_CASES, ids=[c["id"] for c in SERVER_CASES])
 def test_contract_case(client, case, monkeypatch):
     scenario = case["scenario"]
+    if case.get("environment") == "study":
+        from app.auth import token_hash
+        from app.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "app_env", "study")
+        monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
+        monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
+        client.headers["x-origin-verify"] = "isolated-test-origin"
     if scenario.startswith("judge_"):
         from app.config import get_settings
         from app.judge_disclosure import SLOT_UI_VERSION

@@ -17,9 +17,7 @@ from app import blobs
 from app.buttons import is_review_req
 from app.chapter_segment import POLICY, SegmentationError, chapter_manifest
 from app.chapter_study import (
-    INVERSE_OWNERSHIP_RUBRIC,
-    LEGACY_CHAPTER_RUBRIC,
-    MAIN_REPLAY_UI_VERSIONS,
+    stored_chapter_rubric,
 )
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
@@ -219,8 +217,10 @@ def chapter_state(member_id: str, sid: str, meta: dict, *, propose: bool = False
     responses = [
         json.loads(it["response"]["S"]) for it in query_prefix(member_id, f"S#{sid}#CHAPTERREVIEW#")
     ]
+    rubric = stored_chapter_rubric(opt_s(meta, "results_ui_version"), opt_s(meta, "rubric_version"))
     if not item:
         return {
+            "rubric_version": rubric,
             "manifest": None,
             "manifest_sha256": None,
             "evidence_sha256": None,
@@ -240,6 +240,7 @@ def chapter_state(member_id: str, sid: str, meta: dict, *, propose: bool = False
         if r.get("manifest_sha256") == item["manifest_sha256"]["S"]
     } == ids
     return {
+        "rubric_version": rubric,
         "manifest": manifest,
         "manifest_sha256": item["manifest_sha256"]["S"],
         "evidence_sha256": item["evidence_sha256"]["S"],
@@ -395,10 +396,8 @@ def save_chapter_review(sid: str, body: ChapterRating, member_id: str = Depends(
     manifest = json.loads(manifest_item["manifest"]["S"])
     if body.chapter_id not in {ch["chapter_id"] for ch in manifest["chapters"]}:
         raise ApiError(400, "invalid_chapter", "not a manifest Chapter")
-    expected_rubric = (
-        INVERSE_OWNERSHIP_RUBRIC
-        if opt_s(meta, "results_ui_version") in MAIN_REPLAY_UI_VERSIONS
-        else LEGACY_CHAPTER_RUBRIC
+    expected_rubric = stored_chapter_rubric(
+        opt_s(meta, "results_ui_version"), opt_s(meta, "rubric_version")
     )
     if body.rubric_version != expected_rubric:
         raise ApiError(400, "invalid_request", "Chapter rubric does not match the session")

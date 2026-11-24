@@ -204,6 +204,8 @@ function inspect(files: Map<string, string>, path: string) {
           if (ids.size) throw Error("Judge 글뭉치 누락");
         }
         record.judge = result;
+        if (result.rq2.rubric_exclusions.length)
+          record.judgeError = result.rq2.rubric_exclusions.map(row => `${row.chapter_id}: ${row.reason}`).join(" · ");
         record.mode = result.rq2.chapters.find(ch => ch.execution_mode)?.execution_mode ?? "no_run";
         record.publication = result.participant_sessions[0]?.publication?.mode ?? "unpublished";
       } catch (error) {

@@ -205,7 +205,7 @@ export function PercentField({
               if (unset && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
                 e.preventDefault();
                 if (firstKey === "hint") setHint(true);
-                else choose(0);
+                else choose(e.key === "End" ? 100 : 0);
               } else if (step === 5 && (e.key === "PageUp" || e.key === "PageDown") && value !== null) {
                 e.preventDefault();
                 choose(value + (e.key === "PageUp" ? 5 : -5));
@@ -255,12 +255,18 @@ export function PercentField({
               }
             }}
             onKeyDown={(e) => {
+              // Keep native caret navigation in the default numeric text field.
+              if (firstKey === "min" && (e.key === "Home" || e.key === "End")) {
+                e.preventDefault();
+                choose(e.key === "Home" ? 0 : 100);
+                return;
+              }
               const offset = { ArrowUp: step, ArrowDown: -step, PageUp: step === 5 ? 5 : 10, PageDown: step === 5 ? -5 : -10 }[e.key];
               if (offset === undefined) return;
               e.preventDefault();
               if (unset) {
                 if (firstKey === "hint") setHint(true);
-                else choose(0);
+                else choose(e.key === "End" ? 100 : 0);
               } else choose(value + offset);
             }}
           />

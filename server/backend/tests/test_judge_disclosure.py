@@ -400,9 +400,27 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     ):
         assert client.post("/api/v1/sessions", json={**base, **extra}).status_code == 400
 
-    assert client.get("/api/v1/sessions/judge-consent").json() == {"enabled": True}
+    capability = "/api/v1/sessions/judge-consent"
+    assert client.get(capability).json() == {"enabled": False, "chapter_v6": True}
+    preview = {"Referer": "https://pilot.example/p/junhyun-review/test/"}
+    assert client.get(capability, headers=preview).json() == {"enabled": True, "chapter_v6": True}
+    request = {
+        **base,
+        "results_ui_version": INDEPENDENT_JUDGE_UI_VERSION,
+        "judge_disclosure_consent": True,
+    }
+    blocked = client.post("/api/v1/sessions", json=request)
+    assert (
+        blocked.status_code == 400
+        and blocked.json()["error"]["details"]["rule"] == "judge_disabled"
+    )
+    monkeypatch.setattr(get_settings(), "judge_standard_pilot_enabled", True)
+    assert client.get(capability).json() == {"enabled": True, "chapter_v6": True}
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", False)
-    assert client.get("/api/v1/sessions/judge-consent").json() == {"enabled": False}
+    assert client.get("/api/v1/sessions/judge-consent").json() == {
+        "enabled": False,
+        "chapter_v6": True,
+    }
     disabled = client.post(
         "/api/v1/sessions",
         json={
@@ -555,3 +573,96 @@ def test_archived_v5_can_complete_on_its_original_contract(client):
     assert stored["changed"] is stored["changed_computed"] is False
     assert stored["reason"] == pre["reason"]
     assert client.get(f"{session.url}/survey/comparison").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "archived_ui", ["junhyun-review-pilot-chapter-v4", DEFAULTED_POST_UI_VERSION]
+)
+def test_existing_ui_alias_keeps_its_stored_legacy_rubric(client, archived_ui, tmp_path):
+    from app.chapter_study import LEGACY_CHAPTER_RUBRIC
+
+    session, manifest = chapter_setup(client, seed=V2, pre_claim="yes")
+    get_client().update_item(
+        TableName=table(),
+        Key=key("member1", meta_sk(session.sid)),
+        UpdateExpression="SET results_ui_version = :ui, rubric_version = :rubric",
+        ExpressionAttributeValues={":ui": s(archived_ui), ":rubric": s(LEGACY_CHAPTER_RUBRIC)},
+    )
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest))
+    assert frozen.status_code == 200, frozen.text
+    for chapter in manifest["chapters"]:
+        answer = rating(chapter["chapter_id"], frozen.json()["manifest_sha256"])
+        saved = client.post(f"{session.url}/chapter-reviews", json=answer)
+        assert saved.status_code == 200, saved.text
+    resumed = client.get(f"{session.url}/chapters").json()
+    assert resumed["rubric_version"] == LEGACY_CHAPTER_RUBRIC and resumed["complete"]
+    assert client.get(f"{session.url}/metrics").status_code == 200
+
+    output = tmp_path / "archived"
+    export(output)
+    folder = output / "member1" / session.sid
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["rubric_version"] == LEGACY_CHAPTER_RUBRIC
+    assert meta["results_ui_version"] == archived_ui
+    reviews = json.loads((folder / "chapter_reviews.json").read_text())
+    assert len(reviews) == len(manifest["chapters"])
+    assert all(
+        json.loads(row["response"])["rubric_version"] == LEGACY_CHAPTER_RUBRIC for row in reviews
+    )
+
+
+def test_study_advertises_legacy_chapter_and_accepts_its_existing_stimulus(client, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "app_env", "study")
+    monkeypatch.setattr(settings, "origin_verify_header", "isolated-test-origin")
+    monkeypatch.setattr(settings, "judge_disclosure_enabled", True)
+    monkeypatch.setattr(settings, "judge_standard_pilot_enabled", True)
+    client.headers["x-origin-verify"] = "isolated-test-origin"
+    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
+    assert client.get("/api/v1/sessions/judge-consent").json() == {
+        "enabled": False,
+        "chapter_v6": False,
+    }
+    legacy = session_body(
+        variant="junhyun-review",
+        review_enabled=True,
+        keyword_seed=V2,
+        submit_min_chars=400,
+        submit_max_chars=700,
+        results_ui_version="junhyun-review-cowrite-chapter-v3",
+    )
+    rejected = client.post(
+        "/api/v1/sessions",
+        json={
+            **legacy,
+            "results_ui_version": INDEPENDENT_JUDGE_UI_VERSION,
+            "rubric_version": "chapter-contribution-v1",
+        },
+    )
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["details"]["rule"] == "chapter_ui_environment"
+    assert client.post("/api/v1/sessions", json=legacy).status_code == 200
+
+
+def test_v6_missing_rubric_is_visible_and_cannot_accept_inferred_rating(client):
+    session, manifest = chapter_setup(
+        client,
+        seed=V2,
+        pre_claim="yes",
+        ui_version=INDEPENDENT_POST_UI_VERSION,
+        rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+    )
+    get_client().update_item(
+        TableName=table(),
+        Key=key("member1", meta_sk(session.sid)),
+        UpdateExpression="REMOVE rubric_version",
+    )
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest))
+    assert frozen.status_code == 200
+    assert frozen.json()["rubric_version"] is None
+    answer = rating(manifest["chapters"][0]["chapter_id"], frozen.json()["manifest_sha256"])
+    for rubric in ("chapter-contribution-v1", INVERSE_OWNERSHIP_RUBRIC):
+        response = client.post(
+            f"{session.url}/chapter-reviews", json={**answer, "rubric_version": rubric}
+        )
+        assert response.status_code == 400

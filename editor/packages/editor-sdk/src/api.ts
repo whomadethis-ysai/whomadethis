@@ -227,7 +227,7 @@ export const api = {
   }) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
   surveyComparison: (sid: string) => request<import("./types").SurveyComparison>("GET", `/sessions/${sid}/survey/comparison`),
   markSurveyComparison: (sid: string) => request<{ first_viewed_at: string }>("POST", `/sessions/${sid}/survey/comparison-view`),
-  judgeConsentStatus: () => request<{ enabled: boolean }>("GET", "/sessions/judge-consent"),
+  judgeConsentStatus: () => request<{ enabled: boolean; chapter_v6: boolean }>("GET", "/sessions/judge-consent"),
   /** The stored POST survey (contract 2.16.0). Only once the session is `post_done`, else 409 conflict. */
   getSurveyPost: (sid: string) => request<StoredPostSurvey | import("./types").StoredIndependentPostSurvey>("GET", `/sessions/${sid}/survey/post`),
 };

@@ -21,10 +21,16 @@ afterEach(() => {
 
 describe("PercentField first keyboard input", () => {
   it.each([
-    [1, undefined, "선택 안 함"],
-    [5, undefined, "선택 안 함"],
-    [5, "min", "0%"],
-  ] as const)("renders the %i%% step with firstKey=%s", (step, firstKey, expected) => {
+    ["range", 1, undefined, "ArrowRight", null],
+    ["range", 5, undefined, "ArrowRight", null],
+    ["range", 5, "min", "ArrowRight", 0],
+    ["range", 5, "min", "Home", 0],
+    ["range", 5, "min", "End", 100],
+    ["text", 5, "min", "ArrowUp", 0],
+    ["text", 5, "min", "Home", 0],
+    ["text", 5, "min", "End", 100],
+    ["text", 1, undefined, "ArrowUp", null],
+  ] as const)("%s: %i%% step, firstKey=%s, %s selects %s", (type, step, firstKey, key, expected) => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -37,18 +43,20 @@ describe("PercentField first keyboard input", () => {
     try {
       render(null);
       const slider = container.querySelector<HTMLInputElement>('[type="range"]')!;
+      const control = container.querySelector<HTMLInputElement>(`input[type="${type}"]`)!;
       expect(slider.step).toBe(String(step));
       expect(slider.getAttribute("aria-valuetext")).toBe("선택 안 함");
-      slider.focus();
-      act(() => slider.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true})));
-      if (expected === "0%") {
-        expect(change).toHaveBeenCalledExactlyOnceWith(0);
-        render(0);
+      expect(change).not.toHaveBeenCalled();
+      control.focus();
+      act(() => control.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true})));
+      if (expected !== null) {
+        expect(change).toHaveBeenCalledExactlyOnceWith(expected);
+        render(expected);
       } else {
         expect(change).not.toHaveBeenCalled();
         expect(container.textContent).toContain("처음 값은 막대를 누르거나 숫자로 입력해 고르세요.");
       }
-      expect(slider.getAttribute("aria-valuetext")).toBe(expected);
+      expect(slider.getAttribute("aria-valuetext")).toBe(expected === null ? "선택 안 함" : `${expected}%`);
     } finally {
       act(() => root.unmount());
       container.remove();

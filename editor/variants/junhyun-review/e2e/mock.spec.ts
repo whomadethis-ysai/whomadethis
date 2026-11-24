@@ -119,8 +119,24 @@ test("mock: Chapter PRE starts unanswered and supports five-point keyboard and n
   await expect(slider).toHaveAttribute("aria-valuetext", "5%");
   await slider.press("PageUp");
   await expect(slider).toHaveAttribute("aria-valuetext", "10%");
+  await slider.press("PageDown");
+  await expect(slider).toHaveAttribute("aria-valuetext", "5%");
+  await slider.press("End");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "100%");
+  await slider.press("Home");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
 
   const number = page.getByLabel(FIXED.ratingNumber(SCREEN.preRating));
+  await number.press("End");
+  await expect(number).toHaveValue("100");
+  await number.press("Home");
+  await expect(number).toHaveValue("0");
+  await number.press("PageUp");
+  await expect(number).toHaveValue("5");
+  await number.press("PageDown");
+  await expect(number).toHaveValue("0");
   await number.fill("6");
   await expect(number).not.toHaveAttribute("aria-invalid", "true");
   await number.press("5");
@@ -376,6 +392,23 @@ test.describe("mock compatibility across reloads", () => {
       expect(console.errors).toEqual([]);
     });
   }
+
+  test("study capability keeps the previous Chapter task and UI without Judge consent", async ({page}) => {
+    await installCompatMock(page, sdkMock);
+    await page.route("**/sessions/judge-consent", route =>
+      route.fulfill({json:{enabled:false,chapter_v6:false}}));
+    await login(page);
+    await expect(page.getByText("최근 내 생각을 바꾼 작은 순간은 무엇인가요?",{exact:true})).toBeVisible();
+    await expect(page.getByLabel("기계 평가 공개에 동의합니다")).toHaveCount(0);
+    const sent = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/sessions"));
+    await startWriting(page);
+    expect((await sent).postDataJSON()).toMatchObject({
+      results_ui_version:"junhyun-review-cowrite-chapter-v3",
+      task_version:"junhyun-review-chapter-v2-default-v1",
+      keyword_seed:{protocol:"keyword-chapter-v2",question:"최근 내 생각을 바꾼 작은 순간은 무엇인가요?"},
+    });
+    expect((await sent).postDataJSON()).not.toHaveProperty("rubric_version");
+  });
 
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);

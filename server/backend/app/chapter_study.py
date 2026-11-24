@@ -30,6 +30,17 @@ MAIN_REPLAY_UI_VERSIONS = {
 }
 INVERSE_OWNERSHIP_RUBRIC = "chapter-contribution-ownership-inverse-v2"
 LEGACY_CHAPTER_RUBRIC = "chapter-contribution-v1"
+
+
+def stored_chapter_rubric(ui_version: str | None, rubric_version: str | None) -> str | None:
+    if rubric_version in (LEGACY_CHAPTER_RUBRIC, INVERSE_OWNERSHIP_RUBRIC):
+        return rubric_version
+    # The older Chapter contract used v1 even when it did not persist a rubric in META.
+    if rubric_version is None and ui_version not in INDEPENDENT_SURVEY_UI_VERSIONS:
+        return LEGACY_CHAPTER_RUBRIC
+    return None
+
+
 PILOT_IDEA_PRIORITY = (
     "이 역할의 새 아이디어·관점·전개 탐색은 공통 이어쓰기의 문맥 유지 지시보다 우선합니다."
 )

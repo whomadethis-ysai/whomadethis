@@ -84,7 +84,7 @@ export { aiRecordFromExportRow } from "./ai-record";
 export type { ChapterManifest, ChapterUnit, ChapterSpan, ChapterEvidence, ChapterEvidenceSchema, EvidenceEntry, EvidenceLinkLevel } from "./chapter-analysis";
 export { buildChapterReplay, verifiedReplayCandidates } from "./chapter-replay";
 export type { ChapterReplay, ChapterReplayTurn, ChapterReplayPart } from "./chapter-replay";
-export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete, MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, usesIndependentSurveys, usesServerComputedChange, INVERSE_OWNERSHIP_RUBRIC, chapterRubricVersion, usesPilotChapterUI } from "./chapter-review";
+export { CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterComplete, MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, usesIndependentSurveys, usesServerComputedChange, INVERSE_OWNERSHIP_RUBRIC, chapterRubricVersion, storedChapterRubric, usesPilotChapterUI } from "./chapter-review";
 export { RATING_VALUES, FOUR_LEVEL_DIMENSIONS, validRubricAnswer } from "./rubric";
 export type { RatingValue, FourLevelDimension, RubricAnswer } from "./rubric";
 export type { ChapterDimension, ChapterRatingValue, ChapterResponse, ChapterState } from "./chapter-review";

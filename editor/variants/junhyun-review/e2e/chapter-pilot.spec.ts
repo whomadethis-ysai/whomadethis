@@ -862,12 +862,18 @@ test.describe("mobile input and cursor controls",()=>{
     await login(page);await startWriting(page);await write(page,TEXT);await waitSaved(page);
     const response=await modelResponse;
     if(response)expect(response.ok()).toBe(true);
-    const models: {id:string;label:string}[]=response ? (await response.json()).models : [{id:"mock-b",label:"Mock B"}];
+    const models: {id:string;label:string}[]=response ? (await response.json()).models :
+      [{id:"mock-a",label:"Mock A"}, {id:"mock-b",label:"Mock B"}];
     test.skip(models.length===0,"로컬 API가 선택 가능한 모델을 제공해야 합니다.");
     const {id:selected,label}=models.at(-1)!;
     const picker=page.getByRole("combobox",{name:"AI 모델"});
-    await picker.click();
-    await page.getByRole("option").filter({hasText:label}).click();
+    // Use the writer's model-cycle control so this cursor test does not depend on
+    // the responsive model picker opening a transient dropdown.
+    await expect(picker).toContainText(models[0].label);
+    for (const model of models.slice(1)) {
+      await page.getByRole("button",{name:"다음 모델 고르기",exact:true}).click();
+      await expect(picker).toContainText(model.label);
+    }
     await expect(picker).toContainText(label);
     await editor(page).click();await page.keyboard.press(DOC_START);
     for(let i=0;i<20;i++)await page.keyboard.press("ArrowRight");

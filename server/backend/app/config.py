@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     tokens_param_name: str | None = None
     origin_verify_header: str | None = None
     judge_disclosure_enabled: bool = False
+    judge_standard_pilot_enabled: bool = False
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.

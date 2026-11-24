@@ -4,10 +4,12 @@ import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIMENSIONS } from "../src/offline/judge-contract";
 import { AB_DISCLOSURE_VERSION, JUDGE_RESULTS_UI_VERSION, SINGLE_ARM_DISCLOSURE_VERSION, judgeMeasurementScope, judgeScoreDifference, type JudgeCallView } from "../src/judge-results";
-import { MAIN_JUDGE_UI_VERSION, usesBarDotsJudge, type ChapterResponse } from "../src/chapter-review";
+import { MAIN_JUDGE_UI_VERSION, LEGACY_CHAPTER_RUBRIC, storedChapterRubric, usesBarDotsJudge, type ChapterResponse } from "../src/chapter-review";
 import { sha256Json } from "../src/hash";
 import { readVerifiedExport } from "./chapter-packet-export";
 import { privateOutputPath } from "./private-output";
+
+type PublishedJudgeCall = JudgeCallView & { judgment: (NonNullable<JudgeCallView["judgment"]> & {rubric_version?: string}) | null };
 
 type Score = ChapterResponse["ratings"][keyof ChapterResponse["ratings"]];
 const mean = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
@@ -28,6 +30,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
   const read = (folder: string, name: string) => JSON.parse(files.get(folder + name) ?? "null");
   const participants = [];
   const chapters = [];
+  const rubricExclusions: {participant_id: string; session_id: string; chapter_id: string; reason: string}[] = [];
   const comparisons = new Map<string, {differences: number[]; total: number}>();
   const statuses = new Map<string, number>();
   function count(key: string) { statuses.set(key, (statuses.get(key) ?? 0) + 1); }
@@ -148,11 +151,22 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
         throw Error("exposure display hash mismatch");
       }
     }
+    const effectiveRubric = storedChapterRubric(meta.results_ui_version, meta.rubric_version);
     for (const { chapter_id } of chapterManifest?.manifest.chapters ?? []) {
-      const human = answers.find(answer => answer.chapter_id === chapter_id)?.ratings ?? null;
-      const calls: JudgeCallView[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls
+      const answer = answers.find(row => row.chapter_id === chapter_id);
+      const human = answer?.ratings ?? null;
+      const calls: PublishedJudgeCall[] = projection?.chapters.find((ch: { chapter_id: string }) => ch.chapter_id === chapter_id)?.calls
         ?? (["nova", "deepseek"] as const).flatMap(model_key => ([1, 2] as const).map(repeat_index =>
           ({model_key, repeat_index, status: "missing", judgment: null})));
+      // Ownership polarity is human-only. All supported human rubrics share v1 Judge anchors.
+      const rubricError = !effectiveRubric || (answer && answer.rubric_version !== effectiveRubric)
+        ? "human_rubric_mismatch"
+        : calls.some(call => call.judgment && call.judgment.rubric_version !== LEGACY_CHAPTER_RUBRIC)
+          ? "judge_rubric_mismatch" : null;
+      if (rubricError) {
+        rubricExclusions.push({participant_id:identity.participant_id, session_id:identity.session_id, chapter_id, reason:rubricError});
+        continue;
+      }
       const score = (key: JudgeCallView["model_key"], repeat: 1 | 2, axis: keyof NonNullable<typeof human>) =>
         calls.find(call => call.model_key === key && call.repeat_index === repeat)?.judgment?.ratings[axis];
       const differences = Object.fromEntries(DIMENSIONS.map(axis => {
@@ -238,7 +252,7 @@ export function analyzeJudgeStudy(files: ReadonlyMap<string, string>) {
     schema: "chapter-judge-disclosure-analysis-v1",
     sessions_by_scope: sessionCounts,
     interpretation: "Assigned-arm complete pairs use the first enrolled session per participant and scope. The interval is approximate. Single-arm B scopes provide descriptive pairs only and no A/B effect. Session counts include repeats. Unpublished execution cannot be inferred from the export; consult the separate run audit.",
-    participant_sessions: participants, rq1, rq2: { chapters, score_status_counts: Object.fromEntries(statuses),
+    participant_sessions: participants, rq1, rq2: { chapters, rubric_exclusions: rubricExclusions, score_status_counts: Object.fromEntries(statuses),
       agreement: Object.fromEntries([...comparisons].map(([key, value]) => [key, {
         total_pairs: value.total, numeric_pairs: value.differences.length,
         exact_matches: value.differences.filter(n => n === 0).length,

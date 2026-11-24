@@ -13,7 +13,7 @@ it("compares first-session assigned-arm deltas and separates missing/non-numeric
     write("surveys.json", {pre: {self_pct: 50, author_claim: "yes", reason: "PRE"},
       ...(post == null ? {} : {post: {new_pct: post, author_claim: "no", reason: "POST"}})});
     write("chapter_manifest.json", {manifest: {chapters: [{chapter_id: "C01"}]}});
-    const response = {chapter_id: "C01", ratings: {content: "3", structure: "uncertain",
+    const response = {chapter_id: "C01", rubric_version: "chapter-contribution-v1", ratings: {content: "3", structure: "uncertain",
       expression: "2", word: "not_applicable"}, ownership: 4};
     write("chapter_reviews.json", [{response: JSON.stringify(response), response_sha256: sha256Json(response)}]);
   }
@@ -73,7 +73,7 @@ it.each([["bedrock", "uncertain", 0], ["bedrock", "4", 1], ["mock", "uncertain",
     const manifest = {manifest_sha256:"manifest", evidence_sha256:"evidence", manifest:{chapters:[{chapter_id:"C01"}]}};
     const ratings = {content:score, structure:"uncertain", expression:"not_applicable", word:"uncertain"};
     const calls = ["nova", "deepseek"].flatMap(model_key => [1, 2].map(repeat_index =>
-      ({model_key, repeat_index, status:"succeeded", judgment:{ratings}})));
+      ({model_key, repeat_index, status:"succeeded", judgment:{ratings, rubric_version:"chapter-contribution-v1"}})));
     const projection = {mode, manifest_sha256:"manifest", evidence_sha256:"evidence",
       final_doc_sha256:"document", chapters:[{chapter_id:"C01", calls}]};
     const shown = {arm:"B", status:"available", presentation:"ordinal-v2", is_demo:mode === "mock",

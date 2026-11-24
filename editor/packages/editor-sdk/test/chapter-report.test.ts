@@ -129,7 +129,7 @@ it("rejects export anchor and byte mismatches before writing", () => {
   expect(() => buildResearchReport({...fixture, exportDir, output: path("bad-bytes")})).toThrow(/checksum/);
 });
 
-it.each(["prompt", "rubric", "model", "packet", "audit", "cross-session", "late"] as const)(
+it.each(["prompt", "rubric", "plan-rubric", "model", "packet", "audit", "cross-session", "late"] as const)(
   "fails closed on %s identity tampering", kind => {
     const judgeRun = path("mutated-" + kind);
     cpSync(fixture.judgeRun, judgeRun, {recursive: true});
@@ -141,6 +141,7 @@ it.each(["prompt", "rubric", "model", "packet", "audit", "cross-session", "late"
     };
     const plan = JSON.parse(readFileSync(file("judge/plan.json"), "utf8"));
     if (kind === "prompt") edit("judge/plan.json", v => {v.prompt_sha256 = "0".repeat(64);});
+    if (kind === "plan-rubric") edit("judge/plan.json", v => {v.rubric_version = "forged";});
     if (kind === "rubric") edit("judge/instructions.json", v => {v.rubric_version = "forged";});
     if (kind === "model") edit("judge/plan.json", v => {for (const c of v.calls) if (c.model.key === "nova") c.model.model_id = "unapproved";});
     if (kind === "packet") edit("packets/" + plan.calls[0].unit_id.replaceAll(":", "-") + ".json", v => {v.chapter_text = "forged";});
@@ -151,7 +152,9 @@ it.each(["prompt", "rubric", "model", "packet", "audit", "cross-session", "late"
         .find(r => r.event === "late_response");
       v.find((f: {independent_call_id: string}) => f.independent_call_id === late.independent_call_id).attempt_id = late.attempt_id;
     });
-    expect(() => buildResearchReport({...fixture, judgeRun, output: path("bad-" + kind)})).toThrow();
+    const load = () => buildResearchReport({...fixture, judgeRun, output: path("bad-" + kind)});
+    if (kind === "plan-rubric") expect(load).toThrow(/Judge plan identity.*Rubric mismatch/);
+    else expect(load).toThrow();
   },
 );
 

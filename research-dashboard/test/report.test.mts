@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
+import { redactReport } from "../share.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
 import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment } from "./fixtures.mts";
 import { copyrightSheetRows } from "../../editor/packages/editor-sdk/src/copyright-analysis.ts";
@@ -486,6 +487,59 @@ test("v6 keeps participant assignment across versions while analyzing independen
   const report = makeReport(data, new URLSearchParams({stratum: later.stratum}));
   assert.deepEqual(report.rq1, { [independent]: official.rq1[independent] });
   assert.ok(data.sessions.every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
+});
+
+test("a B-only design does not hide a valid randomized comparison in the same dashboard selection", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const ab = "chapter-judge-disclosure-ab-v4#pilot#main#independent-post-v6";
+  const single = "chapter-judge-disclosure-b-only-v1#pilot#main";
+  const metaPath = join(f.root, "u01", "synthetic-01", "meta.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  writeFileSync(metaPath, JSON.stringify({...meta, judge_arm:"B", judge_disclosure_scope:single,
+    judge_disclosure_version:"chapter-judge-disclosure-b-only-v1",
+    results_ui_version:"junhyun-review-pilot-chapter-judge-b-v4"}));
+  editDisclosure(f.root, "u01", "synthetic-01", rows => { delete rows.EXPOSURE; });
+  const anchor = anchorFor(f.root);
+  const dataset = loadDataset(f.root, anchor);
+  const official = analyzeJudgeStudy(readVerifiedExport(f.root, anchor));
+  // Deliberately co-select independently validated historical design / UI strata.
+  for (const session of dataset.sessions) session.stratum = "mixed";
+  const report = makeReport(dataset, new URLSearchParams({ stratum:"mixed" }));
+  const comparison = area(report,"R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(comparison.state,"AVAILABLE");
+  assert.ok(comparison.rows.some(row => row.label.includes("B − A") && row.value === official.rq1[ab].difference_of_mean_deltas && row.value !== null));
+  assert.deepEqual(report.rq1[ab],official.rq1[ab]);
+  assert.deepEqual(report.rq1[single],official.rq1[single]);
+  const shared = redactReport(report);
+  assert.equal(shared.areas.find(a => a.id === "R06")?.charts.find(c => c.id === "rq1")?.state, "AVAILABLE");
+  assert.equal((shared.rq1[ab] as { difference_of_mean_deltas: number }).difference_of_mean_deltas, official.rq1[ab].difference_of_mean_deltas);
+  assert.equal((shared.rq1[single] as { difference_of_mean_deltas: null }).difference_of_mean_deltas, null);
+  // Keep only actual B observations in the randomized v6 scope: never relabel the study as B-only.
+  const randomizedB = dataset.sessions.filter(s => s.ui.endsWith("ab-v6") && s.arm === "B");
+  const onlyObservedB = makeReport({...dataset,sessions:randomizedB}, new URLSearchParams({stratum:"mixed"}));
+  const census = area(onlyObservedB,"R06").charts.find(c => c.id === "rq1")!;
+  assert.equal(census.state,"INSUFFICIENT_SAMPLE");
+  assert.equal(onlyObservedB.rq1[ab].difference_of_mean_deltas,null);
+  assert.equal(onlyObservedB.rq1[ab].B.unavailable_exposed,1);
+});
+
+test("rubric disagreement excludes the Chapter from RQ2 while preserving the A/B denominator and original receipt", t => {
+  const f = fixture("rich", "bedrock", "v6"); t.after(f.dispose);
+  const before = analyzeJudgeStudy(readVerifiedExport(f.root,f.anchor));
+  const folder = join(f.root,"u04","synthetic-04");
+  const path = join(folder,"meta.json");
+  const meta = JSON.parse(readFileSync(path,"utf8"));
+  writeFileSync(path,JSON.stringify({...meta,rubric_version:"chapter-contribution-v1"}));
+  writeManifest(f.root);
+  const anchor = anchorFor(f.root);
+  const after = analyzeJudgeStudy(readVerifiedExport(f.root,anchor));
+  assert.deepEqual(after.rq1,before.rq1);
+  assert.ok(after.rq2.rubric_exclusions.some(row => row.session_id === "synthetic-04" && row.reason === "human_rubric_mismatch"));
+  assert.ok(!after.rq2.chapters.some(row => row.session_id === "synthetic-04"));
+  const dataset = loadDataset(f.root,anchor);
+  const session = dataset.sessions.find(s => s.sid === "synthetic-04")!;
+  assert.equal(session.disclosure,"available");
+  assert.match(session.judgeError,/human_rubric_mismatch/);
 });
 
 // Shared-snapshot and Astryx-serving tests run with this file, so the CI command (which names only this file) covers them.

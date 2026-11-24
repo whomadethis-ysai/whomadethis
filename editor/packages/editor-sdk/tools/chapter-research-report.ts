@@ -1,4 +1,4 @@
-import { chapterOwnershipStrength, chapterRubricVersion } from "../src/chapter-review";
+import { chapterOwnershipStrength, storedChapterRubric } from "../src/chapter-review";
 import {mkdirSync, realpathSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve, sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -120,7 +120,9 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
         try {
           const h = JSON.parse(record.response);
           if (record.response_sha256 !== sha256Json(h) || h.manifest_sha256 !== manifest_sha256) reasons.push("human_hash_mismatch");
-          else if (h.rubric_version !== chapterRubricVersion(meta.results_ui_version)) reasons.push("human_rubric_mismatch");
+          else if (h.rubric_version !== storedChapterRubric(meta.results_ui_version, meta.rubric_version)) reasons.push("human_rubric_mismatch");
+          // loadJudgeRun already rejects any plan that differs from the approved v1
+          // Judge anchors. Inverse-v2 changes only the human ownership question.
           else if (h.chapter_id !== chapter_id || record.PK !== meta.PK || !h.ratings || Object.keys(h.ratings).length !== DIMENSIONS.length
             || !DIMENSIONS.every(d => rating(h.ratings[d])) || !Number.isInteger(h.ownership)
             || h.ownership < 1 || h.ownership > 5 || typeof h.reason !== "string") reasons.push("human_invalid");

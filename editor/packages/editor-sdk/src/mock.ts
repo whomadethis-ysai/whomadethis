@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
@@ -101,6 +101,7 @@ interface MockSession {
   judgeArm?: "A" | "B";
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
+  rubricVersion?: string;
   comparisonSeenAt?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
@@ -417,13 +418,17 @@ function mockJudgeResults(session: MockSession) {
   return { ...shown, display_sha256: sha256Json({ ...shown, facts_sha256: factsHash }) };
 }
 
-function route(method: string, path: string, body: Record<string, unknown>): unknown {
+function route(method: string, path: string, body: Record<string, unknown>, environment: "local" | "pilot" | "study"): unknown {
+  const chapterV6 = environment === "local" || environment === "pilot";
+  const pilotAllowed = environment === "local" || (environment === "pilot" && !!process.env.NEXT_PUBLIC_PREVIEW);
+  const judgeEnabled = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && pilotAllowed;
+  const invalidRule = (rule: string) => new MockError(400, "invalid_request", {rule});
   const [pathname, query] = path.split("?", 2);
   path = pathname;
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
-  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" };
+  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeEnabled, chapter_v6: chapterV6 };
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
@@ -435,17 +440,21 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
       throw new MockError(400, "invalid_request");
     }
-    const modern = usesPilotChapterUI(version);
-    if ((modern && (body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
-      || modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC)) throw new MockError(400, "invalid_request");
     const consent = body.judge_disclosure_consent;
-    if ((consent !== undefined && typeof consent !== "boolean") ||
-        (consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || usesBarDotsJudge(version)) ||
-        (consent && (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1" ||
-          body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
-      throw new MockError(400, "invalid_request");
-    }
-    if ([MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION].some(ui => version === ui)) throw new MockError(400, "invalid_request");
+    if (consent !== undefined && typeof consent !== "boolean") throw new MockError(400, "invalid_request");
+    if ([MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION].some(ui => version === ui))
+      throw invalidRule("retired_chapter_ui");
+    const modern = usesPilotChapterUI(version);
+    if (modern && (!chapterV6 || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+      throw invalidRule("chapter_ui_environment");
+    if (modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC) ||
+        (protocolOf(seed)?.review_kind === "chapter" && body.rubric_version != null &&
+          body.rubric_version !== LEGACY_CHAPTER_RUBRIC && body.rubric_version !== INVERSE_OWNERSHIP_RUBRIC))
+      throw invalidRule("chapter_rubric");
+    if ((consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || usesBarDotsJudge(version)))
+      throw invalidRule("judge_consent");
+    if (consent && (!judgeEnabled || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+      throw invalidRule("judge_disabled");
     const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
     if (consent && !judgeArms.has(scope)) judgeArms.set(scope, Math.random() < 0.5 ? "A" : "B");
     const sid = crypto.randomUUID();
@@ -454,6 +463,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       ...(consent ? { judgeArm: judgeArms.get(scope) } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
+      ...(typeof body.rubric_version === "string" ? { rubricVersion: body.rubric_version } : {}),
       seed: seed?.protocol === "keyword-chapter-v2" ? { ...seed, study_role: "free" } : seed ?? null,
       adoptionResponses: [],
       chapterResponses: [],
@@ -534,7 +544,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     case "GET chapters": {
       requireChapter(s);
-      return {manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
+      return {rubric_version:storedChapterRubric(s.resultsUiVersion, s.rubricVersion),manifest:s.chapterManifest??null,manifest_sha256:s.chapterManifest?sha256Json(s.chapterManifest):null,
         evidence_sha256:s.chapterEvidenceHash??null,evidence_schema:s.chapterManifest?(s.chapterEvidenceSchema??"chapter-evidence-v1"):null,evidence_verified:false,responses:s.chapterResponses,
         complete:chaptersRated(s),
         revealed:st.status!=="pre_done",
@@ -560,7 +570,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
-      return {manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
+      return {rubric_version:storedChapterRubric(s.resultsUiVersion, s.rubricVersion),manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
         evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false,
         proposed_manifest:null,segmentation_server_checked:true};
     }
@@ -574,7 +584,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       // No manifest yet, or a different one, is 409 manifest_missing.
       if(!s.chapterManifest||rating.manifest_sha256!==sha256Json(s.chapterManifest))throw new MockError(409,"manifest_missing");
       if(!s.chapterManifest.chapters.some(x=>x.chapter_id===rating.chapter_id))throw new MockError(400,"invalid_chapter");
-      if (rating.rubric_version !== chapterRubricVersion(s.resultsUiVersion)) throw new MockError(400,"invalid_request");
+      if (rating.rubric_version !== storedChapterRubric(s.resultsUiVersion, s.rubricVersion)) throw new MockError(400,"invalid_request");
       rating.reason=rating.reason.trim();
       const previous=s.chapterResponses.find(r=>r.chapter_id===rating.chapter_id);
       if(previous&&sha256Json(previous)!==sha256Json(rating))throw new MockError(409,"review_conflict");
@@ -944,10 +954,10 @@ function resolve(s: MockSession, ev: CowriteEvent) {
 }
 
 /** Answer a request in memory, or throw {status, code, details} like the real API. */
-export async function mockRequest(method: string, path: string, body: unknown): Promise<unknown> {
+export async function mockRequest(method: string, path: string, body: unknown, environment: "local" | "pilot" | "study" = "local"): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120)); // feel like a network call
   try {
-    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>));
+    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>, environment));
   } catch (e) {
     if (e instanceof MockError) throw { status: e.status, code: e.code, details: e.details };
     throw e;

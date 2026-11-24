@@ -17,6 +17,7 @@ from app.chapter_study import (
     DEFAULTED_POST_UI_VERSION,
     INDEPENDENT_JUDGE_UI_VERSION,
     INVERSE_OWNERSHIP_RUBRIC,
+    LEGACY_CHAPTER_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
     MAIN_REPLAY_UI_VERSION,
     MAIN_REPLAY_UI_VERSIONS,
@@ -148,8 +149,10 @@ def _judge_session_allowed(version: str | None) -> bool:
     if not settings.judge_disclosure_enabled:
         return False
     if version == INDEPENDENT_JUDGE_UI_VERSION:
-        # v6 is explicitly approved in the pilot main channel as well as Preview.
-        return settings.app_env in ("local", "pilot")
+        return settings.app_env == "local" or (
+            settings.app_env == "pilot"
+            and (channel.preview_of(site) is not None or settings.judge_standard_pilot_enabled)
+        )
     return version == SLOT_UI_VERSION and (
         settings.app_env == "local"
         or (settings.app_env == "pilot" and channel.preview_of(site) is not None)
@@ -158,7 +161,10 @@ def _judge_session_allowed(version: str | None) -> bool:
 
 @router.get("/sessions/judge-consent")
 def judge_consent_status(_member: str = Depends(current_member)):
-    return {"enabled": _judge_session_allowed(INDEPENDENT_JUDGE_UI_VERSION)}
+    return {
+        "enabled": _judge_session_allowed(INDEPENDENT_JUDGE_UI_VERSION),
+        "chapter_v6": get_settings().app_env in ("local", "pilot"),
+    }
 
 
 @router.post("/sessions")
@@ -186,7 +192,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         DEFAULTED_POST_UI_VERSION,
         AB_JUDGE_UI_VERSION,
     }:
-        raise ApiError(400, "invalid_request", "this Chapter UI is retired for new sessions")
+        raise ApiError(
+            400,
+            "invalid_request",
+            "this Chapter UI is retired for new sessions",
+            {"rule": "retired_chapter_ui"},
+        )
     judge_version = DISCLOSURE_BY_UI.get(body.results_ui_version or "")
     if modern_replay and (
         env not in ("local", "pilot")
@@ -194,13 +205,27 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         or protocol != "keyword-chapter-v2"
     ):
         raise ApiError(
-            400, "invalid_request", "this Chapter UI requires junhyun-review on pilot or local"
+            400,
+            "invalid_request",
+            "this Chapter UI requires junhyun-review on pilot or local",
+            {"rule": "chapter_ui_environment"},
         )
-    if modern_replay != (body.rubric_version == INVERSE_OWNERSHIP_RUBRIC):
-        raise ApiError(400, "invalid_request", "Chapter ownership rubric does not match the UI")
+    if modern_replay != (body.rubric_version == INVERSE_OWNERSHIP_RUBRIC) or (
+        protocol in ("keyword-chapter-v1", "keyword-chapter-v2")
+        and body.rubric_version not in (None, LEGACY_CHAPTER_RUBRIC, INVERSE_OWNERSHIP_RUBRIC)
+    ):
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Chapter ownership rubric does not match the UI",
+            {"rule": "chapter_rubric"},
+        )
     if body.judge_disclosure_consent != bool(judge_version):
         raise ApiError(
-            400, "invalid_request", "Judge consent requires the current Judge UI version"
+            400,
+            "invalid_request",
+            "Judge consent requires the current Judge UI version",
+            {"rule": "judge_consent"},
         )
     if body.judge_disclosure_consent and (
         body.variant != "junhyun-review"
@@ -208,7 +233,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         or body.keyword_seed.protocol != "keyword-chapter-v2"
         or not _judge_session_allowed(body.results_ui_version)
     ):
-        raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Judge disclosure is disabled for this session",
+            {"rule": "judge_disabled"},
+        )
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION
     if replay_requested and not pilot_allowed:
         raise ApiError(400, "invalid_request", "Chapter Replay is only available in pilot Preview")
@@ -222,6 +252,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         and seed is not None
         and (
             replay_requested
+            or (modern_replay and preview is not None)
             or protocol == "keyword-chapter-v1"
             or (body.judge_disclosure_consent and body.results_ui_version == SLOT_UI_VERSION)
         )

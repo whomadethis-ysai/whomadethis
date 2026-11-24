@@ -34,6 +34,12 @@ export function chapterRubricVersion(ui: unknown): ChapterRubricVersion {
   return usesPilotChapterUI(ui) ? INVERSE_OWNERSHIP_RUBRIC : LEGACY_CHAPTER_RUBRIC;
 }
 
+/** Existing sessions use saved META; older contracts implicitly stored v1. */
+export function storedChapterRubric(ui: unknown, rubric: unknown): ChapterRubricVersion | null {
+  if (rubric === LEGACY_CHAPTER_RUBRIC || rubric === INVERSE_OWNERSHIP_RUBRIC) return rubric;
+  return rubric === undefined && !usesIndependentSurveys(ui) ? LEGACY_CHAPTER_RUBRIC : null;
+}
+
 /** Common analysis direction: higher values indicate greater perceived ownership. */
 export function chapterOwnershipStrength(answer: ChapterResponse): number {
   return answer.rubric_version === INVERSE_OWNERSHIP_RUBRIC ? 6 - answer.ownership : answer.ownership;
@@ -59,6 +65,7 @@ export interface ChapterResponse extends RubricAnswer<ChapterDimension> {
   rubric_version:ReturnType<typeof chapterRubricVersion>;
 }
 export interface ChapterState {
+  rubric_version?: ChapterRubricVersion | null;
   manifest:ChapterManifest|null;
   manifest_sha256:string|null;
   evidence_sha256:string|null;
