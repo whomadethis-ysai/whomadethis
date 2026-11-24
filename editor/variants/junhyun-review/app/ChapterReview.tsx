@@ -14,7 +14,7 @@ import { FieldState } from "./FieldState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
-  CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, usesPilotChapterUI, INVERSE_OWNERSHIP_RUBRIC,
+  CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, usesPilotChapterUI, usesIndependentSurveys, INVERSE_OWNERSHIP_RUBRIC,
   type ChapterState, type ChapterResponse, type ChapterDimension, type ChapterRatingValue,
   type ChapterEvidence, type AiRecord,
 } from "@whomade/editor-sdk";
@@ -59,6 +59,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
   const [showReplay,setShowReplay]=useState(false);
   const [rubricVersion,setRubricVersion]=useState(chapterRubricVersion(undefined));
   const updatedUI = rubricVersion === INVERSE_OWNERSHIP_RUBRIC;
+  const [showOwnershipEndpoints, setShowOwnershipEndpoints] = useState(false);
   const [showRatingAnchors,setShowRatingAnchors]=useState(false);
   const [timelines,setTimelines]=useState<ReturnType<typeof buildChapterReplay>|null>(null);
   const [replayStep,setReplayStep]=useState(0);
@@ -113,6 +114,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
       if(live){
         setSelectedCandidates(timelines ? verifiedReplayCandidates(raw.events, ai) : new Map());
         setRubricVersion(chapterRubricVersion(session.results_ui_version));
+        setShowOwnershipEndpoints(usesIndependentSurveys(session.results_ui_version));
         setShowRatingAnchors(modern || (enabled && hasJudgeRatingGuide(session.results_ui_version)));
         setState(frozen);setReport(result);setRequests(ai);setShowReplay(enabled);setTimelines(timelines);setLoading(false);
       }
@@ -409,6 +411,9 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
                 {[1,2,3,4,5].map(value=><RadioListItem key={value} value={String(value)} label={String(value)}
                   aria-label={ownershipLabel(value,true)} />)}
               </RadioList>
+              {showOwnershipEndpoints && <div className="jr-ownership-endpoints">
+                <span>나</span><span>AI</span>
+              </div>}
             </div>
           </> : <>
           {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={ratings[x.id]!==undefined}>

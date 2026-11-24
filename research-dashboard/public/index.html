@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+  <meta name="dashboard-mode" content="local">
   <title>WhoMadeThis · 연구 대시보드</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.mjs" type="module"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.mjs" type="module"></script>
 </head>
 <body>
   <a href="#main" class="skip">본문으로 이동</a>
@@ -29,7 +30,7 @@
       <a href="#explorer"><span aria-hidden="true">⌕</span> Participant Explorer</a>
       <a href="#audit"><span aria-hidden="true">◇</span> Data Quality &amp; Audit</a>
     </nav>
-    <div class="side-note"><span class="local-dot"></span> 로컬에서 실행</div>
+    <div class="side-note"><span class="local-dot"></span> <span id="mode-label">로컬에서 실행</span></div>
   </aside>
   <div class="work">
     <header class="toolbar">
@@ -43,6 +44,7 @@
           <button data-export="gaps">Design Gap Report</button>
           <button data-export="quality">데이터 품질 JSON</button>
           <button data-export="print">인쇄 / PDF 저장</button>
+          <p id="export-note" class="note" hidden>세션별 데이터 품질 JSON은 팀장 PC의 로컬 대시보드에서만 받을 수 있습니다.</p>
         </div></details>
       </div>
     </header>

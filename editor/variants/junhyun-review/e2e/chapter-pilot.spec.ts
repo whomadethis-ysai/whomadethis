@@ -56,15 +56,6 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   });
   const live = testInfo.project.name === "live";
   const judgeE2E = live && process.env.JUDGE_E2E==="1" && !ordinary;
-  if (judgeE2E) {
-    // Keep exercising already issued A/B invitations using the legacy stimulus.
-    await page.route("**/api/v1/sessions", async route => {
-      const body = route.request().postDataJSON();
-      body.results_ui_version = JUDGE_RESULTS_UI_VERSION;
-      delete body.rubric_version;
-      await route.continue({ postData: body });
-    }, { times:1 });
-  }
   const judgeRequests: string[] = [];
   if (!judgeE2E) {
     await page.route("**/api/v1/sessions/*/judge-results", async route => {
@@ -171,7 +162,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await replay.getByRole("button", {name:"다음 턴"}).click();
     await expect(replay.getByRole("status").filter({hasText:/^턴 /})).toContainText("턴 2");
     if (!width && arm === "B") await screenshot("03-chapter-replay-desktop.png");
-    await replay.getByRole("button", {name:"처음"}).click();
+    await replay.getByRole("slider", {name:"작성 과정 재생 위치"}).press("Home");
     const anchors = review.getByRole("button", {name:"점수별 판단 기준 보기"});
     await anchors.focus();
     await anchors.press("Enter");
@@ -236,8 +227,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   }
   await page.emulateMedia({colorScheme:"light"});
   await capture("06-chapter-replay");
-  if (judgeE2E) await chapterReplay.getByRole("button",{name:"처음"}).click();
-  else {
+  {
     const slider = chapterReplay.getByRole("slider", {name:"작성 과정 재생 위치"});
     await slider.press("End");
     await expect(turnText).not.toBeEmpty();
@@ -257,19 +247,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
   await expect(review.getByRole("progressbar",{name:"글뭉치 평가 저장 진행률"})).toHaveAttribute("aria-valuenow","0");
   const form=review.locator("form");
   const selectRating=async(index:number,label:string)=>{
-    if (!judgeE2E) {
-      const choices = label === "판단 불가" ? 5 : label === "해당 없음" ? 6 : Number(label[0])-1;
-      await form.locator(".jr-ordinal-field").nth(index).getByRole("radio").nth(choices).click();
-      return;
-    }
-    await form.getByRole("combobox").nth(index).click();
-    await page.getByRole("option",{name:label,exact:true}).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const choices = label === "판단 불가" ? 5 : label === "해당 없음" ? 6 : Number(label[0])-1;
+    await form.locator(".jr-ordinal-field").nth(index).getByRole("radio").nth(choices).click();
   };
   const reason=form.getByRole("textbox",{name:"그렇게 판단한 이유"});
   for(let i=0;i<countChapters;i++){
     if(i!==1)await nav.getByRole("button").nth(i).click();
-    await expect(form.locator('[data-field-state="empty"]')).toHaveCount(judgeE2E ? 6 : 1);
+    await expect(form.locator('[data-field-state="empty"]')).toHaveCount(1);
     if(i===0){
       await selectRating(0,"판단 불가");
       await reason.fill("다른 글뭉치로 가도 남겨 두는 입력");
@@ -278,8 +262,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await expect(reason).toHaveValue("");
       await nav.getByRole("button").nth(0).click();
       await expect(reason).toHaveValue("다른 글뭉치로 가도 남겨 두는 입력");
-      if (judgeE2E) await expect(form.getByRole("combobox").nth(0)).toContainText("판단 불가");
-      else await expect(form.locator(".jr-ordinal-field").first().getByRole("radio").nth(5)).toBeChecked();
+      await expect(form.locator(".jr-ordinal-field").first().getByRole("radio").nth(5)).toBeChecked();
       await expect(form.getByRole("button",{name:/^평가 저장$|다음 글뭉치 평가|마지막 평가 저장/})).toBeDisabled();
     }
     for(let dimension=judgeE2E?0:i===0?1:0;dimension<4;dimension++){
@@ -288,16 +271,9 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
       await selectRating(dimension,judgeE2E && value ? labels[value] : i===0&&dimension===3?"해당 없음":"3 · 일부 영향");
     }
     if(i===0){
-      if (judgeE2E) {
-      await form.getByRole("combobox").nth(4).click();
-      await expect(page.getByRole("option",{name:"1 · 전혀 내 글 같지 않다",exact:true})).toHaveCount(1);
-      await expect(page.getByRole("option",{name:"5 · 완전히 내 글 같다",exact:true})).toHaveCount(1);
-      await page.getByRole("option",{name:"3",exact:true}).click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      } else {
-        await expect(form.getByText("1 완전히 내 글 같다 · 5 전혀 내 글 같지 않다")).toBeVisible();
-        await selectRating(4,"3");
-      }
+      await expect(form.getByText("1 완전히 내 글 같다 · 5 전혀 내 글 같지 않다")).toBeVisible();
+      await expect(form.locator(".jr-ownership-endpoints")).toHaveText("나AI");
+      await selectRating(4,"3");
       if(live) await page.route("**/api/v1/sessions/*/chapter-reviews",async route=>{
         await page.unroute("**/api/v1/sessions/*/chapter-reviews");
         expectInjectedError(route.request().url(),503);
@@ -307,14 +283,14 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await form.locator("textarea").fill(" ");
     await expect(form.locator('[data-field-state="error"]')).toHaveCount(1);
     await form.locator("textarea").fill(`이 부분은 ${i+1}번째 글뭉치입니다`);
-    await expect(form.locator('[data-field-state="ready"]')).toHaveCount(judgeE2E ? 6 : 1);
+    await expect(form.locator('[data-field-state="ready"]')).toHaveCount(1);
     await form.getByRole("button",{name:/^평가 저장$|다음 글뭉치 평가|마지막 평가 저장/}).click();
     if(live && i===0){
       await expect(review.getByRole("alert")).toHaveText("서버가 기록을 정리하는 중이에요. 잠시 뒤 다시 시도해 주세요.");
       await review.getByRole("button",{name:"다시 시도",exact:true}).click();
     }
-    if (!judgeE2E) await expect(nav.getByRole("button").nth(i)).toHaveAttribute("data-complete","true");
-    if (!judgeE2E && i+1<countChapters) {
+    await expect(nav.getByRole("button").nth(i)).toHaveAttribute("data-complete","true");
+    if (i+1<countChapters) {
       await expect(nav.getByRole("button").nth(i+1)).toHaveAttribute("aria-current","step");
       await review.getByRole("button",{name:"돌아가기",exact:true}).click();
     }
@@ -489,7 +465,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
         await expect(judgePanel.getByText("로컬 테스트용 응답입니다.")).toBeVisible();
         await expect(judgePanel).not.toContainText(/Nova|DeepSeek|Bedrock/);
         const received = await (await page.request.get(resultUrl,{headers})).json();
-        expect(received.presentation).toBe("ordinal-v2");
+        expect(received.presentation).toBe("bar-dots-v1");
         expect(JSON.stringify(received)).not.toMatch(/nova|deepseek|bedrock|model_key|repeat_index|rationale/i);
         const chart = (index:number) => judgePanel.getByRole("region",{name:`글뭉치 ${index+1} 평가 비교`});
         const axis = (index:number, label:string) => chart(index).getByRole("img",{name:new RegExp(`^${label}, AI의 영향`)});
@@ -536,23 +512,25 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     }
   }
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
-  if (judgeE2E) {
-    await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toBeVisible();
-    await expect(page.getByRole("slider", { name: SCREEN.postRating, exact: true })).toHaveAttribute("aria-valuetext", FIXED.noValue);
-  } else {
-    await expect(page.getByRole("slider", {name:SCREEN.postRating, exact:true})).toHaveAttribute("step","5");
-    await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("");
-    await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("");
+  await expect(page.getByText(SCREEN.postUnchanged,{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("slider", {name:SCREEN.postRating, exact:true})).toHaveAttribute("step","5");
+  await expect(page.getByRole("slider", {name:SCREEN.postRating, exact:true})).toHaveAttribute("aria-valuetext", FIXED.noValue);
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("");
+  await expect(page.getByLabel(SCREEN.postReason)).toHaveValue("");
+  if (live) {
+    expect((await page.request.get(`${url()}/survey/pre`,{headers})).status()).toBe(409);
+    expect((await page.request.get(`${url()}/survey/comparison`,{headers})).status()).toBe(409);
   }
   await capture("09-post");
   if (arm === "B" && width !== 320) await screenshot(width ? "14-post-mobile.png" : "06-post-desktop.png");
-  if (judgeE2E) await page.getByText(SCREEN.postUnchanged,{exact:true}).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
   await page.getByLabel(SCREEN.postReason).fill("최종 결과를 확인했습니다");
   await page.getByText("잘 모르겠어요",{exact:true}).click();
   await expect(page.locator('[data-field-label="저자 주장"]')).toHaveAttribute("data-field-state","ready");
   await page.getByRole("button",{name:SCREEN.postSubmit,exact:true}).click();
   await expect(page.getByRole("heading",{name:SCREEN.doneHeading})).toBeVisible({timeout:20_000});
+  await page.getByRole("button",{name:"작성 전후 평가 비교 보기"}).click();
+  await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText("0%p");
   await capture("10-done");
   expect(judgeRequests).toEqual([]);
   expect(browserErrors).toEqual([]);
@@ -564,6 +542,8 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(surveys.pre.author_claim).toBe("yes");
     expect(surveys.post.author_claim).toBe("unsure");
     expect(surveys.post.author_claim_changed_computed).toBe(true);
+    expect(surveys.post.changed).toBeUndefined();
+    expect(surveys.post.changed_computed).toBe(false);
     const seed=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"seed.json"),"utf8"));
     expect(["free","ai_ideas_human_writes","human_ideas_ai_writes"]).toContain(seed.study_role);
     execFileSync("pnpm",["verify-sessions","--input",exported,"--output",verified],{cwd:join(repo,"editor")});
@@ -573,13 +553,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     expect(meta.task_version).toBe(CHAPTER_TASK.version);
     expect(meta.task_text).toBe(CHAPTER_TASK.text);
     expect(meta.task_text_sha256).toBe(createHash("sha256").update(CHAPTER_TASK.text).digest("hex"));
-    if (!judgeE2E) expect(meta.rubric_version).toBe(INVERSE_OWNERSHIP_RUBRIC);
+    expect(meta.rubric_version).toBe(INVERSE_OWNERSHIP_RUBRIC);
     expect(meta.results_ui_version).toBe(judgeE2E ? JUDGE_RESULTS_UI_VERSION : MAIN_REPLAY_UI_VERSION);
     if(judgeE2E) {
       const record=JSON.parse(readFileSync(join(exported,participant,sessionId(page),"judge_disclosure.json"),"utf8"));
       expect(record.EXPOSURE.arm).toBe(arm);
       expect(meta.judge_arm).toBe(arm);
-      expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-v3");
+      expect(meta.judge_disclosure_version).toBe("chapter-judge-disclosure-ab-v4");
       if (unavailable) {
         if (receiptRetry) {
           expect(record.RESULT.projection_sha256).toMatch(/^[0-9a-f]{64}$/);

@@ -272,7 +272,7 @@ export type Session = ReturnType<typeof inspect>;
 export type Dataset = { sessions: Session[]; integrity: "AVAILABLE" | "VALIDATION_FAILED" | "UNKNOWN";
   anchor: string | null; message: string; synthetic: boolean; coder?: {anchor:string; error:string; excluded?:ReturnType<typeof readCoderSheet>["excluded"]} };
 
-function outsideWorktree(input:string) {
+export function outsideWorktree(input:string) {
   const path = realpathSync(input);
   for (let dir = path; ; dir = dirname(dir)) {
     const marker = join(dir, ".git");

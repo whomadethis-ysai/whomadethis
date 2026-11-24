@@ -156,12 +156,14 @@ export function PercentField({
   onChange,
   describedBy,
   step = 1,
+  firstKey = "hint",
 }: {
   label: string;
   value: number | null;
   onChange: (v: number | null) => void;
   describedBy?: string;
   step?: 1 | 5;
+  firstKey?: "hint" | "min";
 }) {
   const id = useId();
   const [hint, setHint] = useState(false);
@@ -169,7 +171,8 @@ export function PercentField({
   const unset = value === null;
   // Keep incomplete number input visible while leaving the survey answer unset.
   const [numericDraft, setNumericDraft] = useState("");
-  const invalidNumber = step === 5 && unset && numericDraft !== "";
+  const [numericBlurred, setNumericBlurred] = useState(false);
+  const invalidNumber = step === 5 && numericBlurred && unset && numericDraft !== "";
   function choose(v: number) {
     setHint(false);
     setNumericDraft("");
@@ -201,8 +204,8 @@ export function PercentField({
             onKeyDown={(e) => {
               if (unset && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
                 e.preventDefault();
-                if (step === 1) setHint(true);
-                else choose(e.key === "End" ? 100 : 0);
+                if (firstKey === "hint") setHint(true);
+                else choose(0);
               } else if (step === 5 && (e.key === "PageUp" || e.key === "PageDown") && value !== null) {
                 e.preventDefault();
                 choose(value + (e.key === "PageUp" ? 5 : -5));
@@ -235,7 +238,9 @@ export function PercentField({
             status={invalidNumber ? {type: "error"} : undefined}
             aria-describedby={step === 5 ? `${id}-status` : undefined}
             value={value === null ? step === 5 ? numericDraft : "" : String(value)}
+            onBlur={() => setNumericBlurred(true)}
             onChange={(text) => {
+              setNumericBlurred(false);
               // Whole numbers only: a keystroke that would add "." or "-" is ignored,
               // so "12.5" or "-3" never turns silently into 125 or 3.
               if (!/^\d*$/.test(text)) return;
@@ -254,7 +259,7 @@ export function PercentField({
               if (offset === undefined) return;
               e.preventDefault();
               if (unset) {
-                if (step === 1) setHint(true);
+                if (firstKey === "hint") setHint(true);
                 else choose(0);
               } else choose(value + offset);
             }}

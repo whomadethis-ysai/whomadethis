@@ -29,7 +29,13 @@ PYPORT
 if [[ "${1:-}" == --check-ports ]]; then exit 0; fi
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 variant="$root/editor/variants/junhyun-review"
-run=$(mktemp -d /tmp/cowrite-pr53-capture.XXXXXXXX)
+# The Backend started below must speak the contract this checkout's SDK was built for.
+contract=$(sed -n 's/^export const CONTRACT_VERSION = "\([0-9][0-9.]*\)";$/\1/p' "$root/editor/packages/editor-sdk/src/api.ts")
+if [[ ! "$contract" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Could not read CONTRACT_VERSION from editor/packages/editor-sdk/src/api.ts." >&2
+  exit 1
+fi
+run=$(mktemp -d "${TMPDIR:-/tmp}/cowrite-pr53-capture.XXXXXXXX")
 export JUDGE_UI_CAPTURE=${JUDGE_UI_CAPTURE:-"$variant/docs/pr53-ui"}
 mkdir -p "$JUDGE_UI_CAPTURE"
 export JUDGE_UI_CAPTURE=$(cd "$JUDGE_UI_CAPTURE" && pwd)
@@ -45,10 +51,10 @@ export AI_RATE_PER_MIN=500 AI_RATE_PER_DAY=10000
 cd "$root/server/backend"
 uv run python -m scripts.create_table
 uv run python - <<'PY'
-from app.judge_disclosure import SLOT_DISCLOSURE_VERSION
+from app.judge_disclosure import AB_DISCLOSURE_VERSION
 from app.store import get_client, key, now_iso, s, table
 for member, arm in (("member3", "A"), ("member4", "B")):
-    sk = f"JUDGE-ASSIGNMENT#{SLOT_DISCLOSURE_VERSION}#local#main"
+    sk = f"JUDGE-ASSIGNMENT#{AB_DISCLOSURE_VERSION}#local#main"
     get_client().put_item(TableName=table(), Item={**key(member, sk), "arm": s(arm), "at": s(now_iso())})
 PY
 export JUDGE_E2E_SEEDED=1
@@ -59,17 +65,17 @@ for i in $(seq 1 60); do
   if curl -fsS --max-time 1 http://127.0.0.1:8010/api/v1/health > "$run/health.json" 2>/dev/null; then break; fi
   sleep .25
 done
-if ! kill -0 "$api" 2>/dev/null || ! python3 - "$run/health.json" <<'PYHEALTH'
+if ! kill -0 "$api" 2>/dev/null || ! python3 - "$run/health.json" "$contract" <<'PYHEALTH'
 import json
 import os
 import sys
 
 with open(sys.argv[1]) as stream:
     health = json.load(stream)
-sys.exit(health.get("contract_version") != "2.22.0" or health.get("git_sha") != os.environ["GIT_SHA"])
+sys.exit(health.get("contract_version") != sys.argv[2] or health.get("git_sha") != os.environ["GIT_SHA"])
 PYHEALTH
 then
-  echo "Capture requires this run's Backend with contract 2.22.0. See $run/api.log." >&2
+  echo "Capture requires this run's Backend with contract $contract. See $run/api.log." >&2
   exit 1
 fi
 cd "$variant"

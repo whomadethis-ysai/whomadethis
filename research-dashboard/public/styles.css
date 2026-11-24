@@ -1,6 +1,7 @@
-@font-face{font-family:Pretendard;src:url(/pretendard.woff2) format("woff2");font-weight:45 920;font-display:swap}
+@font-face{font-family:Pretendard;src:url(pretendard.woff2) format("woff2");font-weight:45 920;font-display:swap}
 :root{font-family:Pretendard,"Noto Sans CJK KR","Malgun Gothic",system-ui,sans-serif;color:#1b2935;background:#f2f5f7;font-size:14px;line-height:1.55;--ink:#192a37;--muted:#506273;--line:#d9e1e7;--accent:#125c59;--green:#e1f1eb;--paper:#fff}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;min-width:0}
 a{color:#125c59}
 button,select,input{font:inherit;color:inherit}
@@ -52,6 +53,14 @@ main{max-width:1680px;margin:auto;padding:29px 30px 55px;overflow-wrap:anywhere}
 .notice{background:#eaf1f5;border:1px solid #d3e1e9;color:#345162;border-radius:8px;padding:11px 14px;margin-bottom:16px}
 .notice.bad{background:#fff1ec;border-color:#eacabc;color:#792716}
 .notice.demo{background:#fff6e6;border-color:#f0dcaf;color:#613a13}
+.notice.share{background:#e6f1ef;border-color:#bfdcd5;color:#1d4a47}
+.notice.share code{font-size:.82rem;background:#fff;border-radius:4px;padding:1px 5px}
+.export-menu .note{padding:6px 12px 4px;max-width:260px}
+.gate{max-width:560px;margin:8vh auto 0;padding:24px 26px}
+.gate h1{font-size:1.6rem}
+.gate form,.gate .filter-actions{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:18px}
+.gate label{display:grid;gap:4px;flex:1 1 240px;font-size:.8rem;color:var(--muted)}
+.gate input{padding:7px 9px;border:1px solid #afbec8;border-radius:6px;background:#fff}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:11px;margin:15px 0 8px}
 .stat{padding:12px 13px 14px;border-radius:9px;background:white;border:1px solid var(--line);min-width:0}
 .stat strong{display:block;font-size:1.92rem;line-height:1.25;color:#173e40;letter-spacing:-.04em;font-variant-numeric:tabular-nums}

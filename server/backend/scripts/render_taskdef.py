@@ -11,6 +11,8 @@ so nothing account-specific is committed:
 BEDROCK_MODEL_ID stays empty (mock answers) unless --bedrock-model-id is given.
 BEDROCK_MODEL_CHOICES stays empty (no model picker) unless --bedrock-model-choices is given
 ("*" or comma-separated ids from app/model_catalog.py; pilot only).
+RESEARCH_VIEWERS stays [] (nobody reads the shared research dashboard) unless
+--research-viewers is given: a JSON list of member ids, e.g. '["member2","member4"]'.
 """
 
 import argparse
@@ -19,9 +21,10 @@ import re
 import sys
 from pathlib import Path
 
-# The catalog module has no dependencies, so the deploy job's plain python3 can import it.
+# These two modules have no dependencies, so the deploy job's plain python3 can import them.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.model_catalog import parse_choices  # noqa: E402
+from app.research_viewers import parse_viewers  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
@@ -36,7 +39,13 @@ def render(values: dict[str, str]) -> dict:
 
 
 def values_from(
-    env: str, outputs: dict, image: str, git_sha: str, model: str, model_choices: str = ""
+    env: str,
+    outputs: dict,
+    image: str,
+    git_sha: str,
+    model: str,
+    model_choices: str = "",
+    research_viewers: str = "[]",
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
@@ -47,6 +56,10 @@ def values_from(
         parse_choices(model_choices)  # fail here, not when the new task starts
     except ValueError as e:
         raise SystemExit(str(e)) from e
+    try:
+        viewers = parse_viewers(research_viewers)  # same check as the server's startup
+    except ValueError as e:
+        raise SystemExit(f"--research-viewers: {e}") from e
     return {
         "FAMILY": f"cowrite-{env}-api",
         "APP_ENV": env,
@@ -55,6 +68,7 @@ def values_from(
         "GIT_SHA": git_sha,
         "BEDROCK_MODEL_ID": model,
         "BEDROCK_MODEL_CHOICES": model_choices,
+        "RESEARCH_VIEWERS": json.dumps(viewers, ensure_ascii=False, separators=(",", ":")),
         "TASK_EXEC_ROLE_ARN": backend["TASK_EXEC_ROLE_ARN"],
         "TASK_ROLE_ARN": backend["TASK_ROLE_ARN"],
         "DDB_TABLE": task["ddb_table"],
@@ -76,10 +90,21 @@ def main() -> None:
     p.add_argument(
         "--bedrock-model-choices", default="", help='"*" or comma-separated ids; empty = off'
     )
+    p.add_argument(
+        "--research-viewers",
+        default="[]",
+        help='JSON list of member ids who may read the research dashboard; "[]" = nobody',
+    )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
     values = values_from(
-        a.env, outputs, a.image, a.git_sha, a.bedrock_model_id, a.bedrock_model_choices
+        a.env,
+        outputs,
+        a.image,
+        a.git_sha,
+        a.bedrock_model_id,
+        a.bedrock_model_choices,
+        a.research_viewers,
     )
     print(json.dumps(render(values), indent=2))
 

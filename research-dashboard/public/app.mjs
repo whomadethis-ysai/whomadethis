@@ -24,6 +24,17 @@ const scoreLabels={uncertain:"판단 불가",not_applicable:"해당 없음",succ
 const scores = text => String(text).replace(/no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
 let report, loadId = 0;
 let keepFiltersOpen = false;
+// Hosted mode is the shell built by build-hosted.mts and served by the pilot site under
+// /dash/. It shows the lead's shared aggregate snapshot instead of asking a local server:
+// no participant or session pages, and only the cohort and area can be switched.
+const hosted = document.querySelector('meta[name="dashboard-mode"]')?.content === "hosted";
+const SNAPSHOT_API = "/api/v1/research/dashboard", SNAPSHOT_SCHEMA = "research-dashboard-share-v1";
+// Same key as the editor SDK, so a teammate who is logged in to a variant is not asked again.
+const TOKEN_KEY = "cowrite:token";
+let snapshot = null, memoryToken = null;
+// Set by "다른 토큰으로 열기": from then on this tab uses the typed token and leaves the
+// stored editor login alone, so variant pages do not start recording as another account.
+let tabOnly = false;
 
 function node(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -70,8 +81,8 @@ function formatCohort(value) {
 
 function showFilters(target,query) {
   const box = node("details",{class:"filters",open:keepFiltersOpen},node("summary",{},"필터와 비교 코호트"));
-  const filters = Object.entries(fields).map(([key,label])=>{
-    const current = query.get(key) ?? "";
+  const filters = (hosted ? ["stratum","area"] : Object.keys(fields)).map(key=>{
+    const label = fields[key], current = query.get(key) ?? "";
     if (key === "from" || key === "through") return node("label",{},label,node("input",{name:key,type:"date",value:current}));
     const choices = report.options[key] ?? (key === "stratum" ? report.strata : []);
     const options = choices.map(value=>node("option",{value,selected:value === current || (key === "stratum" && !current && value === report.chosen)},
@@ -90,6 +101,7 @@ function showFilters(target,query) {
   };
   box.append(node("form",{onsubmit:apply},filters,
     node("div",{class:"filter-actions"},node("button",{type:"submit"},"적용"),link("초기화",route(target === "area" ? "coverage" : target,new URLSearchParams()),"button"))));
+  if (hosted) box.append(p("공유 스냅샷에서는 비교 코호트와 연구 영역만 바꿀 수 있습니다. 다른 필터는 팀장 PC의 로컬 대시보드에서 씁니다.","note"));
   return box;
 }
 
@@ -160,9 +172,13 @@ function graph(chart,area) {
     row.value === null ? null : node("meter",{min:0,max,value:Math.abs(row.value),class:row.value < 0 ? "negative" : "",
       "aria-label":`${scores(row.label)} ${rounded(row.value)}`}),
     row.detail ? p(row.detail,"note") : null));
+  // The shared snapshot leaves out per-session rows and rows without a value.
+  const withheld = hosted && chart.withheld
+    ? p(`세션별 행과 값이 없는 행 ${chart.withheld}개는 공유용 집계 스냅샷에 포함하지 않습니다.`,"note withheld") : null;
   return node("article",{class:"chart","data-chart":chart.id},
     node("header",{},node("h4",{},chart.title),p([chart.variables,"단위 "+chart.unit,chart.denominator,chart.version].filter(Boolean).join(" · "),"note"),badge(chart.state)),
-    rows.length ? node("div",{class:"rows",tabindex:"0","aria-label":chart.title},rows)
+    rows.length ? [node("div",{class:"rows",tabindex:"0","aria-label":chart.title},rows),withheld]
+      : withheld ? node("div",{class:"empty"},node("strong",{},"집계 행이 없어 공유 스냅샷에 표시하지 않습니다."),withheld)
       : node("div",{class:"empty"},node("strong",{},"현재 이 연구 질문에 대한 분석 가능한 자료가 없습니다."),p(chart.missingReason || area.why,"note")),
     node("footer",{},chart.rows.some(row=>row.value !== null)
       ? node("button",{type:"button",onclick:()=>saveGraph(chart)},"그래프 PNG") : p("필요한 변수를 위에 표시했습니다.","note")));
@@ -202,7 +218,12 @@ function overview(query) {
     node("section",{class:"panel"},node("h2",{},"연구 영역별 측정 범위"),table(["영역","현재 분석 상태","확인된 관측","미해결 항목"],
       visibleAreas(query).map(area=>[link(area.id+" "+area.name,areaRoute(area.id)),badge(area.data),area.evidence.join(" · ") || "없음",area.missing])))];
 }
+function localOnly() {
+  return node("section",{class:"panel","data-local-only":""},node("h2",{},"로컬 대시보드 전용"),
+    p("참가자·세션 화면은 공유 스냅샷에 포함하지 않습니다. 가명, 글과 이유가 담긴 원본은 팀장 PC의 로컬 대시보드에서만 볼 수 있습니다."));
+}
 function explorer() {
+  if (hosted) return [totals(),localOnly()];
   const rows = report.sessions.filter(row=>row.integrity === "AVAILABLE");
   return [totals(),node("section",{class:"panel"},node("h2",{},"검증된 세션"),
     rows.length ? table(["참가자","세션","변형","역할","집단","프로토콜","POST"],rows.map(s=>[s.participant,link(s.session,refRoute(s.key)),
@@ -218,12 +239,15 @@ function audit() {
       ["Judge 배정 검증 실패",String(report.totals.judgeEnrollmentInvalid)],
       ["완료 기준","POST 및 PRE/POST 쌍 · 최종 문서와 Replay · 적용되는 글뭉치 감사와 평가"],
       ["제외","검증 실패·미완료를 별도로 표시합니다. 부분 Judge는 RQ2 상태로 유지합니다."]])),
-  node("section",{class:"panel"},node("h2",{},"세션별 검증과 제외 사유"),
+  hosted ? node("section",{class:"panel","data-local-only":""},node("h2",{},"세션별 검증과 제외 사유"),
+    p("세션별 표는 공유 스냅샷에 포함하지 않습니다. 위 건수와 각 연구 영역의 검증 상태로 확인하세요.","note"))
+  : node("section",{class:"panel"},node("h2",{},"세션별 검증과 제외 사유"),
     table(["세션","실험 · 화면","집단","최초 공개","검증","글뭉치 감사","완료 분류"],report.sessions.map(s=>[
       s.integrity === "AVAILABLE" ? link(s.session,refRoute(s.key)) : s.session,s.experiment+" · "+s.ui,s.arm || "—",
       s.disclosure,badge(s.integrity),s.audit ? s.audit.status : "—",[progressLabel(s.progress),s.reason || (s.judgeError ? "RQ2 결과 검증 실패" : s.judgeReceiptError ? "RQ1 영수증 검증 실패" : s.judgeEnrollmentError ? "RQ1 배정 검증 실패" : "")].filter(Boolean).join(" · ")]))),
   report.source.coder ? node("section",{class:"panel"},node("h2",{},"코더 시트 감사"),
     report.source.coder.error ? p(report.source.coder.error,"notice bad") :
+      hosted ? p(`대시보드 검증으로 제외된 코더 행 ${report.source.coder.excludedRows}건 · 세션 ${report.source.coder.excludedSessions}건`) :
       report.source.coder.excluded?.length ? table(["제외 세션","행 수","사유"],
         report.source.coder.excluded.map(entry=>[entry.session,entry.rows,entry.reason])) :
         p("대시보드 검증으로 제외된 코더 행 0건")) : null,
@@ -286,7 +310,7 @@ function detail(s) {
     s.copyright ? copyrightDetail(s) : s.copyrightError ? p(s.copyrightError) : null,
     node("section",{class:"panel"},node("h2",{},"글뭉치 평가 및 판정 근거"),
       (s.chapters ?? []).map((ch,i)=>node("details",{open:i === 0},
-        node("summary",{},ch.id+" · 글뭉치 "+(i+1)),p(ch.text),p("소유감 "+(ch.answer?.ownership ?? "—")+" · "+(ch.answer?.reason ?? "—")),
+        node("summary",{},ch.id+" · 글뭉치 "+(i+1)),p(ch.text),p(ownershipDirection(ch.answer)),
         ch.sha ? p("응답 SHA-256 "+ch.sha,"note") : null,
         chapterTrace(s.chapterReplay?.[ch.id],s.projectionError),
         table(["평가","내용","구성","표현","단어","근거"],
@@ -348,7 +372,8 @@ function saveGraph(chart) {
 
 function exportsFor(kind) {
   const {source,totals,schema,chosen}=report;
-  const base={schema,source,totals,cohort:chosen ? JSON.parse(chosen) : null};
+  const base={schema,source,totals,cohort:chosen ? JSON.parse(chosen) : null,
+    ...(hosted ? {shared:{schema:snapshot.schema,tier:snapshot.tier,built_at:snapshot.built_at,git_sha:snapshot.git_sha,export_anchor:snapshot.export_anchor}} : {})};
   const json=(name,data)=>download(name+".json","application/json",JSON.stringify(data,null,2)+"\n");
   const filtered=locationState().target === "team" ? (report.teamAreas ?? []) : visibleAreas(locationState().query);
   const aggregates=filtered.flatMap(area=>area.charts.flatMap(chart=>chart.rows.filter(row=>row.value !== null && !row.reference)
@@ -372,6 +397,7 @@ function exportsFor(kind) {
     id:area.id,question:area.question,missing:area.missing,why:area.why,requirements:area.designRequirements,design:area.design,
     approval:area.approval,dependencies:area.dependencies,next:area.next,source:area.source,mappings:area.mappingStatus,
   }))});
+  if(kind === "quality" && hosted) return;
   if(kind === "quality") return json("research-data-quality",{...base,sessions:report.sessions,judgeStates:report.judgeStatuses,judgeError:report.judgeError});
   return json("research-summary",{...base,aggregates,rq1:report.rq1});
 }
@@ -379,6 +405,89 @@ document.querySelectorAll("[data-export]").forEach(button=>button.addEventListen
   if(report) exportsFor(button.dataset.export);
   document.querySelector(".export-menu").open=false;
 }));
+
+function readToken() {
+  if (tabOnly) return memoryToken;
+  try { return localStorage.getItem(TOKEN_KEY) || memoryToken; } catch { return memoryToken; }
+}
+function writeToken(token, another = false) {
+  memoryToken = token;
+  if (another) tabOnly = true;
+  if (tabOnly) return;
+  try { localStorage.setItem(TOKEN_KEY,token); } catch { /* storage blocked: the token lasts until the tab closes */ }
+}
+const gates = {
+  token:["연구 대시보드 열기","파일럿 접속 토큰을 입력하세요. 토큰은 이 브라우저에만 저장됩니다."],
+  unauthorized:["토큰을 확인하세요","토큰이 올바르지 않거나 만료되었습니다. 다시 입력하세요."],
+  forbidden:["열람 대상이 아닙니다","이 계정은 연구 대시보드를 볼 수 없습니다. 열람이 필요하면 팀장에게 요청하세요."],
+  denied:["접근이 거부되었습니다","이 계정으로는 열 수 없습니다. 팀장에게 문의하세요."],
+  empty:["아직 공유된 스냅샷이 없습니다","팀장이 집계 스냅샷을 올리면 이 화면에 표시됩니다."],
+  unavailable:["스냅샷을 불러오지 못했습니다","서버가 지금 응답하지 못합니다. 잠시 후 다시 시도하세요."],
+  network:["네트워크 오류","서버에 연결하지 못했습니다. 연결을 확인한 뒤 다시 시도하세요."],
+  format:["지원하지 않는 스냅샷 형식입니다","페이지를 새로 고쳐도 같으면 팀장에게 알려 주세요."],
+};
+class GateError extends Error {}
+function gate(state, askToken = state === "token" || state === "unauthorized") {
+  const [title,text] = gates[state];
+  const input = node("input",{type:"password",name:"token",autocomplete:"off",required:true});
+  // The account behind the stored token is valid but not allowed here. A second account's
+  // token must not replace it: the editor reads the same key.
+  const another = state === "forbidden" || state === "denied";
+  const open = event => {
+    event.preventDefault();
+    if (!input.value.trim()) return;
+    writeToken(input.value.trim(),another);
+    void render();
+  };
+  return node("section",{class:"panel gate","data-gate":state,role:state === "token" ? null : "alert"},
+    node("h1",{},title),p(text,"lead"),
+    askToken && (another || tabOnly) ? p("지금 입력하는 토큰은 이 탭에서만 쓰고 저장하지 않습니다. 에디터 로그인(변형 화면의 계정)은 바뀌지 않습니다.","note") : null,
+    askToken ? node("form",{onsubmit:open},node("label",{},"접속 토큰",input),node("button",{type:"submit"},"열기"))
+      : node("div",{class:"filter-actions"},node("button",{type:"button",onclick:()=>void render()},"다시 시도"),
+        state === "forbidden" || state === "denied"
+          ? node("button",{type:"button",onclick:()=>main.replaceChildren(gate(state,true))},"다른 토큰으로 열기") : null));
+}
+async function fetchSnapshot() {
+  const token = readToken();
+  if (!token) throw new GateError("token");
+  // A header value must be visible ASCII; anything else cannot be a token.
+  if (!/^[\x21-\x7e]+$/.test(token)) throw new GateError("unauthorized");
+  let response;
+  try {
+    response = await fetch(SNAPSHOT_API,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+  } catch {
+    throw new GateError("network");
+  }
+  if (response.status === 401) throw new GateError("unauthorized");
+  if (response.status === 403) {
+    const code = await response.json().then(body=>body?.error?.code,()=>null);
+    throw new GateError(code === "research_forbidden" ? "forbidden" : "denied");
+  }
+  if (response.status === 404) throw new GateError("empty");
+  if (!response.ok) throw new GateError("unavailable");
+  const body = await response.json().catch(()=>null);
+  if (body?.schema !== SNAPSHOT_SCHEMA || body.tier !== "aggregate" || !body.labels || !body.reports
+    || !Object.hasOwn(body.reports,body.default_stratum)) throw new GateError("format");
+  return body;
+}
+function shareBanner() {
+  const built = new Date(snapshot.built_at);
+  const when = Number.isNaN(built.getTime()) ? snapshot.built_at
+    : new Intl.DateTimeFormat("ko",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Seoul"}).format(built)+" (한국 시간)";
+  return node("div",{class:"notice share","data-share":snapshot.tier},node("strong",{},"공유용 집계 스냅샷")," · 생성 ",
+    node("time",{datetime:snapshot.built_at},when)," · Export 앵커 ",node("code",{title:snapshot.export_anchor},String(snapshot.export_anchor).slice(0,12)),
+    p("참가자·세션별 자료는 들어 있지 않습니다. 원본과 세션 상세는 팀장 PC의 로컬 대시보드에만 있습니다.","note"));
+}
+async function load(target,query) {
+  if (!hosted) return Promise.all([
+    fetch("/api/report?"+query).then(checkResponse),
+    target === "detail" ? fetch("/api/session?key="+encodeURIComponent(query.get("key") ?? "")).then(checkResponse) : null,
+  ]);
+  snapshot ??= await fetchSnapshot();
+  const wanted = query.get("stratum") ?? "";
+  const stratum = wanted && Object.hasOwn(snapshot.reports,wanted) ? wanted : snapshot.default_stratum;
+  return [{...snapshot.reports[stratum],labels:snapshot.labels},null];
+}
 
 async function render() {
   const id=++loadId;
@@ -390,27 +499,46 @@ async function render() {
     if(key===target || key==="explorer"&&target==="detail" || key==="coverage"&&target==="area") a.setAttribute("aria-current","page");
   });
   try {
-    const [result,session]=await Promise.all([
-      fetch("/api/report?"+query).then(checkResponse),
-      target === "detail" ? fetch("/api/session?key="+encodeURIComponent(query.get("key") ?? "")).then(checkResponse) : null,
-    ]);
+    const [result,session]=await load(target,query);
     if(id!==loadId)return;
     report=result;
     document.querySelector("#source-label").textContent=report.source.synthetic ? "합성 Fixture" : report.labels[report.source.integrity];
     const content = target === "coverage" ? coverage(query) : target === "overview" ? overview(query)
-      : target === "team" ? team() : target === "audit" ? audit() : target === "explorer" ? explorer() : target === "detail" ? detail(session)
+      : target === "team" ? team() : target === "audit" ? audit() : target === "explorer" ? explorer()
+      : target === "detail" ? (hosted ? [localOnly()] : detail(session))
       : visibleAreas(query,groups[target]).map(researchArea);
     const judgeNotice = target === "disclosure" || target === "compare"
       ? (report.judgeError ? node("div",{class:"notice bad"},report.judgeError) : null) : null;
     main.classList.toggle("research-detail",target === "area");
-    main.replaceChildren(heading(target,query),showFilters(target,query),...([dataNotice(),judgeNotice,...content].filter(Boolean)));
-  }catch{
-    if(id===loadId) main.replaceChildren(p("로컬 자료를 불러오지 못했습니다. 메뉴에서 다른 화면을 선택하거나 서버 연결을 확인하세요.","notice bad"));
+    main.replaceChildren(...[hosted ? shareBanner() : null,heading(target,query),showFilters(target,query),dataNotice(),judgeNotice,...content].filter(Boolean));
+  }catch(error){
+    if(id!==loadId)return;
+    if(error instanceof GateError) main.replaceChildren(gate(error.message));
+    else main.replaceChildren(p(hosted ? "화면을 표시하지 못했습니다. 페이지를 새로 고쳐 주세요."
+      : "로컬 자료를 불러오지 못했습니다. 메뉴에서 다른 화면을 선택하거나 서버 연결을 확인하세요.","notice bad"));
   }
 }
 async function checkResponse(response){
   if(!response.ok)throw Error(String(response.status));
   return response.json();
 }
+if (hosted) {
+  document.querySelector("#mode-label").textContent="파일럿 공유 · 집계 스냅샷";
+  document.querySelector("#mode-label").title="화면 버전 "+(document.querySelector('meta[name="dashboard-build"]')?.content ?? "미기록");
+  document.querySelector("[data-export=quality]").hidden=true;
+  document.querySelector("#export-note").hidden=false;
+  main.querySelector("[role=status]").textContent="공유 스냅샷을 불러오는 중입니다.";
+}
 window.addEventListener("hashchange",()=>{window.scrollTo(0,0);void render();});
 void render();
+
+function ownershipDirection(answer) {
+  if (!answer || answer.ownership == null) return "소유감 미기록";
+  const raw = Number(answer.ownership);
+  if (!Number.isInteger(raw) || raw < 1 || raw > 5) return "소유감 검증 필요";
+  if (!answer.rubric_version) return `소유감 원점수 ${raw} · 루브릭 방향 미기록`;
+  const inverse = answer.rubric_version === "chapter-contribution-ownership-inverse-v2";
+  const rawDirection = inverse ? "1=나, 5=AI" : "1=내 글 같지 않음, 5=내 글 같음";
+  const normalized = inverse ? 6 - raw : raw;
+  return `소유감 원점수 ${answer.ownership} (${rawDirection}) · 분석용 ${normalized} (높을수록 내 글 같음) · ${answer.rubric_version} · ${answer.reason ?? "—"}`;
+}

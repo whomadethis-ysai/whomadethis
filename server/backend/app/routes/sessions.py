@@ -13,9 +13,12 @@ from app import blobs, channel
 from app.adoption import KeywordSeed
 from app.buttons import buttons_sha256, load_variant_yaml, parse_buttons, public_buttons
 from app.chapter_study import (
-    BAR_DOTS_JUDGE_UI_VERSIONS,
+    AB_JUDGE_UI_VERSION,
+    DEFAULTED_POST_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION,
     INVERSE_OWNERSHIP_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
+    MAIN_REPLAY_UI_VERSION,
     MAIN_REPLAY_UI_VERSIONS,
     PILOT_REPLAY_UI_VERSION,
     study_meta,
@@ -139,6 +142,25 @@ def me(member_id: str = Depends(current_member)):
     return {"member_id": member_id}
 
 
+def _judge_session_allowed(version: str | None) -> bool:
+    settings = get_settings()
+    site = channel.request_channel() or channel.MAIN
+    if not settings.judge_disclosure_enabled:
+        return False
+    if version == INDEPENDENT_JUDGE_UI_VERSION:
+        # v6 is explicitly approved in the pilot main channel as well as Preview.
+        return settings.app_env in ("local", "pilot")
+    return version == SLOT_UI_VERSION and (
+        settings.app_env == "local"
+        or (settings.app_env == "pilot" and channel.preview_of(site) is not None)
+    )
+
+
+@router.get("/sessions/judge-consent")
+def judge_consent_status(_member: str = Depends(current_member)):
+    return {"enabled": _judge_session_allowed(INDEPENDENT_JUDGE_UI_VERSION)}
+
+
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
     protocol = body.keyword_seed.protocol if body.keyword_seed else None
@@ -158,10 +180,13 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
     env = get_settings().app_env
     pilot_allowed = env == "local" or (env == "pilot" and preview is not None)
     modern_replay = body.results_ui_version in MAIN_REPLAY_UI_VERSIONS
-    if body.results_ui_version == MAIN_JUDGE_UI_VERSION:
-        raise ApiError(
-            400, "invalid_request", "the single-arm Chapter UI is retired for new sessions"
-        )
+    if body.results_ui_version in {
+        MAIN_REPLAY_UI_VERSION,
+        MAIN_JUDGE_UI_VERSION,
+        DEFAULTED_POST_UI_VERSION,
+        AB_JUDGE_UI_VERSION,
+    }:
+        raise ApiError(400, "invalid_request", "this Chapter UI is retired for new sessions")
     judge_version = DISCLOSURE_BY_UI.get(body.results_ui_version or "")
     if modern_replay and (
         env not in ("local", "pilot")
@@ -181,8 +206,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         body.variant != "junhyun-review"
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
-        or not get_settings().judge_disclosure_enabled
-        or not (pilot_allowed or body.results_ui_version in BAR_DOTS_JUDGE_UI_VERSIONS)
+        or not _judge_session_allowed(body.results_ui_version)
     ):
         raise ApiError(400, "invalid_request", "Judge disclosure is disabled for this session")
     replay_requested = body.results_ui_version == PILOT_REPLAY_UI_VERSION

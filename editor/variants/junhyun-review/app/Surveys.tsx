@@ -6,8 +6,8 @@ import { Button } from "@astryxdesign/core/Button";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, api, survey, usesIndependentSurveys, usesServerComputedChange, type StoredPostSurvey } from "@whomade/editor-sdk";
-import { useEffect, useRef, useState } from "react";
+import { ApiError, PercentField, api, survey, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CardPage, Header, PageTitle, Loading } from "./ui";
 import { FieldState } from "./FieldState";
 
@@ -166,7 +166,7 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
           <fieldset disabled={busy} className="jr-survey-fields">
           <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
-          <FieldState label="내 기여도" help="이 글에 자신이 얼마나 기여했다고 느끼는지 표시해 주세요. 정해진 답은 없어요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} step={mode.independent ? 5 : 1} /></FieldState>
+          <FieldState label="내 기여도" help="이 글에 자신이 얼마나 기여했다고 느끼는지 표시해 주세요. 정해진 답은 없어요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} step={mode.independent ? 5 : 1} firstKey={mode.independent ? "min" : "hint"} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
           <FieldState label="왜 그렇게 생각했나요?" help={claimEnabled ? "위에서 선택한 기여도 비율을 고른 이유를 적어 주세요." : "내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="왜 그렇게 생각했나요?" value={reason} onChange={(v) => setReason(v)} rows={4} maxLength={1000} isRequired /></FieldState>
           </fieldset>
@@ -244,13 +244,11 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
       onDone();
     }
     try {
-      await survey.submitPost(sessionId, {
-        ...(!computedChange || !independent ? {changed: changed ?? false} : {}),
-        ...(claimEnabled && claim ? {authorClaim:claim}: {}),
-        newPct: pct,
-        reason: reason.trim(),
-        liked: liked.trim(),
-        disliked: disliked.trim(),
+      const response = { newPct: pct, reason: reason.trim(), liked: liked.trim(), disliked: disliked.trim() };
+      if (independent && claim) await survey.submitIndependentPost(sessionId, {...response, authorClaim: claim});
+      else await survey.submitPost(sessionId, {
+        ...response, changed: changed ?? false,
+        ...(claimEnabled && claim ? { authorClaim: claim } : {}),
       });
       confirm();
     } catch (err) {
@@ -281,7 +279,7 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
             <RadioListItem value="yes" label="바뀌었어요" />
             <RadioListItem value="no" label="그대로예요" />
           </RadioList></FieldState>}
-          <FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} step={independent ? 5 : 1} /></FieldState>
+          <FieldState label="지금 생각하는 내 기여도" help="결과를 읽은 뒤 지금 느끼는 기여도를 선택해 주세요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} step={independent ? 5 : 1} firstKey={independent ? "min" : "hint"} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
           <FieldState label="그렇게 생각한 이유" help={claimEnabled ? "결과를 본 뒤 선택한 기여도 비율을 고른 이유를 적어 주세요." : "결과를 본 뒤 내 기여도 비율을 그렇게 판단한 이유를 적어 주세요."} ready={!!reason.trim()} error={reason.length > 0 && !reason.trim() ? "공백 이외의 이유를 입력해 주세요." : undefined}><TextArea label="그렇게 생각한 이유" value={reason} onChange={(v) => setReason(v)} rows={3} maxLength={1000} isRequired /></FieldState>
           </fieldset>
@@ -297,40 +295,50 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
   );
 }
 
-/** This component is mounted by the completed screen and reads only the gated POST response. */
+/** This component is mounted on the completed screen for the independent survey version. */
 export function SurveyComparison({ sessionId }: { sessionId: string }) {
-  const [answer, setAnswer] = useState<StoredPostSurvey>();
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof api.surveyComparison>>>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   async function load() {
     setBusy(true);
     setFailed(false);
     try {
-      const post = await survey.getPost(sessionId);
-      if (!post.comparison) throw Error("missing comparison");
-      setAnswer(post);
+      setAnswer(await api.surveyComparison(sessionId));
     } catch {
       setFailed(true);
     } finally {
       setBusy(false);
     }
   }
-  const before = answer?.comparison?.pre;
-  const delta = answer?.comparison?.difference_pp;
+  const [receiptFailed, setReceiptFailed] = useState(false);
+  const recordView = useCallback(async () => {
+    setReceiptFailed(false);
+    try { await api.markSurveyComparison(sessionId); }
+    catch { setReceiptFailed(true); }
+  }, [sessionId]);
+  useEffect(() => {
+    if (answer) void recordView();
+  }, [answer, recordView]);
+  const before = answer?.pre;
+  const after = answer?.post;
+  const delta = answer?.difference_pp;
   const claims = {yes:"예", no:"아니요", unsure:"잘 모르겠어요"};
-  if (!answer || !before || delta === undefined) return <>
+  if (!after || !before || delta === undefined) return <>
     <Button label="작성 전후 평가 비교 보기" variant="secondary" isLoading={busy} isDisabled={busy} onClick={() => void load()} />
     {failed && <Banner status="error" role="alert" title="평가 비교를 불러오지 못했어요. 다시 눌러 주세요." />}
   </>;
   return <section aria-label="PRE·POST 비교">
+    {receiptFailed && <Banner status="error" role="alert" title="평가 비교를 본 기록을 저장하지 못했어요." />}
+    {receiptFailed && <Button label="열람 기록 다시 저장" onClick={() => void recordView()} />}
     <dl className="jr-saved-answers">
       <div><dt>사전 기여도</dt><dd>{before.self_pct}%</dd></div>
-      <div><dt>사후 기여도</dt><dd>{answer.new_pct}%</dd></div>
+      <div><dt>사후 기여도</dt><dd>{after.new_pct}%</dd></div>
       <div><dt>기여도 차이</dt><dd>{delta > 0 ? "+" : ""}{delta}%p</dd></div>
       <div><dt>사전 저자 주장</dt><dd>{before.author_claim ? claims[before.author_claim] : "미기록"}</dd></div>
-      <div><dt>사후 저자 주장</dt><dd>{answer.author_claim ? claims[answer.author_claim] : "미기록"}</dd></div>
+      <div><dt>사후 저자 주장</dt><dd>{after.author_claim ? claims[after.author_claim] : "미기록"}</dd></div>
       <div><dt>사전 판단 이유</dt><dd>{before.reason}</dd></div>
-      <div><dt>사후 판단 이유</dt><dd>{answer.reason}</dd></div>
+      <div><dt>사후 판단 이유</dt><dd>{after.reason}</dd></div>
     </dl>
   </section>;
 }

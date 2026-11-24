@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, MAIN_JUDGE_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, chapterRubricVersion, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
@@ -101,6 +101,7 @@ interface MockSession {
   judgeArm?: "A" | "B";
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
+  comparisonSeenAt?: string;
   seed: KeywordSeed | null;
   adoptionResponses: AdoptionResponse[];
   chapterManifest?:ChapterManifest;
@@ -310,7 +311,8 @@ function storedPost(s: MockSession, body: Record<string, unknown>): Record<strin
   if (v2) data.author_claim_changed_computed = (pre.author_claim ?? null) !== body.author_claim;
   else delete data.author_claim;
   data.changed_computed = typeof pre.self_pct === "number" && body.new_pct !== pre.self_pct;
-  if (usesServerComputedChange(s.resultsUiVersion)) data.changed = data.changed_computed;
+  if (usesIndependentSurveys(s.resultsUiVersion)) delete data.changed;
+  else if (usesServerComputedChange(s.resultsUiVersion)) data.changed = data.changed_computed;
   for (const name of CHANGE_TRACKED) {
     if (name in data && pre[name] != null) data[`${name}_changed_computed`] = data[name] !== pre[name];
   }
@@ -421,6 +423,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
+  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" };
 
   if (method === "POST" && path === "/sessions") {
     if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
@@ -442,7 +445,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
           body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))) {
       throw new MockError(400, "invalid_request");
     }
-    if (version === MAIN_JUDGE_UI_VERSION) throw new MockError(400, "invalid_request");
+    if ([MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION].some(ui => version === ui)) throw new MockError(400, "invalid_request");
     const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
     if (consent && !judgeArms.has(scope)) judgeArms.set(scope, Math.random() < 0.5 ? "A" : "B");
     const sid = crypto.randomUUID();
@@ -800,7 +803,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       if (body.self_quadrant != null && !SELF_QUADRANTS.includes(body.self_quadrant)) throw new MockError(400, "invalid_request");
       requireStatus(s, "revealed");
       if (usesIndependentSurveys(s.resultsUiVersion)) {
-        if (!Number.isInteger(body.new_pct) || Number(body.new_pct) < 0 || Number(body.new_pct) > 100 ||
+        if ("changed" in body || !Number.isInteger(body.new_pct) || Number(body.new_pct) < 0 || Number(body.new_pct) > 100 ||
             Number(body.new_pct) % 5 || typeof body.reason !== "string" || !body.reason.trim()) throw new MockError(400, "invalid_request");
       } else if (body.changed == null) throw new MockError(400, "invalid_request");
       if (s.judgeArm && !s.judgeExposure) throw new MockError(409, "judge_exposure_required");
@@ -821,13 +824,24 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       // Server surveys.get_survey_post (contract 2.16.0): status first, read-only.
       requireStatus(s, "post_done");
       if (!s.post) throw new MockError(404, "not_found");
-      if (!usesIndependentSurveys(s.resultsUiVersion)) return structuredClone(s.post);
-      if (!s.pre) throw new MockError(409, "conflict");
+      return structuredClone(s.post);
+    case "GET survey/comparison":
+    case "POST survey/comparison-view": {
+      if (!usesIndependentSurveys(s.resultsUiVersion)) throw new MockError(404, "not_found");
+      requireStatus(s, "post_done");
+      if (!s.pre || !s.post) throw new MockError(409, "conflict");
+      if (method === "POST") {
+        s.comparisonSeenAt ??= now();
+        return { first_viewed_at: s.comparisonSeenAt };
+      }
       const { self_pct, author_claim, reason } = s.pre;
-      return structuredClone({ ...s.post, comparison: {
+      const { new_pct, changed_computed } = s.post;
+      return structuredClone({
         pre: { self_pct, author_claim, reason },
-        difference_pp: Number(s.post.new_pct) - Number(self_pct),
-      } });
+        post: { new_pct, changed_computed, author_claim: s.post.author_claim, reason: s.post.reason },
+        difference_pp: Number(new_pct) - Number(self_pct),
+      });
+    }
   }
   throw new MockError(404, "not_found");
 }

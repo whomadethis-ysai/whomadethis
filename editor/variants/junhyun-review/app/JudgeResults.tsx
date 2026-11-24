@@ -25,6 +25,16 @@ function ScoreAxis({ label, self, calls, barDots }: {
   barDots: boolean;
 }) {
   const machinePosition = calls.map(call => call.status === "succeeded" ? axisScorePosition(call.score) : null);
+  const counts = new Map<number, number>();
+  for (const [index, position] of machinePosition.entries()) {
+    const score = calls[index].score;
+    if (position !== null) {
+      const value = Number(score);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+  const overlaps = [...counts].filter(([, count]) => count > 1).sort(([a], [b]) => a - b);
+  const overlapLabel = overlaps.map(([score, count]) => `${score}점에 ${count}회 중첩`).join(", ");
   const selfPosition = axisScorePosition(self);
   const permissible = (value: ChapterRatingValue | undefined) =>
     axisScorePosition(value) !== null || value === "uncertain" || value === "not_applicable";
@@ -36,7 +46,7 @@ function ScoreAxis({ label, self, calls, barDots }: {
   return <div className="jr-judge-dimension">
     <Heading level={4}>{label}</Heading>
     {barDots ? <div className="jr-judge-combined" role="img"
-      aria-label={`${label}, AI의 영향. 나의 평가 ${selfLabel}. ${machineLabels.join(", ")}.`}>
+      aria-label={`${label}, AI의 영향. 나의 평가 ${selfLabel}. ${machineLabels.join(", ")}.${overlapLabel ? ` ${overlapLabel}.` : ""}`}>
       <div className="jr-judge-combined-track" aria-hidden="true">
         {JUDGE_TICKS.map(tick => <span key={tick} className="jr-judge-combined-tick"
           style={{ left: `${axisScorePosition(tick)}%` }}>{tick}</span>)}
@@ -45,6 +55,9 @@ function ScoreAxis({ label, self, calls, barDots }: {
         {machinePosition.map((position, i) => position === null ? null :
           <span key={i} className="jr-judge-dot" data-score={calls[i].score} style={{ left: `${position}%` }} />)}
       </div>
+      {overlaps.length > 0 && <div className="jr-judge-overlaps" aria-hidden="true">
+        {overlaps.map(([score, count]) => <span key={score}>{score}점 ×{count}</span>)}
+      </div>}
     </div> : <div className="jr-judge-axis" role="img"
       aria-label={`${label}, AI의 영향. 나의 평가 ${selfLabel}. ${machineLabels.join(", ")}.`}>
       {JUDGE_TICKS.map(tick => <div key={tick} className="jr-judge-column" aria-hidden="true" data-score={tick}>

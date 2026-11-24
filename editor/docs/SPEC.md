@@ -105,7 +105,7 @@ editor/
 
 - `_template`에는 변형 노트 `AGENTS.md`가 없습니다. `new-variant`가 새 변형에 만들어 넣습니다(8.4).
 - 팀원 시작 안내는 `editor/README.md` 대신 `variants/AGENTS.md`가 맡습니다. 사람용 소개는 저장소 루트 `README.md`입니다.
-- 저장소 루트의 `research-dashboard/`는 연구자 PC에서만 띄우는 읽기 전용 연구 대시보드입니다. `editor/`의 의존성을 쓰며 `editor/`에서 `node --import tsx ../research-dashboard/server.mts [<export 폴더> <manifest SHA-256>]`로 실행합니다(기본 `127.0.0.1:4175`). 검증한 export로 연구 질문별 집계, Judge 공개 영수증, 코더 시트를 보여 줄 뿐 연구 데이터를 쓰거나 서버로 보내지 않습니다. 사용법은 `research-dashboard/README.md`, CI는 9장.
+- 저장소 루트의 `research-dashboard/`는 읽기 전용 연구 대시보드입니다. export를 읽고 검증하는 일은 연구자(팀장) PC에서만 합니다: `editor/`의 의존성을 쓰며 `editor/`에서 `node --import tsx ../research-dashboard/server.mts [<export 폴더> <manifest SHA-256>]`로 실행합니다(기본 `127.0.0.1:4175`). 검증한 export로 연구 질문별 집계, Judge 공개 영수증, 코더 시트를 보여 주고, 연구 데이터를 쓰지 않습니다. 원자료(export, 세션별 행, 글, 설문 이유 원문)는 팀장 PC에 남습니다. 팀원이 파일럿 사이트에서 보도록 올리는 것은 **집계 전용 공유 스냅샷**(`research-dashboard-share-v1`. 세션별 행, 세션·참가자 목록, 가명·`member_id`·`session_id` 없음) 파일 하나와 화면 틀(`public/` → 사이트 `dash/`, 데이터 없음)뿐입니다. 사이트에서는 같은 화면이 `GET /api/v1/research/dashboard`(계약 2.23.0, 허용된 계정만)로 스냅샷을 읽고, 코호트와 영역만 바꿔 볼 수 있습니다(다른 필터, 참가자·세션 화면, 세션별 내보내기는 없음). 서버 쪽 설계(허용 목록 `RESEARCH_VIEWERS`, 저장 위치, 상태 코드)는 server SPEC 5.14, 사용법은 `research-dashboard/README.md`, CI는 9장.
 - 저장소 루트의 `.github/`에는 `workflows/check.yml`(`pnpm check`, 변형 mock E2E, 서버 pytest. PR과 `main` push 모두 바뀐 곳만. 9장)과 `CODEOWNERS`(`* @leo-im`)가 있습니다(8.5).
 
 ## 3. 기술 스택과 버전
@@ -275,7 +275,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.22.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.23.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -488,6 +488,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - **알려진 위험:** 모든 변형이 같은 origin(배포 때는 같은 CloudFront 도메인)에서 실행되므로, 한 변형의 스크립트가 다른 팀원의 토큰을 읽을 수 있습니다. 팀원끼리 서로의 변형을 써 보는 1단계에서는 이 위험을 받아들이고, 토큰은 팀장이 SSM에서 언제든 교체·폐기할 수 있게 합니다. 외부 참가자를 받는 2단계에서는 HttpOnly 쿠키 방식으로 바꿉니다.
 - **(배포 단계)** 배포된 변형에는 CloudFront 응답 헤더로 CSP가 붙습니다(server SPEC 4.3). `connect-src 'self'` 등으로 **토큰이나 글을 외부 서버로 보내는 것**은 브라우저가 막지만, 같은 origin 안에서 다른 키를 읽는 것은 막지 못합니다.
 - 변형 코드는 외부 스크립트·폰트·이미지를 쓸 수 없으므로 모두 npm 패키지나 변형 폴더 안의 파일로 둡니다.
+- 연구 대시보드의 사이트 화면(`/dash/index.html`, server SPEC 5.14)도 같은 origin에서 같은 키(`cowrite:token`)만 읽고 씁니다. 그래서 한 변형의 스크립트가 허용된 계정의 토큰으로 공유 스냅샷 API를 부를 수 있고, 이 때문에 공유 스냅샷에는 집계만 담습니다.
 
 ### 5.12 mock 모드
 
@@ -562,7 +563,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 7.0 버전
 
-- 계약 버전은 **2.22.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.23.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -699,6 +700,7 @@ buttons:
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
+| 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
 | 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
@@ -1032,10 +1034,10 @@ CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main`
 | `editor/variants/<변형>/`만 | 그 변형의 `pnpm check <변형>`, `pnpm e2e <변형> --mock` |
 | 그 밖의 `editor/`(SDK, 스크립트, lock 파일), 지운 변형 | editor 전체 |
 | `server/`(`server/infra/` 제외) | 서버 ruff·pytest |
-| `research-dashboard/`, `editor/scripts/verify-export-session.mts` | 대시보드 검사(SDK·`editor/package.json`·lock 파일·`contract/`·`_template/package.json`이 바뀌어도 함께) |
+| `research-dashboard/`, `editor/scripts/verify-export-session.mts`, `editor/apps/research-dashboard/` | 대시보드 검사(SDK·`editor/package.json`·lock 파일·`contract/`·`_template/package.json`이 바뀌어도 함께). `editor/apps/research-dashboard/`(Astryx 버전)는 변형 검사·배포 범위에 들지 않음 |
 | `.github/`, 루트 파일, 처음 보는 경로 | 전부 |
 
-작업은 `changes`(범위 정하기), `editor`, `dashboard`(연구 대시보드 타입 검사와 단위 테스트), `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 넷입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
+작업은 `changes`(범위 정하기), `editor`, `dashboard`(연구 대시보드 타입 검사와 단위 테스트, Astryx 버전의 타입 검사와 빌드), `server`(서버 테스트와 `server/infra` 검사를 한 작업에서) 넷입니다. 무료 플랜 시간을 아끼려고(작업마다 1분 단위로 올려 셈) PR에 새로 push하면 그 PR의 이전 실행을 취소하고, Draft PR은 "Ready for review"로 바꿀 때까지 검사하지 않습니다. 브랜치 보호를 켜면 `editor`와 `server`를 필수로 지정합니다(건너뛴 작업은 통과로 봄). ESLint는 아직 없습니다.
 
 **Vitest (주요 항목)**
 

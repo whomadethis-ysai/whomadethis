@@ -5,9 +5,10 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.model_catalog import parse_choices
+from app.research_viewers import check_viewers
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.23.0"
+CONTRACT_VERSION = "2.24.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -41,6 +42,9 @@ class Settings(BaseSettings):
     # "다시 고치기" from the self-assessment back to writing (SPEC 5.3). Unset -> on everywhere
     # except the study, which decides it separately.
     allow_reopen: bool | None = None
+    # Members who may read the shared research dashboard snapshot (GET /research/dashboard,
+    # contract 2.23.0): a JSON list of member ids. Default [] -> nobody, in every environment.
+    research_viewers: list[str] = []
     git_sha: str = "local"
 
     @field_validator("bedrock_model_choices")
@@ -48,6 +52,11 @@ class Settings(BaseSettings):
     def check_model_choices(cls, v: str | None) -> str | None:
         parse_choices(v)
         return v
+
+    @field_validator("research_viewers")
+    @classmethod
+    def check_research_viewers(cls, v: list[str]) -> list[str]:
+        return check_viewers(v)
 
     @model_validator(mode="after")
     def model_choices_pilot_only(self) -> Settings:

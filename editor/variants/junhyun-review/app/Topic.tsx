@@ -6,8 +6,8 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, createSession, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
-import { useId, useState } from "react";
+import { VARIANT, api, createSession, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
+import { useEffect, useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { CHAPTER_TASK } from "./results-ui-version";
 
@@ -31,7 +31,15 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
-  const canOfferJudgeConsent = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
+  const [canOfferJudgeConsent, setCanOfferJudgeConsent] = useState(false);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE !== "1") return;
+    let live = true;
+    void api.judgeConsentStatus().then(({ enabled }) => {
+      if (live) setCanOfferJudgeConsent(enabled);
+    }).catch(() => { /* The ordinary Chapter flow remains available. */ });
+    return () => { live = false; };
+  }, []);
   const tooLong = topic.length > 100;
   const topicValid = !!topic.trim() && !tooLong;
   const intentValid = !!intent.trim();
@@ -86,7 +94,7 @@ export default function Topic({
                 ref={input => { if (input) input.maxLength = 1000; }} />
               <p className="mt-hint jr-task-length">400–700자로 쓰고, 배정된 역할에 따라 AI와 함께 작성해요.</p>
               {canOfferJudgeConsent && <section className="jr-writing-mode" aria-label="선택 연구 동의">
-                <p>원하면 글뭉치 기록에 기반한 독립 기계평가 공개 연구에 참여할 수 있어요. 동의하면 평가가 준비된 경우 결과를 볼 수 있어요.</p>
+                <p>원하면 글뭉치 기록에 기반한 독립 기계평가 공개 연구에 참여할 수 있어요. 동의한 참가자는 두 집단 중 하나에 무작위로 배정돼요. 동의하더라도 배정이나 평가 준비 상태에 따라 기계평가가 공개되지 않을 수 있어요.</p>
                 <CheckboxInput
                 label="기계 평가 공개에 동의합니다"
                 value={judgeConsent} onChange={setJudgeConsent} /></section>}

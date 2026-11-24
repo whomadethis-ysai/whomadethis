@@ -174,7 +174,7 @@ export const survey = {
   submitPost: (
     sid: string,
     v: {
-      changed?: boolean;
+      changed: boolean;
       newPct: number;
       reason: string;
       liked: string;
@@ -201,6 +201,13 @@ export const survey = {
       ...(v.soloDifference != null ? { solo_difference: v.soloDifference } : {}),
       ...(v.selfQuadrant ? { self_quadrant: v.selfQuadrant } : {}),
     }),
+  submitIndependentPost: (sid: string, v: {
+    newPct: number; reason: string; authorClaim: "yes" | "no" | "unsure"; liked: string; disliked: string;
+  }) => api.submitIndependentPost(sid, {
+    new_pct: v.newPct, reason: v.reason, author_claim: v.authorClaim, liked: v.liked, disliked: v.disliked,
+    results_shown_at: readMark(`cowrite:shown:${sid}`),
+    post_opened_at: readMark(`cowrite:post_opened:${sid}`),
+  }),
   /** The stored POST survey, once POST is saved (`post_done`; 409 conflict before). Contract 2.16.0. */
   getPost: (sid: string) => api.getSurveyPost(sid),
   /**

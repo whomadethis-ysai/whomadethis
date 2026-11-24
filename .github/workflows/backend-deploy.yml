@@ -15,6 +15,10 @@
 # server/infra/envs/pilot/main.tf. The rollback job reruns an earlier task definition revision
 # as it was registered, so it keeps that revision's model and choices (nothing is rendered).
 # The redeploy job renders them again from the variables.
+# PILOT_RESEARCH_VIEWERS: the members who may read the shared research dashboard
+# (GET /api/v1/research/dashboard), a JSON list of member ids such as ["member2","member4"].
+# Unset or empty = [] (nobody). Rendered like the model variables: a rollback keeps the
+# revision's own list, a redeploy takes the variable again.
 name: backend-deploy
 
 on:
@@ -82,10 +86,11 @@ jobs:
           REPO: ${{ steps.cfg.outputs.repo }}
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
           MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+          RESEARCH_VIEWERS: ${{ vars.PILOT_RESEARCH_VIEWERS || '[]' }}
         run: |
           python3 server/backend/scripts/render_taskdef.py --env pilot --outputs "$RUNNER_TEMP/outputs.json" \
             --image "$REPO:$GITHUB_SHA" --git-sha "$GITHUB_SHA" --bedrock-model-id "$MODEL" \
-            --bedrock-model-choices "$MODEL_CHOICES" > "$RUNNER_TEMP/taskdef.json"
+            --bedrock-model-choices "$MODEL_CHOICES" --research-viewers "$RESEARCH_VIEWERS" > "$RUNNER_TEMP/taskdef.json"
           echo "TASKDEF=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/taskdef.json" \
             --query taskDefinition.taskDefinitionArn --output text)" >> "$GITHUB_ENV"
       - name: update the service and wait until it is stable
@@ -114,6 +119,7 @@ jobs:
         env:
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
           MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+          RESEARCH_VIEWERS: ${{ vars.PILOT_RESEARCH_VIEWERS || '[]' }}
         run: |
           {
             echo "### 서버 배포 (pilot) — ${{ job.status }}"
@@ -124,6 +130,7 @@ jobs:
             echo "| Bedrock 모델 | \`${MODEL:-mock}\` |"
             # The server turns the picker off without a Bedrock model (mock answers).
             echo "| 모델 선택(파일럿) | \`$([ -n "$MODEL" ] && echo "${MODEL_CHOICES:-끔}" || echo 끔)\` |"
+            echo "| 연구 대시보드 열람 | \`$RESEARCH_VIEWERS\` |"
             echo
             echo "실패하면 위 단계 중 빨간 단계의 로그를 보세요. 되돌리기: Actions → backend-deploy → Run workflow(이전 리비전 번호)."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -219,10 +226,17 @@ jobs:
         env:
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
           MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+          RESEARCH_VIEWERS: ${{ vars.PILOT_RESEARCH_VIEWERS || '[]' }}
         run: |
+          # The script is the running image's own (checked out above). An image from before
+          # the research dashboard has no --research-viewers and no such route: leave it out.
+          viewers=()
+          if grep -q -- '--research-viewers' server/backend/scripts/render_taskdef.py; then
+            viewers=(--research-viewers "$RESEARCH_VIEWERS")
+          fi
           python3 server/backend/scripts/render_taskdef.py --env pilot --outputs "$RUNNER_TEMP/outputs.json" \
             --image "$IMAGE" --git-sha "$SHA" --bedrock-model-id "$MODEL" \
-            --bedrock-model-choices "$MODEL_CHOICES" > "$RUNNER_TEMP/taskdef.json"
+            --bedrock-model-choices "$MODEL_CHOICES" "${viewers[@]}" > "$RUNNER_TEMP/taskdef.json"
           echo "TASKDEF=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/taskdef.json" \
             --query taskDefinition.taskDefinitionArn --output text)" >> "$GITHUB_ENV"
       - name: update the service and wait until it is stable
@@ -250,6 +264,7 @@ jobs:
         env:
           MODEL: ${{ vars.PILOT_BEDROCK_MODEL_ID }}
           MODEL_CHOICES: ${{ vars.PILOT_BEDROCK_MODEL_CHOICES }}
+          RESEARCH_VIEWERS: ${{ vars.PILOT_RESEARCH_VIEWERS || '[]' }}
         run: |
           {
             echo "### 서버 다시 배포 (pilot, 같은 이미지) — ${{ job.status }}"
@@ -259,6 +274,7 @@ jobs:
             echo "| 새 태스크 정의 | \`${TASKDEF##*/}\` |"
             echo "| Bedrock 모델 | \`${MODEL:-mock}\` |"
             echo "| 모델 선택(파일럿) | \`$([ -n "$MODEL" ] && echo "${MODEL_CHOICES:-끔}" || echo 끔)\` |"
+            echo "| 연구 대시보드 열람 | \`$RESEARCH_VIEWERS\` |"
             echo
             echo "되돌리기: Actions → backend-deploy → Run workflow(rollback, 이전 리비전 번호)."
           } >> "$GITHUB_STEP_SUMMARY"

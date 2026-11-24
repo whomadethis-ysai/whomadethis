@@ -7,7 +7,6 @@ import pytest
 
 from app.auth import token_hash
 from app.chapter_study import (
-    AB_JUDGE_UI_VERSION,
     DEFAULTED_POST_UI_VERSION,
     INDEPENDENT_JUDGE_UI_VERSION,
     INDEPENDENT_POST_UI_VERSION,
@@ -362,23 +361,28 @@ def test_transport_preserves_safe_credential_failure(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize(
-    ("arm", "published", "independent"),
+    ("arm", "published"),
     [
-        ("A", True, True),
-        ("B", False, True),
-        ("B", True, True),
-        ("B", True, False),
+        ("A", True),
+        ("B", False),
+        ("B", True),
     ],
 )
 def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
-    client, monkeypatch, arm, published, independent
+    client, monkeypatch, arm, published
 ):
     monkeypatch.setattr(get_settings(), "app_env", "pilot")
     monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
     client.headers["x-origin-verify"] = "isolated-test-origin"
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
     participant = f"pilot-{uuid4().hex[:12]}"
-    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): participant})
+    monkeypatch.setattr(
+        "app.auth._static_map",
+        lambda: {
+            token_hash("dev-member1"): participant,
+            token_hash("dev-member2"): "other-test-member",
+        },
+    )
     monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: arm)
     base = session_body(
         variant="junhyun-review",
@@ -386,9 +390,7 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
         keyword_seed=V2,
         submit_min_chars=400,
         submit_max_chars=700,
-        results_ui_version=INDEPENDENT_POST_UI_VERSION
-        if independent
-        else DEFAULTED_POST_UI_VERSION,
+        results_ui_version=INDEPENDENT_POST_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
     for extra in (
@@ -398,6 +400,19 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     ):
         assert client.post("/api/v1/sessions", json={**base, **extra}).status_code == 400
 
+    assert client.get("/api/v1/sessions/judge-consent").json() == {"enabled": True}
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", False)
+    assert client.get("/api/v1/sessions/judge-consent").json() == {"enabled": False}
+    disabled = client.post(
+        "/api/v1/sessions",
+        json={
+            **base,
+            "results_ui_version": INDEPENDENT_JUDGE_UI_VERSION,
+            "judge_disclosure_consent": True,
+        },
+    )
+    assert disabled.status_code == 400
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
     ordinary = client.post("/api/v1/sessions", json=base)
     assert ordinary.status_code == 200, ordinary.text
     sid = ordinary.json()["session_id"]
@@ -408,7 +423,7 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
         seed=V2,
         pre_claim="yes",
         judge_consent=True,
-        ui_version=INDEPENDENT_JUDGE_UI_VERSION if independent else AB_JUDGE_UI_VERSION,
+        ui_version=INDEPENDENT_JUDGE_UI_VERSION,
         rubric_version=INVERSE_OWNERSHIP_RUBRIC,
     )
     meta = get_item(participant, meta_sk(session.sid))
@@ -417,7 +432,11 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: "B" if arm == "A" else "A")
     another = client.post(
         "/api/v1/sessions",
-        json={**base, "results_ui_version": AB_JUDGE_UI_VERSION, "judge_disclosure_consent": True},
+        json={
+            **base,
+            "results_ui_version": INDEPENDENT_JUDGE_UI_VERSION,
+            "judge_disclosure_consent": True,
+        },
     )
     assert another.status_code == 200, another.text
     another_meta = get_item(participant, meta_sk(another.json()["session_id"]))
@@ -458,39 +477,75 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     saved = client.post(f"{session.url}/judge-exposure", json=ack)
     assert saved.status_code == 200, saved.text
     assert client.post(f"{session.url}/judge-exposure", json=ack).json() == saved.json()
-    if independent:
-        assert client.get(f"{session.url}/survey/pre").status_code == 409
-        assert client.get(f"{session.url}/survey/post").status_code == 409
-        post = {
-            "new_pct": 45 if published and arm == "B" else 50,
-            "author_claim": "no",
-            "reason": "사후 독립 응답",
-            "liked": "",
-            "disliked": "",
-        }
-        assert (
-            client.post(f"{session.url}/survey/post", json={**post, "new_pct": 46}).status_code
-            == 400
-        )
-        assert (
-            client.post(f"{session.url}/survey/post", json={**post, "reason": " "}).status_code
-            == 400
-        )
-        assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
-        assert client.post(f"{session.url}/survey/post", json=post).status_code == 409
-        pre = client.get(f"{session.url}/survey/pre").json()
-        stored = client.get(f"{session.url}/survey/post").json()
-        assert pre == {"self_pct": 50, "author_claim": "yes", "reason": "처음 판단"}
-        assert stored["changed"] is stored["changed_computed"] is (post["new_pct"] != 50)
-        assert stored["comparison"] == {"pre": pre, "difference_pp": post["new_pct"] - 50}
-        assert stored["author_claim_changed_computed"] is True
-        assert stored["reason"] == post["reason"]
-        return
+    assert client.get(f"{session.url}/survey/pre").status_code == 409
+    assert client.get(f"{session.url}/survey/post").status_code == 409
+    post = {
+        "new_pct": 45 if published and arm == "B" else 50,
+        "author_claim": "no",
+        "reason": "사후 독립 응답",
+        "liked": "",
+        "disliked": "",
+    }
+    assert (
+        client.post(f"{session.url}/survey/post", json={**post, "new_pct": 46}).status_code == 400
+    )
+    assert (
+        client.post(f"{session.url}/survey/post", json={**post, "reason": " "}).status_code == 400
+    )
+    assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
+    assert client.post(f"{session.url}/survey/post", json=post).status_code == 409
+    pre = client.get(f"{session.url}/survey/pre").json()
+    stored = client.get(f"{session.url}/survey/post").json()
+    assert pre == {"self_pct": 50, "author_claim": "yes", "reason": "처음 판단"}
+    assert "changed" not in stored
+    assert stored["changed_computed"] is (post["new_pct"] != 50)
+    assert "comparison" not in stored
+    comparison = client.get(f"{session.url}/survey/comparison").json()
+    assert comparison["pre"] == pre
+    assert comparison["post"]["changed_computed"] == stored["changed_computed"]
+    assert comparison["difference_pp"] == post["new_pct"] - 50
+    receipt = client.post(f"{session.url}/survey/comparison-view")
+    assert receipt.status_code == 200, receipt.text
+    assert client.post(f"{session.url}/survey/comparison-view").json() == receipt.json()
+    assert (
+        opt_s(get_item(participant, meta_sk(session.sid)), "survey_comparison_first_viewed_at")
+        == receipt.json()["first_viewed_at"]
+    )
+    assert stored["author_claim_changed_computed"] is True
+    assert stored["reason"] == post["reason"]
+    foreign = {"Authorization": "Bearer dev-member2"}
+    assert client.get(f"{session.url}/survey/pre", headers=foreign).status_code == 404
+    assert client.get(f"{session.url}/survey/comparison", headers=foreign).status_code == 404
+    assert client.post(f"{session.url}/survey/comparison-view", headers=foreign).status_code == 404
+    assert client.get(f"{session.url}/survey/pre").json() == pre
+
+
+def test_archived_v5_can_complete_on_its_original_contract(client):
+    session, manifest = chapter_setup(
+        client,
+        seed=V2,
+        pre_claim="yes",
+        ui_version=INDEPENDENT_POST_UI_VERSION,
+        rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+    )
+    # Seed an existing v5 record directly. New v5 creation is now blocked.
+    get_client().update_item(
+        TableName=table(),
+        Key=key("member1", meta_sk(session.sid)),
+        UpdateExpression="SET results_ui_version = :archived",
+        ExpressionAttributeValues={":archived": s(DEFAULTED_POST_UI_VERSION)},
+    )
+    frozen = client.post(f"{session.url}/chapters", json=freeze_body(manifest)).json()
+    for chapter in manifest["chapters"]:
+        body = rating(chapter["chapter_id"], frozen["manifest_sha256"])
+        body.update(rubric_version=INVERSE_OWNERSHIP_RUBRIC)
+        assert client.post(f"{session.url}/chapter-reviews", json=body).status_code == 200
+    assert client.get(f"{session.url}/metrics").status_code == 200
     pre = client.get(f"{session.url}/survey/pre").json()
     post = {
         "new_pct": pre["self_pct"],
         "author_claim": pre["author_claim"],
-        "changed": True,  # A stale flag is normalized for the new POST version.
+        "changed": True,
         "reason": pre["reason"],
         "liked": "",
         "disliked": "",
@@ -498,7 +553,5 @@ def test_main_pilot_pins_new_rubric_and_uses_randomized_ab_only_with_consent(
     assert client.post(f"{session.url}/survey/post", json=post).status_code == 200
     stored = client.get(f"{session.url}/survey/post").json()
     assert stored["changed"] is stored["changed_computed"] is False
-    assert stored["new_pct"] == pre["self_pct"]
     assert stored["reason"] == pre["reason"]
-    assert stored["author_claim"] == pre["author_claim"]
-    assert client.get(f"{session.url}/survey/pre").json() == pre
+    assert client.get(f"{session.url}/survey/comparison").status_code == 404

@@ -275,7 +275,7 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     _require_status(meta, "revealed")
     ui_version = opt_s(meta, "results_ui_version")
     if ui_version in INDEPENDENT_SURVEY_UI_VERSIONS:
-        if body.new_pct % 5 or not body.reason.strip():
+        if "changed" in body.model_fields_set or body.new_pct % 5 or not body.reason.strip():
             raise ApiError(
                 400, "invalid_request", "a five-point increment and written reason are required"
             )
@@ -294,7 +294,9 @@ def survey_post(sid: str, body: PostSurvey, member_id: str = Depends(current_mem
     else:
         data.pop("author_claim", None)
     data["changed_computed"] = self_pct is not None and body.new_pct != self_pct
-    if opt_s(meta, "results_ui_version") in SERVER_COMPUTED_POST_UI_VERSIONS:
+    if ui_version in INDEPENDENT_SURVEY_UI_VERSIONS:
+        data.pop("changed", None)
+    elif ui_version in SERVER_COMPUTED_POST_UI_VERSIONS:
         data["changed"] = data["changed_computed"]
     # Like changed_computed, but only when both PRE and POST have the item.
     pre_items = json.loads(pre["survey"]["S"]) if pre else {}
@@ -337,14 +339,44 @@ def get_survey_post(sid: str, member_id: str = Depends(current_member)):
     item = get_item(member_id, survey_sk(sid, "POST"))
     if item is None:
         raise ApiError(404, "not_found", "survey not found")
-    post = json.loads(item["survey"]["S"])
-    if opt_s(meta, "results_ui_version") in INDEPENDENT_SURVEY_UI_VERSIONS:
-        pre_item = get_item(member_id, survey_sk(sid, "PRE"))
-        if pre_item is None:
-            raise ApiError(409, "conflict", "the earlier assessment is missing")
-        pre = json.loads(pre_item["survey"]["S"])
-        post["comparison"] = {
-            "pre": {field: pre[field] for field in ("self_pct", "author_claim", "reason")},
-            "difference_pp": post["new_pct"] - pre["self_pct"],
-        }
-    return post
+    return json.loads(item["survey"]["S"])
+
+
+def _survey_comparison(member_id: str, sid: str) -> dict:
+    meta = load_session_meta(member_id, sid)
+    if opt_s(meta, "results_ui_version") not in INDEPENDENT_SURVEY_UI_VERSIONS:
+        raise ApiError(404, "not_found", "survey comparison is not available for this version")
+    _require_status(meta, "post_done")
+    pre_item = get_item(member_id, survey_sk(sid, "PRE"))
+    post_item = get_item(member_id, survey_sk(sid, "POST"))
+    if pre_item is None or post_item is None:
+        raise ApiError(409, "conflict", "both assessments are required")
+    pre = json.loads(pre_item["survey"]["S"])
+    post = json.loads(post_item["survey"]["S"])
+    return {
+        "pre": {field: pre[field] for field in ("self_pct", "author_claim", "reason")},
+        "post": {
+            field: post[field]
+            for field in ("new_pct", "author_claim", "reason", "changed_computed")
+        },
+        "difference_pp": post["new_pct"] - pre["self_pct"],
+    }
+
+
+@router.get("/sessions/{sid}/survey/comparison")
+def get_survey_comparison(sid: str, member_id: str = Depends(current_member)):
+    return _survey_comparison(member_id, sid)
+
+
+@router.post("/sessions/{sid}/survey/comparison-view")
+def mark_survey_comparison(sid: str, member_id: str = Depends(current_member)):
+    _survey_comparison(member_id, sid)
+    receipt = get_client().update_item(
+        TableName=table(),
+        Key=key(member_id, meta_sk(sid)),
+        UpdateExpression="SET #viewed = if_not_exists(#viewed, :now)",
+        ExpressionAttributeNames={"#viewed": "survey_comparison_first_viewed_at"},
+        ExpressionAttributeValues={":now": s(now_iso())},
+        ReturnValues="UPDATED_NEW",
+    )
+    return {"first_viewed_at": receipt["Attributes"]["survey_comparison_first_viewed_at"]["S"]}

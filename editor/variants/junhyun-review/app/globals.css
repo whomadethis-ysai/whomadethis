@@ -889,3 +889,11 @@ body {
 .jr-judge-bar-key { width: 22px; border-radius: 999px; }
 .jr-judge-dot, .jr-judge-dot-key { background-color: rgb(0 0 0 / 45%); width: 13px; height: 13px; border-radius: 50%; }
 .jr-judge-dot { translate: -50% -50%; }
+
+.jr-judge-overlaps, .jr-ownership-endpoints {
+  display: flex;
+  gap: .5rem;
+  font-size: .875rem;
+}
+.jr-judge-overlaps { flex-wrap: wrap; }
+.jr-ownership-endpoints { justify-content: space-between; }

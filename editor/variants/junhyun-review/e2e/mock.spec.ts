@@ -121,7 +121,13 @@ test("mock: Chapter PRE starts unanswered and supports five-point keyboard and n
   await expect(slider).toHaveAttribute("aria-valuetext", "10%");
 
   const number = page.getByLabel(FIXED.ratingNumber(SCREEN.preRating));
+  await number.fill("6");
+  await expect(number).not.toHaveAttribute("aria-invalid", "true");
+  await number.press("5");
+  await expect(slider).toHaveAttribute("aria-valuetext", "65%");
   await number.fill("63");
+  await expect(number).not.toHaveAttribute("aria-invalid", "true");
+  await number.blur();
   await expect(number).toHaveAttribute("aria-invalid", "true");
   await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
   await number.fill("65");
@@ -248,7 +254,14 @@ test.describe("mock compatibility across reloads", () => {
       expect(sessionId(page)).toBe(sid);
 
       await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
-      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
+      const slider = page.getByRole("slider", {name: SCREEN.preRating, exact: true});
+      await expect(slider).toHaveAttribute("step", "1");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute("aria-valuetext", FIXED.noValue);
+      await expect(page.getByText("처음 값은 막대를 누르거나 숫자로 입력해 고르세요.")).toBeVisible();
+      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("79");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute("aria-valuetext", "80%");
       await page.getByLabel(SCREEN.preReason).fill("이전 작성 기록에 대한 응답입니다.");
       const pre = page.getByRole("button", { name: SCREEN.preDone });
       if (protocol === "keyword-adoption-v2") {
@@ -334,6 +347,7 @@ test.describe("mock compatibility across reloads", () => {
       await page.reload();
       await expect(pct).toHaveValue("");
       await pct.fill("56");
+      await pct.blur();
       await expect(pct).toHaveAttribute("aria-invalid","true");
       await expect(submit).toBeDisabled();
       await pct.fill(String(postPct));
@@ -353,9 +367,11 @@ test.describe("mock compatibility across reloads", () => {
       await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText(`${postPct - 70}%p`);
       await expect(page.getByRole("region",{name:"PRE·POST 비교"})).toContainText("사전 응답 원문");
       expect(await sdkMock.request("GET", endpoint + "post", undefined)).toMatchObject({
-        new_pct:postPct, author_claim:"no", reason:"복원할 독립 응답", changed:postPct !== 70,
-        changed_computed:postPct !== 70, author_claim_changed_computed:true, comparison:{difference_pp:postPct-70},
+        new_pct:postPct, author_claim:"no", reason:"복원할 독립 응답",
+        changed_computed:postPct !== 70, author_claim_changed_computed:true,
       });
+      expect(await sdkMock.request("GET", endpoint + "post", undefined)).not.toHaveProperty("changed");
+      expect(await sdkMock.request("GET", endpoint + "comparison", undefined)).toMatchObject({difference_pp:postPct-70});
       expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toMatchObject({self_pct:70,reason:"사전 응답 원문",author_claim:"yes"});
       expect(console.errors).toEqual([]);
     });

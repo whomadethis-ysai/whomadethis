@@ -487,3 +487,7 @@ test("v6 keeps participant assignment across versions while analyzing independen
   assert.deepEqual(report.rq1, { [independent]: official.rq1[independent] });
   assert.ok(data.sessions.every(s => !s.judgeReceiptError && !s.judgeEnrollmentError));
 });
+
+// Shared-snapshot and Astryx-serving tests run with this file, so the CI command (which names only this file) covers them.
+import "./share.test.mts";
+import "./astryx.test.mts";

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from app.chapter_study import INDEPENDENT_POST_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC
 from app.hashing import json_sha256
 from app.protocols import COPYRIGHT_VARIANTS
 from tests.helpers import Session, doc_of, prov, resolution, session_body
@@ -160,6 +161,50 @@ def build(scenario: str, client) -> dict:
         )
         _submit(s, final_doc)
         _pre(client, s)
+    elif scenario.startswith("independent_"):
+        seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2"}
+        if scenario == "independent_submitted":
+            s = _start(
+                client,
+                variant=JR,
+                review_enabled=True,
+                keyword_seed=seed,
+                results_ui_version=INDEPENDENT_POST_UI_VERSION,
+                rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+                submit_min_chars=400,
+                submit_max_chars=700,
+            )
+            final_doc = text_doc(420)
+            _submit(s, final_doc)
+        else:
+            s, manifest = chapter_setup(
+                client,
+                seed=seed,
+                pre_claim="yes",
+                ui_version=INDEPENDENT_POST_UI_VERSION,
+                rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+            )
+            final_doc = _chapter_final_doc(manifest)
+            frozen = client.post(f"{s.url}/chapters", json=freeze_body(manifest))
+            assert frozen.status_code == 200, frozen.text
+            for chapter in manifest["chapters"]:
+                answer = rating(chapter["chapter_id"], frozen.json()["manifest_sha256"])
+                answer["rubric_version"] = INVERSE_OWNERSHIP_RUBRIC
+                review = client.post(f"{s.url}/chapter-reviews", json=answer)
+                assert review.status_code == 200, review.text
+            assert client.get(f"{s.url}/metrics").status_code == 200
+            if scenario == "independent_post_done":
+                post = client.post(
+                    f"{s.url}/survey/post",
+                    json={
+                        "new_pct": 65,
+                        "author_claim": "no",
+                        "reason": "사후 판단",
+                        "liked": "",
+                        "disliked": "",
+                    },
+                )
+                assert post.status_code == 200, post.text
     elif scenario.endswith("_chapter_v2"):
         seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2", "study_role": "free"}
         if scenario == "submitted_chapter_v2":

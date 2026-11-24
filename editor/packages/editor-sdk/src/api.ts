@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.23.0";
+export const CONTRACT_VERSION = "2.24.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -205,7 +205,7 @@ export const api = {
   surveyPost: (
     sid: string,
     body: {
-      changed?: boolean;
+      changed: boolean;
       author_claim?: "yes" | "no" | "unsure";
       new_pct: number;
       reason: string;
@@ -221,8 +221,15 @@ export const api = {
       self_quadrant?: SelfQuadrant;
     } & ReasonItems,
   ) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
+  submitIndependentPost: (sid: string, body: {
+    new_pct: number; reason: string; author_claim: "yes" | "no" | "unsure";
+    liked: string; disliked: string; results_shown_at?: string; post_opened_at?: string;
+  }) => request<{ status: string }>("POST", `/sessions/${sid}/survey/post`, body),
+  surveyComparison: (sid: string) => request<import("./types").SurveyComparison>("GET", `/sessions/${sid}/survey/comparison`),
+  markSurveyComparison: (sid: string) => request<{ first_viewed_at: string }>("POST", `/sessions/${sid}/survey/comparison-view`),
+  judgeConsentStatus: () => request<{ enabled: boolean }>("GET", "/sessions/judge-consent"),
   /** The stored POST survey (contract 2.16.0). Only once the session is `post_done`, else 409 conflict. */
-  getSurveyPost: (sid: string) => request<StoredPostSurvey>("GET", `/sessions/${sid}/survey/post`),
+  getSurveyPost: (sid: string) => request<StoredPostSurvey | import("./types").StoredIndependentPostSurvey>("GET", `/sessions/${sid}/survey/post`),
 };
 
 /** GET /models (pilot-only model picker). Throws like every API call; `useCowriteEditor` treats a failure as "off". */
