@@ -45,7 +45,8 @@ OPTIONAL_ITEMS = ("registration_guess", "ownership")
 # SDK's OwnershipCell; the server never computes the cell itself (that needs the SDK replay).
 SelfQuadrant = Literal["aligned_high", "over_attribution", "under_attribution", "aligned_low"]
 POST_ONLY_ITEMS = ("solo_difference", "self_quadrant")
-# PRE and POST (contract 2.21.0, seungwoo-rubric-copyright): the felt AI share ("AI의 기여도는
+# PRE and POST (contract 2.21.0; seungwoo-rubric-copyright, and rubric-copyright from results v9
+# on; the server never checks the variant): the felt AI share ("AI의 기여도는
 # 몇 %라고 생각하나요?", 0-100, asked apart from self_pct so it is not 100 - self_pct), the
 # co-author item ("이 글을 발표할 때 AI를 공동 저자로 표기해야 한다", 1-5), and the reason as
 # multiple choice (stable codes, at least one) with a short text for "other" (required iff
@@ -317,7 +318,8 @@ def get_survey_pre(sid: str, member_id: str = Depends(current_member)):
     """The stored PRE survey (contract 2.21.0), the caller's own session only.
 
     Once PRE is saved (pre_done, revealed, post_done); read-only, never writes META and does not
-    open results. seungwoo-rubric-copyright shows it on its results screen (AGENTS.md 7.5)."""
+    open results. rubric-copyright (results v9 on, and the seungwoo-rubric-copyright preview) shows
+    it on its results screen (AGENTS.md 7.5)."""
     meta = load_session_meta(member_id, sid)
     if opt_s(meta, "results_ui_version") in INDEPENDENT_SURVEY_UI_VERSIONS:
         _require_status(meta, "post_done")

@@ -295,6 +295,7 @@ def test_contract_case(client, case, monkeypatch):
         from app.config import get_settings
 
         monkeypatch.setattr(get_settings(), "app_env", "study")
+        monkeypatch.setattr(get_settings(), "study_variants", case.get("study_variants", []))
         monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
         monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
         client.headers["x-origin-verify"] = "isolated-test-origin"

@@ -47,7 +47,8 @@ def publish(entry: dict, source_sha256: str):
     if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 128:
         raise ValueError("invalid Judge run ID")
     settings = get_settings()
-    if settings.app_env not in ("local", "pilot") or not settings.judge_disclosure_enabled:
+    # The study publishes for its Chapter v6 A/B consenters too (contract 2.25.0).
+    if settings.app_env not in ("local", "pilot", "study") or not settings.judge_disclosure_enabled:
         raise ValueError("Judge publication is disabled in this environment")
     if projection["mode"] not in ("mock", "bedrock"):
         raise ValueError("invalid Judge execution mode")

@@ -27,13 +27,13 @@
 
 ## 1. 목적과 범위
 
-인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경을 씁니다(server SPEC 1장, 4장).
+인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경(`APP_ENV=study`, 사이트 `study.whomadethis.dev`)을 씁니다(server SPEC 1장, 4장). 본 연구는 `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 변형만 운영하고, 서버 설정 `STUDY_VARIANTS`가 그 밖의 변형으로 세션을 만들지 못하게 막습니다(계약 2.25.0, server 5.6).
 
 - 팀장이 공통 SDK(`packages/editor-sdk`)와 기본 틀(`variants/_template`)을 만듭니다.
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
 - 변형은 Next.js 정적 파일로 빌드합니다. 모든 API 호출은 공용 백엔드(`/api/v1`)로 가고, Next.js용 서버는 두지 않습니다. 빌드 결과를 S3에 올려 CloudFront로 제공하는 것은 배포 단계입니다.
 - 팀원끼리 변형을 써 보고 같은 형식의 기록을 비교해 최종 실험 에디터를 고릅니다.
-- **변형:** `_template`(기본 틀, Astryx), `seung-wmt`(모던 미니멀, Astryx 부품 + 테마 값), `seung-meta-template`(Astryx, 기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 프롬프트 카드, 쓰는 동안 출처·AI 영향 표시. 연구 조건 예외, 8.1), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안. 새 세션은 120–700자, 7.1), `junhyun-review`(키워드로 시작하는 이어쓰기 + PRE 뒤 결과 공개 전에 평가 단계가 있는 다른 연구 조건. 새 세션은 모두 Chapter v2(`keyword-chapter-v2`, 400–700자)이고 화면의 과제 문구를 `task_version`·`task_text`로 남김. 로컬·파일럿의 새 세션은 Chapter v6(계약 2.24.0): 저작권 변형과 같은 창작 과제, PRE 뒤 글뭉치 누적 재생, 5% 간격의 독립 PRE·POST, 소유감 역방향 루브릭(1 = 나, 5 = AI), POST 뒤 본인만 보는 PRE·POST 비교. 본 연구 `study`는 예전 Chapter v3. Judge 공개 빌드(`NEXT_PUBLIC_JUDGE_DISCLOSURE=1`)에서는 서버가 허용할 때만 주제 화면에서 Judge 공개 동의를 받음(일반 파일럿 /v는 기본 꺼짐), server 5.6·5.13). `seungwoo-rubric-copyright`(`rubric-copyright` 복사본, 저작권 변형 목록 `COPYRIGHT_VARIANTS`에 들어 있음)는 미리보기(8.7)로만 배포되고 `main`에는 폴더가 없습니다.
+- **변형:** `_template`(기본 틀, Astryx), `rubric-copyright`(자유 프롬프트 대화 + 문장 카드, PRE·POST 저작권 등록 예상·소유감, 결과에 안내서 기준 잠정 계산과 AI 단독 초안. 새 세션은 120–700자, 7.1. 결과 v9(`rubric-copyright-results-v9`, 계약 2.25.0)부터는 미리보기 `seungwoo-rubric-copyright`(v5)의 화면을 정식 이름으로 가져온 것: PRE·POST의 AI 기여도·공동 저자·이유 선택 항목, 결과 화면의 "내 예상과 비교"(저장된 PRE를 다시 보여 주는 연구 조건 예외, 8.1)와 AI 단독 초안 비교. 결과 v1–v8 세션은 저장된 `results_ui_version`으로 구분함. 이 화면에서 이어 써도 화면이 세션의 버전을 읽어 그 세션의 PRE·POST 항목(새 항목 없이 자유 글 이유, 등록 예상 앞 문장)을 묻고 결과 화면에서 PRE를 읽거나 보여 주지 않음. 서버는 설문 항목·`GET survey/pre`에서 변형·버전을 보지 않으므로 이 구분은 화면이 지킴), `junhyun-review`(키워드로 시작하는 이어쓰기 + PRE 뒤 결과 공개 전에 평가 단계가 있는 다른 연구 조건. 새 세션은 모두 Chapter v2(`keyword-chapter-v2`, 400–700자)이고 화면의 과제 문구를 `task_version`·`task_text`로 남김. 로컬·파일럿의 새 세션은 Chapter v6(계약 2.24.0): 저작권 변형과 같은 창작 과제, PRE 뒤 글뭉치 누적 재생, 5% 간격의 독립 PRE·POST, 소유감 역방향 루브릭(1 = 나, 5 = AI), POST 뒤 본인만 보는 PRE·POST 비교. 본 연구 `study`도 계약 2.25.0부터 Chapter v6(그 전에는 예전 Chapter v3). Judge 공개 빌드(`NEXT_PUBLIC_JUDGE_DISCLOSURE=1`)에서는 서버가 허용할 때만 주제 화면에서 Judge 공개 동의를 받음(일반 파일럿 /v는 기본 꺼짐, 본 연구는 서버 `JUDGE_DISCLOSURE_ENABLED`로 정함), server 5.6·5.13). `seungwoo-rubric-copyright`는 미리보기(8.7)로만 배포됐던 `rubric-copyright` 복사본으로, 지금은 `rubric-copyright` 결과 v9가 되었고 폴더가 없습니다. 그 미리보기 세션을 읽으려고 저작권 변형 목록 `COPYRIGHT_VARIANTS`와 분석에는 이름을 남깁니다. **보관한 변형:** `seung-wmt`(모던 미니멀), `seung-meta-template`(기본 틀의 원본), `seung-coauthor`(CoAuthor 논문: Tab 이어쓰기 후보), `seung-hallmark`(HaLLMark 논문: 쓰는 동안 출처·AI 영향 표시), 결과 v1–v8의 `rubric-copyright`는 `editor/archive/variants/<변형>/`에 있고 pnpm 워크스페이스·`pnpm check`·CI·파일럿 자동 배포에서 빠졌습니다(이미 배포된 파일럿 화면과 설정은 그대로, `editor/archive/AGENTS.md`).
 
 **범위 밖(정식 연구 단계):** IRB 동의서, 정식 설문, 보상 배분, 관리자 페이지, 참가자 코드, 실험 조건 배정.
 
@@ -81,7 +81,7 @@ editor/
 │       │   ├── replay.ts        # 이벤트 → 문서 재생 (복구와 verify-sessions가 사용)
 │       │   ├── metrics.ts       # 7.6 계산(표시·비교·mock용), provenanceCounts
 │       │   ├── copyright-analysis.ts # 저작권 변형의 문장별 출처 분류·잠정 범위·코더 시트 행 (5.1)
-│       │   ├── copyright-compare.ts  # seungwoo-rubric-copyright 결과 화면용 비교 (5.1)
+│       │   ├── copyright-compare.ts  # rubric-copyright 결과 v9(예전 seungwoo-rubric-copyright) 결과 화면용 비교 (5.1)
 │       │   ├── chapter-replay.ts # 글뭉치 누적 재생(표시용, 5.1, server 5.6)
 │       │   ├── judge-results.ts # Judge 결과 화면 타입·점수 차 (server 5.13)
 │       │   ├── models.ts        # 모델 선택(sessionModel 등, 5.1)
@@ -118,7 +118,7 @@ editor/
 | 에디터 | TipTap 3.33.0 (`@tiptap/core`·`pm`·`react`·`starter-kit`, ProseMirror 기반). 버전은 고정하고 스키마 정의 해시를 `schema_version`에 기록 |
 | 언어 | TypeScript ~6.0 strict |
 | 해시 | `@noble/hashes`(SHA-256), `canonicalize`(RFC 8785) |
-| 기본 틀 UI | Astryx 0.7.10(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, 버전 고정) + `@stylexjs/stylex` 0.19.1, 글꼴 Pretendard 1.3.9(npm으로 포함). `seung-wmt`도 같은 Astryx 부품을 쓰고 테마 값(`[data-astryx-theme]`의 `--color-*`)과 배치 CSS로 분위기를 냄 |
+| 기본 틀 UI | Astryx 0.7.10(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, 버전 고정) + `@stylexjs/stylex` 0.19.1, 글꼴 Pretendard 1.3.9(npm으로 포함). 보관한 `seung-wmt`도 같은 Astryx 부품을 쓰고 테마 값(`[data-astryx-theme]`의 `--color-*`)과 배치 CSS로 분위기를 냈음 |
 | 단위 테스트 | Vitest 5.1 + jsdom (SDK) |
 | E2E | Playwright 1.65, 이 컴퓨터에 설치된 Chrome(`channel: chrome`, 브라우저 내려받지 않음) |
 | 스크립트 실행 | Node ESM(`.mjs`), TypeScript 스크립트는 `tsx` |
@@ -255,7 +255,7 @@ computeMetrics(doc, events, reqStatuses?: string[], verification?): Metrics   //
 provenanceCounts(doc): { human; ai; influenced; total }                       // 쓰는 동안 출처 비율 (공백 제외)
 
 // 저작권 루브릭 분석 (copyright-analysis.ts, copyright-compare.ts): 순수 함수, node:fs 없음. 결과 화면과 코더 시트(5.9)가 같은 코드를 씀
-COPYRIGHT_VARIANTS, isCopyrightVariant(variant)       // protocols.ts: "rubric-copyright", "seungwoo-rubric-copyright". 서버 app/protocols.py에 같은 목록(test/fixtures/protocols.json으로 확인)
+COPYRIGHT_VARIANTS, isCopyrightVariant(variant)       // protocols.ts: "rubric-copyright", "seungwoo-rubric-copyright"(결과 v9가 된 미리보기 이름, 그 세션을 읽으려고 남김). 서버 app/protocols.py에 같은 목록(test/fixtures/protocols.json으로 확인)
 copyrightAnalysis(doc, events, records): CopyrightAnalysis   // 최종 글의 문장별 출처 분류(human·ai_verbatim·ai_edited·human_polished), 잠정 범위, K4 힌트, AI 단독 초안 겹침.
                                                       //   안내서 기준의 연구용 잠정 계산이며 저작권을 판정하지 않음(코더가 K1–K7을 정함)
                                                       //   분석 copyright-analysis-v5(COPYRIGHT_ANALYSIS_VERSION, 세션 생성 때 COPYRIGHT_STUDY_VERSIONS로 META에 기록).
@@ -266,7 +266,7 @@ copyrightAnalysis(doc, events, records): CopyrightAnalysis   // 최종 글의 �
                                                       //   또는 낱말·구절만 다듬음. 원래 조각이 POLISH_MIN_PIECE_LETTERS(2)자 미만이면 뺌). 아니면 new_in_polish로 AI 글로 셈
 textOverlap(a, b), soloDraftOf(records)              // AI 단독 초안(첫 review 답)과 최종 글의 겹침(overlap-char3-jaccard-lcs-v1)
 ownershipCell(ownership, range), OWNERSHIP_CELLS    // 네 칸: 소유감 ≥ 4(OWNERSHIP_HIGH_MIN) × 범위 가운데 ≥ 0.5(GUIDE_HIGH_MIDPOINT). POST self_quadrant와 같은 문자열
-registrationByRange(range), selfVsRange(selfPct, range), uniqueWords(mine, solo, topic)   // copyright-compare.ts: seungwoo-rubric-copyright 결과 화면용 비교, AI 호출 없음
+registrationByRange(range), selfVsRange(selfPct, range), uniqueWords(mine, solo, topic)   // copyright-compare.ts: rubric-copyright 결과 v9(예전 seungwoo-rubric-copyright) 결과 화면용 비교, AI 호출 없음
 
 // 타입: AiRecord, Button, CowriteEvent, Metrics, SessionState, SessionStatus, Stage, Suggestion, SyncState, VariantHooks,
 //       WordOrigin, AiState, CowriteEditor, LoadState, FlowView, Screen, ProvAttrs, QueueStatus
@@ -280,7 +280,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.24.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.25.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -448,7 +448,7 @@ continue:  idle ──Tab──> requesting(continuing, 편집 가능) ──응
 
 ### 5.6.1 이어쓰기 후보 (`output: continue`, CoAuthor식)
 
-CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 쓰며, 다른 변형도 `buttons.yaml`에 넣어 쓸 수 있습니다.
+CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키워드 시작 이어쓰기)와 보관한 `seung-coauthor`가 썼고, 다른 변형도 `buttons.yaml`에 넣어 쓸 수 있습니다.
 
 - 버튼: `input: document`, `output: continue`, `candidates: 1~5`(기본 1). 변형이 `useCowriteEditor({ ..., continueButton })`로 넘기면 SDK가 키보드를 처리합니다: **Tab** 요청, **↑↓** 후보 이동(`x_ai_navigate {suggestion_id, index}` 기록), **Enter** 넣기, **Esc** 닫기, **Shift+Tab** 마지막으로 닫은 후보 다시 열기. 아무것도 열려 있지 않을 때 Esc 다음 Tab은 에디터 밖으로 나갑니다(키보드 사용자를 가두지 않음). 한글 조합 중 키는 무시합니다. 후보 목록 모양은 변형이 `ai.status === "choosing"`일 때 `ai.texts`·`ai.index`로 그립니다.
 - 요청: `document`는 **커서 앞 글**, `selection` 없음. 요청 전 큐 비우기는 replace와 같습니다.
@@ -527,12 +527,12 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 | `<EditorContent>` | TipTap 그대로 다시 내보냄 |
 
 - 디자인 토큰은 `styles.css`의 `--cw-*` 변수입니다. 기본값은 기본 틀과 같은 **Astryx neutral 팔레트**: 주요 동작 `--cw-action` 거의 검정(#1B1B1B), AI `--cw-ai` 파랑(#0067CE), 주의 `--cw-alert` 빨강(#C0262C). 글꼴 Pretendard(npm). 색을 바꾸면 글자 대비(4.5:1 이상)를 다시 확인합니다.
-- 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고 색 값은 변형이 정합니다(예: `seung-wmt`는 자기 색(차가운 회색·남색·하늘색·주홍)을 `[data-astryx-theme]`의 `--color-*`와 `:root`의 `--cw-*`에 고정). 일부 토큰은 바탕과 글자색 두 가지로 쓰이므로 바꿀 때 두 조합을 모두 확인합니다(`styles.css` 맨 위 설명).
+- 변형은 자기 `globals.css`의 `:root`에서 값만 바꿉니다. 역할(주요 동작 / AI / 주의)은 서로 구분되게 지키고 색 값은 변형이 정합니다(예: 보관한 `seung-wmt`는 자기 색(차가운 회색·남색·하늘색·주홍)을 `[data-astryx-theme]`의 `--color-*`와 `:root`의 `--cw-*`에 고정했음). 일부 토큰은 바탕과 글자색 두 가지로 쓰이므로 바꿀 때 두 조합을 모두 확인합니다(`styles.css` 맨 위 설명).
 - 쓰는 동안 AI 색(`--cw-ai`)을 본문 글자에 쓰지 않습니다. 화면 원칙은 `docs/UX-PROPOSAL.md`.
 
 ## 6. 기본 에디터 (`variants/_template`)
 
-기본 틀은 Astryx 0.7.10(neutral 테마)으로 만든 화면입니다(`seung-meta-template`과 같은 코드). 팀원은 `pnpm new-variant`로 복사해 화면을 마음대로 바꾸되, 아래 화면 순서·연구 조건은 SDK와 `[연구]` 검사(8.1)가 지킵니다. 화면별 파일: `page.tsx`(화면 전환, `useResearchFlow`), `Login.tsx`, `Topic.tsx`, `Writer.tsx`, `Surveys.tsx`(PRE·POST), `Results.tsx`, `ui.tsx`(상단 막대·도구 아이콘), `providers.tsx`(Astryx 테마·한국어), `globals.css`(클래스 `mt-`).
+기본 틀은 Astryx 0.7.10(neutral 테마)으로 만든 화면입니다(보관한 `seung-meta-template`과 같은 코드). 팀원은 `pnpm new-variant`로 복사해 화면을 마음대로 바꾸되, 아래 화면 순서·연구 조건은 SDK와 `[연구]` 검사(8.1)가 지킵니다. 화면별 파일: `page.tsx`(화면 전환, `useResearchFlow`), `Login.tsx`, `Topic.tsx`, `Writer.tsx`, `Surveys.tsx`(PRE·POST), `Results.tsx`, `ui.tsx`(상단 막대·도구 아이콘), `providers.tsx`(Astryx 테마·한국어), `globals.css`(클래스 `mt-`).
 
 **화면과 세션 상태 대응** (`useResearchFlow`, 5.13)
 
@@ -555,7 +555,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 - 제목: "텍스트 출처 비율 (임시 지표)". 바로 아래 안내: "글자의 출처만 센 값입니다. 아이디어나 판단 같은 기여는 반영되지 않으며, 검증된 기여도 측정이 아닙니다."
 - `verification`이 `unverified`면 제목 옆에 "검증 전 잠정 값" 표시. `verified`면 "기록 재현 검증 완료"(검증은 기록의 정확성을 확인한 것이며 기여도의 타당성을 뜻하지 않음).
 - 어절 표시: 사람 / AI / AI·사람 수정을 색과 밑줄 모양으로 함께 구분(색만으로 구분하지 않음), 범례 포함.
-- 지표 카드(기본 틀은 8줄, E2E `FIXED.metricRows`): 텍스트 출처 비율(`human_pct`), 최종본에 남은 사람·AI 글자 수, AI 제안(요청·수락·거절, 수락률), 직접 입력·삭제 글자 수, 되돌리기 글자 수, AI 글을 고친 글자 수, 단계별 AI 글자 수, 개요(받은 답 카드 수·본문에 넣은 횟수). AI 영향 표시를 쓰는 변형(`seung-hallmark`)은 `self_label.ai_influenced_chars` 줄을 더합니다.
+- 지표 카드(기본 틀은 8줄, E2E `FIXED.metricRows`): 텍스트 출처 비율(`human_pct`), 최종본에 남은 사람·AI 글자 수, AI 제안(요청·수락·거절, 수락률), 직접 입력·삭제 글자 수, 되돌리기 글자 수, AI 글을 고친 글자 수, 단계별 AI 글자 수, 개요(받은 답 카드 수·본문에 넣은 횟수). AI 영향 표시를 쓰는 변형(보관한 `seung-hallmark`)은 `self_label.ai_influenced_chars` 줄을 더합니다.
 - "기여도"라는 단어는 사용자의 자기평가 문항(PRE/POST)에만 씁니다.
 
 **접근성:** 버튼 키보드 조작, 포커스 표시, 슬라이더에 숫자 입력 대안.
@@ -568,7 +568,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 
 ### 7.0 버전
 
-- 계약 버전은 **2.24.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.25.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -579,7 +579,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
 ### 7.1 식별자와 공통 규칙
 
 - `member_id`: `member1`~`member4`, `lead`
-- `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `seung-wmt`, `seung-coauthor`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
+- `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `junhyun-review`, `rubric-copyright`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 본 연구(`study`)에서는 서버 설정 `STUDY_VARIANTS`에 있는 변형만 세션을 만들 수 있습니다(그 밖 `403 variant_not_allowed`, 계약 2.25.0, server 5.6). 쓰지 않는 변형은 `editor/archive/variants/<variant>/`로 옮겨 보관하고(빌드·검사·배포하지 않음), 그 이름은 세션 기록에 남아 있으므로 다시 쓰지 않습니다. 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
 - `topic`: 앞뒤 공백을 뺀 1~100자(세션 생성 시 필수)
 - `session_id`, `event_id`, `request_id`(= `suggestion_id`), `client_id`: UUID v4
 - 해시: SHA-256 소문자 hex.
@@ -587,7 +587,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `seung-coauthor`가 �
   - 문자열(`selection_sha256`, `proposed_sha256`, `applied_sha256`): 문자열의 UTF-8 바이트를 그대로 해시. 유니코드 정규화(NFC 등)를 하지 않습니다.
   - 서버와 SDK는 같은 해시를 내야 합니다. SDK 테스트(`editor/packages/editor-sdk/test/sdk.test.ts`)가 서버 Python(`rfc8785`)으로 계산한 기대값과 비교합니다.
 - 초기 문서: `{"type":"doc","content":[{"type":"paragraph"}]}`. 모든 세션은 이 문서에서 시작하며, 재현 검증도 여기서 시작합니다.
-- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 세션마다 정해지고 기본은 120–200자입니다. 세션을 만들 때 보낸 `submit_min_chars`·`submit_max_chars`만 META에 저장되며(`GET /sessions/{sid}`도 돌려줌), 저장된 값이 없는 세션(예전 세션 포함)은 120–200자입니다. 허용되는 조합은 표 하나(서버 `app/protocols.py`, SDK `protocols.ts`. 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 양쪽 테스트가 확인)로 정합니다: 키워드 씨앗이 없는 세션은 기본값(보내지 않음) 또는 저작권 변형(`COPYRIGHT_VARIANTS`: `rubric-copyright`, `seungwoo-rubric-copyright`)만 120–700(`NO_SEED_SUBMIT`), `keyword-adoption-v1`은 기본값만, `keyword-adoption-v2`는 기본값 또는 `junhyun-review`만 180–200(`submit_min_chars: 180`만 저장), `keyword-chapter-v1`·`-v2`는 `junhyun-review`만 400–700(필수). 그 밖의 조합은 `400 invalid_request`(server 5.6). 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면(`useCowriteEditor().submitRange`), SDK `submit()`, 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 같은 범위로 검사합니다.
+- 본문 길이: 에디터는 2000자(공백 포함 코드 포인트)를 넘는 입력을 받지 않습니다(이벤트와 스냅샷 크기 상한을 지키기 위함). 제출 가능 범위는 세션마다 정해지고 기본은 120–200자입니다. 세션을 만들 때 보낸 `submit_min_chars`·`submit_max_chars`만 META에 저장되며(`GET /sessions/{sid}`도 돌려줌), 저장된 값이 없는 세션(예전 세션 포함)은 120–200자입니다. 허용되는 조합은 표 하나(서버 `app/protocols.py`, SDK `protocols.ts`. 둘이 같은지는 `editor/packages/editor-sdk/test/fixtures/protocols.json`으로 양쪽 테스트가 확인)로 정합니다: 키워드 씨앗이 없는 세션은 기본값(보내지 않음) 또는 저작권 변형(`COPYRIGHT_VARIANTS`: `rubric-copyright`, `seungwoo-rubric-copyright`. 뒤의 것은 `rubric-copyright` 결과 v9가 된 미리보기 이름으로, 그 세션을 읽으려고 남김)만 120–700(`NO_SEED_SUBMIT`), `keyword-adoption-v1`은 기본값만, `keyword-adoption-v2`는 기본값 또는 `junhyun-review`만 180–200(`submit_min_chars: 180`만 저장), `keyword-chapter-v1`·`-v2`는 `junhyun-review`만 400–700(필수). 그 밖의 조합은 `400 invalid_request`(server 5.6). 글자 수 = 텍스트 노드의 코드 포인트 수(공백 포함, 문단 구분 제외, SDK `charCount`와 같음). 변형 화면(`useCowriteEditor().submitRange`), SDK `submit()`, 서버 제출(`400 invalid_request` + `details: {chars, min, max}`)이 모두 같은 범위로 검사합니다.
 
 ### 7.2 Event
 
@@ -705,6 +705,7 @@ buttons:
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
+| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, `details.variant` (계약 2.25.0, server 5.6) |
 | 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반 |
@@ -905,13 +906,13 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
   - 금지: 출처 속성 `data-prov`·`data-origin`·`data-suggestion-id`·`data-stage`·`data-edited`·`data-after-ai`·`data-influence`(선택자·코드 모두)와 `dataset.<그 속성>` 접근(쓰는 동안 출처·AI 영향 표시를 보이게 하는 것), `@whomade/editor-sdk/src` 내부 import, `packages/`를 상대 경로로 가져오기.
   - 필수(브라우저): `e2e/mock.spec.ts`에 `await expectProvenanceHidden(page);`(SDK `@whomade/editor-sdk/testing`). 에디터 옆에 SDK가 그리는 출처별 span(사람, AI, AI 고침, AI 뒤 사람, AI 영향 표시)을 같은 CSS 아래 그려 색·투명도·굵기·밑줄·테두리·필터·`::before/::after` 등 보이는 스타일을 비교합니다. 코드 검사를 피하는 우회(CSS 이스케이프, JS로 붙인 클래스 등)도 잡습니다.
   - 패키지: 기본 틀에 없는 의존성은 고정 버전이어야 하고(아니면 오류), 고정 버전이어도 "팀장 승인 확인" 경고.
-  - **출처 표시 예외:** `check-rules.mjs`의 `PROVENANCE_VISIBLE`(팀장만 추가, `seung-hallmark`만)에 있는 변형은 출처 속성 금지와 `expectProvenanceHidden` 필수를 건너뜁니다. 이 변형의 자기평가는 "출처를 보고 쓴" 다른 조건이므로 분석 때 다른 변형과 따로 봅니다.
-  - **PRE 다시 보이기 예외:** 저장된 PRE를 읽는 SDK 함수(`survey.getPre`, `api.getSurveyPre`, 계약 2.21.0)는 `check-rules.mjs`의 `PRE_SHOWN_ON_RESULTS`(팀장만 추가, 지금은 `seungwoo-rubric-copyright`만)에 있는 변형만 쓸 수 있고, 다른 변형의 `app/` 코드에 있으면 오류입니다. 결과 화면에서 PRE 답을 다시 보여 주면 재평가(POST)가 그 값에 끌릴 수 있기 때문입니다. 이 변형의 PRE·POST는 다른 조건이므로 분석 때 다른 저작권 변형과 합치지 않습니다.
+  - **출처 표시 예외:** `check-rules.mjs`의 `PROVENANCE_VISIBLE`(팀장만 추가)에 있는 변형은 출처 속성 금지와 `expectProvenanceHidden` 필수를 건너뜁니다. 지금은 비어 있습니다(승인됐던 `seung-hallmark`는 `editor/archive/variants/`에 보관해 검사하지 않음). 그 변형의 파일럿 세션은 "출처를 보고 쓴" 다른 조건이므로 분석 때 다른 변형과 따로 봅니다.
+  - **PRE 다시 보이기 예외:** 저장된 PRE를 읽는 SDK 함수(`survey.getPre`, `api.getSurveyPre`, 계약 2.21.0)는 `check-rules.mjs`의 `PRE_SHOWN_ON_RESULTS`(팀장만 추가, 지금은 `rubric-copyright`만. 결과 v9부터 이 화면이고, 예전에는 미리보기 `seungwoo-rubric-copyright`)에 있는 변형만 쓸 수 있고, 다른 변형의 `app/` 코드에 있으면 오류입니다. 결과 화면에서 PRE 답을 다시 보여 주면 재평가(POST)가 그 값에 끌릴 수 있기 때문입니다. 결과 v9 화면에서 이어 쓴 결과 v1–v8 세션에는 PRE를 읽지도 보여 주지도 않습니다(화면이 세션의 `results_ui_version`으로 가름). 이 화면의 PRE·POST는 다른 조건이므로 분석 때 PRE를 보여 주지 않은 결과 v1–v8 세션과 합치지 않습니다(`results_ui_version`으로 구분).
 
 ### 8.2 변형 만들기
 
 ```bash
-pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # 예: pnpm new-variant seung-wmt
+pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] [--branch]   # 예: pnpm new-variant seung-focus (보관한 변형 이름과 예전 미리보기 이름 `seungwoo-rubric-copyright`는 쓸 수 없음)
 ```
 
 - 이름 형식은 서버와 같은 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(7.1). 이미 있는 폴더면 실패.
@@ -1057,11 +1058,11 @@ CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main`
 
 **E2E (변형마다 mock + live)**
 
-모든 변형(`_template`, `seung-wmt`, `seung-meta-template`, `seung-coauthor`, `seung-hallmark`, `rubric-copyright`, `junhyun-review`)이 `e2e/`에 `mock.spec.ts`·`live.spec.ts`를 가집니다. 아래 mock·live 목록은 기본 구성(mock 4 + live 6, `seung-*` 변형이 이 구성)입니다. `_template`은 여기에 테스트가 더 있고, `rubric-copyright`·`junhyun-review`는 자기 기능에 맞춘 테스트 세트를 따로 가집니다(예: `rubric-copyright`의 `ime-mock.spec.ts`는 AI 글 옆 한글 조합 입력(7.5 사례 16), `junhyun-review`의 `chapter-pilot.spec.ts`는 글뭉치 누적 재생과 Judge 공개). 변형별 개수는 루트 AGENTS.md를 봅니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
+모든 변형(`_template`, `rubric-copyright`, `junhyun-review`)이 `e2e/`에 `mock.spec.ts`·`live.spec.ts`를 가집니다. 아래 mock·live 목록은 기본 구성(mock 4 + live 6, 보관한 `seung-*` 변형이 이 구성)입니다. `_template`은 여기에 테스트가 더 있고, `rubric-copyright`·`junhyun-review`는 자기 기능에 맞춘 테스트 세트를 따로 가집니다(예: `rubric-copyright`의 `ime-mock.spec.ts`는 AI 글 옆 한글 조합 입력(7.5 사례 16), `junhyun-review`의 `chapter-pilot.spec.ts`는 글뭉치 누적 재생과 Judge 공개). 변형별 개수는 루트 AGENTS.md를 봅니다. `playwright.config.ts`는 `mock` 프로젝트(`:3001`, `pnpm dev:mock`)와 `live` 프로젝트(`:3000`, `pnpm dev`)를 두고 개발 서버를 스스로 켭니다(이미 떠 있으면 재사용, 3000번에 **다른** 변형이 떠 있으면 실패). live는 로컬 API(`:8010`)와 DB가 필요합니다. 화면 문구는 `e2e/labels.ts`(`SCREEN`/`FIXED`), 공통 동작은 `e2e/helpers.ts`(로그인 `dev-member3`, 주제, 입력, 선택, 저장 대기, 어휘 변경 수락, 연구 흐름 끝까지).
 
 - mock: 전체 흐름(입력 → AI 수락 중 편집 잠금 → 제출 → PRE → 결과 → POST, 출처 숨김 `expectProvenanceHidden` 포함) / 단축키(Esc 그대로 두기, ⌘·Ctrl+Enter 바꾸기, 포커스가 [바꾸기]에서 시작) / 기여도 입력은 값 없이 시작하고 방향키로 값이 정해지지 않음 / 모든 화면의 역할·접근성 이름
 - live: 전체 흐름 후 `verify-sessions` = `verified` / 두 번째 탭은 읽기 전용 / 도중 새로고침 후 글과 seq 이어짐 / 오프라인 중 기록이 연결 복구 후 모두 저장 / 잃어버린 AI 응답을 같은 `request_id`로 재시도 / 새로고침으로 남은 제안 정리 후 AI 다시 사용 가능
-- 기본 구성 변형은 자기 기능 테스트를 이 10개 안에서 바꿔 넣습니다(예: `seung-coauthor`는 Tab 이어쓰기, `seung-hallmark`는 답 카드·AI 영향 표시).
+- 기본 구성 변형은 자기 기능 테스트를 이 10개 안에서 바꿔 넣습니다(예: 보관한 `seung-coauthor`는 Tab 이어쓰기, `seung-hallmark`는 답 카드·AI 영향 표시였음).
 - `_template`의 live에는 느린 테스트 2개가 더 있고 `E2E_SLOW=1`일 때만 돕니다(약 3분): 다른 탭이 쓴 뒤 lease를 다시 얻으면 서버 문서로 다시 시작 / 다른 기기가 쓰는 동안 오프라인으로 쓴 편집은 이어 붙이지 않고 버리며 표시.
 
 **아직 없는 테스트 (계획)**

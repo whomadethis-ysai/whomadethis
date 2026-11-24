@@ -153,7 +153,7 @@ function team() {
     node("section",{class:"panel"},
       node("h2",{},"팀 공동 개발 · 저작권 변형"),
       p("승우님의 K1-K7 아이디어를 팀장이 PR #64에서 구현했습니다. R01-R12의 Chapter/Judge 실험과 다른 연구 조건입니다.","lead"),
-      p("rubric-copyright와 미리보기 범위의 seungwoo-rubric-copyright를 각각 선택할 수 있습니다. 공식 SDK의 잠정 범위와 초안 비교를 표시하며, K1-K7에는 연결된 코더 시트의 입력만 표시합니다.","note"),
+      p("rubric-copyright와 미리보기 범위의 seungwoo-rubric-copyright를 각각 선택할 수 있습니다. AI 기여율·공동저자·이유 선택은 미리보기와 rubric-copyright 결과 v9부터만 있습니다. 공식 SDK의 잠정 범위와 초안 비교를 표시하며, K1-K7에는 연결된 코더 시트의 입력만 표시합니다.","note"),
       link("개발 근거 PR #64","https://github.com/whomadethis-ysai/whomadethis/pull/64")),
     node("div",{class:"cards"},(report.teamAreas ?? []).map(a=>node("article",{class:"card","data-area":a.id},
       node("header",{},node("h3",{},node("span",{class:"area-id"},a.id),a.name)),

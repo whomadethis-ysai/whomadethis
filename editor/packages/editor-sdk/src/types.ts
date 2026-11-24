@@ -221,7 +221,7 @@ export type RegistrationGuess = "full" | "partial" | "none";
 export type SelfQuadrant = "aligned_high" | "over_attribution" | "under_attribution" | "aligned_low";
 
 /**
- * PRE/POST reason as multiple choice (contract 2.21.0, seungwoo-rubric-copyright): stable codes
+ * PRE/POST reason as multiple choice (contract 2.21.0, seungwoo-rubric-copyright and rubric-copyright results v9): stable codes
  * (server surveys.ReasonTag). With at least one tag the free-text `reason` may be empty, also in PRE.
  * `other` needs `reason_other` (1–200 code points after `trimReasonOther`); without `other` it must not be sent.
  */

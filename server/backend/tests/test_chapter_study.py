@@ -62,7 +62,7 @@ def create(buttons_dir):
             ),
         )
         assert response.status_code == 200, response.text
-        assert response.headers["X-Contract-Version"] == "2.24.0"
+        assert response.headers["X-Contract-Version"] == "2.25.0"
         return Session(client, response.json()["session_id"], str(uuid.uuid4()))
 
     return start
@@ -253,6 +253,7 @@ def test_non_preview_deployment_rejects_pilot_replay_version(monkeypatch, enviro
     from app.routes.sessions import CreateSessionRequest, create_session
 
     monkeypatch.setattr(get_settings(), "app_env", environment)
+    monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
     body = CreateSessionRequest(
         **session_body(
             variant="junhyun-review",

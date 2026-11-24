@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.config import get_settings
-from app.model_catalog import REASONING_MIN_TOKENS, ModelSpec, default_of, parse_choices
+from app.model_catalog import BY_ID, REASONING_MIN_TOKENS, ModelSpec, default_of, parse_choices
 
 SYSTEM = "한국어로 답합니다. 결과 텍스트만 출력하고 설명, 따옴표, 머리말을 붙이지 않습니다."
 SYSTEM_REPLACE = " 선택된 부분을 대체할 텍스트만 출력합니다."
@@ -67,6 +67,15 @@ def enabled() -> bool:
 
 def model_id() -> str:
     return get_settings().bedrock_model_id if enabled() else "mock"  # type: ignore[return-value]
+
+
+def default_region() -> str | None:
+    """Region for BEDROCK_MODEL_ID calls: its catalog region when that differs from AWS_REGION
+    (e.g. the study's deepseek.v3.2, on-demand in us-east-1), else None (= AWS_REGION, as before
+    for the pilot's Seoul model and for ids outside the catalog)."""
+    s = get_settings()
+    spec = BY_ID.get(s.bedrock_model_id or "")
+    return spec.region if spec is not None and spec.region != s.aws_region else None
 
 
 def choices() -> tuple[ModelSpec, ...]:
@@ -127,7 +136,10 @@ def complete(
         system = system_prompt(output)
         messages = [{"role": "user", "content": [{"text": prompt}]}]
         if spec is None:
-            r = client("bedrock-runtime").converse(
+            # The pilot's call stays exactly as before; only another catalog region is passed.
+            region = default_region()
+            runtime = client("bedrock-runtime", region) if region else client("bedrock-runtime")
+            r = runtime.converse(
                 modelId=model_id(),
                 system=[{"text": system}],
                 messages=messages,

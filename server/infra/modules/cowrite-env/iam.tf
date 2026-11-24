@@ -117,7 +117,9 @@ locals {
   github_sub_repo = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
   lead            = var.lead_github_user
 
-  github_role_subs = {
+  github_role_subs = { for k, v in local.github_role_subs_all : k => v if k != "deploy-preview" || var.enable_preview_deploy }
+
+  github_role_subs_all = {
     deploy-backend = [
       "${local.github_sub_repo}:ref:refs/heads/main:event_name:push:actor:${local.lead}",
       "${local.github_sub_repo}:ref:refs/heads/main:event_name:workflow_dispatch:actor:${local.lead}", # rollback
@@ -402,6 +404,7 @@ data "aws_iam_policy_document" "deploy_preview" {
 }
 
 resource "aws_iam_role_policy" "deploy_preview" {
+  count  = var.enable_preview_deploy ? 1 : 0
   name   = "deploy-preview"
   role   = aws_iam_role.github["deploy-preview"].id
   policy = data.aws_iam_policy_document.deploy_preview.json

@@ -116,6 +116,6 @@
 - 새 창작 과제와 Replay는 일반 파일럿에서 과제 조건을 명료하게 하고 인간·AI 작성 과정을 함께 살피도록 합니다. 저작권 변형과 주제상 연결되며 실험별 자극과 측정은 구분합니다.
 - 동의한 참가자에게만 환경·채널별 A/B 무작위 배정을 적용합니다. A는 독립 평가 비공개, B는 공개 가능하며, 두 집단은 동일한 POST에서 직접 응답합니다. 배정자와 실제 점수 노출자는 따로 집계합니다.
 - 신규 등록은 측정 코호트별 참가자의 첫 세션입니다. v5와 동일한 배정 키의 기존 군은 유지하지만 표본·완료쌍은 v6에서 따로 셉니다. 철회된 v4/v5 화면은 신규 생성만 차단합니다. 표본 규모와 검정력은 팀 회의에서 정하며 R06은 그 전까지 탐색적으로 해석합니다.
-- v6 신규 생성은 local·pilot 범위입니다. study에서는 서버가 기존 Chapter v3 과제·UI를 선택하게 하며 Judge 동의를 받지 않습니다. v6 Preview는 기존 파일럿 버튼 프롬프트와 역할 우선순위를 사용합니다.
+- v6 신규 생성은 local·pilot·study 범위입니다(study는 계약 2.25.0부터, 팀장 결정 2026-11-25. 그 전 study 서버는 `chapter_v6`가 false라 Chapter v3였습니다). study의 Judge A/B 동의는 서버 `JUDGE_DISCLOSURE_ENABLED`와 빌드 플래그 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이 모두 켜졌을 때만 받습니다(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). study의 역할 배정은 실험 ID `chapter-v2-study-v1`, Judge 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않습니다. 기존 파일럿 버튼 프롬프트와 역할 우선순위는 v6 Preview에만 씁니다.
 - 기존 Preview와 local은 서버 Judge 설정과 빌드 플래그에 따라 동의를 받습니다. 일반 파일럿 /v는 추가로 `JUDGE_STANDARD_PILOT_ENABLED`가 필요하며 기본값은 false입니다. 일반 파일럿 연구 조건 승인 전에는 운영에서 켜지 않습니다.
 - 신규 UI·루브릭 조합은 생성 시 검사합니다. 기존 세션은 META의 루브릭에 따라 제출·재개하며, v1만 지원했던 기록의 암묵적 v1과 신규 v6의 저장 필수 루브릭을 구분합니다.

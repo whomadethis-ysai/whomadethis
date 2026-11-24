@@ -9,8 +9,8 @@ from tests.helpers import Session, doc_of, prov, session_body
 def test_health_needs_no_auth(anon):
     resp = anon.get("/api/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.24.0"}
-    assert resp.headers["X-Contract-Version"] == "2.24.0"
+    assert resp.json() == {"status": "ok", "git_sha": "local", "contract_version": "2.25.0"}
+    assert resp.headers["X-Contract-Version"] == "2.25.0"
 
 
 def test_auth_required(anon):
@@ -410,9 +410,10 @@ def test_reopen_only_from_submitted(client, sess):
 def test_reopen_off_in_the_study(sess, monkeypatch):
     from app.config import Settings, get_settings
 
-    assert Settings(app_env="study").reopen_allowed is False
+    study = {"app_env": "study", "bedrock_model_id": "deepseek.v3.2"}
+    assert Settings(**study).reopen_allowed is False
     assert Settings(app_env="pilot").reopen_allowed is True
-    assert Settings(app_env="study", allow_reopen=True).reopen_allowed is True
+    assert Settings(**study, allow_reopen=True).reopen_allowed is True
 
     sess.send()
     assert sess.submit(doc_of([("가", prov())])).status_code == 200

@@ -143,13 +143,19 @@ def me(member_id: str = Depends(current_member)):
     return {"member_id": member_id}
 
 
+# Environments where new Chapter v6 sessions start (contract 2.24.0; the study since 2.25.0).
+CHAPTER_V6_ENVS = ("local", "pilot", "study")
+
+
 def _judge_session_allowed(version: str | None) -> bool:
     settings = get_settings()
     site = channel.request_channel() or channel.MAIN
     if not settings.judge_disclosure_enabled:
         return False
     if version == INDEPENDENT_JUDGE_UI_VERSION:
-        return settings.app_env == "local" or (
+        # The study takes the v6 A/B disclosure on JUDGE_DISCLOSURE_ENABLED alone (contract
+        # 2.25.0); the ordinary pilot /v also needs JUDGE_STANDARD_PILOT_ENABLED.
+        return settings.app_env in ("local", "study") or (
             settings.app_env == "pilot"
             and (channel.preview_of(site) is not None or settings.judge_standard_pilot_enabled)
         )
@@ -163,12 +169,22 @@ def _judge_session_allowed(version: str | None) -> bool:
 def judge_consent_status(_member: str = Depends(current_member)):
     return {
         "enabled": _judge_session_allowed(INDEPENDENT_JUDGE_UI_VERSION),
-        "chapter_v6": get_settings().app_env in ("local", "pilot"),
+        "chapter_v6": get_settings().app_env in CHAPTER_V6_ENVS,
     }
 
 
 @router.post("/sessions")
 def create_session(body: CreateSessionRequest, member_id: str = Depends(current_member)):
+    # The study runs only the variants the lead lists (STUDY_VARIANTS, contract 2.25.0), checked
+    # after the request shape (CreateSessionRequest, 400) and before every other creation rule so
+    # an unlisted variant never reaches its buttons or assignments.
+    if not get_settings().study_variant_allowed(body.variant):
+        raise ApiError(
+            403,
+            "variant_not_allowed",
+            "this variant does not start sessions in this environment",
+            {"variant": body.variant},
+        )
     protocol = body.keyword_seed.protocol if body.keyword_seed else None
     check_create(
         body.variant,
@@ -200,14 +216,14 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         )
     judge_version = DISCLOSURE_BY_UI.get(body.results_ui_version or "")
     if modern_replay and (
-        env not in ("local", "pilot")
+        env not in CHAPTER_V6_ENVS
         or body.variant != "junhyun-review"
         or protocol != "keyword-chapter-v2"
     ):
         raise ApiError(
             400,
             "invalid_request",
-            "this Chapter UI requires junhyun-review on pilot or local",
+            "this Chapter UI requires junhyun-review with keyword-chapter-v2",
             {"rule": "chapter_ui_environment"},
         )
     if modern_replay != (body.rubric_version == INVERSE_OWNERSHIP_RUBRIC) or (

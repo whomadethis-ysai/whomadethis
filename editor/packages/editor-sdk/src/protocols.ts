@@ -28,8 +28,9 @@ const LEGACY: SubmitPolicy = { min_chars: null, max_chars: null, variants: null 
 const JR = ["junhyun-review"] as const;
 /**
  * The copyright-rubric variants: one list for every place that special-cases them (same as the
- * server's `protocols.COPYRIGHT_VARIANTS`). seungwoo-rubric-copyright is a copy of rubric-copyright
- * with its own survey items and results screen.
+ * server's `protocols.COPYRIGHT_VARIANTS`). seungwoo-rubric-copyright was the preview of a copy of
+ * rubric-copyright with its own survey items and results screen; that screen is rubric-copyright
+ * results v9 now. Both names stay: their sessions are data.
  */
 export const COPYRIGHT_VARIANTS = ["rubric-copyright", "seungwoo-rubric-copyright"] as const;
 export type CopyrightVariant = (typeof COPYRIGHT_VARIANTS)[number];

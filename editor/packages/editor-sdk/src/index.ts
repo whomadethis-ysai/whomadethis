@@ -120,7 +120,7 @@ export {
   soloDraftOf,
   textOverlap,
 } from "./copyright-analysis";
-// seungwoo-rubric-copyright results screen: pure comparisons (no AI call).
+// rubric-copyright results v9 (first the seungwoo-rubric-copyright preview) results screen: pure comparisons (no AI call).
 export {
   UNIQUE_WORDS_MAX,
   UNIQUE_WORDS_METHOD,

@@ -404,9 +404,10 @@ def test_client_creation_is_serialized(monkeypatch):
 
 
 def test_model_choices_refused_in_study():
+    study = {"app_env": "study", "bedrock_model_id": "deepseek.v3.2"}
     with pytest.raises(ValidationError, match="pilot only"):
-        Settings(app_env="study", bedrock_model_choices="*")
-    assert Settings(app_env="study", bedrock_model_choices="").bedrock_model_choices == ""
+        Settings(**study, bedrock_model_choices="*")
+    assert Settings(**study, bedrock_model_choices="").bedrock_model_choices == ""
     assert Settings(app_env="pilot", bedrock_model_choices="*").bedrock_model_choices == "*"
 
 

@@ -90,7 +90,7 @@ SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드�
 4. **provider 버전 고정 표기:** SPEC 4.9는 "마이너로 고정(예: `~> 6.71`)"인데 `~> 6.71`은 6.x 전체를 허용합니다. 코드는 마이너 고정 뜻대로 `~> 6.72.0`을 썼습니다. SPEC 예시만 고치면 됩니다.
 5. **CSP가 막는 범위가 SPEC 4.3의 설명보다 좁습니다.** CSP(`connect-src`, `img-src`, `form-action`)는 fetch·이미지·폼 전송은 막지만 **페이지 이동**은 막지 못합니다. 변형 코드가 `location.href = "https://외부/?t=" + 토큰`처럼 이동하면 브라우저에 저장된 토큰이 외부로 나갈 수 있습니다. 코드는 SPEC의 CSP 문자열 그대로이고, 브라우저 설정만으로는 이동을 막을 방법이 없습니다. 파일럿은 팀원끼리라 감수할 수도 있지만, **본 연구 환경은 참여자 토큰이 걸려 있어 참여자를 받기 전에 정해야 합니다.** 방법: (가) 본 연구 환경에는 팀장이 리뷰한 최종 에디터만 올리고(변형 push 배포 없음) 위험을 문서로 남기기, (나) 토큰을 변형 코드가 읽지 못하는 구조로 바꾸기(예: 별도 origin의 인증 페이지 + 변형은 sandbox iframe, SDK 구조가 바뀌는 큰 일).
 6. **월 예산 100달러는 두 환경을 합친 금액입니다.** 환경 하나가 월 약 40달러라, 둘 다 켜 두면 기본 비용만 약 80달러여서 50%·80% 알림이 매달 울릴 수 있습니다. 금액을 올릴지, 그대로 둘지 정합니다(`account/budget.tf`).
-7. **어떤 GitHub 이벤트가 어느 환경에 배포할지:** 지금 두 환경의 팀장 역할은 같은 조건(SPEC 4.6: `main` push 등)입니다. 본 연구 환경은 수동 배포(`workflow_dispatch`)로만 바꾸는 식으로, 배포 워크플로(10장 P3)를 만들 때 정합니다.
+7. **(정함) 어떤 GitHub 이벤트가 어느 환경에 배포할지:** GitHub Actions 배포 워크플로는 파일럿 전용입니다. 본 연구 환경은 워크플로를 만들지 않고 팀장 PC에서 직접 배포합니다(아래 "본 연구 배포"). 두 환경의 팀장 역할 신뢰 조건(SPEC 4.6: `main` push 등)은 코드 그대로입니다.
 8. **`infra-plan` 역할이 다른 환경의 비밀 헤더 값을 볼 수 있습니다.** SPEC 4.6대로 관리형 ReadOnly를 붙였기 때문에, 한 환경의 `infra-plan` 자격 증명으로 다른 환경의 CloudFront 설정(`GetDistributionConfig`, origin 사용자 지정 헤더 값 포함)과 ALB 규칙(`DescribeRules`)을 조회할 수 있습니다. state 파일 경로는 S3 Deny로 막았지만 이 조회 경로는 남습니다. 이 역할은 팀장이 시작한 PR 실행만 받을 수 있고, 비밀 헤더만으로는 사용자 토큰 검사를 넘지 못해서 위험은 작습니다. 방법: (가) 이대로 두기, (나) ReadOnly를 plan에 필요한 조회만 담은 정책으로 바꾸고 다른 배포의 CloudFront 조회를 Deny(ALB `Describe*`는 리소스 단위로 막을 수 없어 완전히 막으려면 계정 분리 필요). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰이므로 그때 결정 1과 함께 정합니다.
 9. **`rewrite-index` 함수가 301에서 쿼리를 그대로 다시 붙이지 못합니다.** 같은 이름의 값은 하나만 남고(`?tag=a&tag=b` → `?tag=a`, `multiValue`를 쓰지 않음), 값을 다시 인코딩하지 않아 CloudFront가 디코딩한 값을 넘기면 `&`·`=`가 든 값이 깨질 수 있습니다(`?next=%2Fa%26b` → `?next=/a&b`). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`와 `encodeURIComponent`를 쓰도록 SPEC과 함수를 고치고, CloudFront의 실제 값 형태를 `aws cloudfront test-function`으로 확인하기.
 10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
@@ -225,6 +225,37 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
 - [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
 - [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
+
+## 본 연구 배포 (study, 팀장 PC)
+
+본 연구 환경(`envs/study`, 사이트 `study.whomadethis.dev`)은 GitHub Actions로 배포하지 않습니다(워크플로는 파일럿 전용). 팀장이 저장소 밖의 로컬 배포 스크립트로 이미지 push, 태스크 정의 등록, 서비스 갱신을 합니다. 이 문서는 그 스크립트가 쓰는 태스크 정의 명령과 본 연구에 필요한 값만 적습니다(루트 `AGENTS.md` 7.7, server SPEC 4.7·4.8·5.6).
+
+- **운영 변형:** `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 개만. 서버 `STUDY_VARIANTS`에 없는 변형은 세션을 만들 수 없습니다(`403 variant_not_allowed`, 기본 `[]` = 아무도 시작 못 함). 변형 사이트도 이 두 개만 올립니다.
+- **모델:** `deepseek.v3.2`(us-east-1 온디맨드) 하나. `APP_ENV=study`는 `BEDROCK_MODEL_ID`가 비었거나 `app/model_catalog.py`에 없으면 서버가 시작하지 않고, 렌더 스크립트도 `--bedrock-model-id` 없이 거절합니다. 모델 선택(`--bedrock-model-choices`)은 파일럿 전용이라 거절됩니다. 서버는 이 모델을 카탈로그 리전(us-east-1)으로 부릅니다.
+- **Bedrock 권한:** `envs/study/main.tf`의 `bedrock_model_arns`에 `arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2` 하나만 넣고 apply했습니다(2026-11-25, study 처음 만들기). 참가자의 AI 요청은 미국(us-east-1)에서 처리되며 동의서에 적습니다. 미리보기 배포 역할은 study에서 만들지 않습니다(`enable_preview_deploy = false`).
+- **운영 대시보드의 AI 위젯:** `modules/cowrite-env/dashboard.tf`의 AWS/Bedrock 위젯(호출·오류 수, 응답 시간, 토큰 수)은 `region = var.region`(ap-northeast-2)을 읽습니다. 본 연구 모델은 us-east-1에서 호출되어 지표도 us-east-1에만 쌓이므로, `bedrock_model_id`를 `deepseek.v3.2`로 맞추기만 하면 AI 위젯이 비어 있고 "AI 호출 없음"으로 잘못 읽힐 수 있습니다. 위젯 리전을 모델의 카탈로그 리전에서 정하는 Terraform 변경(인프라 담당)이 들어가기 전까지는 대시보드의 AI 위젯을 보지 말고, us-east-1 CloudWatch의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)를 직접 확인합니다.
+- **Judge 공개(A/B):** 본 연구는 `JUDGE_DISCLOSURE_ENABLED`만으로 Chapter v6 A/B 동의를 받습니다(파일럿의 `JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). 변형 빌드도 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이어야 체크박스가 보입니다. 결과 게시(`scripts.publish_judge`)를 본 연구 테이블에 돌릴 때는 서버와 같은 `APP_ENV=study`, `JUDGE_DISCLOSURE_ENABLED=true`, `BEDROCK_MODEL_ID=deepseek.v3.2`가 필요합니다(`editor/packages/editor-sdk/JUDGE_RUNNER.md`).
+- **`STUDY_ENV_OUTPUTS`:** 파일럿의 GitHub 변수 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 계정 값이 들어 있으므로 저장소 밖(팀장 PC)에만 둡니다.
+
+태스크 정의 만들기(`server/backend`에서, 이미지를 본 연구 ECR에 `:<git sha>`로 push한 뒤):
+
+```bash
+cd "${ROOT:?0단계의 ROOT를 먼저 설정}/server/backend"
+OUT="$TMPDIR/study-env.json"
+terraform -chdir=../infra/envs/study output -json env > "$OUT"     # = STUDY_ENV_OUTPUTS
+REPO=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task_settings"]["ecr_repository_url"])' "$OUT")
+SHA=$(git rev-parse HEAD)
+python3 scripts/render_taskdef.py --env study --outputs "$OUT" \
+  --image "$REPO:$SHA" --git-sha "$SHA" \
+  --bedrock-model-id deepseek.v3.2 \
+  --study-variants '["junhyun-review","rubric-copyright"]' \
+  --judge-disclosure-enabled true \
+  --research-viewers '[]' > "$TMPDIR/taskdef-study.json"
+aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file://$TMPDIR/taskdef-study.json"
+```
+
+- `--study-variants`·`--judge-disclosure-enabled`는 study 전용이고, study 태스크 정의에만 `STUDY_VARIANTS`·`JUDGE_DISCLOSURE_ENABLED` 환경 변수로 들어갑니다(파일럿에 주면 거절. 파일럿 렌더는 이 기능 전과 바이트까지 같음, `tests/test_study.py`). 빼면 각각 `[]`(아무도 시작 못 함), `false`(Judge 동의 받지 않음)입니다. Judge 공개를 끄려면 `--judge-disclosure-enabled false`로 새 리비전을 만듭니다.
+- 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.25.0 이상) 확인은 로컬 배포 스크립트가 합니다(`backend-deploy.yml`의 같은 단계 참고).
 
 ## 계정 설정 파일과 비용 감시
 
