@@ -292,7 +292,7 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
     experiment:sourced.map(s => s.experiment), variant:sourced.map(s => s.variant), protocol:sourced.map(s => s.protocol),
     role:sourced.map(s => s.role), arm:sourced.map(s => s.arm), participant:sourced.map(s => s.member),
     session:sourced.map(s => s.sid), chapter:trusted.flatMap(s => s.chapters.map(ch => ch.id)), model:MODEL_DEFAULTS.map(model => model.key),
-    mode:["mock","bedrock","no_run"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
+    mode:["mock","bedrock","no_run","unverified"], validation:["AVAILABLE","VALIDATION_FAILED","UNKNOWN"], area:REGISTRY.map(area => area.id),
     disclosure:sourced.map(s=>s.disclosure), progress:sourced.map(s=>s.progress),
   }).map(([name,values]) => [name,distinct(values.filter(Boolean))]));
   const start = val(filters,"from"), end = val(filters,"through");

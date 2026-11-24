@@ -108,8 +108,8 @@ const SCORE_LABELS: Record<string, string> = {
 
 /** Judge and score codes inside free text, in Korean (same replacement as the vanilla page). */
 export const scores = (text: unknown) =>
-  String(text).replace(/no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g, (key) =>
-    key === "no_run" ? "미게시 · 실행 확인 불가" : SCORE_LABELS[key],
+  String(text).replace(/unverified|no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g, (key) =>
+    key === "unverified" ? "게시 검증 실패 · 실행 확인 불가" : key === "no_run" ? "미게시 · 실행 확인 불가" : SCORE_LABELS[key],
   );
 
 const numberFormat = new Intl.NumberFormat("ko", { maximumFractionDigits: 2 });

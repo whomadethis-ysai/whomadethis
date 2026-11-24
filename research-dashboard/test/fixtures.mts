@@ -105,6 +105,29 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
   return {root,anchor:anchorFor(root),dispose:()=>rmSync(root,{recursive:true,force:true})};
 }
 
+// Make the human rubric conflict while retaining the independently sealed Bedrock projection.
+export function changeFixtureRubric(root: string, oneChapter = false) {
+  const folder = join(root, ...(oneChapter ? ["u01","synthetic-01"] : ["u04","synthetic-04"]));
+  if (oneChapter) {
+    const chapters = read(folder,"chapter_reviews.json");
+    const answer = {...JSON.parse(chapters[0].response),rubric_version:"chapter-contribution-v1"};
+    chapters[0] = {...chapters[0],response:JSON.stringify(answer),response_sha256:sha256Json(answer)};
+    save(folder,"chapter_reviews.json",chapters);
+    // Rebind the synthetic facts-only receipt to the synthetic answers.
+    const meta = read(folder,"meta.json");
+    const frozen = read(folder,"chapter_manifest.json");
+    const facts_sha256 = sha256Json({metrics:read(folder,"metrics.json"),manifest_sha256:frozen.manifest_sha256,
+      evidence_sha256:frozen.evidence_sha256,results_ui_version:meta.results_ui_version,
+      chapter_responses:chapters.map(row=>JSON.parse(row.response)).sort((a,b)=>a.chapter_id.localeCompare(b.chapter_id))});
+    const disclosure = read(folder,"judge_disclosure.json");
+    disclosure.EXPOSURE.display_sha256 = sha256Json({arm:"A",status:"facts_only",facts_sha256});
+    save(folder,"judge_disclosure.json",disclosure);
+  } else {
+    save(folder,"meta.json",{...read(folder,"meta.json"),rubric_version:"chapter-contribution-v1"});
+  }
+  writeManifest(root);
+}
+
 export function changeRepeatAssignment(root: string) {
   const folder = join(root,"u01","synthetic-08");
   const meta = read(folder,"meta.json");

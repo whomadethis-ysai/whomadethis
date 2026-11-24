@@ -397,18 +397,65 @@ test.describe("mock compatibility across reloads", () => {
     await installCompatMock(page, sdkMock);
     await page.route("**/sessions/judge-consent", route =>
       route.fulfill({json:{enabled:false,chapter_v6:false}}));
-    await login(page);
-    await expect(page.getByText("최근 내 생각을 바꾼 작은 순간은 무엇인가요?",{exact:true})).toBeVisible();
+    await page.goto("./");
+    await page.getByLabel(SCREEN.tokenLabel).fill("anything");
+    await page.getByRole("button", {name:SCREEN.loginButton}).click();
+    await expect(page.getByRole("heading", {name:"무엇에 대해 쓸까요?"})).toBeVisible();
+    await expect(page.getByText("오늘의 질문을 읽고, 그 질문에 답하는 글의 주제를 자유롭게 정해 주세요.")).toBeVisible();
+    const question = page.locator(".jr-question");
+    await expect(question).toContainText("오늘의 질문");
+    await expect(question).toContainText("최근 내 생각을 바꾼 작은 순간은 무엇인가요?");
+    for (const help of [
+      "오늘의 질문에 답할 글의 제목이나 주제를 적어 주세요.",
+      "쉼표로 구분해 중복 없이 1–8개를 적어 주세요. AI가 제안할 때 참고해요. 본문 글자 수에는 포함되지 않아요.",
+      "이 글에서 전달하고 싶은 생각이나 메시지를 자유롭게 적어 주세요.",
+    ]) await expect(page.getByText(help, {exact:true})).toBeVisible();
+    const writingMode = page.getByRole("region", {name:"작성 방식"});
+    await expect(writingMode).toBeVisible();
+    const legacyGuidance = [
+      "400–700자로 작성해 주세요. 글쓰기를 시작하면 세 작성 역할 중 하나가 배정돼요.",
+      "AI 후보는 자유롭게 선택·거절·수정할 수 있어요. 글을 완성하면 글뭉치별로 평가해요.",
+    ];
+    for (const line of legacyGuidance) await expect(writingMode.getByText(line, {exact:true})).toBeVisible();
     await expect(page.getByLabel("기계 평가 공개에 동의합니다")).toHaveCount(0);
     const sent = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/sessions"));
     await startWriting(page);
     expect((await sent).postDataJSON()).toMatchObject({
       results_ui_version:"junhyun-review-cowrite-chapter-v3",
       task_version:"junhyun-review-chapter-v2-default-v1",
+      task_text:legacyGuidance.join("\n"),
       keyword_seed:{protocol:"keyword-chapter-v2",question:"최근 내 생각을 바꾼 작은 순간은 무엇인가요?"},
     });
     expect((await sent).postDataJSON()).not.toHaveProperty("rubric_version");
   });
+
+  for (const [build, enabled, chapter_v6, shown] of [
+    ["on", true, true, true],
+    ["on", false, true, false],
+    ["on", true, false, false],
+    ["on", false, false, false],
+    ["off", true, true, false],
+  ] as const) {
+    test(`Judge consent capability: build ${build}, enabled ${enabled}, v6 ${chapter_v6}`, async ({ page }) => {
+      await installCompatMock(page, sdkMock);
+      await page.route("**/sessions/judge-consent", route => route.fulfill({json:{enabled, chapter_v6}}));
+      const capability = page.waitForResponse(response => response.url().endsWith("/sessions/judge-consent"));
+      if (build === "off") await page.goto("http://localhost:3004/v/junhyun-review/");
+      else await page.goto("./");
+      await page.getByLabel(SCREEN.tokenLabel).fill("anything");
+      await page.getByRole("button", {name:SCREEN.loginButton}).click();
+      expect(await (await capability).json()).toEqual({enabled, chapter_v6});
+      // A rendered task and an enabled CTA ensure that the client applied the response.
+      await expect(page.getByText(chapter_v6 ? CHAPTER_TASK.text : "최근 내 생각을 바꾼 작은 순간은 무엇인가요?", {exact:true})).toBeVisible();
+      await page.getByLabel(SCREEN.topicLabel).fill("바닷가 여행");
+      await page.getByLabel(SCREEN.keywordsLabel).fill("바다");
+      await page.getByLabel(SCREEN.intentLabel).fill("여행 이야기");
+      await expect(page.getByRole("button", {name:SCREEN.startButton})).toBeEnabled();
+      const consent = page.getByRole("checkbox", {name:"기계 평가 공개에 동의합니다"});
+      if (shown) await expect(consent).toBeVisible();
+      else await expect(consent).toHaveCount(0);
+    });
+  }
 
   test("default Chapter submits the visible task version, announces failure and retries", async ({ page }) => {
     const console = watchBrowserErrors(page);

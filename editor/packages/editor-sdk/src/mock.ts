@@ -436,8 +436,7 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     if (!validStudyVersions(body)) throw new MockError(400, "invalid_request");
     const seed = body.keyword_seed as KeywordSeed | undefined;
     const version = body.results_ui_version;
-    if (version == null ? seed?.protocol === "keyword-chapter-v2"
-      : typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version)) {
+    if (version != null && (typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version))) {
       throw new MockError(400, "invalid_request");
     }
     const consent = body.judge_disclosure_consent;
@@ -455,6 +454,7 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       throw invalidRule("judge_consent");
     if (consent && (!judgeEnabled || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
       throw invalidRule("judge_disabled");
+    if (version == null && seed?.protocol === "keyword-chapter-v2") throw new MockError(400, "invalid_request");
     const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
     if (consent && !judgeArms.has(scope)) judgeArms.set(scope, Math.random() < 0.5 ? "A" : "B");
     const sid = crypto.randomUUID();

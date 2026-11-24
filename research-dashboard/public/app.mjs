@@ -21,7 +21,7 @@ const progressLabel = value => ({COMPLETE:"완료",INCOMPLETE:"진행 중",MISSI
   VALIDATION_FAILED:"검증 실패",UNKNOWN:"확인 필요"}[value] ?? value);
 const axes={content:"내용",structure:"구성",expression:"표현",word:"단어"};
 const scoreLabels={uncertain:"판단 불가",not_applicable:"해당 없음",succeeded:"성공",timeout:"시간 초과",failed:"실패",invalid_response:"검증 실패",missing:"미실행"};
-const scores = text => String(text).replace(/no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
+const scores = text => String(text).replace(/unverified|no_run|uncertain|not_applicable|succeeded|timeout|failed|invalid_response|missing/g,key=>key==="unverified" ? "게시 검증 실패 · 실행 확인 불가" : key==="no_run" ? "미게시 · 실행 확인 불가" : scoreLabels[key]);
 let report, loadId = 0;
 let keepFiltersOpen = false;
 // Hosted mode is the shell built by build-hosted.mts and served by the pilot site under
@@ -86,7 +86,7 @@ function showFilters(target,query) {
     if (key === "from" || key === "through") return node("label",{},label,node("input",{name:key,type:"date",value:current}));
     const choices = report.options[key] ?? (key === "stratum" ? report.strata : []);
     const options = choices.map(value=>node("option",{value,selected:value === current || (key === "stratum" && !current && value === report.chosen)},
-      key === "stratum" ? formatCohort(value) : key === "validation" ? report.labels[value] : value));
+      key === "stratum" ? formatCohort(value) : key === "validation" ? report.labels[value] : key === "mode" ? scores(value) : value));
     return node("label",{},label,node("select",{name:key},node("option",{value:""},key === "stratum" ? "자동 선택" : "전체"),options));
   });
   const apply = event => {

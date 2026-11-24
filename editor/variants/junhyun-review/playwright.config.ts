@@ -21,8 +21,13 @@ export default defineConfig({
     { command: "pnpm dev:mock", url: `http://localhost:3001/v/${VARIANT}/`, reuseExistingServer: true, timeout: 60_000 },
     ...(process.env.E2E_ONLY === "live" ? [] : [{
       // A fetch client lets Playwright keep the SDK Mock state outside the page across reloads.
-      command: "NEXT_PUBLIC_AI_MODE=live NEXT_PUBLIC_API_BASE=/__e2e/api/v1 NEXT_DIST_DIR=.next-mock-resume pnpm dev --port 3003",
+      command: "NEXT_PUBLIC_AI_MODE=live NEXT_PUBLIC_JUDGE_DISCLOSURE=1 NEXT_PUBLIC_API_BASE=/__e2e/api/v1 NEXT_DIST_DIR=.next-mock-resume pnpm dev --port 3003",
       url: `http://localhost:3003/v/${VARIANT}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    }, {
+      command: "NEXT_PUBLIC_AI_MODE=live NEXT_PUBLIC_JUDGE_DISCLOSURE=0 NEXT_PUBLIC_API_BASE=/__e2e/api/v1 NEXT_DIST_DIR=.next-judge-off pnpm dev --port 3004",
+      url: `http://localhost:3004/v/${VARIANT}/`,
       reuseExistingServer: false,
       timeout: 60_000,
     }]),

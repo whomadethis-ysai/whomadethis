@@ -11,7 +11,7 @@ import { ASTRYX_OUT, dashboardServer } from "../server.mts";
 import { buildHostedShell } from "../build-hosted.mts";
 import { ASTRYX_PACKAGE, buildHostedAstryx } from "../build-hosted-astryx.mts";
 import { buildSharedSnapshot, serializeSnapshot } from "../share.mts";
-import { anchorFor, changeRepeatAssignment, copyrightFixture, fixture } from "./fixtures.mts";
+import { anchorFor, changeFixtureRubric, changeRepeatAssignment, copyrightFixture, fixture } from "./fixtures.mts";
 
 const require = createRequire(new URL("../../editor/variants/_template/package.json",import.meta.url));
 const { chromium,expect } = require("@playwright/test");
@@ -27,6 +27,13 @@ const assignmentConflict=fixture();
 fixtures.push(assignmentConflict);
 changeRepeatAssignment(assignmentConflict.root);
 const conflictScenario=data.push(loadDataset(assignmentConflict.root,anchorFor(assignmentConflict.root),true))-1;
+const rubricConflict = fixture("rich","bedrock","v6");
+fixtures.push(rubricConflict);
+changeFixtureRubric(rubricConflict.root);
+const rubricScenario = data.push(loadDataset(rubricConflict.root,anchorFor(rubricConflict.root),true))-1;
+const rubricSession = data[rubricScenario].sessions.find(row=>row.sid==="synthetic-04")!;
+const rubricDetail = "detail?"+new URLSearchParams({key:JSON.stringify([rubricSession.member,rubricSession.sid])});
+const rubricQuery = new URLSearchParams({mode:"bedrock",stratum:rubricSession.stratum});
 const servers = data.map(d=>dashboardServer(d).listen(0,"127.0.0.1"));
 await Promise.all(servers.map(server=>once(server,"listening")));
 const url = (i: number) => {
@@ -41,7 +48,7 @@ const url = (i: number) => {
 const stamp = {builtAt:"2026-11-23T03:00:00.000Z",gitSha:"0123abc"};
 const shell = mkdtempSync(join(tmpdir(),"dashboard-hosted-"));
 buildHostedShell(shell,stamp);
-const shared = {rich:serializeSnapshot(buildSharedSnapshot(data[0],stamp)),copyright:serializeSnapshot(buildSharedSnapshot(data[4],stamp))};
+const shared = {rubric:serializeSnapshot(buildSharedSnapshot(data[rubricScenario],stamp)),rich:serializeSnapshot(buildSharedSnapshot(data[0],stamp)),copyright:serializeSnapshot(buildSharedSnapshot(data[4],stamp))};
 let served = shared.rich;
 const apiCalls: {method?:string; url?:string; authorization?:string}[] = [];
 const unexpected: string[] = [];
@@ -241,6 +248,11 @@ try {
     await select(conflictDetail,"세션 상세",conflictScenario);
     await expect(page.getByText(/배정 불일치.*RQ2.*제외/)).toBeVisible();
   }
+  await select("compare?"+rubricQuery,"Human vs LLM",rubricScenario);
+  await expect(page.locator('[data-area="R07"] > header [data-state="VALIDATION_FAILED"]')).toHaveText("검증 실패");
+  await select(rubricDetail,"세션 상세",rubricScenario);
+  await expect(page.getByText("Judge 실행",{exact:true}).locator("xpath=following-sibling::dd[1]")).toHaveText("bedrock");
+  await expect(page.getByText(/human_rubric_mismatch/)).toBeVisible();
   const pageFont = await page.evaluate(() => document.fonts.check('14px Pretendard','가나다') &&
     [...document.fonts].some(font=>font.family === "Pretendard" && font.status === "loaded"));
   assert.equal(pageFont,true);
@@ -374,6 +386,12 @@ try {
   await expect(hosted.locator("[data-chart=teamGuide] .bar-row")).toHaveCount(2);
   await expect(hosted.locator("[data-chart=teamGuide] .withheld")).toContainText("2개");
   assert.equal(viewerCalls(),loads);
+  served = shared.rubric;
+  await hosted.reload();
+  await visit("compare?"+new URLSearchParams({stratum:rubricSession.stratum}),"Human vs LLM");
+  await expect(hosted.locator('[data-area="R07"] > header [data-state="VALIDATION_FAILED"]')).toHaveText("검증 실패");
+  assert.doesNotMatch(await hosted.locator("main").innerText(),/synthetic-04|human_rubric_mismatch/);
+
   assert.deepEqual(unexpected,[]);
   assert.deepEqual(hostedErrors,[]);
   console.log("PASS: R01–R12 and T01–T05, Judge and copyright detail, empty/partial/failed states, CSV/JSON/PNG/PDF, Console, 1280×800 / 1440×900.");
@@ -423,6 +441,11 @@ async function astryxScenarios() {
     await expect(local.getByRole("heading",{level:1,name:title,exact:true})).toBeVisible();
     await fits();
   };
+  await view("compare?"+rubricQuery,"Human vs LLM",rubricScenario);
+  await expect(local.locator('[data-area="R07"] [data-state="VALIDATION_FAILED"]:visible').first()).toHaveText("검증 실패");
+  await view(rubricDetail,"세션 상세",rubricScenario);
+  await expect(local.getByText("Judge 실행",{exact:true}).locator("xpath=following-sibling::dd[1]")).toHaveText("bedrock");
+  await expect(local.getByText(/human_rubric_mismatch/)).toBeVisible();
   const first = await local.request.get(base);
   assert.equal(first.status(),200);
   assert.match(first.headers()["content-security-policy"],/script-src 'self' 'unsafe-inline'/);
@@ -545,6 +568,11 @@ async function astryxScenarios() {
     await fits(hosted);
     assert.doesNotMatch(await hosted.locator("body").innerText(),/synthetic-0\d|\bu0\d\b|synthetic-author|new-preview|old-v4|new-v5/);
   }
+  served = shared.rubric;
+  await hosted.goto(entry+"?fixture=rubric#compare?"+new URLSearchParams({stratum:rubricSession.stratum}));
+  await expect(hosted.getByRole("heading",{name:"Human vs LLM",exact:true})).toBeVisible();
+  await expect(hosted.locator('[data-area="R07"] [data-state="VALIDATION_FAILED"]:visible').first()).toHaveText("검증 실패");
+  assert.doesNotMatch(await hosted.locator("body").innerText(),/synthetic-04|human_rubric_mismatch/);
   await hosted.goto(entry+"#explorer");
   await expect(hosted.getByText("팀장 PC의 로컬 대시보드에서만 볼 수 있습니다",{exact:false}).first()).toBeVisible();
   await hosted.setViewportSize({width:390,height:844});

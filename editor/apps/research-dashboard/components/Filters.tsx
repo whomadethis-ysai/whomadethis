@@ -11,7 +11,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useState, type FormEvent } from "react";
-import { FIELDS, formatCohort, type FieldKey, type Target } from "../lib/labels";
+import { FIELDS, formatCohort, scores, type FieldKey, type Target } from "../lib/labels";
 import { route } from "../lib/route";
 import { Note, useDash } from "./ui";
 
@@ -70,7 +70,7 @@ export function Filters({ target, query }: { target: Target; query: URLSearchPar
       );
     const choices = choicesFor(key);
     const shown = (value: string) =>
-      key === "stratum" ? formatCohort(value) : key === "validation" ? (report.labels[value] ?? value) : value;
+      key === "stratum" ? formatCohort(value) : key === "validation" ? (report.labels[value] ?? value) : key === "mode" ? scores(value) : value;
     const current = values[key] || ANY;
     return (
       <Selector
