@@ -409,6 +409,10 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
         const first = {status:"unavailable",display_sha256:before.display_sha256};
         await expect(retry).toBeVisible();
         expect(postedReceipts).toEqual([first]);
+        // The development server can complete more than one initial Results load.
+        // Receipt retries must not add a load after this first display.
+        const loadsAtFirstDisplay = judgeLoads;
+        expect(loadsAtFirstDisplay).toBeGreaterThan(0);
         await expect(reassess).toBeDisabled();
         publishFixture();
         const published = await (await page.request.get(resultUrl,{headers})).json();
@@ -416,13 +420,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
         await retry.click();
         await expect(retry).toBeVisible();
         await expect.poll(() => postedReceipts).toEqual([first,first]);
-        expect(judgeLoads).toBe(1);
+        expect(judgeLoads).toBe(loadsAtFirstDisplay);
 
         await page.reload();
         await expect(judgePanel.getByText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.")).toBeVisible();
         await expect(reassess).toBeEnabled();
         expect(postedReceipts).toEqual([first,first,first]);
-        expect(judgeLoads).toBe(1);
+        expect(judgeLoads).toBe(loadsAtFirstDisplay);
         const exposureUrl = `${url()}/judge-exposure`;
         const duplicate = await page.request.post(exposureUrl,{headers,data:first});
         expect(duplicate.status()).toBe(200);
@@ -440,13 +444,13 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
         await expect(page.getByText("최초 공개 화면과 저장된 기록을 대조할 수 없어요.")).toBeVisible();
         await expect(reassess).toBeDisabled();
         await expect(retry).toHaveCount(0);
-        expect(judgeLoads).toBe(1);
+        expect(judgeLoads).toBe(loadsAtFirstDisplay);
         await page.evaluate(key => localStorage.setItem(key, "invalid"), key);
         await page.reload();
         await expect(page.getByText("최초 공개 화면을 브라우저에 보존할 수 없어요.")).toBeVisible();
         await expect(judgePanel).toHaveCount(0);
         await expect(reassess).toBeDisabled();
-        expect(judgeLoads).toBe(1);
+        expect(judgeLoads).toBe(loadsAtFirstDisplay);
         await page.evaluate(({key, first}) => localStorage.setItem(key,JSON.stringify(first)),{key,first});
         await page.reload();
         expect((await (await page.request.get(resultUrl,{headers})).json()).status).toBe("unavailable");
