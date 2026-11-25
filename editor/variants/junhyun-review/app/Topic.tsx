@@ -6,7 +6,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC } from "@whomade/editor-sdk";
+import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC, studyOnboardingRecovery } from "@whomade/editor-sdk";
 import { useEffect, useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
@@ -32,6 +32,7 @@ export default function Topic({
   const keywordsValid = words.length > 0 && words.length <= 8 && new Set(words).size === words.length && words.every((w) => w.length <= 100);
   const seedValid = keywordsValid && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
   const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof api.judgeConsentStatus>>>();
@@ -62,6 +63,7 @@ export default function Topic({
     if (!capabilities || !topic.trim() || tooLong || !seedValid || busy) return;
     setBusy(true);
     setError(null);
+    setOnboarding(false);
     try {
       const consented = canOfferJudgeConsent && judgeConsent;
       const { sessionId } = await createSession({
@@ -79,8 +81,10 @@ export default function Topic({
         keywordSeed: { protocol: "keyword-chapter-v2", question: v6 ? CHAPTER_TASK.text : SEED_QUESTION, keywords: words, intent: intent.trim() },
       });
       onStart(sessionId);
-    } catch {
-      setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (err) {
+      const recovery = studyOnboardingRecovery(err);
+      setOnboarding(!!recovery);
+      setError(recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(false);
     }
@@ -198,6 +202,7 @@ export default function Topic({
                   </p>
                 )}
               </div>
+              {onboarding && <a href="/v/rubric-copyright/onboarding/">연구 참여 안내로 이동</a>}
             </VStack>
           </form>
       </CardPage>

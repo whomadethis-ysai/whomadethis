@@ -32,7 +32,11 @@
     ".next-mock/types/**/*.ts",
     ".next-mock/dev/types/**/*.ts",
     ".next-mock-3012/types/**/*.ts",
-    ".next-mock-3012/dev/types/**/*.ts"
+    ".next-mock-3012/dev/types/**/*.ts",
+    ".next-onboarding-test/types/**/*.ts",
+    ".next-onboarding-test/dev/types/**/*.ts",
+    ".next-onboarding-unapproved/types/**/*.ts",
+    ".next-onboarding-unapproved/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

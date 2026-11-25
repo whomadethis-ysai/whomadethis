@@ -93,7 +93,7 @@ async function fullFlow({width, height, variant, roll, capture, largeText = fals
     await expect(heading("연구 참여 안내")).toBeVisible();
     assert.equal(await draws(),0);
     assert.deepEqual(await logs(),[]);
-    await expect(page.getByText(/AWS Bedrock을 통해 미국에서 처리됩니다/)).toBeVisible();
+    await expect(page.getByText(/AWS의 국외 클라우드에서 처리됩니다/)).toBeVisible();
     await expect(page.getByText(/처리 지역이 고정되지 않습니다/)).toBeVisible();
     await expect(page.getByText(/연구 담당자는 참여 코드와 참여자를 연결할 수 있습니다/)).toBeVisible();
     await expect(page.getByText(/입력한 뒤 지운 내용도 남을/)).toBeVisible();

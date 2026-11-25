@@ -25,6 +25,7 @@ export {
   logout,
   markOnce,
   restoreLogin,
+  studyOnboardingRecovery,
   setCurrentSessionId,
   reviewAI,
   survey,

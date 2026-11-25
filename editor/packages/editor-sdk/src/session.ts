@@ -290,3 +290,12 @@ export async function reviewAI(
     throw e;
   }
 }
+/** Recovery for study session creation. The server remains the authority on access. */
+export function studyOnboardingRecovery(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  if (error.code === "consent_required") return "연구 참여 안내를 확인하고 글쓰기 방식을 선택해 주세요.";
+  if (error.code === "variant_not_allowed" && error.details.rule === "onboarding_variant_mismatch") {
+    return "처음 선택한 글쓰기 방식으로만 참여할 수 있어요. 연구 참여 안내에서 확인해 주세요.";
+  }
+  return null;
+}

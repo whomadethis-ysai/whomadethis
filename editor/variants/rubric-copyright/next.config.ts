@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import type { NextConfig } from "next";
 import { previewVersion, publicButtonsJson, variantBasePath } from "@whomade/editor-sdk/build";
 
@@ -12,7 +13,12 @@ const nextConfig: NextConfig = {
   output: "export",
   basePath: variantBasePath(VARIANT),
   // NEXT_PUBLIC_BUTTONS: this variant's buttons.yaml (no prompts), used by mock mode.
-  env: { NEXT_PUBLIC_VARIANT: VARIANT, NEXT_PUBLIC_PREVIEW: previewVersion(), NEXT_PUBLIC_BUTTONS: publicButtonsJson() },
+  env: {
+    NEXT_PUBLIC_VARIANT: VARIANT,
+    NEXT_PUBLIC_PREVIEW: previewVersion(),
+    NEXT_PUBLIC_BUTTONS: publicButtonsJson(),
+    NEXT_PUBLIC_STUDY_CONSENT_TEXT: readFileSync(resolve(process.cwd(), "../../../contract/consent/study-consent-v1.txt"), "utf8"),
+  },
   trailingSlash: true,
   images: { unoptimized: true },
   transpilePackages: ["@whomade/editor-sdk"],

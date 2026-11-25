@@ -1,0 +1,261 @@
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type { ConsentRecord, OnboardingRecord, OnboardingVariant } from "@whomade/editor-sdk";
+import { mockConsent, writingOrder } from "../app/onboarding/content";
+
+const onboardingURL = "/v/rubric-copyright/onboarding/";
+const version = "study-consent-v1";
+const digest = createHash("sha256").update(mockConsent).digest("hex");
+const order = ["rubric-copyright", "junhyun-review"] as const;
+
+async function mockAPI(page: Page) {
+  const calls: string[] = [];
+  const faults = { saveConsent: false, saveChoice: false };
+  const state: { consent: ConsentRecord | null; onboarding: OnboardingRecord | null } = { consent: null, onboarding: null };
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("request", (request) => {
+    if (!["localhost:3017", "localhost:3018"].includes(new URL(request.url()).host)) {
+      errors.push("Unexpected external request");
+    }
+  });
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && !/Failed to load resource:.*(?:401|409|503)/.test(msg.text())) errors.push(msg.text());
+  });
+  await page.route("**/__onboarding_test__/api/v1/**", async (route) => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    const path = pathname.split("/api/v1")[1];
+    const method = request.method();
+    calls.push(`${method} ${path}`);
+    const error = (status: number, code: string) => route.fulfill({ status, json: { error: { code } } });
+    if ((await request.headerValue("authorization")) !== "Bearer synthetic-onboarding") return error(401, "unauthorized");
+    if (path === "/me") return route.fulfill({ json: { member_id: "synthetic-onboarding" } });
+    if (path === "/participant/consent" && method === "GET") {
+      expect(searchParams.get("consent_version")).toBe(version);
+      return route.fulfill({ json: state });
+    }
+    if (path === "/participant/consent" && method === "PUT") {
+      expect(request.postDataJSON()).toEqual({ consent_version: version, consent_text_sha256: digest, agreed: true });
+      if (faults.saveConsent) return error(503, "retry_later");
+      state.consent ??= { consent_version: version, consent_text_sha256: digest, agreed_at: new Date().toISOString() };
+      return route.fulfill({ json: state.consent });
+    }
+    if (path === "/participant/onboarding" && method === "PUT") {
+      const body = request.postDataJSON();
+      expect(state.consent).not.toBeNull();
+      expect(body.consent_version).toBe(version);
+      expect([...body.display_order].sort()).toEqual([...order].sort());
+      expect(body.display_order).toContain(body.chosen_variant);
+      expect(Date.parse(body.shown_at)).toBeLessThanOrEqual(Date.parse(body.chosen_at));
+      if (faults.saveChoice) return error(503, "retry_later");
+      if (state.onboarding && (body.chosen_variant !== state.onboarding.chosen_variant ||
+        String(body.display_order) !== String(state.onboarding.display_order))) return error(409, "conflict");
+      state.onboarding ??= { ...body, received_at: new Date().toISOString() };
+      return route.fulfill({ json: state.onboarding });
+    }
+    errors.push(`${method} ${path} unexpected`);
+    return error(404, "not_found");
+  });
+  return { calls, errors, faults, state };
+}
+
+async function capture(page: Page, name: string) {
+  if (process.env.ONBOARDING_CAPTURES) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: resolve(process.env.ONBOARDING_CAPTURES, `${name}.png`), fullPage: true, animations: "disabled", style: "nextjs-portal { display: none; }" });
+  }
+}
+
+async function checkLayout(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+}
+
+async function signIn(page: Page) {
+  await page.getByLabel("참여 코드").pressSequentially("synthetic-onboarding");
+  await page.getByRole("button", { name: "들어가기" }).click();
+}
+
+async function agree(page: Page) {
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "동의하고 계속" }).click();
+  await expect(page.getByRole("heading", { name: "글쓰기 방식을 선택해 주세요" })).toBeVisible();
+}
+
+const browserCases = [
+  { width: 320, height: 720, method: "rubric-copyright", count: 4, name: "대화형 글쓰기", random: .75 },
+  { width: 390, height: 844, method: "junhyun-review", count: 6, name: "이어쓰기형 글쓰기", random: .25 },
+  { width: 320, height: 720, method: "junhyun-review", count: 6, name: "이어쓰기형 글쓰기", random: .75 },
+  { width: 390, height: 844, method: "rubric-copyright", count: 4, name: "대화형 글쓰기", random: .25 },
+] as const;
+
+for (const entry of browserCases) {
+  test(`${entry.width}px: ${entry.name} 전체 흐름, 순서 유지 및 최초 선택 복원`, async ({ page }) => {
+    await page.setViewportSize({ width: entry.width, height: entry.height });
+    const mock = await mockAPI(page);
+    await page.goto(onboardingURL);
+    await expect(page.getByLabel("참여 코드")).toBeVisible();
+    expect(mock.calls).toEqual([]);
+    await capture(page, `${entry.width}-01-login`);
+
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "연구 참여 안내" })).toBeVisible();
+    await expect(page.getByText("국외 클라우드", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "동의하고 계속" }).click();
+    await expect(page.getByRole("checkbox")).toBeFocused();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("동의 항목");
+    expect(mock.calls).not.toContain("PUT /participant/consent");
+    if (entry.width === 390) await capture(page, "390-02a-consent-error");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox").uncheck();
+    await capture(page, `${entry.width}-02-consent`);
+    await agree(page);
+
+    const radios = page.getByRole("radio");
+    const firstOrder = await radios.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+    expect([...firstOrder].sort()).toEqual([...order].sort());
+    const visibleOrder = writingOrder(order, entry.random);
+    expect(visibleOrder).toEqual(entry.random < .5 ? [...order].reverse() : [...order]);
+    await page.evaluate(({ version, visibleOrder }) => {
+      const key = `cowrite:onboarding-display:${version}:synthetic-onboarding`;
+      const record = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      sessionStorage.setItem(key, JSON.stringify({ ...record, display_order: visibleOrder }));
+    }, { version, visibleOrder });
+    await page.reload();
+    await expect(radios).toHaveCount(2);
+    expect(await radios.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(visibleOrder);
+    await expect(page.getByRole("button", { name: "다음" })).toBeDisabled();
+    const boxes = await page.getByTestId("writing-choice").evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().height));
+    expect(boxes[0]).toBe(boxes[1]);
+    const alignments = await page.getByTestId("writing-choice").evaluateAll((cards) => cards.map((card) => {
+      const radio = card.querySelector("input")?.getBoundingClientRect();
+      const title = card.querySelector("strong")?.getBoundingClientRect();
+      const image = card.querySelector('[role="img"]')?.getBoundingClientRect();
+      return !!radio && !!title && !!image && Math.abs(radio.y - title.y) < 10 && image.y >= title.bottom;
+    }));
+    expect(alignments).toEqual([true, true]);
+    await checkLayout(page);
+    await capture(page, `${entry.width}-03-choice`);
+
+    await page.reload();
+    await expect(page.getByRole("radio")).toHaveCount(2);
+    expect(await page.getByRole("radio").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(visibleOrder);
+    await page.getByRole("radio", { name: entry.name }).check();
+    await page.getByRole("button", { name: "다음" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^안내 / })).toHaveText(`안내 1 / ${entry.count}`);
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: /^안내 / })).toHaveText(`안내 1 / ${entry.count}`);
+    if (entry.width === 390 && entry.count === 6) await capture(page, "390-04a-restored");
+    await expect(page.getByRole("button", { name: "이전" })).toBeDisabled();
+    await expect(page.getByRole("main").getByRole("img")).toHaveAccessibleName(/.+/);
+    await expect(page.getByRole("main").getByRole("img").getByRole("button")).toHaveCount(0);
+    await checkLayout(page);
+    await capture(page, `${entry.width}-04-${entry.method}-tutorial`);
+    for (let i = 2; i <= entry.count; i++) {
+      await page.getByRole("button", { name: "다음" }).click();
+      await expect(page.getByRole("status").filter({ hasText: /^안내 / })).toHaveText(`안내 ${i} / ${entry.count}`);
+      await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
+      await checkLayout(page);
+    }
+    await capture(page, `${entry.width}-05-${entry.method}-start`);
+    expect(mock.state.onboarding?.chosen_variant).toBe(entry.method);
+    await page.route(`**/v/${entry.method}/`, (route) => route.fulfill({ body: "<title>Editor destination test</title>" }));
+    await page.getByRole("button", { name: "시작" }).click();
+    await expect(page).toHaveURL(new RegExp(`/v/${entry.method}/$`));
+    expect(mock.calls.some((call) => call.includes("/sessions"))).toBe(false);
+    expect(mock.errors).toEqual([]);
+  });
+}
+
+test("실패 재시도, 중복 방지 및 409에서 서버 최초 선택 복원", async ({ page }) => {
+  const mock = await mockAPI(page);
+  await page.goto(onboardingURL);
+  await page.getByLabel("참여 코드").pressSequentially("synthetic-invalid");
+  await page.getByRole("button", { name: "들어가기" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("참여 코드를 확인");
+  await signIn(page);
+  await expect(page.getByRole("checkbox")).toBeVisible();
+  mock.faults.saveConsent = true;
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "동의하고 계속" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("동의를 저장하지");
+  mock.faults.saveConsent = false;
+  await page.getByRole("button", { name: "동의하고 계속" }).dblclick();
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  expect(mock.calls.filter((call) => call === "PUT /participant/consent")).toHaveLength(2);
+  await page.getByRole("radio", { name: "대화형 글쓰기" }).check();
+  mock.faults.saveChoice = true;
+  await page.getByRole("button", { name: "다음" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("방식을 저장하지");
+  mock.faults.saveChoice = false;
+  mock.state.onboarding = { consent_version: version, display_order: [...order], chosen_variant: "junhyun-review", received_at: new Date().toISOString() };
+  await page.getByRole("button", { name: "다음" }).click();
+  await expect(page.getByRole("heading", { name: "글의 재료 준비하기" })).toBeVisible();
+  expect(mock.state.onboarding.chosen_variant).toBe("junhyun-review" satisfies OnboardingVariant);
+  expect(mock.errors).toEqual([]);
+});
+
+test("참여 거절은 쓰기 요청 없이 종료", async ({ page }) => {
+  const mock = await mockAPI(page);
+  await page.goto(onboardingURL + "?stage=tutorial");
+  await expect(page.getByLabel("참여 코드")).toBeVisible();
+  expect(mock.calls).toEqual([]);
+  await page.goto(onboardingURL);
+  await signIn(page);
+  await page.getByRole("button", { name: "참여하지 않기" }).click();
+  await expect(page.getByRole("heading", { name: "참여하지 않으셔도 괜찮아요." })).toBeVisible();
+  expect(mock.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  expect(mock.errors).toEqual([]);
+});
+
+test("미승인 원문과 서버에 저장된 다른 해시를 모두 차단", async ({ page }) => {
+  const mock = await mockAPI(page);
+  await page.goto("http://localhost:3018" + onboardingURL);
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "아직 연구에 참여할 수 없어요" })).toBeVisible();
+  expect(mock.calls).toEqual(["GET /me"]);
+  await capture(page, "unapproved-official");
+  mock.state.consent = { consent_version: version, consent_text_sha256: "a".repeat(64), agreed_at: new Date().toISOString() };
+  await page.goto(onboardingURL);
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "아직 연구에 참여할 수 없어요" })).toBeVisible();
+  expect(mock.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  expect(mock.errors).toEqual([]);
+});
+
+for (const [width, height, font] of [[1440, 900, 16], [844, 390, 16], [320, 720, 32]]) {
+  test(`${width}×${height}, 루트 ${font}px에서 참여 화면과 튜토리얼 레이아웃`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const mock = await mockAPI(page);
+    await page.goto(onboardingURL);
+    if (font === 32) await page.addStyleTag({ content: "html { font-size: 32px !important; }" });
+    await checkLayout(page);
+    await signIn(page);
+    await expect(page.getByRole("checkbox")).toBeVisible();
+    await checkLayout(page);
+    await agree(page);
+    await checkLayout(page);
+    await page.getByRole("radio", { name: "이어쓰기형 글쓰기" }).focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("radio", { name: "이어쓰기형 글쓰기" })).toBeChecked();
+    await page.getByRole("button", { name: "다음" }).click();
+    const announcement = page.getByRole("status").filter({ hasText: /^안내 / });
+    await expect(announcement).toHaveText("안내 1 / 6");
+    const next = page.getByRole("button", { name: "다음" });
+    await expect(next).toBeVisible();
+    if (font === 16) {
+      const before = await next.boundingBox();
+      const beforeY = await next.evaluate((button) => button.getBoundingClientRect().top + scrollY);
+      expect(before?.height).toBeGreaterThanOrEqual(45);
+      await next.click();
+      await expect(announcement).toHaveText("안내 2 / 6");
+      expect(await next.evaluate((button) => button.getBoundingClientRect().top + scrollY)).toBeCloseTo(beforeY, 0);
+    }
+    await checkLayout(page);
+    expect(mock.errors).toEqual([]);
+  });
+}
