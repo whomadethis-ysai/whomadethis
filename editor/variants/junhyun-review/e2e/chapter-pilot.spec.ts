@@ -949,6 +949,62 @@ test.describe("mobile input and cursor controls",()=>{
       await readonly.close();
     }
   });
+  test("mobile: cursor button does not oscillate while the visual viewport settles",async({page})=>{
+    // Chrome cannot open a soft keyboard, so this replays an iOS-like keyboard/scroll settle:
+    // the visual viewport alternates between "room below the caret" and "no room below".
+    await login(page);await startWriting(page);await write(page,TEXT);await waitSaved(page);
+    await toEnd(page);
+    const floating=page.getByRole("button",{name:"커서 위치에서 AI 이어쓰기",exact:true});
+    await expect(floating).toBeVisible();
+    // Wait until the button has been in one place for a while (it hides while things move).
+    const settledBox=async()=>{
+      let last="";
+      await expect.poll(async()=>{const b=await floating.boundingBox();const now=JSON.stringify(b);const same=!!b&&now===last;last=now;return same;},{intervals:[300]}).toBe(true);
+      return (await floating.boundingBox())!;
+    };
+    await page.evaluate(()=>{const r=window.getSelection()!.getRangeAt(0).getBoundingClientRect();window.scrollBy(0,r.top-320);});
+    const {height}=await settledBox();
+    const caret=await page.evaluate(()=>{const r=window.getSelection()!.getRangeAt(0).getBoundingClientRect();return {top:r.top,bottom:r.bottom};});
+    // roomy: the button fits below the caret. tight: the visible bottom is 24px under the caret line.
+    const roomy={offsetTop:0,height:Math.round(caret.bottom+height+80)};
+    const tight={offsetTop:24,height:Math.round(caret.bottom)};
+    expect(caret.top-8-height).toBeGreaterThan(tight.offsetTop+8);
+    const samples=await page.evaluate(async({roomy,tight})=>{
+      type Box={offsetTop:number;height:number};
+      const w=window as unknown as {__vv:Box};w.__vv=roomy;
+      const v=window.visualViewport!;
+      Object.defineProperty(v,"height",{configurable:true,get:()=>w.__vv.height});
+      Object.defineProperty(v,"offsetTop",{configurable:true,get:()=>w.__vv.offsetTop});
+      const seen:(number|null)[]=[];let sampling=true;
+      const sample=()=>{const b=document.querySelector(".jr-mobile-continue");seen.push(b?Math.round(b.getBoundingClientRect().top):null);if(sampling)requestAnimationFrame(sample);};
+      requestAnimationFrame(sample);
+      const frames=(n:number)=>new Promise<void>(done=>{const step=()=>--n<=0?done():requestAnimationFrame(step);requestAnimationFrame(step);});
+      for(let i=0;i<24;i++){
+        w.__vv=i%2?tight:roomy;
+        v.dispatchEvent(new Event("resize"));v.dispatchEvent(new Event("scroll"));
+        await frames(2);
+      }
+      w.__vv=tight;v.dispatchEvent(new Event("resize"));v.dispatchEvent(new Event("scroll"));
+      await new Promise(done=>setTimeout(done,800));
+      sampling=false;return seen;
+    },{roomy,tight});
+    // The button may hide while the viewport moves and then move once to its settled place,
+    // but it never jumps back and forth (the old placement flipped on every viewport event).
+    const moves=samples.filter((top):top is number=>top!=null).filter((top,i,all)=>i>0&&top!==all[i-1]).length;
+    expect(moves,JSON.stringify(samples)).toBeLessThanOrEqual(1);
+    const settled=await settledBox();
+    const clear=(box:{y:number;height:number})=>box.y+box.height<=caret.top||box.y>=caret.bottom;
+    expect(clear(settled)).toBe(true);
+    expect(settled.y).toBeGreaterThanOrEqual(tight.offsetTop);
+    expect(settled.y+settled.height).toBeLessThanOrEqual(tight.offsetTop+tight.height);
+    // Viewport-only changes keep the chosen side; moving the caret chooses again.
+    await page.evaluate(roomy=>{(window as unknown as {__vv:unknown}).__vv=roomy;const v=window.visualViewport!;v.dispatchEvent(new Event("resize"));},roomy);
+    await page.waitForTimeout(600);
+    expect((await floating.boundingBox())!.y).toBe(settled.y);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async()=>(await floating.boundingBox())?.y??-1).toBeGreaterThanOrEqual(caret.bottom);
+    expect(clear((await floating.boundingBox())!)).toBe(true);
+  });
 
 });
 
