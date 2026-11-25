@@ -1,6 +1,6 @@
 import { ApiError, api, getToken, setToken } from "./api";
 import { schemaVersion } from "./schema";
-import type { Button, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
+import type { Button, OnboardingVariant, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
 
 export const SDK_VERSION = "0.1.0";
 
@@ -298,4 +298,13 @@ export function studyOnboardingRecovery(error: unknown): string | null {
     return "처음 선택한 글쓰기 방식으로만 참여할 수 있어요. 연구 참여 안내에서 확인해 주세요.";
   }
   return null;
+}
+
+/** Same-origin routes. A preview build only guarantees its own variant is deployed. */
+export function studyOnboardingPath(destination?: OnboardingVariant, current = VARIANT, preview = PREVIEW): string | null {
+  const target = destination ?? "rubric-copyright";
+  if (target !== "rubric-copyright" && target !== "junhyun-review") return null;
+  if (preview && (target !== current || !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(preview))) return null;
+  const base = preview ? `/p/${target}/${preview}` : `/v/${target}`;
+  return destination ? `${base}/` : `${base}/onboarding/`;
 }

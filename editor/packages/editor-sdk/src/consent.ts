@@ -23,3 +23,20 @@ export const CONSENT_DRAFT_MARKER = "초안 — 승인 전 문구";
 export function isApprovedConsentHash(version: string, textSha256: string): boolean {
   return Object.hasOwn(APPROVED_CONSENTS, version) && APPROVED_CONSENTS[version] === textSha256;
 }
+
+/**
+ * Approved UI format: BOM-free UTF-8, LF only. Each reserved heading occurs once, is
+ * separated from the previous section by a blank line, and the agreement is last.
+ * The agreement heading is followed by one line, with zero or one trailing LF.
+ * Brackets are reserved for unresolved placeholders. A draft marker is never allowed.
+ */
+export function parseStudyConsent(text: string) {
+  if (/[\r\uFEFF\uFFFD\[\]]/.test(text) || text.includes(CONSENT_DRAFT_MARKER)) return null;
+  const summaryHeading = "## 자세한 연구 안내";
+  const agreementHeading = "## 동의 확인";
+  const lines = text.split("\n");
+  if ([summaryHeading, agreementHeading].some(heading => lines.filter(line => line === heading).length !== 1)) return null;
+  const match = /^([\s\S]+?)\n\n## (자세한 연구 안내)\n([\s\S]+?)\n\n## 동의 확인\n([^\n]+)\n?$/.exec(text);
+  if (!match || match[0] !== text || !match[1].trim() || !match[3].trim() || !match[4].trim()) return null;
+  return { summary: match[1], detailsTitle: match[2], details: match[3], label: match[4] };
+}

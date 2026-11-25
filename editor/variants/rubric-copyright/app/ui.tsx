@@ -32,15 +32,17 @@ export function Header({
   topic,
   memberId,
   onLogout,
+  className,
   children,
 }: {
   topic?: string;
   memberId?: string | null;
   onLogout?: () => void;
+  className?: string;
   children?: React.ReactNode;
 }) {
   return (
-    <div className="mt-top">
+    <div className={className ? `mt-top ${className}` : "mt-top"}>
       <TopNav
         label="CoWrite"
         heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}

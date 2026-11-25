@@ -350,6 +350,35 @@ def test_study_requires_the_configured_consent(client, study, monkeypatch):
     assert "is_test" not in meta
 
 
+def test_study_reconsent_only_gates_new_sessions(client, study, monkeypatch):
+    second = "study-consent-v2"
+    monkeypatch.setitem(APPROVED_CONSENTS, second, OTHER_SHA)
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    agreed = consent(client, sha=APPROVED).json()
+    chosen = onboarding(client, chosen="rubric-copyright").json()
+    started = client.post("/api/v1/sessions", json=COPYRIGHT)
+    old_meta = _meta(study, started)
+    sid = started.json()["session_id"]
+
+    monkeypatch.setattr(get_settings(), "required_consent_version", second)
+    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert error(refused) == (403, "consent_required")
+    assert refused.json()["error"]["details"] == {
+        "consent_version": second,
+        "rule": "consent_missing",
+    }
+    assert client.get(f"/api/v1/sessions/{sid}").json()["status"] == "writing"
+    assert consent(client, version=second, sha=OTHER_SHA).status_code == 200
+    assert onboarding(client, version=second, chosen="rubric-copyright").status_code == 200
+    new_meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert new_meta["consent_version"]["S"] == second
+    assert old_meta["consent_version"]["S"] == VERSION
+    assert client.get("/api/v1/participant/consent", params={"consent_version": VERSION}).json() == {
+        "consent": agreed,
+        "onboarding": chosen,
+    }
+
+
 def test_study_session_must_use_the_chosen_method(client, study, monkeypatch):
     monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
     consent(client, sha=APPROVED)

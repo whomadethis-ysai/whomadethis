@@ -1,12 +1,13 @@
 "use client";
 
 import { Banner } from "@astryxdesign/core/Banner";
+import { Link } from "@astryxdesign/core/Link";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC, studyOnboardingRecovery } from "@whomade/editor-sdk";
+import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC, studyOnboardingPath, studyOnboardingRecovery } from "@whomade/editor-sdk";
 import { useEffect, useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
@@ -33,6 +34,7 @@ export default function Topic({
   const seedValid = keywordsValid && !!intent.trim();
   const [error, setError] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState(false);
+  const onboardingPath = studyOnboardingPath();
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
   const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof api.judgeConsentStatus>>>();
@@ -202,7 +204,9 @@ export default function Topic({
                   </p>
                 )}
               </div>
-              {onboarding && <a href="/v/rubric-copyright/onboarding/">연구 참여 안내로 이동</a>}
+              {onboarding && (onboardingPath
+                ? <Link href={onboardingPath}>연구 참여 안내로 이동</Link>
+                : <p role="status">이 미리보기에는 연구 참여 안내가 연결되어 있지 않아요.</p>)}
             </VStack>
           </form>
       </CardPage>

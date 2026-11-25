@@ -41,12 +41,6 @@ export const methods: Record<OnboardingVariant, { name: string; description: str
   },
 };
 
-// Approved text is split only at the headings in its own bytes. No participant copy is supplied here.
-export function consentSections(text: string) {
-  const match = /^([\s\S]+?)\n\n## (자세한 연구 안내)\n([\s\S]+?)\n\n## 동의 확인\n([^\n]+)\n?$/.exec(text);
-  return match ? { summary: match[1]!, detailsTitle: match[2]!, details: match[3]!, label: match[4]! } : null;
-}
-
 // Only passed to the screen in development with the intercepted browser-test API.
 export const mockConsent = `합성 테스트 동의문입니다. 실제 연구 안내로 사용할 수 없습니다.
 
@@ -57,7 +51,7 @@ AI와 함께 짧은 글을 쓰고 글쓰기 경험을 답합니다. 작성하고
 연구 담당자가 발급한 참여 코드로 기록됩니다. 담당자는 참여자와 참여 코드를 연결할 수 있습니다. 이름이나 연락처를 글에 넣지 말아 주세요.
 
 ## 기록의 처리와 참여 중단
-글쓰기 중 AI 요청과, 기계평가에 동의한 경우 제출한 글은 AWS의 국외 클라우드에서 처리됩니다. 기록은 국내(서울)에 저장됩니다.
+글쓰기 중 AI 요청과 제출한 글(결과 화면의 글 형식 분류와 AI 단독 초안, 기계평가에 동의한 경우의 평가)은 AWS의 국외 클라우드에서 처리됩니다. 기록은 국내(서울)에 저장됩니다.
 언제든 멈출 수 있습니다. 이미 저장된 기록은 남을 수 있습니다. 기계평가 공개에 관한 동의는 별도입니다.
 
 ## 자세한 연구 안내

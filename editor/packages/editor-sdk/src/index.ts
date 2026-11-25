@@ -3,7 +3,7 @@ export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstr
 export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, ONBOARDING_VARIANTS, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
 export { useResearchFlow } from "./flow";
-export { APPROVED_CONSENTS, CONSENT_DRAFT_MARKER, isApprovedConsentHash } from "./consent";
+export { APPROVED_CONSENTS, CONSENT_DRAFT_MARKER, isApprovedConsentHash, parseStudyConsent } from "./consent";
 export type { FlowView, Screen } from "./flow";
 export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
 export { eventContentHash, sha256Json, sha256Text } from "./hash";
@@ -26,6 +26,7 @@ export {
   markOnce,
   restoreLogin,
   studyOnboardingRecovery,
+  studyOnboardingPath,
   setCurrentSessionId,
   reviewAI,
   survey,

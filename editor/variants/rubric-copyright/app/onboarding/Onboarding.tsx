@@ -7,17 +7,18 @@ import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
-  ApiError, ONBOARDING_VARIANTS, api, isApprovedConsentHash, login, onUnauthorized, restoreLogin, sha256Text,
+  ApiError, ONBOARDING_VARIANTS, api, isApprovedConsentHash, login, logout, parseStudyConsent, restoreLogin, sha256Text, studyOnboardingPath,
   type OnboardingRequest, type OnboardingVariant, type ParticipantConsentState,
 } from "@whomade/editor-sdk";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Header, Loading, PageTitle } from "../ui";
-import { consentSections, methods, mockConsent, writingOrder } from "./content";
+import { methods, mockConsent, writingOrder } from "./content";
 import styles from "./onboarding.module.css";
 
-const VERSION = "study-consent-v1";
+const VERSION = process.env.NEXT_PUBLIC_STUDY_CONSENT_VERSION ?? "";
 // Only the browser test intercepts this same-origin path. It has no server route.
 const USE_MOCK_TEXT = process.env.NODE_ENV === "development"
   && process.env.NEXT_PUBLIC_API_BASE === "/__onboarding_test__/api/v1"
@@ -63,7 +64,7 @@ function ConsentCopy({ text }: { text: string }) {
 
 export default function Onboarding({ officialText }: { officialText: string }) {
   const text = USE_MOCK_TEXT ? mockConsent : officialText;
-  const sections = consentSections(text);
+  const sections = parseStudyConsent(text);
   const [stage, setStage] = useState<Stage>("checking");
   const [member, setMember] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -71,10 +72,12 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   const [checked, setChecked] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
+  const [choiceNotice, setChoiceNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [display, setDisplay] = useState<Display | null>(null);
   const [variant, setVariant] = useState<OnboardingVariant | null>(null);
   const [index, setIndex] = useState(0);
+  const identity = useRef(0);
   const pending = useRef<OnboardingRequest | null>(null);
   const locked = useRef(false);
   const started = useRef(false);
@@ -84,23 +87,25 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   const card = useRef<HTMLHeadingElement>(null);
   const previousCard = useRef(0);
 
-  function restore(state: ParticipantConsentState, digest: string) {
+  function restore(state: ParticipantConsentState, digest: string, attempted?: string) {
     if (!state.consent) { setStage("consent"); return; }
     if (state.consent.consent_version !== VERSION || state.consent.consent_text_sha256 !== digest) {
       setStage("unapproved");
       return;
     }
     if (!state.onboarding) { setStage("choice"); return; }
-    restoreChoice(state.onboarding);
+    restoreChoice(state.onboarding, attempted);
   }
 
-  function restoreChoice(record: NonNullable<ParticipantConsentState["onboarding"]>) {
+  function restoreChoice(record: NonNullable<ParticipantConsentState["onboarding"]>, attempted?: string) {
     const chosen = ONBOARDING_VARIANTS.find((item) => item === record.chosen_variant);
     if (record.consent_version !== VERSION || !chosen || !validOrder(record.display_order)) {
       setError("저장된 글쓰기 방식을 확인하지 못했어요. 연구 담당자에게 문의해 주세요.");
       setStage("error");
       return;
     }
+    setChoiceNotice(attempted && attempted !== chosen
+      ? `처음 고른 ${chosen === "junhyun-review" ? "이어쓰기형" : "대화형"}으로 진행돼요.` : "");
     setVariant(chosen);
     setIndex(0);
     previousCard.current = 0;
@@ -108,18 +113,21 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   }
 
   async function check() {
+    const account = identity.current;
     setStage("checking");
     setError("");
     try {
-      const digest = await sha256Text(text);
+      const digest = sha256Text(text);
       if (!sections || (!USE_MOCK_TEXT && !isApprovedConsentHash(VERSION, digest))) {
         setStage("unapproved");
         return;
       }
       setHash(digest);
-      restore(await api.getParticipantConsent(VERSION), digest);
+      const stored = await api.getParticipantConsent(VERSION);
+      if (identity.current === account) restore(stored, digest);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
+      if (identity.current !== account) return;
+      if (err instanceof ApiError && err.status === 401) { reset(); return; }
       setError("참여 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setStage("error");
     }
@@ -138,17 +146,35 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => onUnauthorized(() => {
+  function reset() {
+    identity.current++;
+    if (member) {
+      try { sessionStorage.removeItem(displayKey(member)); } catch { /* Optional storage. */ }
+    }
+    logout();
     setMember(null);
     setToken("");
+    setHash("");
     setError("");
+    setChoiceNotice("");
     setChecked(false);
     setMissing(false);
     setDisplay(null);
     setVariant(null);
+    setIndex(0);
+    setBusy(false);
+    started.current = false;
+    locked.current = false;
     pending.current = null;
+    previousCard.current = 0;
     setStage("login");
-  }), []);
+  }
+
+  useEffect(() => {
+    function pageShown() { started.current = false; }
+    window.addEventListener("pageshow", pageShown);
+    return () => window.removeEventListener("pageshow", pageShown);
+  }, []);
 
   useEffect(() => {
     if (stage === "choice" && member && !display) {
@@ -165,15 +191,18 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     }
   }, [stage, index]);
 
-  async function save(operation: () => Promise<void>, failure: string) {
+  async function save(operation: (current: () => boolean) => Promise<void>, failure: string) {
     if (locked.current) return;
+    const account = identity.current;
+    const current = () => identity.current === account;
     locked.current = true;
     setBusy(true);
     setError("");
     try {
-      await operation();
+      await operation(current);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
+      if (!current()) return;
+      if (err instanceof ApiError && err.status === 401) { reset(); return; }
       if (err instanceof ApiError && err.status === 400 &&
         (err.details.rule === "consent_not_approved" || err.details.rule === "consent_text_mismatch")) {
         setStage("unapproved");
@@ -181,8 +210,10 @@ export default function Onboarding({ officialText }: { officialText: string }) {
         setError(failure);
       }
     } finally {
-      locked.current = false;
-      setBusy(false);
+      if (current()) {
+        locked.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -215,13 +246,15 @@ export default function Onboarding({ officialText }: { officialText: string }) {
       return;
     }
     if (!hash || !member) return;
-    await save(async () => {
+    await save(async (current) => {
       try {
         const record = await api.putParticipantConsent({ consent_version: VERSION, consent_text_sha256: hash, agreed: true });
-        restore({ consent: record, onboarding: null }, hash);
+        if (current()) restore({ consent: record, onboarding: null }, hash);
       } catch (err) {
+        if (!current()) return;
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
         const server = await api.getParticipantConsent(VERSION);
+        if (!current()) return;
         if (!server.consent) throw err;
         restore(server, hash);
       }
@@ -233,26 +266,31 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     if (!variant || !display || !member || locked.current) return;
     const request = pending.current ?? { consent_version: VERSION, ...display, chosen_variant: variant, chosen_at: new Date().toISOString() };
     pending.current = request;
-    await save(async () => {
+    await save(async (current) => {
       try {
-        restoreChoice(await api.putParticipantOnboarding(request));
+        const stored = await api.putParticipantOnboarding(request);
+        if (current()) restoreChoice(stored, request.chosen_variant);
       } catch (err) {
+        if (!current()) return;
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
         const server = await api.getParticipantConsent(VERSION);
+        if (!current()) return;
         if (!server.onboarding) throw err;
-        restore(server, hash);
+        restore(server, hash, request.chosen_variant);
       }
     }, "방식을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
   }
 
   const activeMethod = variant && methods[variant];
   const count = activeMethod ? activeMethod.cards.length : 0;
+  const destination = variant ? studyOnboardingPath(variant) : null;
+  const header = <Header className={styles.header} memberId={member} onLogout={member ? reset : undefined} />;
   const issue = error && <div role="alert"><Banner status="error" title={error} /></div>;
 
-  if (stage === "checking") return <><Header /><Loading label="참여 기록을 확인하고 있어요." /></>;
+  if (stage === "checking") return <>{header}<Loading label="참여 기록을 확인하고 있어요." /></>;
 
   return <>
-    <Header />
+    {header}
     <main ref={main} tabIndex={-1} className={styles.main}>
       {stage === "login" && <Card className={styles.narrow} padding={6}>
         <form className={styles.stack} onSubmit={signIn}>
@@ -315,6 +353,7 @@ export default function Onboarding({ officialText }: { officialText: string }) {
       </form>}
       {stage === "tutorial" && activeMethod && <div className={styles.stack}>
         <PageTitle title="이렇게 사용해요" lead={activeMethod.name} />
+        {choiceNotice && <p role="status">{choiceNotice}</p>}
         <div className={styles.guideDeck}>
           {activeMethod.cards.map((instruction, position) => (
             <Card key={instruction.title} padding={6} className={styles.guide} aria-hidden={position !== index || undefined}>
@@ -324,16 +363,17 @@ export default function Onboarding({ officialText }: { officialText: string }) {
             </Card>
           ))}
         </div>
-        <p className={styles.srOnly} role="status">안내 {index + 1} / {count}</p>
+        <VisuallyHidden><span role="status">안내 {index + 1} / {count}</span></VisuallyHidden>
+        {index === count - 1 && !destination && <p role="status">이 글쓰기 방식은 현재 미리보기에서 열 수 없어요.</p>}
         <div className={styles.guideNav}>
           <Button label="이전" size="sm" variant="secondary" isDisabled={index === 0} onClick={() => setIndex(index - 1)} />
           <div className={styles.dots} aria-hidden="true">{activeMethod.cards.map((item, dot) =>
             <span key={item.title} className={dot === index ? styles.current : undefined} />)}</div>
-          <Button label={index === count - 1 ? "시작" : "다음"} size="sm" variant="primary" onClick={() => {
+          <Button label={index === count - 1 ? "시작" : "다음"} size="sm" variant="primary" isDisabled={index === count - 1 && !destination} onClick={() => {
             if (index < count - 1) { setIndex(index + 1); return; }
-            if (!variant || started.current) return;
+            if (!destination || started.current) return;
             started.current = true;
-            window.location.assign(`/v/${variant}/`);
+            window.location.assign(destination);
           }} />
         </div>
       </div>}

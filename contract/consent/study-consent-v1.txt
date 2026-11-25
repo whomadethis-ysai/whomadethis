@@ -8,3 +8,8 @@
 SHA-256을 서버 server/backend/app/consent_version.py와 SDK editor/packages/editor-sdk/src/consent.ts의
 APPROVED_CONSENTS에 함께 넣습니다. 두 쪽 테스트가 표의 값과 이 파일의 해시가 같은지 확인합니다.
 승인된 뒤에는 이 파일을 고치지 않습니다. 문구를 바꿀 때는 새 버전(study-consent-v2.txt)을 만듭니다.
+
+승인 원문 형식은 BOM 없는 UTF-8과 LF입니다. "## 자세한 연구 안내"와 "## 동의 확인" 제목은
+각각 정확히 한 번, 이 순서로 쓰고 앞 영역과 LF 두 개로 나눕니다. 동의 확인은 마지막 영역이며
+제목 바로 다음 줄에 동의 문장 한 줄만 씁니다. 마지막 LF는 0개 또는 1개만 허용합니다.
+승인 원문에는 초안 표지와 대괄호로 표시한 미확정 항목이 없어야 합니다.
