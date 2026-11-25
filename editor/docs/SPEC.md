@@ -27,7 +27,7 @@
 
 ## 1. 목적과 범위
 
-인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경(`APP_ENV=study`, 사이트 `study.whomadethis.dev`)을 씁니다(server SPEC 1장, 4장). 본 연구는 `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 변형만 운영하고, 서버 설정 `STUDY_VARIANTS`가 그 밖의 변형으로 세션을 만들지 못하게 막습니다(계약 2.25.0, server 5.6). 참가자는 동의한 뒤 두 방식 중 하나를 고르고(서버 기록, 계약 2.26.0, server 5.15), 서버 설정 `REQUIRED_CONSENT_VERSION`을 넣으면 그 동의 없이는 세션을 만들 수 없습니다. 이 진입 화면은 아직 없습니다(`docs/proposals/PARTICIPANT_ONBOARDING_RFC.md`).
+인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경(`APP_ENV=study`, 사이트 `study.whomadethis.dev`)을 씁니다(server SPEC 1장, 4장). 본 연구는 `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 변형만 운영하고, 서버 설정 `STUDY_VARIANTS`가 그 밖의 변형으로 세션을 만들지 못하게 막습니다(계약 2.25.0, server 5.6). 참가자는 동의한 뒤 두 방식 중 하나를 고르고(서버 기록, 계약 2.26.0, server 5.15), 서버 설정 `REQUIRED_CONSENT_VERSION`을 넣으면 그 버전의 승인된 동의문(`contract/consent/<버전>.txt`)에 동의하고 방식을 고르기 전에는 세션을 만들 수 없고, 고른 방식의 변형으로만 시작합니다(테스트 계정 `STUDY_TEST_MEMBERS`는 예외이고 세션에 `is_test`가 붙음). 이 진입 화면은 아직 없습니다(`docs/proposals/PARTICIPANT_ONBOARDING_RFC.md`).
 
 - 팀장이 공통 SDK(`packages/editor-sdk`)와 기본 틀(`variants/_template`)을 만듭니다.
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
@@ -207,7 +207,7 @@ survey.getPre(sid): Promise<StoredPreSurvey>          // 저장된 PRE 설문(2.
 api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
                                                       //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13).
                                                       //   2.24.0: submitIndependentPost, surveyComparison(GET survey/comparison), markSurveyComparison(POST survey/comparison-view), judgeConsentStatus(GET /sessions/judge-consent)(server 5.6, 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
-                                                      //   2.26.0: getParticipantConsent(consentVersion?)(GET /participant/consent[?consent_version=]), putParticipantConsent(PUT /participant/consent), putParticipantOnboarding(PUT /participant/onboarding): 참가자 동의·글쓰기 방식 선택(동의 버전마다 기록, server 5.15). mock도 같은 규칙·오류 코드(REQUIRED_CONSENT_VERSION 강제만 서버)
+                                                      //   2.26.0: getParticipantConsent(consentVersion?)(GET /participant/consent[?consent_version=]), putParticipantConsent(PUT /participant/consent), putParticipantOnboarding(PUT /participant/onboarding): 참가자 동의·글쓰기 방식 선택(동의 버전마다 기록, server 5.15). mock도 같은 규칙·오류 코드(REQUIRED_CONSENT_VERSION 강제·STUDY_TEST_MEMBERS와 본 연구의 승인 동의문 검사만 서버). 승인된 동의문 표 `APPROVED_CONSENTS`(버전 → `contract/consent/<버전>.txt`의 SHA-256, 서버 `app/consent_version.py`와 같은 값, `test/consent.test.ts`. 첫 줄이 `CONSENT_DRAFT_MARKER`("초안 — 승인 전 문구")인 자리표시 파일은 넣지 않아 지금은 비어 있음)와 `isApprovedConsentHash`. 화면은 그 파일의 글을 그대로 보여 주고 `sha256Text(글)`을 보냄
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
 ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
 
@@ -479,7 +479,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 - seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(server SPEC 5.11).
 - `pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>`(`scripts/copyright-sheet.mts`, tsx): 저작권 변형(`COPYRIGHT_VARIANTS`) 세션의 코더 시트. 제출된 세션마다 재생해 최종 문서 해시가 `final_doc_sha256`과 같을 때만 `copyrightAnalysis`를 돌리고(다르면 빼고 종료 코드 1), UTF-8(BOM) CSV 두 개를 씁니다.
   - `copyright-sheet.csv`: README 줄, 머리줄, 문장마다 한 줄(임시 분류, 연결된 AI 요청 글, 비어 있는 `coder1_code`·`coder2_code`(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 `typed`·`polished`·`deleted`, 다듬기가 내 원래 글 없이 새로 쓴 문장이면 `ai_new_in_polish`).
-  - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸).
+  - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸), 그 뒤 계약 2.26.0 열 `is_test`(`true`/`false`: 본 연구 테스트 계정의 세션. 행은 그대로 두므로 분석에서 `true` 행을 걸러 냄, server SPEC 5.15).
 
 ### 5.10 입력 가드
 
@@ -701,13 +701,13 @@ buttons:
 
 | HTTP | code | 의미 |
 |---|---|---|
-| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6) |
+| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6). 본 연구(`study`)에서 승인되지 않은 동의문의 동의는 `details.rule`(`consent_not_approved`: 승인 표에 없는 버전, `consent_text_mismatch`: 그 버전의 승인된 해시와 다름)과 `details.consent_version` (계약 2.26.0, server 5.15) |
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
-| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, 또는 그 변형을 고르는 온보딩, `details.variant` (계약 2.25.0, 온보딩은 2.26.0, server 5.6·5.15) |
-| 403 | `consent_required` | 본 연구(`study`)에서 `REQUIRED_CONSENT_VERSION`의 동의 없이 세션 생성, `details.consent_version` (계약 2.26.0, server 5.15) |
+| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, 또는 그 변형을 고르는 온보딩, `details.variant` (계약 2.25.0, 온보딩은 2.26.0, server 5.6·5.15). 본 연구에서 온보딩으로 고른 방식과 다른 변형의 세션 생성도 이 코드이고 `details.rule: onboarding_variant_mismatch`, `details.variant`·`details.chosen_variant`·`details.consent_version` (계약 2.26.0, server 5.15) |
+| 403 | `consent_required` | 본 연구(`study`)에서 `REQUIRED_CONSENT_VERSION`의 승인된 동의와 그 버전의 온보딩을 마치지 않고 세션 생성, `details.consent_version`·`details.rule`(`consent_missing`: 그 버전의 동의 기록 없음, `consent_text_mismatch`: 기록의 해시가 승인된 해시와 다름, `onboarding_missing`: 그 버전의 방식 선택 없음). `STUDY_TEST_MEMBERS` 계정은 검사하지 않음 (계약 2.26.0, server 5.15) |
 | 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반. 같은 동의 버전에 다른 동의문 해시(`details.consent_version`), 이미 고른 것과 다른 온보딩 선택(`details.display_order`·`details.chosen_variant`에 저장된 값) (계약 2.26.0, server 5.15) |

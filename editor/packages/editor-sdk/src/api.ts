@@ -121,7 +121,9 @@ export const api = {
    * Store agreement to one consent text version (contract 2.26.0). One record per member and
    * `consent_version`: sending the same version and hash again returns the stored record (first
    * `agreed_at` kept); the same version with another hash is 409 conflict. `agreed` must be true
-   * (a decline is not sent and nothing is recorded).
+   * (a decline is not sent and nothing is recorded). In the study only an approved text is stored
+   * (`APPROVED_CONSENTS`, src/consent.ts): another version or hash is 400 invalid_request with
+   * `details.rule` consent_not_approved / consent_text_mismatch.
    */
   putParticipantConsent: (body: ConsentRequest) => request<ConsentRecord>("PUT", "/participant/consent", body),
   /**

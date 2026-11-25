@@ -186,17 +186,12 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
             "this variant does not start sessions in this environment",
             {"variant": body.variant},
         )
-    # The study's consent gate (REQUIRED_CONSENT_VERSION, contract 2.26.0), right after the
-    # variant list. Every environment copies the consent the session starts under into META.
-    required_consent = get_settings().enforced_consent_version
-    consent = session_meta_fields(member_id, required_consent)
-    if consent is None:
-        raise ApiError(
-            403,
-            "consent_required",
-            "agree to the study consent before starting a session",
-            {"consent_version": required_consent},
-        )
+    # The study's consent and onboarding gate (REQUIRED_CONSENT_VERSION, contract 2.26.0), right
+    # after the variant list; STUDY_TEST_MEMBERS skip it and their sessions are marked is_test.
+    # Every environment copies the consent the session starts under into META.
+    consent = session_meta_fields(member_id, body.variant)
+    if get_settings().is_study_test_member(member_id):
+        consent["is_test"] = {"BOOL": True}
     protocol = body.keyword_seed.protocol if body.keyword_seed else None
     check_create(
         body.variant,

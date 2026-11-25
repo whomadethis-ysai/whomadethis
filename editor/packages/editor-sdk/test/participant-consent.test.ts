@@ -63,7 +63,7 @@ describe("api participant calls", () => {
     const err = await api.putParticipantOnboarding(body).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 409, code: "consent_required", details: { consent_version: VERSION } });
-    expect(errorMessage(err)).toBe("연구 참여 동의를 먼저 해 주세요.");
+    expect(errorMessage(err)).toBe("연구 참여 동의와 글쓰기 방식 선택을 먼저 마쳐 주세요.");
     expect(calls[0].method).toBe("PUT");
     expect(new URL(calls[0].url).pathname).toBe("/api/v1/participant/onboarding");
     expect(calls[0].body).toEqual(body);

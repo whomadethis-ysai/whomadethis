@@ -1,6 +1,8 @@
 """Participant consent and onboarding (contract 2.26.0): PUT/GET /participant/consent,
-PUT /participant/onboarding, the study's REQUIRED_CONSENT_VERSION gate on POST /sessions, the
-META copy, the export's participant.json and the study task definition flag."""
+PUT /participant/onboarding, the study's approved consent texts, the study's
+REQUIRED_CONSENT_VERSION gate on POST /sessions (consent, onboarding, chosen variant), the
+STUDY_TEST_MEMBERS exemption and is_test mark, the META copy, the export's participant.json and
+the study task definition flags."""
 
 import json
 from uuid import uuid4
@@ -10,6 +12,7 @@ from pydantic import ValidationError
 
 from app.auth import token_hash
 from app.config import Settings, get_settings
+from app.consent_version import APPROVED_CONSENTS
 from app.store import get_item, meta_sk
 from scripts import render_taskdef
 from scripts.export import export
@@ -19,6 +22,9 @@ from tests.test_aws import RENDER_OUTPUTS
 SHA = "a" * 64
 OTHER_SHA = "b" * 64
 VERSION = "study-consent-v1"
+# The approved text's hash in these tests (approved_consent puts it in APPROVED_CONSENTS), the only
+# one the study takes. The real table stays empty while contract/consent/ holds the placeholder.
+APPROVED = "e" * 64
 ORDER = ["rubric-copyright", "junhyun-review"]
 COPYRIGHT = session_body(variant="rubric-copyright", submit_min_chars=120, submit_max_chars=700)
 IMAGE = RENDER_OUTPUTS["task_settings"]["ecr_repository_url"] + ":abc123"
@@ -31,6 +37,12 @@ def buttons(buttons_dir):
         folder.mkdir(exist_ok=True)
         template = (buttons_dir / "_template" / "buttons.yaml").read_bytes()
         (folder / "buttons.yaml").write_bytes(template)
+
+
+@pytest.fixture(autouse=True)
+def approved_consent(monkeypatch):
+    """VERSION approved with APPROVED for every test, whatever contract/consent/ holds now."""
+    monkeypatch.setitem(APPROVED_CONSENTS, VERSION, APPROVED)
 
 
 @pytest.fixture
@@ -238,7 +250,7 @@ def test_onboarding_is_kept_per_consent_version(client, participant):
 
 
 def test_study_offers_only_listed_methods(client, study, monkeypatch):
-    consent(client)
+    consent(client, sha=APPROVED)
     monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
     refused = onboarding(client)
     assert error(refused) == (403, "variant_not_allowed")
@@ -271,14 +283,44 @@ def test_session_meta_links_the_consent_and_choice(client, participant):
     assert [v["S"] for v in meta["onboarding_display_order"]["L"]] == ORDER
 
 
+def test_study_takes_only_approved_consent_texts(client, study):
+    # In the study a consent is stored only for an approved version with exactly its hash.
+    unknown = consent(client, version="study-consent-v9", sha=APPROVED)
+    assert error(unknown) == (400, "invalid_request")
+    assert unknown.json()["error"]["details"] == {
+        "consent_version": "study-consent-v9",
+        "rule": "consent_not_approved",
+    }
+    other = consent(client, sha=SHA)
+    assert error(other) == (400, "invalid_request")
+    assert other.json()["error"]["details"] == {
+        "consent_version": VERSION,
+        "rule": "consent_text_mismatch",
+    }
+    assert client.get("/api/v1/participant/consent").json()["consent"] is None
+    # The request shape is still checked first.
+    assert error(consent(client, sha="A" * 64)) == (400, "invalid_request")
+    assert consent(client, sha=APPROVED).status_code == 200
+
+
+@pytest.mark.parametrize("env", ["local", "pilot"])
+def test_any_well_formed_consent_outside_the_study(client, study, monkeypatch, env):
+    monkeypatch.setattr(get_settings(), "app_env", env)
+    assert consent(client, version="study-consent-v9", sha=SHA).status_code == 200
+    assert consent(client, sha=OTHER_SHA).status_code == 200
+
+
+def _gate(response, rule: str) -> None:
+    assert error(response) == (403, "consent_required")
+    assert response.json()["error"]["details"] == {"consent_version": VERSION, "rule": rule}
+
+
 def test_study_requires_the_configured_consent(client, study, monkeypatch):
     # Empty (the default): not enforced, current study keeps working.
     assert client.post("/api/v1/sessions", json=COPYRIGHT).status_code == 200
 
     monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
-    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
-    assert error(refused) == (403, "consent_required")
-    assert refused.json()["error"]["details"] == {"consent_version": VERSION}
+    _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "consent_missing")
     # Request shape first, then the variant list, then the consent.
     assert error(client.post("/api/v1/sessions", json={**COPYRIGHT, "topic": " "})) == (
         400,
@@ -286,18 +328,113 @@ def test_study_requires_the_configured_consent(client, study, monkeypatch):
     )
     template = client.post("/api/v1/sessions", json=session_body())
     assert error(template) == (403, "variant_not_allowed")
+    assert template.json()["error"]["details"] == {"variant": "_template"}
     # Another version's consent does not count.
+    monkeypatch.setattr(get_settings(), "app_env", "pilot")
     consent(client, version="study-consent-v0")
-    assert error(client.post("/api/v1/sessions", json=COPYRIGHT)) == (403, "consent_required")
+    monkeypatch.setattr(get_settings(), "app_env", "study")
+    _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "consent_missing")
 
-    agreed = consent(client).json()
-    onboarding(client)
+    agreed = consent(client, sha=APPROVED).json()
+    # Consent alone is not enough: the writing method must be chosen under that version.
+    _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "onboarding_missing")
+    onboarding(client, chosen="rubric-copyright")
+    monkeypatch.setattr(get_settings(), "app_env", "pilot")
     consent(client, version="study-consent-v2")
+    monkeypatch.setattr(get_settings(), "app_env", "study")
     meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
     # The required version is linked, not the latest one agreed (v2).
     assert meta["consent_version"]["S"] == VERSION
     assert meta["consent_agreed_at"]["S"] == agreed["agreed_at"]
+    assert meta["onboarding_chosen_variant"]["S"] == "rubric-copyright"
+    assert "is_test" not in meta
+
+
+def test_study_session_must_use_the_chosen_method(client, study, monkeypatch):
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    consent(client, sha=APPROVED)
+    onboarding(client, chosen="junhyun-review")
+    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert error(refused) == (403, "variant_not_allowed")
+    assert refused.json()["error"]["details"] == {
+        "variant": "rubric-copyright",
+        "chosen_variant": "junhyun-review",
+        "consent_version": VERSION,
+        "rule": "onboarding_variant_mismatch",
+    }
+    # STUDY_VARIANTS still comes first (an unlisted variant gets no rule).
+    monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
+    unlisted = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert unlisted.json()["error"]["details"] == {"variant": "rubric-copyright"}
+
+
+def test_study_gate_wants_the_approved_hash(client, study, monkeypatch):
+    # A record stored under another hash (e.g. before the text was approved) does not open it.
+    monkeypatch.setattr(get_settings(), "app_env", "pilot")
+    consent(client, sha=SHA)
+    onboarding(client, chosen="rubric-copyright")
+    monkeypatch.setattr(get_settings(), "app_env", "study")
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "consent_text_mismatch")
+    monkeypatch.setitem(APPROVED_CONSENTS, VERSION, SHA)
+    assert client.post("/api/v1/sessions", json=COPYRIGHT).status_code == 200
+
+
+def test_study_never_takes_an_unapproved_text(client, study, monkeypatch):
+    # A version with no entry (e.g. a file still holding the placeholder) is refused in the study
+    # for every hash, including its file's own: no participant record can ever name it.
+    monkeypatch.delitem(APPROVED_CONSENTS, VERSION)
+    for sha in (SHA, APPROVED):
+        refused = consent(client, sha=sha)
+        assert error(refused) == (400, "invalid_request")
+        assert refused.json()["error"]["details"]["rule"] == "consent_not_approved"
+    assert client.get("/api/v1/participant/consent").json()["consent"] is None
+
+
+def test_outside_the_study_the_choice_is_not_enforced(client, participant, monkeypatch):
+    # Local and pilot keep the 2.26.0 behaviour: any session, the choice is only copied.
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    consent(client)
+    onboarding(client, chosen="junhyun-review")
+    meta = _meta(participant, client.post("/api/v1/sessions", json=COPYRIGHT))
     assert meta["onboarding_chosen_variant"]["S"] == "junhyun-review"
+    assert meta["variant"]["S"] == "rubric-copyright"
+    assert "is_test" not in meta
+
+
+def test_study_test_members_skip_the_gate_and_are_marked(client, study, monkeypatch):
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "consent_missing")
+    monkeypatch.setattr(get_settings(), "study_test_members", [study])
+    meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert meta["is_test"] == {"BOOL": True}
+    assert not {k for k in meta if k.startswith(("consent_", "onboarding_"))}
+    # Their consent and choice are still linked when present, and any chosen method may start.
+    consent(client, sha=APPROVED)
+    onboarding(client, chosen="junhyun-review")
+    meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert meta["is_test"] == {"BOOL": True}
+    assert meta["consent_version"]["S"] == VERSION
+    assert meta["onboarding_chosen_variant"]["S"] == "junhyun-review"
+    # STUDY_VARIANTS still applies to them.
+    assert error(client.post("/api/v1/sessions", json=session_body())) == (
+        403,
+        "variant_not_allowed",
+    )
+    # Not enforced: still marked in the study.
+    monkeypatch.setattr(get_settings(), "required_consent_version", "")
+    assert _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))["is_test"]["BOOL"]
+
+
+@pytest.mark.parametrize("env", ["local", "pilot"])
+def test_test_members_are_not_marked_outside_the_study(client, participant, monkeypatch, env):
+    monkeypatch.setattr(get_settings(), "app_env", env)
+    if env == "pilot":
+        monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
+        client.headers["x-origin-verify"] = "isolated-test-origin"
+    monkeypatch.setattr(get_settings(), "study_test_members", [participant])
+    meta = _meta(participant, client.post("/api/v1/sessions", json=session_body()))
+    assert "is_test" not in meta
 
 
 @pytest.mark.parametrize("env", ["local", "pilot"])
@@ -314,6 +451,48 @@ def test_required_consent_version_is_checked_at_startup(monkeypatch):
     for bad in ("Study", "study consent", "a" * 65, "-v1"):
         monkeypatch.setenv("REQUIRED_CONSENT_VERSION", bad)
         with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+
+
+def test_study_needs_an_approved_required_version(monkeypatch):
+    # Outside the study any version id is accepted (not read there).
+    monkeypatch.setenv("REQUIRED_CONSENT_VERSION", "study-consent-v9")
+    assert Settings(_env_file=None).required_consent_version == "study-consent-v9"
+    monkeypatch.setenv("APP_ENV", "study")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "deepseek.v3.2")
+    with pytest.raises(ValidationError, match="not an approved consent version"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("REQUIRED_CONSENT_VERSION", VERSION)
+    assert Settings(_env_file=None).required_consent_version == VERSION
+    monkeypatch.setenv("REQUIRED_CONSENT_VERSION", "")
+    assert Settings(_env_file=None).required_consent_version == ""
+    # A version without an entry (a placeholder file) cannot be required either.
+    monkeypatch.delitem(APPROVED_CONSENTS, VERSION)
+    monkeypatch.setenv("REQUIRED_CONSENT_VERSION", VERSION)
+    with pytest.raises(ValidationError, match="not an approved consent version"):
+        Settings(_env_file=None)
+
+
+def test_study_test_members_setting(monkeypatch):
+    assert Settings(_env_file=None).study_test_members == [
+        "lead",
+        "member1",
+        "member2",
+        "member3",
+        "member4",
+    ]
+    monkeypatch.setenv("STUDY_TEST_MEMBERS", '["lead"]')
+    assert Settings(_env_file=None).study_test_members == ["lead"]
+    monkeypatch.setenv("STUDY_TEST_MEMBERS", "[]")
+    assert Settings(_env_file=None).study_test_members == []
+    for bad in ('"lead"', '[""]', '[" lead"]', '["lead","lead"]', "[1]"):
+        monkeypatch.setenv("STUDY_TEST_MEMBERS", bad)
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+    # A participant id would skip the gate and drop out of the analysis as is_test: refused.
+    for participant_id in ('["lead","user3"]', '["user10"]'):
+        monkeypatch.setenv("STUDY_TEST_MEMBERS", participant_id)
+        with pytest.raises(ValidationError, match="participant id"):
             Settings(_env_file=None)
 
 
@@ -361,7 +540,39 @@ def test_study_taskdef_carries_the_consent_gate(monkeypatch):
     assert env_of(required_consent_version=VERSION)["REQUIRED_CONSENT_VERSION"] == VERSION
     with pytest.raises(SystemExit, match="--required-consent-version"):
         env_of(required_consent_version="Bad Version")
+    # Same as the server's startup check: only an approved consent version.
+    with pytest.raises(SystemExit, match="not an approved consent version"):
+        env_of(required_consent_version="study-consent-v9")
+    monkeypatch.delitem(APPROVED_CONSENTS, VERSION)  # e.g. still the placeholder file
+    with pytest.raises(SystemExit, match="not an approved consent version"):
+        env_of(required_consent_version=VERSION)
     with pytest.raises(SystemExit, match="study only"):
         render_taskdef.values_from(
             "pilot", RENDER_OUTPUTS, IMAGE, "abc123", "", required_consent_version=""
         )
+
+
+def test_study_taskdef_carries_the_test_members(monkeypatch):
+    def env_of(**extra) -> dict:
+        values = render_taskdef.values_from(
+            "study", RENDER_OUTPUTS, IMAGE, "abc123", "deepseek.v3.2", **extra
+        )
+        return {
+            e["name"]: e["value"]
+            for e in render_taskdef.render(values)["containerDefinitions"][0]["environment"]
+        }
+
+    default = '["lead","member1","member2","member3","member4"]'
+    assert env_of()["STUDY_TEST_MEMBERS"] == default
+    assert env_of(study_test_members='[ "lead" ]')["STUDY_TEST_MEMBERS"] == '["lead"]'
+    assert env_of(study_test_members="[]")["STUDY_TEST_MEMBERS"] == "[]"
+    for bad in ('"lead"', '["lead","lead"]', '[""]', "not json", '["lead","user3"]'):
+        with pytest.raises(SystemExit, match="--study-test-members"):
+            env_of(study_test_members=bad)
+    with pytest.raises(SystemExit, match="study only"):
+        render_taskdef.values_from(
+            "pilot", RENDER_OUTPUTS, IMAGE, "abc123", "", study_test_members="[]"
+        )
+    # What the task definition carries is what the server reads.
+    monkeypatch.setenv("STUDY_TEST_MEMBERS", env_of()["STUDY_TEST_MEMBERS"])
+    assert Settings(_env_file=None).study_test_members[0] == "lead"

@@ -274,10 +274,11 @@ def test_study_taskdef_needs_a_catalog_model_and_carries_the_study_settings(monk
     td = render_taskdef.render(values)
     env = _env_of(td)
     assert td["family"] == "cowrite-study-api"
-    assert env[-4:] == [
+    assert env[-5:] == [
         ("STUDY_VARIANTS", '["junhyun-review","rubric-copyright"]'),
         ("JUDGE_DISCLOSURE_ENABLED", "true"),
         ("REQUIRED_CONSENT_VERSION", ""),
+        ("STUDY_TEST_MEMBERS", '["lead","member1","member2","member3","member4"]'),
         ("GIT_SHA", "abc123"),
     ]
     # What the task definition carries is what the server accepts at startup.
@@ -290,6 +291,7 @@ def test_study_taskdef_needs_a_catalog_model_and_carries_the_study_settings(monk
     assert started.judge_disclosure_enabled is True
     assert started.bedrock_model_choices == ""
     assert started.required_consent_version == ""
+    assert started.study_test_members == ["lead", "member1", "member2", "member3", "member4"]
 
     defaults = dict(_env_of(render_taskdef.render(render_taskdef.values_from(
         "study", RENDER_OUTPUTS, IMAGE, "abc123", STUDY_MODEL
@@ -312,6 +314,7 @@ def test_pilot_refuses_the_study_flags():
         {"study_variants": "[]"},
         {"judge_disclosure_enabled": "false"},
         {"required_consent_version": ""},
+        {"study_test_members": "[]"},
     ):
         with pytest.raises(SystemExit, match="study only"):
             render_taskdef.values_from("pilot", RENDER_OUTPUTS, IMAGE, "abc123", "", **extra)
@@ -356,14 +359,25 @@ def test_study_cli(tmp_path):
         '["junhyun-review","rubric-copyright"]',
         "--judge-disclosure-enabled",
         "true",
-        "--required-consent-version",
-        "study-consent-v1",
+        "--study-test-members",
+        '["lead"]',
     )
     assert done.returncode == 0, done.stderr
     env = dict(_env_of(json.loads(done.stdout)))
     assert env["APP_ENV"] == "study" and env["BEDROCK_MODEL_ID"] == STUDY_MODEL
     assert env["STUDY_VARIANTS"] == '["junhyun-review","rubric-copyright"]'
     assert env["JUDGE_DISCLOSURE_ENABLED"] == "true"
-    assert env["REQUIRED_CONSENT_VERSION"] == "study-consent-v1"
+    assert env["REQUIRED_CONSENT_VERSION"] == ""
+    assert env["STUDY_TEST_MEMBERS"] == '["lead"]'
+    # Only an approved consent version (test_participant covers an approved one in-process).
+    done = _cli(
+        tmp_path,
+        "study",
+        "--bedrock-model-id",
+        STUDY_MODEL,
+        "--required-consent-version",
+        "study-consent-v9",
+    )
+    assert done.returncode != 0 and "not an approved consent version" in done.stderr
     done = _cli(tmp_path, "pilot", "--judge-disclosure-enabled", "false")
     assert done.returncode != 0 and "study only" in done.stderr

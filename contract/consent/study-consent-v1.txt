@@ -1,0 +1,10 @@
+초안 — 승인 전 문구
+
+이 파일은 본 연구 동의문 study-consent-v1의 자리표시자입니다. 승인된 동의 문구가 아닙니다.
+첫 줄이 "초안 — 승인 전 문구"인 동안에는 승인 표(APPROVED_CONSENTS)에 넣지 않으므로,
+본 연구 서버는 이 버전의 동의를 저장하지 않고 REQUIRED_CONSENT_VERSION으로도 받지 않습니다.
+
+팀원이 승인된 동의 문구로 이 파일 전체(첫 줄 포함)를 바꿉니다. 그 커밋에서 이 파일 바이트 그대로의
+SHA-256을 서버 server/backend/app/consent_version.py와 SDK editor/packages/editor-sdk/src/consent.ts의
+APPROVED_CONSENTS에 함께 넣습니다. 두 쪽 테스트가 표의 값과 이 파일의 해시가 같은지 확인합니다.
+승인된 뒤에는 이 파일을 고치지 않습니다. 문구를 바꿀 때는 새 버전(study-consent-v2.txt)을 만듭니다.

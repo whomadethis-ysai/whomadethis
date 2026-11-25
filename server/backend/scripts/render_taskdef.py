@@ -21,12 +21,17 @@ kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Acti
   - --study-variants: JSON list of the variants that may start sessions (STUDY_VARIANTS,
     default [] = none), e.g. '["junhyun-review","rubric-copyright"]'.
   - --judge-disclosure-enabled true|false: the Chapter v6 Judge A/B consent (default false).
-  - --required-consent-version: the consent version a participant must have agreed to before
-    starting a session (REQUIRED_CONSENT_VERSION, default "" = not enforced), e.g.
-    'study-consent-v1'. Set it when the onboarding screens ship.
-  These three add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED and REQUIRED_CONSENT_VERSION to the
-  container environment of the study only; they are refused with --env pilot, whose task
-  definition stays byte-identical.
+  - --required-consent-version: the consent version a participant must have agreed to (and chosen
+    a writing method under) before starting a session (REQUIRED_CONSENT_VERSION, default "" = not
+    enforced), e.g. 'study-consent-v1'. It must be in app/consent_version.py APPROVED_CONSENTS
+    (the server refuses to start otherwise), which never holds a placeholder text. Set it when the
+    onboarding screens and the approved wording ship.
+  - --study-test-members: JSON list of test accounts that skip the consent and onboarding checks
+    and whose sessions get META is_test=true (STUDY_TEST_MEMBERS, default
+    '["lead","member1","member2","member3","member4"]').
+  These four add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED, REQUIRED_CONSENT_VERSION and
+  STUDY_TEST_MEMBERS to the container environment of the study only; they are refused with
+  --env pilot, whose task definition stays byte-identical.
 """
 
 from __future__ import annotations  # the deploy runner's python3 may predate `str | None`
@@ -39,7 +44,12 @@ from pathlib import Path
 
 # These modules have no dependencies, so the deploy job's plain python3 can import them.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.consent_version import check_required_consent_version  # noqa: E402
+from app.consent_version import (  # noqa: E402
+    DEFAULT_STUDY_TEST_MEMBERS,
+    check_required_consent_version,
+    check_study_consent_version,
+    parse_study_test_members,
+)
 from app.model_catalog import BY_ID, parse_choices  # noqa: E402
 from app.research_viewers import parse_viewers  # noqa: E402
 from app.study_variants import parse_study_variants  # noqa: E402
@@ -48,7 +58,16 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
 # Container variables only the study's task definition carries (added before GIT_SHA), so the
 # pilot's rendering stays what it was.
-STUDY_ONLY_ENV = ("STUDY_VARIANTS", "JUDGE_DISCLOSURE_ENABLED", "REQUIRED_CONSENT_VERSION")
+STUDY_ONLY_ENV = (
+    "STUDY_VARIANTS",
+    "JUDGE_DISCLOSURE_ENABLED",
+    "REQUIRED_CONSENT_VERSION",
+    "STUDY_TEST_MEMBERS",
+)
+STUDY_FLAGS = (
+    "--study-variants, --judge-disclosure-enabled, --required-consent-version and "
+    "--study-test-members are study only"
+)
 
 
 def render(values: dict[str, str]) -> dict:
@@ -76,6 +95,7 @@ def values_from(
     study_variants: str | None = None,
     judge_disclosure_enabled: str | None = None,
     required_consent_version: str | None = None,
+    study_test_members: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
@@ -97,19 +117,32 @@ def values_from(
         if judge not in ("true", "false"):
             raise SystemExit("--judge-disclosure-enabled must be true or false")
         try:
-            consent = check_required_consent_version(required_consent_version or "")
+            consent = check_study_consent_version(
+                check_required_consent_version(required_consent_version or "")
+            )
         except ValueError as e:
             raise SystemExit(f"--required-consent-version: {e}") from e
+        try:
+            testers = parse_study_test_members(
+                json.dumps(DEFAULT_STUDY_TEST_MEMBERS)
+                if study_test_members is None
+                else study_test_members
+            )
+        except ValueError as e:
+            raise SystemExit(f"--study-test-members: {e}") from e
         study = {
             "STUDY_VARIANTS": json.dumps(names, separators=(",", ":")),
             "JUDGE_DISCLOSURE_ENABLED": judge,
             "REQUIRED_CONSENT_VERSION": consent,
+            "STUDY_TEST_MEMBERS": json.dumps(testers, ensure_ascii=False, separators=(",", ":")),
         }
-    elif (study_variants, judge_disclosure_enabled, required_consent_version) != (None,) * 3:
-        raise SystemExit(
-            "--study-variants, --judge-disclosure-enabled and --required-consent-version are "
-            "study only"
-        )
+    elif (
+        study_variants,
+        judge_disclosure_enabled,
+        required_consent_version,
+        study_test_members,
+    ) != (None,) * 4:
+        raise SystemExit(STUDY_FLAGS)
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
     except ValueError as e:
@@ -168,7 +201,13 @@ def main() -> None:
     p.add_argument(
         "--required-consent-version",
         default=None,
-        help='study only: consent version required before POST /sessions; "" (default) = off',
+        help='study only: approved consent version required before POST /sessions; "" = off',
+    )
+    p.add_argument(
+        "--study-test-members",
+        default=None,
+        help="study only: JSON list of test accounts that skip the consent and onboarding "
+        "checks (default lead and member1-member4)",
     )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
@@ -183,6 +222,7 @@ def main() -> None:
         a.study_variants,
         a.judge_disclosure_enabled,
         a.required_consent_version,
+        a.study_test_members,
     )
     print(json.dumps(render(values), indent=2))
 

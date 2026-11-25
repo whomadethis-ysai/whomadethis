@@ -32,6 +32,9 @@ interface Case {
   environment?: "study";
   /** STUDY_VARIANTS for an environment "study" case (default []). */
   study_variants?: string[];
+  /** Server only (no mock setting): REQUIRED_CONSENT_VERSION and STUDY_TEST_MEMBERS = [caller]. */
+  required_consent_version?: string;
+  caller_is_test_member?: boolean;
   targets: ("mock" | "server")[];
   reason?: string;
   request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
@@ -121,20 +124,27 @@ const REASON_PRE = { self_pct: 60, reason: "", registration_guess: "partial", ai
 const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", disliked: "", ai_pct: 45, coauthor: 3,
   reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
 
-/** test_contract.py CONSENT / CONSENT_V2 / ONBOARDING. */
+/** test_contract.py CONSENT / CONSENT_V2 / ONBOARDING / ONBOARDING_COPYRIGHT. */
 const CONSENT = { consent_version: "study-consent-v1", consent_text_sha256: "a".repeat(64), agreed: true };
 const CONSENT_V2 = { ...CONSENT, consent_version: "study-consent-v2", consent_text_sha256: "b".repeat(64) };
+/** cases.json $approved_consent_sha256 (test_contract.py APPROVED_CONSENT_SHA256); the mock does not check it. */
+const APPROVED_CONSENT_SHA256 = "e".repeat(64);
 const ONBOARDING = { consent_version: "study-consent-v1", display_order: ["rubric-copyright", JR], chosen_variant: JR };
-const PARTICIPANT = ["participant_consented", "participant_onboarded", "participant_reconsented"];
+const ONBOARDING_COPYRIGHT = { ...ONBOARDING, display_order: [JR, "rubric-copyright"], chosen_variant: "rubric-copyright" };
+const PARTICIPANT = ["participant_consented", "participant_onboarded", "participant_reconsented", "participant_chose_copyright"];
 /** Scenarios without a session: their cases call paths without $sid (test_contract.py NO_SESSION). */
 const NO_SESSION = ["none", ...PARTICIPANT];
 
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
-async function build(scenario: string): Promise<Record<string, unknown>> {
+async function build(scenario: string, environment?: "study"): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
   if (PARTICIPANT.includes(scenario)) {
-    await ok("PUT", "/participant/consent", CONSENT);
-    if (scenario !== "participant_consented") await ok("PUT", "/participant/onboarding", ONBOARDING);
+    // The study stores only the approved text (server check; the mock takes either, same scenario).
+    const consent = environment === "study" ? { ...CONSENT, consent_text_sha256: APPROVED_CONSENT_SHA256 } : CONSENT;
+    await ok("PUT", "/participant/consent", consent);
+    if (scenario !== "participant_consented") {
+      await ok("PUT", "/participant/onboarding", scenario === "participant_chose_copyright" ? ONBOARDING_COPYRIGHT : ONBOARDING);
+    }
     if (scenario === "participant_reconsented") await ok("PUT", "/participant/consent", CONSENT_V2);
     return {};
   }
@@ -267,11 +277,11 @@ describe("contract table (mock)", () => {
   async function check(c: Case) {
     // The server starts every case with an empty table; the mock keeps its participant in memory.
     (await import("../src/mock")).resetMockParticipant();
-    const values = await build(c.scenario);
+    const values = { ...(await build(c.scenario, c.environment)), $approved_consent_sha256: APPROVED_CONSENT_SHA256 };
     const path = c.request.path.replace("$sid", String(values.$sid));
     const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment, c.study_variants);
     expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
-    if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
+    if (c.expect.body_subset) expect(r.body).toMatchObject(resolve(c.expect.body_subset, values) as object);
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);
     if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
   }

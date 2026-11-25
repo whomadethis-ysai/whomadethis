@@ -6,16 +6,23 @@ Member-level records, not tied to a session:
   ONBOARDING#<consent_version>  the writing method the participant chose after consenting and
                                 the order the two methods were shown in. First write wins.
 
-POST /sessions copies the consent and onboarding fields into the new session META, and in the
-study refuses to start without the consent named by REQUIRED_CONSENT_VERSION
-(app/routes/sessions.py).
+POST /sessions copies the consent and onboarding fields into the new session META
+(session_meta_fields). In the study (APP_ENV=study):
+  - PUT /participant/consent accepts only an approved text: a version of APPROVED_CONSENTS
+    (app/consent_version.py) with exactly its hash, else 400 invalid_request with details.rule
+    consent_not_approved / consent_text_mismatch.
+  - With REQUIRED_CONSENT_VERSION set, POST /sessions of a member outside STUDY_TEST_MEMBERS needs
+    that version's consent with the approved hash and its onboarding record (403 consent_required,
+    details.rule consent_missing / consent_text_mismatch / onboarding_missing), and the session's
+    variant must be the chosen one (403 variant_not_allowed, details.rule
+    onboarding_variant_mismatch).
 """
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.config import get_settings
-from app.consent_version import VERSION_MAX, VERSION_PATTERN
+from app.consent_version import APPROVED_CONSENTS, VERSION_MAX, VERSION_PATTERN
 from app.deps import current_member
 from app.errors import ApiError
 from app.store import (
@@ -109,26 +116,91 @@ def latest_consent(member_id: str) -> dict | None:
     return max(items, key=lambda i: (i["agreed_at"]["S"], i["SK"]["S"]), default=None)
 
 
-def session_meta_fields(member_id: str, required_version: str) -> dict | None:
-    """META attributes linking a new session to the consent (and onboarding) it started under.
-
-    With a required version, that version's consent only: None when the member has not agreed
-    to it (the caller refuses the session). Without one, the latest consent if any, and {} when
-    the member has none (nothing to copy)."""
-    consent = (
-        get_item(member_id, consent_sk(required_version))
-        if required_version
-        else latest_consent(member_id)
-    )
+def _meta_fields(consent: dict | None, onboarding: dict | None) -> dict:
     if consent is None:
-        return None if required_version else {}
-    version = consent["consent_version"]["S"]
-    fields = {"consent_version": s(version), "consent_agreed_at": consent["agreed_at"]}
-    onboarding = get_item(member_id, onboarding_sk(version))
+        return {}
+    fields = {
+        "consent_version": consent["consent_version"],
+        "consent_agreed_at": consent["agreed_at"],
+    }
     if onboarding is not None:
         fields["onboarding_chosen_variant"] = onboarding["chosen_variant"]
         fields["onboarding_display_order"] = onboarding["display_order"]
     return fields
+
+
+def _gate_refused(rule: str, version: str) -> ApiError:
+    return ApiError(
+        403,
+        "consent_required",
+        "finish the study consent and the writing method choice before starting a session",
+        {"consent_version": version, "rule": rule},
+    )
+
+
+def session_meta_fields(member_id: str, variant: str) -> dict:
+    """META attributes linking a new session to the consent (and onboarding) it starts under,
+    after the study's gate (POST /sessions, right after the STUDY_VARIANTS check).
+
+    Gate (APP_ENV=study, REQUIRED_CONSENT_VERSION set, member not in STUDY_TEST_MEMBERS), in this
+    order: that version's consent (403 consent_required, rule consent_missing), stored with the
+    approved hash (rule consent_text_mismatch), its onboarding (rule onboarding_missing), and the
+    session's variant is the chosen method (403 variant_not_allowed, rule
+    onboarding_variant_mismatch). The linked consent is then the required version.
+
+    Otherwise nothing is refused: the required version's consent when present, else the latest
+    consent; {} when the member has none (nothing to copy, like sessions before 2.26.0)."""
+    settings = get_settings()
+    required = settings.enforced_consent_version
+    if required and not settings.is_study_test_member(member_id):
+        consent = get_item(member_id, consent_sk(required))
+        if consent is None:
+            raise _gate_refused("consent_missing", required)
+        if consent["consent_text_sha256"]["S"] != APPROVED_CONSENTS.get(required):
+            raise _gate_refused("consent_text_mismatch", required)
+        onboarding = get_item(member_id, onboarding_sk(required))
+        if onboarding is None:
+            raise _gate_refused("onboarding_missing", required)
+        chosen = onboarding["chosen_variant"]["S"]
+        if variant != chosen:
+            raise ApiError(
+                403,
+                "variant_not_allowed",
+                "this is not the writing method the participant chose",
+                {
+                    "variant": variant,
+                    "chosen_variant": chosen,
+                    "consent_version": required,
+                    "rule": "onboarding_variant_mismatch",
+                },
+            )
+        return _meta_fields(consent, onboarding)
+    consent = (get_item(member_id, consent_sk(required)) if required else None) or latest_consent(
+        member_id
+    )
+    onboarding = (
+        get_item(member_id, onboarding_sk(consent["consent_version"]["S"])) if consent else None
+    )
+    return _meta_fields(consent, onboarding)
+
+
+def check_study_consent_text(version: str, text_sha256: str) -> None:
+    """The study stores only an approved consent text (APPROVED_CONSENTS): 400 otherwise."""
+    approved = APPROVED_CONSENTS.get(version)
+    if approved is None:
+        raise ApiError(
+            400,
+            "invalid_request",
+            "this consent version is not approved for the study",
+            {"consent_version": version, "rule": "consent_not_approved"},
+        )
+    if text_sha256 != approved:
+        raise ApiError(
+            400,
+            "invalid_request",
+            "this consent text is not the approved text of its version",
+            {"consent_version": version, "rule": "consent_text_mismatch"},
+        )
 
 
 def _put_once(item: dict) -> dict:
@@ -168,6 +240,8 @@ def get_participant_consent(
 
 @router.put("/participant/consent")
 def put_participant_consent(body: ConsentRequest, member_id: str = Depends(current_member)):
+    if get_settings().is_study:
+        check_study_consent_text(body.consent_version, body.consent_text_sha256)
     saved = _put_once(
         {
             **key(member_id, consent_sk(body.consent_version)),

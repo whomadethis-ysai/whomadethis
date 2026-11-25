@@ -1351,6 +1351,9 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "reason_other_post",
   "pct_sum_pre",
   "pct_sum_post",
+  // Contract 2.26.0: "true" for a session a study test account (STUDY_TEST_MEMBERS) started
+  // (meta.json is_test), else "false". Leave these rows out of the study's analysis.
+  "is_test",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1429,6 +1432,7 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         cells.reason_other_post ?? "",
         cells.pct_sum_pre ?? "",
         cells.pct_sum_post ?? "",
+        String(meta?.is_test === true),
       ]
         .map(csvCell)
         .join(",");
