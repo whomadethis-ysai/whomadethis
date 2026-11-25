@@ -9,6 +9,10 @@ scripts/export_protocols.PROTOCOL_EXPORTS that applies to the session: review_en
 baseline.json and reviews.json; a keyword seed adds seed.json and adoption_reviews.json;
 Chapter sessions also have chapter_manifest.json and chapter_reviews.json (full stored
 response items, including timestamps and hashes).
+A member with consent or onboarding records (contract 2.26.0) also gets
+<dir>/<member>/participant.json: {"member_id", "consent": [...], "onboarding": [...]}, the
+records as GET /participant/consent shows them, oldest consent first. It sits beside the
+session folders; readers that walk <member>/<sid>/ folders do not see it.
 <dir>/manifest.json contains the sha256 of every exported file.
 """
 
@@ -19,6 +23,7 @@ import sys
 from pathlib import Path
 
 from app import blobs
+from app.routes.participant import consent_record, onboarding_record
 from app.store import canonical_json, get_client, item_json, load_ai_item, load_event, table
 from scripts.export_protocols import PROTOCOL_EXPORTS, dump
 
@@ -34,10 +39,29 @@ def scan_all() -> list[dict]:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
+PARTICIPANT_PREFIXES = ("CONSENT#", "ONBOARDING#")
+
+
+def participant_file(member: str, items: list[dict]) -> dict:
+    """<member>/participant.json: consents by agreed_at, onboarding records by version."""
+    rows = sorted(items, key=lambda i: i["SK"]["S"])
+    consents = [consent_record(i) for i in rows if i["SK"]["S"].startswith("CONSENT#")]
+    return {
+        "member_id": member,
+        "consent": sorted(consents, key=lambda r: (r["agreed_at"], r["consent_version"])),
+        "onboarding": [
+            onboarding_record(i) for i in rows if i["SK"]["S"].startswith("ONBOARDING#")
+        ],
+    }
+
+
 def export(out: Path) -> dict[str, str]:
     sessions: dict[tuple[str, str], list[dict]] = {}
+    participants: dict[str, list[dict]] = {}
     for item in scan_all():
         pk, sk = item["PK"]["S"], item["SK"]["S"]
+        if pk.startswith("M#") and sk.startswith(PARTICIPANT_PREFIXES):
+            participants.setdefault(pk[2:], []).append(item)
         if not pk.startswith("M#") or not sk.startswith("S#"):
             continue
         sessions.setdefault((pk[2:], sk.split("#")[1]), []).append(item)
@@ -88,6 +112,9 @@ def export(out: Path) -> dict[str, str]:
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")
+
+    for member, items in sorted(participants.items()):
+        write(f"{member}/participant.json", dump(participant_file(member, items)) + "\n")
 
     manifest = {"files": dict(sorted(files.items()))}
     (out / "manifest.json").write_text(dump(manifest) + "\n", encoding="utf-8")

@@ -121,9 +121,23 @@ const REASON_PRE = { self_pct: 60, reason: "", registration_guess: "partial", ai
 const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", disliked: "", ai_pct: 45, coauthor: 3,
   reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
 
+/** test_contract.py CONSENT / CONSENT_V2 / ONBOARDING. */
+const CONSENT = { consent_version: "study-consent-v1", consent_text_sha256: "a".repeat(64), agreed: true };
+const CONSENT_V2 = { ...CONSENT, consent_version: "study-consent-v2", consent_text_sha256: "b".repeat(64) };
+const ONBOARDING = { consent_version: "study-consent-v1", display_order: ["rubric-copyright", JR], chosen_variant: JR };
+const PARTICIPANT = ["participant_consented", "participant_onboarded", "participant_reconsented"];
+/** Scenarios without a session: their cases call paths without $sid (test_contract.py NO_SESSION). */
+const NO_SESSION = ["none", ...PARTICIPANT];
+
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
 async function build(scenario: string): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
+  if (PARTICIPANT.includes(scenario)) {
+    await ok("PUT", "/participant/consent", CONSENT);
+    if (scenario !== "participant_consented") await ok("PUT", "/participant/onboarding", ONBOARDING);
+    if (scenario === "participant_reconsented") await ok("PUT", "/participant/consent", CONSENT_V2);
+    return {};
+  }
   let finalDoc: unknown = textDoc("가".repeat(150));
   let extra: Record<string, unknown> = {};
   let s: S;
@@ -251,6 +265,8 @@ describe("contract table (mock)", () => {
   });
 
   async function check(c: Case) {
+    // The server starts every case with an empty table; the mock keeps its participant in memory.
+    (await import("../src/mock")).resetMockParticipant();
     const values = await build(c.scenario);
     const path = c.request.path.replace("$sid", String(values.$sid));
     const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment, c.study_variants);
@@ -278,7 +294,7 @@ describe("contract table is well formed", () => {
         expect(s, c.id).toMatch(/^\$[a-z_0-9]+(:\d+)?$/);
         expect(known.has(s.split(":")[0]), `${c.id}: ${s}`).toBe(true);
       }
-      if (c.scenario !== "none") expect(c.request.path, c.id).toContain("$sid");
+      if (!NO_SESSION.includes(c.scenario)) expect(c.request.path, c.id).toContain("$sid");
     }
   });
   it("declares a case for every scenario and runs every applicable mock case", () => {

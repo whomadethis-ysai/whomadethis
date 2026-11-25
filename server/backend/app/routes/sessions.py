@@ -37,6 +37,7 @@ from app.protocols import (
     submit_range,
 )
 from app.reveal import session_results_locked_by
+from app.routes.participant import session_meta_fields
 from app.store import (
     add_flag,
     ai_req_sk,
@@ -185,6 +186,17 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
             "this variant does not start sessions in this environment",
             {"variant": body.variant},
         )
+    # The study's consent gate (REQUIRED_CONSENT_VERSION, contract 2.26.0), right after the
+    # variant list. Every environment copies the consent the session starts under into META.
+    required_consent = get_settings().enforced_consent_version
+    consent = session_meta_fields(member_id, required_consent)
+    if consent is None:
+        raise ApiError(
+            403,
+            "consent_required",
+            "agree to the study consent before starting a session",
+            {"consent_version": required_consent},
+        )
     protocol = body.keyword_seed.protocol if body.keyword_seed else None
     check_create(
         body.variant,
@@ -314,6 +326,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         **study,
                         **({"pilot_button_prompts": {"BOOL": True}} if pilot_context else {}),
                         **versions,
+                        **consent,
                         **({"review_enabled": {"BOOL": True}} if body.review_enabled else {}),
                         **(
                             {"submit_max_chars": n(body.submit_max_chars)}

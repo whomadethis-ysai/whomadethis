@@ -71,3 +71,17 @@ AI와 함께 짧은 이야기를 쓰고, 글쓰기 경험에 관한 질문에 �
 [검증과 화면 캡처](onboarding-v02-evidence/README.md)에서 두 방식의 시작까지의 흐름, 모바일 화면과 검사 결과를 확인할 수 있다. 실제 저장, 참가자 배포, 로그인과 기존 세션 재개 연동은 운영 구현의 인수 범위다.
 
 참고 자료. [Editor SPEC](../../editor/docs/SPEC.md) · [Editor UX 원칙](../../editor/docs/UX-PROPOSAL.md) · [Server SPEC](../../server/docs/SPEC.md) · [저장소 작업 규칙](../../AGENTS.md)
+
+## 7. 서버 계약 (팀장 구현, 2.26.0)
+
+팀장이 이 RFC의 흐름에 맞춰 서버 기록을 먼저 구현했다. 화면은 아직 없고, 이 RFC를 바탕으로 따로 만든다. 운영 흐름은 공통 진입 토큰 로그인 → 동의 → 방식 선택(표시 순서 50:50 무작위) → 튜토리얼 → 에디터다. 세부는 [Server SPEC 5.15](../../server/docs/SPEC.md)에 있다.
+
+| API | 요청 | 결과 |
+| --- | --- | --- |
+| `PUT /api/v1/participant/consent` | `consent_version`, `consent_text_sha256`(보여 준 동의문의 SHA-256), `agreed: true` | 참가자·버전마다 기록 하나와 서버 시각 `agreed_at`. 같은 해시 재요청은 처음 기록, 다른 해시는 `409 conflict` |
+| `PUT /api/v1/participant/onboarding` | `consent_version`, `display_order`(두 방식을 보여 준 순서), `chosen_variant`, `shown_at`·`chosen_at`(선택, ISO 8601 시각) | 그 버전의 동의가 없으면 `409 consent_required`. 동의 버전마다 처음 선택이 남고 다른 선택은 `409 conflict` |
+| `GET /api/v1/participant/consent` | 쿼리 `consent_version`(선택) | `{consent, onboarding}`, 자기 기록만 |
+
+- 동의하지 않으면 진입하지 않을 뿐이고 서버에 아무것도 보내거나 기록하지 않는다. 토큰도 그대로다. 국외 처리 동의는 따로 받지 않고, 동의문에서 AI 요청이 AWS Bedrock `us-east-1`에서 처리되고 기록은 서울에 저장된다고 알린다.
+- 표시 순서와 고른 방식은 동의 뒤에 생기므로 기록한다. 새 세션의 META에 동의 버전·시각과 고른 방식·표시 순서가 복사되고, export에는 참가자마다 `participant.json`이 생긴다.
+- **진입 강제 스위치:** 본 연구 서버 설정 `REQUIRED_CONSENT_VERSION`(기본 빈 값 = 강제 안 함)에 동의문 버전을 넣으면, 그 버전에 동의하지 않은 참가자는 세션을 만들 수 없다(`403 consent_required`). 지금은 빈 값이라 현재 흐름이 그대로 동작하고, 온보딩 화면을 올릴 때 팀장이 켠다.

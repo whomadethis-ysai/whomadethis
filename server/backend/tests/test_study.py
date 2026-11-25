@@ -1,6 +1,7 @@
 """The study environment (APP_ENV=study, contract 2.25.0): the variant allow-list
 (STUDY_VARIANTS), Chapter v6 with the Judge A/B disclosure, the model guard, the study model's
-region and the hand-rendered study task definition."""
+region and the hand-rendered study task definition. The consent gate (2.26.0) is in
+tests/test_participant.py."""
 
 import json
 import subprocess
@@ -273,9 +274,10 @@ def test_study_taskdef_needs_a_catalog_model_and_carries_the_study_settings(monk
     td = render_taskdef.render(values)
     env = _env_of(td)
     assert td["family"] == "cowrite-study-api"
-    assert env[-3:] == [
+    assert env[-4:] == [
         ("STUDY_VARIANTS", '["junhyun-review","rubric-copyright"]'),
         ("JUDGE_DISCLOSURE_ENABLED", "true"),
+        ("REQUIRED_CONSENT_VERSION", ""),
         ("GIT_SHA", "abc123"),
     ]
     # What the task definition carries is what the server accepts at startup.
@@ -287,11 +289,13 @@ def test_study_taskdef_needs_a_catalog_model_and_carries_the_study_settings(monk
     assert started.study_variants == ["junhyun-review", "rubric-copyright"]
     assert started.judge_disclosure_enabled is True
     assert started.bedrock_model_choices == ""
+    assert started.required_consent_version == ""
 
     defaults = dict(_env_of(render_taskdef.render(render_taskdef.values_from(
         "study", RENDER_OUTPUTS, IMAGE, "abc123", STUDY_MODEL
     ))))  # fmt: skip
     assert defaults["STUDY_VARIANTS"] == "[]" and defaults["JUDGE_DISCLOSURE_ENABLED"] == "false"
+    assert defaults["REQUIRED_CONSENT_VERSION"] == ""
     for bad in ('["Junhyun"]', "junhyun-review", '["a-b","a-b"]'):
         with pytest.raises(SystemExit, match="--study-variants"):
             render_taskdef.values_from(
@@ -304,7 +308,11 @@ def test_study_taskdef_needs_a_catalog_model_and_carries_the_study_settings(monk
 
 
 def test_pilot_refuses_the_study_flags():
-    for extra in ({"study_variants": "[]"}, {"judge_disclosure_enabled": "false"}):
+    for extra in (
+        {"study_variants": "[]"},
+        {"judge_disclosure_enabled": "false"},
+        {"required_consent_version": ""},
+    ):
         with pytest.raises(SystemExit, match="study only"):
             render_taskdef.values_from("pilot", RENDER_OUTPUTS, IMAGE, "abc123", "", **extra)
 
@@ -348,11 +356,14 @@ def test_study_cli(tmp_path):
         '["junhyun-review","rubric-copyright"]',
         "--judge-disclosure-enabled",
         "true",
+        "--required-consent-version",
+        "study-consent-v1",
     )
     assert done.returncode == 0, done.stderr
     env = dict(_env_of(json.loads(done.stdout)))
     assert env["APP_ENV"] == "study" and env["BEDROCK_MODEL_ID"] == STUDY_MODEL
     assert env["STUDY_VARIANTS"] == '["junhyun-review","rubric-copyright"]'
     assert env["JUDGE_DISCLOSURE_ENABLED"] == "true"
+    assert env["REQUIRED_CONSENT_VERSION"] == "study-consent-v1"
     done = _cli(tmp_path, "pilot", "--judge-disclosure-enabled", "false")
     assert done.returncode != 0 and "study only" in done.stderr

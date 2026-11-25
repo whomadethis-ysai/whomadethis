@@ -113,9 +113,31 @@ def _chapter_values(manifest: dict) -> dict:
     }
 
 
+CONSENT = {"consent_version": "study-consent-v1", "consent_text_sha256": "a" * 64, "agreed": True}
+ONBOARDING = {
+    "consent_version": "study-consent-v1",
+    "display_order": ["rubric-copyright", "junhyun-review"],
+    "chosen_variant": "junhyun-review",
+}
+CONSENT_V2 = {**CONSENT, "consent_version": "study-consent-v2", "consent_text_sha256": "b" * 64}
+PARTICIPANT = ("participant_consented", "participant_onboarded", "participant_reconsented")
+# Scenarios without a session: their cases call paths without $sid.
+NO_SESSION = ("none", *PARTICIPANT)
+
+
 def build(scenario: str, client) -> dict:
     """Scenario state as placeholder values. Keep in step with contract.test.ts."""
     if scenario == "none":
+        return {}
+    if scenario in PARTICIPANT:
+        saved = client.put("/api/v1/participant/consent", json=CONSENT)
+        assert saved.status_code == 200, saved.text
+        if scenario != "participant_consented":
+            chosen = client.put("/api/v1/participant/onboarding", json=ONBOARDING)
+            assert chosen.status_code == 200, chosen.text
+        if scenario == "participant_reconsented":
+            again = client.put("/api/v1/participant/consent", json=CONSENT_V2)
+            assert again.status_code == 200, again.text
         return {}
     final_doc = text_doc(150)
     extra: dict = {}
@@ -296,9 +318,18 @@ def test_contract_case(client, case, monkeypatch):
 
         monkeypatch.setattr(get_settings(), "app_env", "study")
         monkeypatch.setattr(get_settings(), "study_variants", case.get("study_variants", []))
+        monkeypatch.setattr(
+            get_settings(), "required_consent_version", case.get("required_consent_version", "")
+        )
         monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
         monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
         client.headers["x-origin-verify"] = "isolated-test-origin"
+    if "required_consent_version" in case or case["request"]["path"].startswith("/participant/"):
+        # Consent records are per member and outlive a case: start each from a fresh member.
+        from app.auth import token_hash
+
+        fresh = f"contract-{uuid.uuid4().hex[:12]}"
+        monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): fresh})
     if scenario.startswith("judge_"):
         from app.config import get_settings
         from app.judge_disclosure import SLOT_UI_VERSION
@@ -406,4 +437,4 @@ def test_contract_table_is_well_formed():
             if s.startswith("$"):
                 assert PLACEHOLDER.match(s), (c["id"], s)
                 assert s.split(":")[0] in KNOWN or s in KNOWN, (c["id"], s)
-        assert "$sid" in c["request"]["path"] or c["scenario"] == "none", c["id"]
+        assert "$sid" in c["request"]["path"] or c["scenario"] in NO_SESSION, c["id"]

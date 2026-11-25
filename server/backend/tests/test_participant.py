@@ -1,0 +1,367 @@
+"""Participant consent and onboarding (contract 2.26.0): PUT/GET /participant/consent,
+PUT /participant/onboarding, the study's REQUIRED_CONSENT_VERSION gate on POST /sessions, the
+META copy, the export's participant.json and the study task definition flag."""
+
+import json
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.auth import token_hash
+from app.config import Settings, get_settings
+from app.store import get_item, meta_sk
+from scripts import render_taskdef
+from scripts.export import export
+from tests.helpers import session_body
+from tests.test_aws import RENDER_OUTPUTS
+
+SHA = "a" * 64
+OTHER_SHA = "b" * 64
+VERSION = "study-consent-v1"
+ORDER = ["rubric-copyright", "junhyun-review"]
+COPYRIGHT = session_body(variant="rubric-copyright", submit_min_chars=120, submit_max_chars=700)
+IMAGE = RENDER_OUTPUTS["task_settings"]["ecr_repository_url"] + ":abc123"
+
+
+@pytest.fixture(autouse=True)
+def buttons(buttons_dir):
+    for variant in ORDER:
+        folder = buttons_dir / variant
+        folder.mkdir(exist_ok=True)
+        template = (buttons_dir / "_template" / "buttons.yaml").read_bytes()
+        (folder / "buttons.yaml").write_bytes(template)
+
+
+@pytest.fixture
+def participant(client, monkeypatch) -> str:
+    """dev-member1 logs in as a fresh participant id, so consent records start empty."""
+    member = f"user-{uuid4().hex[:12]}"
+    monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): member})
+    return member
+
+
+@pytest.fixture
+def study(client, participant, monkeypatch) -> str:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "app_env", "study")
+    monkeypatch.setattr(settings, "study_variants", list(ORDER))
+    monkeypatch.setattr(settings, "origin_verify_header", "isolated-test-origin")
+    client.headers["x-origin-verify"] = "isolated-test-origin"
+    return participant
+
+
+def consent(client, version=VERSION, sha=SHA, agreed=True):
+    body = {"consent_version": version, "consent_text_sha256": sha, "agreed": agreed}
+    return client.put("/api/v1/participant/consent", json=body)
+
+
+def onboarding(client, order=ORDER, chosen="junhyun-review", version=VERSION, **extra):
+    body = {"consent_version": version, "display_order": order, "chosen_variant": chosen, **extra}
+    return client.put("/api/v1/participant/onboarding", json=body)
+
+
+def error(response) -> tuple[int, str]:
+    return response.status_code, response.json()["error"]["code"]
+
+
+# --- consent ---------------------------------------------------------------------------------
+
+
+def test_consent_is_stored_once_per_version(client, participant):
+    assert client.get("/api/v1/participant/consent").json() == {
+        "consent": None,
+        "onboarding": None,
+    }
+    first = consent(client)
+    assert first.status_code == 200, first.text
+    record = first.json()
+    assert set(record) == {"consent_version", "consent_text_sha256", "agreed_at"}
+    assert record["consent_version"] == VERSION and record["consent_text_sha256"] == SHA
+    # Same version and text again (a retry): the stored record, first agreed_at kept.
+    assert consent(client).json() == record
+    # Same version, another text: refused, the stored one stays.
+    assert error(consent(client, sha=OTHER_SHA)) == (409, "conflict")
+    assert consent(client, sha=OTHER_SHA).json()["error"]["details"] == {"consent_version": VERSION}
+    assert client.get("/api/v1/participant/consent").json() == {
+        "consent": record,
+        "onboarding": None,
+    }
+    item = get_item(participant, f"CONSENT#{VERSION}")
+    assert item["agreed_at"]["S"] == record["agreed_at"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"consent_version": VERSION, "consent_text_sha256": SHA, "agreed": False},
+        {"consent_version": VERSION, "consent_text_sha256": SHA, "agreed": "true"},
+        {"consent_version": VERSION, "consent_text_sha256": SHA, "agreed": 1},
+        {"consent_version": VERSION, "consent_text_sha256": SHA},
+        {"consent_version": VERSION, "consent_text_sha256": "A" * 64, "agreed": True},
+        {"consent_version": VERSION, "consent_text_sha256": "a" * 63, "agreed": True},
+        {"consent_version": "Study_Consent", "consent_text_sha256": SHA, "agreed": True},
+        {"consent_version": "a" * 65, "consent_text_sha256": SHA, "agreed": True},
+        {"consent_version": VERSION, "consent_text_sha256": SHA, "agreed": True, "x": 1},
+    ],
+)
+def test_consent_request_shape(client, participant, body):
+    response = client.put("/api/v1/participant/consent", json=body)
+    assert error(response) == (400, "invalid_request")
+    # A decline (or any refused body) records nothing.
+    assert client.get("/api/v1/participant/consent").json()["consent"] is None
+
+
+def test_get_reads_a_version_or_the_latest(client, participant):
+    old = consent(client, version="study-consent-v1").json()
+    new = consent(client, version="study-consent-v2").json()
+    assert client.get("/api/v1/participant/consent").json()["consent"] == new
+    picked = client.get(
+        "/api/v1/participant/consent", params={"consent_version": "study-consent-v1"}
+    )
+    assert picked.json()["consent"] == old
+    missing = client.get("/api/v1/participant/consent", params={"consent_version": "other-v1"})
+    assert missing.json() == {"consent": None, "onboarding": None}
+    bad = client.get("/api/v1/participant/consent", params={"consent_version": "Bad Version"})
+    assert error(bad) == (400, "invalid_request")
+
+
+def test_records_belong_to_the_caller(client, anon, monkeypatch):
+    a, b = (f"user-{uuid4().hex[:12]}" for _ in range(2))
+    tokens = {token_hash("dev-member1"): a, token_hash("dev-member2"): b}
+    monkeypatch.setattr("app.auth._static_map", lambda: tokens)
+    assert consent(client).status_code == 200
+    other = {"Authorization": "Bearer dev-member2"}
+    assert anon.get("/api/v1/participant/consent", headers=other).json()["consent"] is None
+    assert error(anon.put("/api/v1/participant/consent", json={})) == (401, "unauthorized")
+    assert error(anon.get("/api/v1/participant/consent")) == (401, "unauthorized")
+
+
+# --- onboarding ------------------------------------------------------------------------------
+
+
+def test_onboarding_needs_the_consent_and_keeps_the_first_choice(client, participant):
+    refused = onboarding(client)
+    assert error(refused) == (409, "consent_required")
+    assert refused.json()["error"]["details"] == {"consent_version": VERSION}
+    assert get_item(participant, f"ONBOARDING#{VERSION}") is None
+
+    agreed = consent(client).json()
+    first = onboarding(
+        client, shown_at="2026-11-25T10:00:00.000+09:00", chosen_at="2026-11-25T01:00:05Z"
+    )
+    assert first.status_code == 200, first.text
+    record = first.json()
+    assert record["display_order"] == ORDER and record["chosen_variant"] == "junhyun-review"
+    assert record["shown_at"] == "2026-11-25T10:00:00.000+09:00"
+    assert record["chosen_at"] == "2026-11-25T01:00:05Z"
+    assert set(record) == {
+        "consent_version",
+        "display_order",
+        "chosen_variant",
+        "shown_at",
+        "chosen_at",
+        "received_at",
+    }
+    # The identical choice again (a retry, even with other client times): the first record.
+    assert onboarding(client, shown_at="2026-11-25T10:09:00.000+09:00").json() == record
+    # Another choice or another order: refused, analysis keeps the first.
+    for again in (onboarding(client, chosen="rubric-copyright"), onboarding(client, ORDER[::-1])):
+        assert error(again) == (409, "conflict")
+        assert again.json()["error"]["details"] == {
+            "display_order": ORDER,
+            "chosen_variant": "junhyun-review",
+        }
+    assert client.get("/api/v1/participant/consent").json() == {
+        "consent": agreed,
+        "onboarding": record,
+    }
+
+
+def test_onboarding_without_client_times(client, participant):
+    consent(client)
+    record = onboarding(client, ORDER[::-1], "rubric-copyright").json()
+    assert record["shown_at"] is None and record["chosen_at"] is None
+    assert record["display_order"] == ORDER[::-1]
+
+
+@pytest.mark.parametrize(
+    "order,chosen",
+    [
+        (["rubric-copyright", "rubric-copyright"], "rubric-copyright"),
+        (["rubric-copyright"], "rubric-copyright"),
+        (["rubric-copyright", "junhyun-review", "_template"], "rubric-copyright"),
+        (["rubric-copyright", "_template"], "rubric-copyright"),
+        (ORDER, "_template"),
+    ],
+)
+def test_onboarding_request_shape(client, participant, order, chosen):
+    consent(client)
+    assert error(onboarding(client, order, chosen)) == (400, "invalid_request")
+    assert error(onboarding(client, chosen_at="x" * 65)) == (400, "invalid_request")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "later",
+        "2026-11-25",
+        "2026-11-25T10:00:00",  # no offset
+        "2026-11-25 10:00:00Z",
+        "2026-11-25T10:00:00.1234567Z",
+        "\uff12026-11-25T10:00:00Z",  # a non-ASCII digit
+    ],
+)
+def test_onboarding_client_times_are_iso_times_only(client, participant, value):
+    # The member-level record holds times, never free text (root AGENTS ch.2).
+    consent(client)
+    for field in ("shown_at", "chosen_at"):
+        assert error(onboarding(client, **{field: value})) == (400, "invalid_request")
+    assert client.get("/api/v1/participant/consent").json()["onboarding"] is None
+
+
+def test_onboarding_is_kept_per_consent_version(client, participant):
+    # One first choice per consent version: re-consent to a new text asks for the method again.
+    consent(client)
+    first = onboarding(client).json()
+    v2 = "study-consent-v2"
+    consent(client, version=v2)
+    # The latest consent has no onboarding yet.
+    assert client.get("/api/v1/participant/consent").json()["onboarding"] is None
+    second = onboarding(client, chosen="rubric-copyright", version=v2)
+    assert second.status_code == 200, second.text
+    assert second.json()["chosen_variant"] == "rubric-copyright"
+    assert client.get("/api/v1/participant/consent").json()["onboarding"] == second.json()
+    picked = client.get("/api/v1/participant/consent", params={"consent_version": VERSION})
+    assert picked.json()["onboarding"] == first
+
+
+def test_study_offers_only_listed_methods(client, study, monkeypatch):
+    consent(client)
+    monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
+    refused = onboarding(client)
+    assert error(refused) == (403, "variant_not_allowed")
+    assert refused.json()["error"]["details"] == {"variant": "rubric-copyright"}
+    monkeypatch.setattr(get_settings(), "study_variants", list(ORDER))
+    assert onboarding(client).status_code == 200
+
+
+# --- POST /sessions: META copy and the study gate --------------------------------------------
+
+
+def _meta(member: str, response) -> dict:
+    assert response.status_code == 200, response.text
+    return get_item(member, meta_sk(response.json()["session_id"]))
+
+
+def test_session_meta_links_the_consent_and_choice(client, participant):
+    meta = _meta(participant, client.post("/api/v1/sessions", json=session_body()))
+    assert not {k for k in meta if k.startswith(("consent_", "onboarding_"))}
+
+    agreed = consent(client).json()
+    meta = _meta(participant, client.post("/api/v1/sessions", json=session_body()))
+    assert meta["consent_version"]["S"] == VERSION
+    assert meta["consent_agreed_at"]["S"] == agreed["agreed_at"]
+    assert "onboarding_chosen_variant" not in meta
+
+    onboarding(client, chosen="rubric-copyright")
+    meta = _meta(participant, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert meta["onboarding_chosen_variant"]["S"] == "rubric-copyright"
+    assert [v["S"] for v in meta["onboarding_display_order"]["L"]] == ORDER
+
+
+def test_study_requires_the_configured_consent(client, study, monkeypatch):
+    # Empty (the default): not enforced, current study keeps working.
+    assert client.post("/api/v1/sessions", json=COPYRIGHT).status_code == 200
+
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert error(refused) == (403, "consent_required")
+    assert refused.json()["error"]["details"] == {"consent_version": VERSION}
+    # Request shape first, then the variant list, then the consent.
+    assert error(client.post("/api/v1/sessions", json={**COPYRIGHT, "topic": " "})) == (
+        400,
+        "invalid_request",
+    )
+    template = client.post("/api/v1/sessions", json=session_body())
+    assert error(template) == (403, "variant_not_allowed")
+    # Another version's consent does not count.
+    consent(client, version="study-consent-v0")
+    assert error(client.post("/api/v1/sessions", json=COPYRIGHT)) == (403, "consent_required")
+
+    agreed = consent(client).json()
+    onboarding(client)
+    consent(client, version="study-consent-v2")
+    meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    # The required version is linked, not the latest one agreed (v2).
+    assert meta["consent_version"]["S"] == VERSION
+    assert meta["consent_agreed_at"]["S"] == agreed["agreed_at"]
+    assert meta["onboarding_chosen_variant"]["S"] == "junhyun-review"
+
+
+@pytest.mark.parametrize("env", ["local", "pilot"])
+def test_the_gate_is_study_only(client, study, monkeypatch, env):
+    monkeypatch.setattr(get_settings(), "app_env", env)
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    assert client.post("/api/v1/sessions", json=session_body()).status_code == 200
+
+
+def test_required_consent_version_is_checked_at_startup(monkeypatch):
+    assert Settings(_env_file=None).required_consent_version == ""
+    monkeypatch.setenv("REQUIRED_CONSENT_VERSION", VERSION)
+    assert Settings(_env_file=None).required_consent_version == VERSION
+    for bad in ("Study", "study consent", "a" * 65, "-v1"):
+        monkeypatch.setenv("REQUIRED_CONSENT_VERSION", bad)
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+
+
+# --- export ----------------------------------------------------------------------------------
+
+
+def test_export_writes_one_participant_file_per_member(client, participant, tmp_path):
+    consent(client, version="study-consent-v1")
+    consent(client, version="study-consent-v2", sha=OTHER_SHA)
+    onboarding(client, version="study-consent-v1")
+    started = client.post("/api/v1/sessions", json=session_body())
+    files = export(tmp_path)
+    rel = f"{participant}/participant.json"
+    assert rel in files
+    assert json.loads((tmp_path / "manifest.json").read_text())["files"][rel] == files[rel]
+    data = json.loads((tmp_path / rel).read_text())
+    assert data["member_id"] == participant
+    assert [c["consent_version"] for c in data["consent"]] == [
+        "study-consent-v1",
+        "study-consent-v2",
+    ]
+    assert [o["chosen_variant"] for o in data["onboarding"]] == ["junhyun-review"]
+    assert data["onboarding"][0]["consent_version"] == "study-consent-v1"
+    # The session folder beside it is as before, with the link in meta.json.
+    sid = started.json()["session_id"]
+    meta = json.loads((tmp_path / participant / sid / "meta.json").read_text())
+    assert meta["consent_version"] == "study-consent-v2"
+    assert not (tmp_path / participant / sid / "participant.json").exists()
+
+
+# --- study task definition -------------------------------------------------------------------
+
+
+def test_study_taskdef_carries_the_consent_gate(monkeypatch):
+    def env_of(**extra) -> dict:
+        values = render_taskdef.values_from(
+            "study", RENDER_OUTPUTS, IMAGE, "abc123", "deepseek.v3.2", **extra
+        )
+        return {
+            e["name"]: e["value"]
+            for e in render_taskdef.render(values)["containerDefinitions"][0]["environment"]
+        }
+
+    assert env_of()["REQUIRED_CONSENT_VERSION"] == ""
+    assert env_of(required_consent_version=VERSION)["REQUIRED_CONSENT_VERSION"] == VERSION
+    with pytest.raises(SystemExit, match="--required-consent-version"):
+        env_of(required_consent_version="Bad Version")
+    with pytest.raises(SystemExit, match="study only"):
+        render_taskdef.values_from(
+            "pilot", RENDER_OUTPUTS, IMAGE, "abc123", "", required_consent_version=""
+        )

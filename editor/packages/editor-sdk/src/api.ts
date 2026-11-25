@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, CowriteEvent, Metrics, ModelList, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
+import type { AiRecord, Button, ConsentRecord, ConsentRequest, CowriteEvent, Metrics, ModelList, OnboardingRecord, OnboardingRequest, ParticipantConsentState, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.25.0";
+export const CONTRACT_VERSION = "2.26.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -107,6 +107,29 @@ export const api = {
   /** Pilot-only model picker: the models a request may name. Empty list + null default when off. */
   listModels: () => request<ModelList>("GET", "/models"),
   me: (token?: string) => request<{ member_id: string }>("GET", "/me", undefined, token ?? getToken()),
+  /**
+   * The caller's own consent and onboarding records (contract 2.26.0); each null when absent.
+   * Pass the version of the consent text about to be shown: the result is that version's consent
+   * and its onboarding (both null until agreed). Without it, the latest consent and its onboarding.
+   * Only the caller's records are ever returned.
+   */
+  getParticipantConsent: (consentVersion?: string) =>
+    request<ParticipantConsentState>("GET", consentVersion === undefined
+      ? "/participant/consent"
+      : `/participant/consent?consent_version=${encodeURIComponent(consentVersion)}`),
+  /**
+   * Store agreement to one consent text version (contract 2.26.0). One record per member and
+   * `consent_version`: sending the same version and hash again returns the stored record (first
+   * `agreed_at` kept); the same version with another hash is 409 conflict. `agreed` must be true
+   * (a decline is not sent and nothing is recorded).
+   */
+  putParticipantConsent: (body: ConsentRequest) => request<ConsentRecord>("PUT", "/participant/consent", body),
+  /**
+   * Store the shown order of the two writing methods and the chosen one (contract 2.26.0).
+   * Needs a stored consent of `consent_version` (else 409 consent_required). First write wins:
+   * the same order and choice again returns the stored record, anything else is 409 conflict.
+   */
+  putParticipantOnboarding: (body: OnboardingRequest) => request<OnboardingRecord>("PUT", "/participant/onboarding", body),
   createSession: (body: {
     variant: string;
     topic: string;

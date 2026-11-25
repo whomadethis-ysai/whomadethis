@@ -1,7 +1,7 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
 export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
-export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
+export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, ONBOARDING_VARIANTS, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
 export { useResearchFlow } from "./flow";
 export type { FlowView, Screen } from "./flow";
 export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
@@ -32,9 +32,15 @@ export type { ReasonValues, StudyVersions } from "./session";
 export type {
   AiRecord,
   Button,
+  ConsentRecord,
+  ConsentRequest,
   CowriteEvent,
   Metrics,
   ModelList,
+  OnboardingRecord,
+  OnboardingRequest,
+  OnboardingVariant,
+  ParticipantConsentState,
   ResultsLock,
   ModelOption,
   ReasonItems,

@@ -235,6 +235,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - **Bedrock 권한:** `envs/study/main.tf`의 `bedrock_model_arns`에 `arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2` 하나만 넣고 apply했습니다(2026-11-25, study 처음 만들기). 참가자의 AI 요청은 미국(us-east-1)에서 처리되며 동의서에 적습니다. 미리보기 배포 역할은 study에서 만들지 않습니다(`enable_preview_deploy = false`).
 - **운영 대시보드의 AI 위젯:** `modules/cowrite-env/dashboard.tf`의 AWS/Bedrock 위젯(호출·오류 수, 응답 시간, 토큰 수)은 `region = var.region`(ap-northeast-2)을 읽습니다. 본 연구 모델은 us-east-1에서 호출되어 지표도 us-east-1에만 쌓이므로, `bedrock_model_id`를 `deepseek.v3.2`로 맞추기만 하면 AI 위젯이 비어 있고 "AI 호출 없음"으로 잘못 읽힐 수 있습니다. 위젯 리전을 모델의 카탈로그 리전에서 정하는 Terraform 변경(인프라 담당)이 들어가기 전까지는 대시보드의 AI 위젯을 보지 말고, us-east-1 CloudWatch의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)를 직접 확인합니다.
 - **Judge 공개(A/B):** 본 연구는 `JUDGE_DISCLOSURE_ENABLED`만으로 Chapter v6 A/B 동의를 받습니다(파일럿의 `JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). 변형 빌드도 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이어야 체크박스가 보입니다. 결과 게시(`scripts.publish_judge`)를 본 연구 테이블에 돌릴 때는 서버와 같은 `APP_ENV=study`, `JUDGE_DISCLOSURE_ENABLED=true`, `BEDROCK_MODEL_ID=deepseek.v3.2`가 필요합니다(`editor/packages/editor-sdk/JUDGE_RUNNER.md`).
+- **참가자와 동의(계약 2.26.0):** 참가자 ID는 `user1`–`user10`이고 팀장이 `scripts.issue_tokens --members`로 토큰을 발급해 해시 맵만 본 연구 SSM에 넣습니다(발급은 맵 전체를 바꾸므로 `user1`–`user10`과 함께 쓸 `lead`·`member*` 테스트 계정도 한 번에 적음). 코드와 실제 사람의 대응표는 저장소 밖에 둡니다. 참가자는 공통 진입에서 동의하고 글쓰기 방식을 고릅니다(서버 `PUT /participant/consent`·`/participant/onboarding`, server SPEC 5.15). `REQUIRED_CONSENT_VERSION`을 넣으면 그 버전에 동의하지 않은 참가자는 세션을 만들 수 없습니다(`403 consent_required`). 기본 `""`(강제 안 함)라 온보딩 화면이 나오기 전의 지금 흐름은 그대로이고, 화면을 올릴 때 그 화면의 동의문 버전을 넣어 새 리비전을 만듭니다. 동의 철회(기록 삭제) 도구는 아직 없습니다.
 - **`STUDY_ENV_OUTPUTS`:** 파일럿의 GitHub 변수 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 계정 값이 들어 있으므로 저장소 밖(팀장 PC)에만 둡니다.
 
 태스크 정의 만들기(`server/backend`에서, 이미지를 본 연구 ECR에 `:<git sha>`로 push한 뒤):
@@ -250,12 +251,13 @@ python3 scripts/render_taskdef.py --env study --outputs "$OUT" \
   --bedrock-model-id deepseek.v3.2 \
   --study-variants '["junhyun-review","rubric-copyright"]' \
   --judge-disclosure-enabled true \
+  --required-consent-version '' \
   --research-viewers '[]' > "$TMPDIR/taskdef-study.json"
 aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file://$TMPDIR/taskdef-study.json"
 ```
 
-- `--study-variants`·`--judge-disclosure-enabled`는 study 전용이고, study 태스크 정의에만 `STUDY_VARIANTS`·`JUDGE_DISCLOSURE_ENABLED` 환경 변수로 들어갑니다(파일럿에 주면 거절. 파일럿 렌더는 이 기능 전과 바이트까지 같음, `tests/test_study.py`). 빼면 각각 `[]`(아무도 시작 못 함), `false`(Judge 동의 받지 않음)입니다. Judge 공개를 끄려면 `--judge-disclosure-enabled false`로 새 리비전을 만듭니다.
-- 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.25.0 이상) 확인은 로컬 배포 스크립트가 합니다(`backend-deploy.yml`의 같은 단계 참고).
+- `--study-variants`·`--judge-disclosure-enabled`·`--required-consent-version`은 study 전용이고, study 태스크 정의에만 `STUDY_VARIANTS`·`JUDGE_DISCLOSURE_ENABLED`·`REQUIRED_CONSENT_VERSION` 환경 변수로 들어갑니다(파일럿에 주면 거절. 파일럿 렌더는 이 기능 전과 바이트까지 같음, `tests/test_study.py`). 빼면 각각 `[]`(아무도 시작 못 함), `false`(Judge 동의 받지 않음), `""`(동의 강제 안 함)입니다. Judge 공개를 끄려면 `--judge-disclosure-enabled false`로 새 리비전을 만듭니다. 온보딩 화면을 올릴 때는 `--required-consent-version <동의문 버전>`(예: `study-consent-v1`, 소문자·숫자를 하이픈으로 이은 64자 이하)으로 새 리비전을 만듭니다.
+- 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.26.0 이상) 확인은 로컬 배포 스크립트가 합니다(`backend-deploy.yml`의 같은 단계 참고).
 
 ## 계정 설정 파일과 비용 감시
 

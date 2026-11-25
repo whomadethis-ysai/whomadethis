@@ -21,8 +21,12 @@ kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Acti
   - --study-variants: JSON list of the variants that may start sessions (STUDY_VARIANTS,
     default [] = none), e.g. '["junhyun-review","rubric-copyright"]'.
   - --judge-disclosure-enabled true|false: the Chapter v6 Judge A/B consent (default false).
-  These two add STUDY_VARIANTS and JUDGE_DISCLOSURE_ENABLED to the container environment of the
-  study only; they are refused with --env pilot, whose task definition stays byte-identical.
+  - --required-consent-version: the consent version a participant must have agreed to before
+    starting a session (REQUIRED_CONSENT_VERSION, default "" = not enforced), e.g.
+    'study-consent-v1'. Set it when the onboarding screens ship.
+  These three add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED and REQUIRED_CONSENT_VERSION to the
+  container environment of the study only; they are refused with --env pilot, whose task
+  definition stays byte-identical.
 """
 
 from __future__ import annotations  # the deploy runner's python3 may predate `str | None`
@@ -33,8 +37,9 @@ import re
 import sys
 from pathlib import Path
 
-# These two modules have no dependencies, so the deploy job's plain python3 can import them.
+# These modules have no dependencies, so the deploy job's plain python3 can import them.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.consent_version import check_required_consent_version  # noqa: E402
 from app.model_catalog import BY_ID, parse_choices  # noqa: E402
 from app.research_viewers import parse_viewers  # noqa: E402
 from app.study_variants import parse_study_variants  # noqa: E402
@@ -43,7 +48,7 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
 # Container variables only the study's task definition carries (added before GIT_SHA), so the
 # pilot's rendering stays what it was.
-STUDY_ONLY_ENV = ("STUDY_VARIANTS", "JUDGE_DISCLOSURE_ENABLED")
+STUDY_ONLY_ENV = ("STUDY_VARIANTS", "JUDGE_DISCLOSURE_ENABLED", "REQUIRED_CONSENT_VERSION")
 
 
 def render(values: dict[str, str]) -> dict:
@@ -70,6 +75,7 @@ def values_from(
     research_viewers: str = "[]",
     study_variants: str | None = None,
     judge_disclosure_enabled: str | None = None,
+    required_consent_version: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
@@ -90,12 +96,20 @@ def values_from(
         judge = "false" if judge_disclosure_enabled is None else judge_disclosure_enabled
         if judge not in ("true", "false"):
             raise SystemExit("--judge-disclosure-enabled must be true or false")
+        try:
+            consent = check_required_consent_version(required_consent_version or "")
+        except ValueError as e:
+            raise SystemExit(f"--required-consent-version: {e}") from e
         study = {
             "STUDY_VARIANTS": json.dumps(names, separators=(",", ":")),
             "JUDGE_DISCLOSURE_ENABLED": judge,
+            "REQUIRED_CONSENT_VERSION": consent,
         }
-    elif study_variants is not None or judge_disclosure_enabled is not None:
-        raise SystemExit("--study-variants and --judge-disclosure-enabled are study only")
+    elif (study_variants, judge_disclosure_enabled, required_consent_version) != (None,) * 3:
+        raise SystemExit(
+            "--study-variants, --judge-disclosure-enabled and --required-consent-version are "
+            "study only"
+        )
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
     except ValueError as e:
@@ -151,6 +165,11 @@ def main() -> None:
         choices=["true", "false"],
         help="study only: Chapter v6 Judge A/B consent (default false)",
     )
+    p.add_argument(
+        "--required-consent-version",
+        default=None,
+        help='study only: consent version required before POST /sessions; "" (default) = off',
+    )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
     values = values_from(
@@ -163,6 +182,7 @@ def main() -> None:
         a.research_viewers,
         a.study_variants,
         a.judge_disclosure_enabled,
+        a.required_consent_version,
     )
     print(json.dumps(render(values), indent=2))
 
