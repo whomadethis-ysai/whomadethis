@@ -236,3 +236,19 @@ export const api = {
 export function listModels(): Promise<ModelList> {
   return api.listModels();
 }
+
+
+/** Proposed routes are accessible only in a local development Mock, including the Playwright relay. */
+async function unifiedRequest<T>(method: string, sid: string, path: string, body?: unknown): Promise<T> {
+  const {unifiedSurveyPreviewEnabled} = await import("./unified-survey");
+  if (!unifiedSurveyPreviewEnabled() || (!MOCK_MODE && API_BASE !== "/__e2e/api/v1")) {
+    throw new Error("Unified survey requires the isolated Mock preview");
+  }
+  return request<T>(method, `/sessions/${sid}/survey/${path}`, body);
+}
+
+export const unifiedSurveyPreview = {
+  submitPre: (sid: string, body: import("./unified-survey").UnifiedPre) => unifiedRequest<{status: string}>("POST", sid, "unified/pre", body),
+  submitPost: (sid: string, body: import("./unified-survey").UnifiedPost) => unifiedRequest<{status: string}>("POST", sid, "unified/post", body),
+  comparison: (sid: string) => unifiedRequest<import("./unified-survey").UnifiedComparison>("GET", sid, "comparison"),
+};

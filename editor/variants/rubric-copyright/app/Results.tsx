@@ -80,7 +80,7 @@ function FoldTitle({ children }: { children: string }) {
   );
 }
 
-export default function Results({ sessionId, onReassess }: { sessionId: string; onReassess: () => void }) {
+export default function Results({ sessionId, onReassess, memberId }: { memberId: string | null; sessionId: string; onReassess: () => void }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [own, setOwn] = useState<Record<string, unknown> | null>(null);
@@ -146,7 +146,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
   if (error) {
     return (
       <>
-        <Header />
+        <Header memberId={memberId} />
         <ColumnPage>
           <StepProgress step={3} />
           <Banner
@@ -188,7 +188,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
    */
   return (
     <>
-      <Header />
+      <Header memberId={memberId} />
       <ColumnPage>
         <StepProgress step={3} />
         <VerdictSummary state={analysis} onRetry={loadAnalysis} />

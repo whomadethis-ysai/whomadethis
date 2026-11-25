@@ -7,6 +7,7 @@
  */
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { sha256Json, sha256Text } from "./hash";
+import { UNIFIED_SURVEY_VERSION, unifiedSurveyPreviewEnabled, validUnifiedPayload } from "./unified-survey";
 import { computeMetrics } from "./metrics";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
@@ -98,6 +99,7 @@ interface MockReq {
 
 interface MockSession {
   reviewEnabled: boolean;
+  surveyVersion?: typeof UNIFIED_SURVEY_VERSION;
   judgeArm?: "A" | "B";
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
@@ -468,6 +470,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     const sid = crypto.randomUUID();
     sessions.set(sid, {
       reviewEnabled: body.review_enabled === true,
+      ...(unifiedSurveyPreviewEnabled() && ((body.variant === "rubric-copyright" && version === "rubric-copyright-results-v9") || (body.variant === "junhyun-review" && usesIndependentSurveys(version)))
+        ? {surveyVersion: UNIFIED_SURVEY_VERSION} : {}),
       ...(consent ? { judgeArm: judgeArms.get(scope) } : {}),
       // Stored in META for every session that sends it (Chapter v2 study META, or the 2.15.0 study versions).
       ...(typeof version === "string" ? { resultsUiVersion: version } : {}),
@@ -625,11 +629,13 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
     case "GET ":
       return {
-        ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted", results_locked_by: sessionLockedBy(s),
+        ...st, active_suggestion: activeSuggestion(s), can_reopen: st.status === "submitted" && !(s.surveyVersion && environment === "study"), results_locked_by: sessionLockedBy(s),
+        ...(s.surveyVersion ? {survey_version: s.surveyVersion} : {}),
         ...(new URLSearchParams(query).get("include_results_ui_version") === "true" && s.resultsUiVersion
           ? { results_ui_version: s.resultsUiVersion } : {}),
       };
     case "POST reopen":
+      if (s.surveyVersion && environment === "study") throw new MockError(403, "reopen_disabled");
       if (st.status === "writing" && st.reopen_count > 0) return { status: "writing" };
       if (st.status !== "submitted") throw new MockError(409, "conflict");
       st.status = "writing";
@@ -786,7 +792,32 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       st.status = "submitted";
       return { status: "submitted" };
     }
+    case "POST survey/unified/pre":
+    case "POST survey/unified/post": {
+      if (!s.surveyVersion) throw new MockError(404, "not_found");
+      const stage = action.endsWith("/pre") ? "pre" : "post";
+      const copyright = st.variant === "rubric-copyright";
+      if (!validUnifiedPayload(stage, body, copyright)) throw new MockError(400, "invalid_request");
+      requireStatus(s, stage === "pre" ? "submitted" : "revealed");
+      if (stage === "pre") {
+        s.pre = {...storedPre(s, body), survey_version: s.surveyVersion};
+        st.status = "pre_done";
+        st.pre_submitted_at = now();
+      } else {
+        if (s.judgeArm && !s.judgeExposure) throw new MockError(409, "judge_exposure_required");
+        if (s.pre?.survey_version !== s.surveyVersion) throw new MockError(409, "conflict");
+        const post = storedPost(s, body);
+        delete post.changed;
+        delete post.author_claim;
+        delete post.author_claim_changed_computed;
+        s.post = {...post, survey_version: s.surveyVersion};
+        st.status = "post_done";
+        st.post_submitted_at = now();
+      }
+      return {status: st.status};
+    }
     case "POST survey/pre":
+      if (s.surveyVersion) throw new MockError(400, "invalid_request");
       validateAuthorClaimValue(body.author_claim);
       validateSurveyItems(body);
       validatePreReason(body);
@@ -815,6 +846,7 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       }
       return s.metrics;
     case "POST survey/post":
+      if (s.surveyVersion) throw new MockError(400, "invalid_request");
       validateAuthorClaimValue(body.author_claim);
       validateSurveyItems(body);
       if (body.solo_difference != null && !likert(body.solo_difference)) throw new MockError(400, "invalid_request");
@@ -851,6 +883,17 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       if (method === "POST") {
         s.comparisonSeenAt ??= now();
         return { first_viewed_at: s.comparisonSeenAt };
+      }
+      if (s.surveyVersion) {
+        const {self_pct, ownership, reason, reason_tags, reason_other} = s.pre;
+        const {new_pct, changed_computed, ownership_changed_computed} = s.post;
+        return {
+          pre: dropUnsent({self_pct, ownership, reason, reason_tags, reason_other}),
+          post: dropUnsent({new_pct, changed_computed, ownership_changed_computed, ownership: s.post.ownership,
+            reason: s.post.reason, reason_tags: s.post.reason_tags, reason_other: s.post.reason_other}),
+          difference_pp: Number(new_pct) - Number(self_pct),
+          ownership_difference: Number(s.post.ownership) - Number(ownership),
+        };
       }
       const { self_pct, author_claim, reason } = s.pre;
       const { new_pct, changed_computed } = s.post;

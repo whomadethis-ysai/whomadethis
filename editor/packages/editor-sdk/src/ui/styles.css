@@ -296,3 +296,23 @@
   margin-bottom: var(--spacing-2, var(--cw-2));
 }
 
+
+.cw-survey-question { position: relative; }
+.cw-survey-answered {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  color: var(--cw-ok);
+  pointer-events: none;
+}
+.cw-survey-question > :not(.cw-survey-answered) { padding-inline-end: 1.4rem; }
+.cw-survey-reasons .astryx-checkbox-input,
+.cw-survey-reasons .astryx-checkbox-input * { touch-action: manipulation; }
+
+@media (pointer: coarse) {
+  .cw-survey-reasons .astryx-checkbox-input,
+  .cw-survey-reasons .astryx-checkbox-input * { pointer-events: none; }
+}
+
+/* Astryx keeps the field label and its required suffix as separate flex items. */
+.cw-survey-question .astryx-field-label > span { flex-shrink: 0; white-space: nowrap; }

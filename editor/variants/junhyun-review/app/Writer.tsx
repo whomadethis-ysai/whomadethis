@@ -79,7 +79,7 @@ function SeedWriter({
   if (cw.load.status === "error") {
     return (
       <>
-        <Header memberId={memberId} onLogout={onLogout} />
+        <Header step={1} memberId={memberId} onLogout={onLogout} />
         <main className="mt-page">
           <Card padding={8} elevation="low">
             <VStack gap={4}>
@@ -123,7 +123,7 @@ function SeedWriter({
       <a className="mt-skip" href="#editor">
         본문으로 건너뛰기
       </a>
-      <Header topic={session.topic} memberId={memberId} onLogout={onLogout}>
+      <Header step={1} topic={session.topic} memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
       </Header>
 
@@ -425,7 +425,7 @@ export default function Writer(props: Parameters<typeof SeedWriter>[0]) {
       .catch(() => {if(live) setError(true);});
     return () => {live=false;};
   }, [props.sessionId,attempt]);
-  if(error) return <><Header/><main className="mt-page"><Banner status="error" title="작성 준비를 불러오지 못했어요."
+  if(error) return <><Header step={1} memberId={props.memberId}/><main className="mt-page"><Banner status="error" title="작성 준비를 불러오지 못했어요."
     endContent={<Button label="다시 불러오기" onClick={()=>setAttempt(value=>value+1)}/>}/></main></>;
   if(seeded === null) return <p role="status">작성 준비를 불러오는 중이에요.</p>;
   return seeded ? <SeedWriter {...props}/> : <LegacyWriter {...props}/>;

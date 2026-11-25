@@ -1,6 +1,6 @@
 "use client";
 
-import { api } from "@whomade/editor-sdk";
+import { api, unifiedSurveyOf } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -28,6 +28,7 @@ export type SessionVersion = {
   /** resultsVersion(raw). */
   version: number | null;
   topic: string;
+  unifiedSurvey?: boolean;
 };
 
 /**
@@ -58,7 +59,7 @@ export function useSessionVersionState(sessionId: string): { state: SessionVersi
         if (live)
           setState({
             status: "done",
-            info: { raw: s.results_ui_version, version: resultsVersion(s.results_ui_version), topic: s.topic },
+            info: { raw: s.results_ui_version, version: resultsVersion(s.results_ui_version), topic: s.topic, unifiedSurvey: unifiedSurveyOf(s) },
           });
       })
       .catch(() => {

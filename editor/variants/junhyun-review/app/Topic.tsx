@@ -88,7 +88,7 @@ export default function Topic({
 
   return (
     <>
-      <Header memberId={memberId} onLogout={onLogout} />
+      <Header step={1} memberId={memberId} onLogout={onLogout} />
       <CardPage className={legacy ? "jr-topic jr-topic-v3" : "jr-topic"}>
           <form onSubmit={start} noValidate>
             <VStack gap={6}>

@@ -1,4 +1,4 @@
-import { ApiError, api, getToken, setToken } from "./api";
+import { ApiError, api, getToken, setToken, unifiedSurveyPreview } from "./api";
 import { schemaVersion } from "./schema";
 import type { Button, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
 
@@ -201,6 +201,9 @@ export const survey = {
       ...(v.soloDifference != null ? { solo_difference: v.soloDifference } : {}),
       ...(v.selfQuadrant ? { self_quadrant: v.selfQuadrant } : {}),
     }),
+  submitUnifiedPostPreview: (sid: string, body: import("./unified-survey").UnifiedPost) =>
+    unifiedSurveyPreview.submitPost(sid, {...body, results_shown_at: readMark(`cowrite:shown:${sid}`),
+      post_opened_at: readMark(`cowrite:post_opened:${sid}`)}),
   submitIndependentPost: (sid: string, v: {
     newPct: number; reason: string; authorClaim: "yes" | "no" | "unsure"; liked: string; disliked: string;
   }) => api.submitIndependentPost(sid, {

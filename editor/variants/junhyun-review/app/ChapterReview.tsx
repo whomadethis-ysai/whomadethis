@@ -437,7 +437,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
           </FieldState>
         </fieldset>
         <div className="jr-review-actions">
-          {updatedUI && <Button type="button" label="돌아가기" variant="secondary" isDisabled={busy||index===0}
+          {updatedUI && <Button type="button" label="이전 글뭉치" variant="secondary" isDisabled={busy||index===0}
             onClick={()=>moveChapter(index-1)} />}
           <Button type="submit" label={updatedUI ? index===total-1 ? "마지막 평가 저장" : "다음 글뭉치 평가" : "평가 저장"} variant="primary" isDisabled={!ready||busy||state.revealed}
             isLoading={busy} aria-describedby={missing.length?"chapter-missing":undefined}/>
@@ -445,7 +445,7 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
         </div>
       </form>}
       {updatedUI && saved && !state.revealed && <div className="jr-review-actions">
-        <Button label="돌아가기" variant="secondary" isDisabled={index===0||busy} onClick={()=>moveChapter(index-1)} />
+        <Button label="이전 글뭉치" variant="secondary" isDisabled={index===0||busy} onClick={()=>moveChapter(index-1)} />
         {index+1<total ? <Button label="다음 글뭉치 평가" variant="primary" onClick={()=>moveChapter(index+1)} />
           : !state.complete && <p className="mt-hint">위에서 미완료 글뭉치를 골라 평가하면 결과를 볼 수 있어요.</p>}
       </div>}

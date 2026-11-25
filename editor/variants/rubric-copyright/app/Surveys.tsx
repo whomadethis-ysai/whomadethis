@@ -27,8 +27,11 @@ import {
   type OwnershipCell,
   type ReasonTag,
   type RegistrationGuess,
+  UNIFIED_PRE_TITLE, UNIFIED_PRE_LEAD, UnifiedPercentField, UnifiedReasonFields, UnifiedAgreement,
+  SurveyQuestion, SurveySubmit, unifiedSurveyPreview, unifiedReasonAnswer, roundedSurveyPercent,
+  validUnifiedReason, type UnifiedReasonDraft,
 } from "@whomade/editor-sdk";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QuadrantPicker } from "./Quadrant";
 import { usesEarlierRules, useSessionVersionState } from "./results-version";
 import { CardPage, Header, Loading, PageTitle, StepProgress } from "./ui";
@@ -63,12 +66,14 @@ function BackButton({ label, onBack }: Back) {
 }
 
 function SurveyPage({
+  memberId,
   step,
   title,
   lead,
   back,
   children,
 }: {
+  memberId: string | null;
   step: 2 | 4;
   title: string;
   lead?: string;
@@ -77,7 +82,7 @@ function SurveyPage({
 }) {
   return (
     <>
-      <Header />
+      <Header memberId={memberId} />
       <CardPage>
         <VStack gap={6}>
           <StepProgress step={step} />
@@ -184,6 +189,7 @@ function CopyrightItems({
   onGuess,
   ownership,
   onOwnership,
+  unified = false,
 }: {
   prefix: string;
   earlier: boolean;
@@ -191,15 +197,9 @@ function CopyrightItems({
   onGuess: (v: RegistrationGuess) => void;
   ownership: number | null;
   onOwnership: (v: number) => void;
+  unified?: boolean;
 }) {
-  return (
-    <>
-      {earlier && (
-        <Text as="p" id={`${prefix}-guess-note`} color="secondary">
-          {EARLIER_GUESS_NOTE}
-        </Text>
-      )}
-      <RadioList
+  const registration = <RadioList
         label="이 글로 저작권 등록을 신청하면 어떻게 될 것 같나요?"
         value={guess ?? ""}
         onChange={(v) => isGuess(v) && onGuess(v)}
@@ -209,8 +209,12 @@ function CopyrightItems({
         {GUESS_OPTIONS.map((o) => (
           <RadioListItem key={o.value} value={o.value} label={o.label} />
         ))}
-      </RadioList>
-      <AgreeItem label="이 글은 내 글이다" value={ownership} onChange={onOwnership} />
+      </RadioList>;
+  return (
+    <>
+      {earlier && <Text as="p" id={`${prefix}-guess-note`} color="secondary">{EARLIER_GUESS_NOTE}</Text>}
+      {unified ? <SurveyQuestion ready={guess !== null}>{registration}</SurveyQuestion> : registration}
+      {!unified && <AgreeItem label="이 글은 내 글이다" value={ownership} onChange={onOwnership} />}
     </>
   );
 }
@@ -228,16 +232,23 @@ function AiShareItems({
   onAiPct,
   coauthor,
   onCoauthor,
+  unified = false,
 }: {
   aiPct: number | null;
   onAiPct: (v: number | null) => void;
   coauthor: number | null;
   onCoauthor: (v: number) => void;
+  unified?: boolean;
 }) {
   return (
     <>
+      {unified ? <>
+        <UnifiedPercentField label={AI_PCT_LABEL} value={aiPct} onChange={onAiPct}/>
+        <UnifiedAgreement label={COAUTHOR_LABEL} value={coauthor} onChange={onCoauthor}/>
+      </> : <>
       <PercentField label={AI_PCT_LABEL} value={aiPct} onChange={onAiPct} />
       <AgreeItem label={COAUTHOR_LABEL} value={coauthor} onChange={onCoauthor} />
+      </>}
     </>
   );
 }
@@ -333,22 +344,23 @@ function EarlierReasonItem({ label, rows, value, onChange }: { label: string; ro
   return <TextArea label={label} value={value.note} onChange={(v) => onChange({ ...value, note: v })} rows={rows} maxLength={1000} isRequired />;
 }
 
+const EMPTY_UNIFIED: UnifiedReasonDraft = {tags: [], other: "", note: ""};
 const NO_REASON: Reason = { tags: [], other: "", note: "" };
 
-type SurveyProps = { sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void };
+type SurveyProps = { memberId: string | null; sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void };
 
 /**
  * Waits for the session's stored results version, then shows the survey of its rules: results v9
  * (and the preview) the items of this screen, the earlier rubric-copyright sessions (results v1–v8,
  * still open when this screen replaced theirs) the items of their own screen (usesEarlierRules).
  */
-function WithSessionRules({ sessionId, step, children }: { sessionId: string; step: 2 | 4; children: (earlier: boolean) => React.ReactNode }) {
+function WithSessionRules({ memberId, sessionId, step, children }: {memberId: string | null; sessionId: string; step: 2 | 4; children: (earlier: boolean, unified: boolean) => React.ReactNode }) {
   const { state, retry } = useSessionVersionState(sessionId);
   if (state.status === "loading") return <Loading label="잠시만요." />;
   if (state.status === "error") {
     return (
       <>
-        <Header />
+        <Header memberId={memberId} />
         <CardPage>
           <VStack gap={6}>
             <StepProgress step={step} />
@@ -362,26 +374,26 @@ function WithSessionRules({ sessionId, step, children }: { sessionId: string; st
       </>
     );
   }
-  return <>{children(usesEarlierRules(state.info))}</>;
+  return <>{children(usesEarlierRules(state.info), state.info.unifiedSurvey === true)}</>;
 }
 
 export function PreSurvey(props: SurveyProps) {
   return (
-    <WithSessionRules sessionId={props.sessionId} step={2}>
-      {(earlier) => <PreForm {...props} earlier={earlier} />}
+    <WithSessionRules memberId={props.memberId} sessionId={props.sessionId} step={2}>
+      {(earlier, unified) => <PreForm {...props} earlier={earlier} unified={unified} />}
     </WithSessionRules>
   );
 }
 
 export function PostSurvey(props: SurveyProps) {
   return (
-    <WithSessionRules sessionId={props.sessionId} step={4}>
-      {(earlier) => <PostForm {...props} earlier={earlier} />}
+    <WithSessionRules memberId={props.memberId} sessionId={props.sessionId} step={4}>
+      {(earlier, unified) => <PostForm {...props} earlier={earlier} unified={unified} />}
     </WithSessionRules>
   );
 }
 
-function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
+function PreForm({ memberId, sessionId, onDone, onBack, earlier, unified }: SurveyProps & { earlier: boolean; unified: boolean }) {
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState<Reason>(NO_REASON);
   const [guess, setGuess] = useState<RegistrationGuess | null>(null);
@@ -390,23 +402,31 @@ function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier
   const [coauthor, setCoauthor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const reasonLeft = reasonMissing(reason, earlier);
+  const saving = useRef(false);
+  const [unifiedReason, setUnifiedReason] = useState<UnifiedReasonDraft>(EMPTY_UNIFIED);
+  const reasonLeft = unified ? validUnifiedReason(unifiedReason.tags, unifiedReason.other) ? [] : ["이유"] : reasonMissing(reason, earlier);
   const missing = [
     pct === null && "기여도",
     ...reasonLeft,
     guess === null && "저작권 등록 예상",
-    ownership === null && "내 글이라고 느끼는 정도",
+    ownership === null && (unified ? "소유감" : "내 글이라고 느끼는 정도"),
     !earlier && aiPct === null && "AI의 기여도",
     !earlier && coauthor === null && "AI 공동 저자 표기",
   ].filter(Boolean) as string[];
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (missing.length || pct === null || guess === null || ownership === null || busy) return;
+    if (missing.length || pct === null || guess === null || ownership === null || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
-      await survey.submitPre(sessionId, {
+      if (unified) {
+        const self_pct = roundedSurveyPercent(pct), ai_pct = roundedSurveyPercent(aiPct);
+        if (self_pct === null || ai_pct === null || coauthor === null) return;
+        await unifiedSurveyPreview.submitPre(sessionId, {...unifiedReasonAnswer(unifiedReason), ownership, self_pct, ai_pct,
+          coauthor, registration_guess: guess});
+      } else await survey.submitPre(sessionId, {
         selfPct: pct,
         // Optional here: with reason tags the server takes an empty reason (contract 2.21.0).
         reason: reason.note.trim(),
@@ -420,20 +440,24 @@ function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier
     } catch (err) {
       setError(errorText(err));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
 
   return (
     <SurveyPage
+      memberId={memberId}
       step={2}
-      title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
-      lead={earlier ? EARLIER_PRE_LEAD : PRE_LEAD}
+      title={UNIFIED_PRE_TITLE}
+      lead={unified ? UNIFIED_PRE_LEAD : earlier ? EARLIER_PRE_LEAD : PRE_LEAD}
       back={onBack && { label: "글 다시 고치기", onBack }}
     >
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
-          <SurveySection title="내 기여도" done={pct !== null && reasonLeft.length === 0}>
+          {unified ? <><UnifiedPercentField label="내 기여도" value={pct} onChange={setPct}/>
+            <UnifiedReasonFields value={unifiedReason} onChange={setUnifiedReason}/>
+            <SurveySection title="저자성"><UnifiedAgreement value={ownership} onChange={setOwnership}/></SurveySection></> : <SurveySection title="내 기여도" done={pct !== null && reasonLeft.length === 0}>
             {/* SDK slider: starts with no value (no anchor), keep it as is. */}
             <PercentField label="내 기여도" value={pct} onChange={setPct} />
             {earlier ? (
@@ -441,16 +465,16 @@ function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier
             ) : (
               <ReasonItems title="기여도를 그렇게 판단한 이유는? (여러 개 선택 가능)" value={reason} onChange={setReason} />
             )}
-          </SurveySection>
-          <SurveySection title="저작권 등록" done={guess !== null && ownership !== null}>
-            <CopyrightItems prefix="pre" earlier={earlier} guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+          </SurveySection>}
+          <SurveySection title="저작권 등록" done={!unified && guess !== null && ownership !== null}>
+            <CopyrightItems prefix="pre" earlier={earlier} guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} unified={unified} />
           </SurveySection>
           {!earlier && (
-            <SurveySection title="AI의 몫" done={aiPct !== null && coauthor !== null}>
-              <AiShareItems aiPct={aiPct} onAiPct={setAiPct} coauthor={coauthor} onCoauthor={setCoauthor} />
+            <SurveySection title="AI의 몫" done={!unified && aiPct !== null && coauthor !== null}>
+              <AiShareItems aiPct={aiPct} onAiPct={setAiPct} coauthor={coauthor} onCoauthor={setCoauthor} unified={unified} />
             </SurveySection>
           )}
-          <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />
+          {unified ? <SurveySubmit busy={busy} label="다음" missing={missing} error={error}/> : <Footer busy={busy} label="결과 보기" missing={missing} missingId="pre-missing" error={error} />}
         </VStack>
       </form>
     </SurveyPage>
@@ -461,6 +485,7 @@ type PostDraft = {
   changed: boolean | null;
   pct: number | null;
   reason: Reason;
+  unifiedReason: UnifiedReasonDraft;
   liked: string;
   disliked: string;
   guess: RegistrationGuess | null;
@@ -493,8 +518,8 @@ function draftReason(r: unknown): Reason {
 
 const scaleOrNull = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 
-function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
-  const draftKey = `cowrite:post_draft:${sessionId}`;
+function PostForm({ memberId, sessionId, onDone, onBack, earlier, unified }: SurveyProps & { earlier: boolean; unified: boolean }) {
+  const draftKey = `cowrite:post_draft:${sessionId}${unified ? ":common-authorship-v1" : ""}`;
   // Read once, before the first render, so saving below never overwrites it with empty answers.
   const [draft] = useState(() => readPostDraft(draftKey));
   const [changed, setChanged] = useState<boolean | null>(draft.changed ?? null);
@@ -515,13 +540,15 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const askSolo = solo === "shown";
-  const reasonLeft = reasonMissing(reason, earlier);
+  const saving = useRef(false);
+  const [unifiedReason, setUnifiedReason] = useState<UnifiedReasonDraft>(draft.unifiedReason ?? EMPTY_UNIFIED);
+  const reasonLeft = unified ? validUnifiedReason(unifiedReason.tags, unifiedReason.other) ? [] : ["이유"] : reasonMissing(reason, earlier);
   const missing = [
-    changed === null && "생각이 바뀌었는지",
-    pct === null && "지금 생각하는 기여도",
+    !unified && changed === null && "생각이 바뀌었는지",
+    pct === null && (unified ? "기여도" : "지금 생각하는 기여도"),
     ...reasonLeft,
     guess === null && "저작권 등록 예상",
-    ownership === null && "내 글이라고 느끼는 정도",
+    ownership === null && (unified ? "소유감" : "내 글이라고 느끼는 정도"),
     !earlier && aiPct === null && "AI의 기여도",
     !earlier && coauthor === null && "AI 공동 저자 표기",
     quadrant === null && "4분면에서 내 글의 위치",
@@ -534,6 +561,8 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
       .listAI(sessionId)
       .then((records) => live && setSolo(soloDraftOf(records) ? "shown" : "none"))
       .catch(() => live && setSolo("none"));
+
+
     return () => {
       live = false;
     };
@@ -541,29 +570,36 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
 
   useEffect(() => {
     try {
-      const d: PostDraft = { changed, pct, reason, liked, disliked, guess, ownership, aiPct, coauthor, soloDifference, quadrant };
+      const d: PostDraft = { changed, pct, reason, unifiedReason, liked, disliked, guess, ownership, aiPct, coauthor, soloDifference, quadrant };
       sessionStorage.setItem(draftKey, JSON.stringify(d));
     } catch {
       /* ignore */
     }
-  }, [draftKey, changed, pct, reason, liked, disliked, guess, ownership, aiPct, coauthor, soloDifference, quadrant]);
+  }, [draftKey, changed, pct, reason, unifiedReason, liked, disliked, guess, ownership, aiPct, coauthor, soloDifference, quadrant]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (
       missing.length ||
-      changed === null ||
+      (!unified && changed === null) ||
       pct === null ||
       guess === null ||
       ownership === null ||
       quadrant === null ||
-      busy
+      saving.current
     )
       return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
-      await survey.submitPost(sessionId, {
+      if (unified) {
+        const new_pct = roundedSurveyPercent(pct), ai_pct = roundedSurveyPercent(aiPct);
+        if (new_pct === null || ai_pct === null || coauthor === null) return;
+        await survey.submitUnifiedPostPreview(sessionId, {...unifiedReasonAnswer(unifiedReason), ownership, new_pct, ai_pct,
+          coauthor, registration_guess:guess, self_quadrant:quadrant, liked:liked.trim(), disliked:disliked.trim(),
+          ...(askSolo && soloDifference !== null ? {solo_difference:soloDifference} : {})});
+      } else if (changed !== null) await survey.submitPost(sessionId, {
         changed,
         newPct: pct,
         reason: reason.note.trim(),
@@ -585,15 +621,31 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
     } catch (err) {
       setError(errorText(err));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
 
+  const soloItem = <RadioList
+                label="두 글이 얼마나 다르다고 느끼나요?"
+                description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
+                value={soloDifference === null ? "" : String(soloDifference)}
+                onChange={(v) => setSoloDifference(Number(v))}
+                orientation="horizontal"
+                isRequired
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <RadioListItem key={n} value={String(n)} label={String(n)} />
+                ))}
+              </RadioList>;
+
   return (
-    <SurveyPage step={4} title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
+    <SurveyPage memberId={memberId} step={4} title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
-          <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && reasonLeft.length === 0}>
+          {unified ? <><UnifiedPercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct}/>
+            <UnifiedReasonFields value={unifiedReason} onChange={setUnifiedReason}/>
+            <SurveySection title="저자성"><UnifiedAgreement value={ownership} onChange={setOwnership}/></SurveySection></> : <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && reasonLeft.length === 0}>
             <RadioList
               label="처음 고른 기여도에서 생각이 바뀌었나요?"
               value={changed === null ? "" : changed ? "yes" : "no"}
@@ -609,40 +661,29 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
             ) : (
               <ReasonItems title="지금 생각하는 기여도의 이유는? (여러 개 선택 가능)" value={reason} onChange={setReason} />
             )}
-          </SurveySection>
-          <SurveySection title="저작권 등록" done={guess !== null && ownership !== null}>
-            <CopyrightItems prefix="post" earlier={earlier} guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} />
+          </SurveySection>}
+          <SurveySection title="저작권 등록" done={!unified && guess !== null && ownership !== null}>
+            <CopyrightItems prefix="post" earlier={earlier} guess={guess} onGuess={setGuess} ownership={ownership} onOwnership={setOwnership} unified={unified} />
           </SurveySection>
           {!earlier && (
-            <SurveySection title="AI의 몫" done={aiPct !== null && coauthor !== null}>
-              <AiShareItems aiPct={aiPct} onAiPct={setAiPct} coauthor={coauthor} onCoauthor={setCoauthor} />
+            <SurveySection title="AI의 몫" done={!unified && aiPct !== null && coauthor !== null}>
+              <AiShareItems aiPct={aiPct} onAiPct={setAiPct} coauthor={coauthor} onCoauthor={setCoauthor} unified={unified} />
             </SurveySection>
           )}
-          <SurveySection title="4분면" done={quadrant !== null}>
+          <SurveySection title="4분면" done={!unified && quadrant !== null}>
             {/* POST only (not in PRE): the participant places their own text; the computed cell comes after POST. */}
-            <QuadrantPicker value={quadrant} onChange={setQuadrant} />
+            {unified ? <SurveyQuestion ready={quadrant !== null}><QuadrantPicker value={quadrant} onChange={setQuadrant}/></SurveyQuestion> : <QuadrantPicker value={quadrant} onChange={setQuadrant}/>}
           </SurveySection>
           {askSolo && (
-            <SurveySection title="AI 글과 비교" done={soloDifference !== null}>
-              <RadioList
-                label="두 글이 얼마나 다르다고 느끼나요?"
-                description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
-                value={soloDifference === null ? "" : String(soloDifference)}
-                onChange={(v) => setSoloDifference(Number(v))}
-                orientation="horizontal"
-                isRequired
-              >
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <RadioListItem key={n} value={String(n)} label={String(n)} />
-                ))}
-              </RadioList>
+            <SurveySection title="AI 글과 비교" done={!unified && soloDifference !== null}>
+              {unified ? <SurveyQuestion ready={soloDifference !== null}>{soloItem}</SurveyQuestion> : soloItem}
             </SurveySection>
           )}
           <SurveySection title="의견 (선택)">
             <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={(v) => setLiked(v)} rows={3} maxLength={1000} isOptional />
             <TextArea label="불편했던 점" value={disliked} onChange={(v) => setDisliked(v)} rows={3} maxLength={1000} isOptional />
           </SurveySection>
-          <Footer busy={busy} label="제출하기" missing={missing} missingId="post-missing" error={error} />
+          {unified ? <SurveySubmit busy={busy} label="제출하기" missing={missing} error={error}/> : <Footer busy={busy} label="제출하기" missing={missing} missingId="post-missing" error={error} />}
         </VStack>
       </form>
     </SurveyPage>

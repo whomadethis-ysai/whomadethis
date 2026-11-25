@@ -9,6 +9,8 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
+import { createContext, useContext } from "react";
+import { StepProgress } from "@whomade/editor-sdk";
 import { VStack } from "@astryxdesign/core/VStack";
 
 /*
@@ -26,20 +28,27 @@ function LogoGlyph(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
+type Step = 1 | 2 | 3 | 4 | "done";
+export const ResearchStep = createContext<Step | undefined>(undefined);
+
 /** Top navigation shared by every screen: brand (+ topic), extra content, member, sign out. */
 export function Header({
   topic,
   memberId,
   onLogout,
   children,
+  step,
 }: {
   topic?: string;
   memberId?: string | null;
   onLogout?: () => void;
   children?: React.ReactNode;
+  step?: Step;
 }) {
+  const inheritedStep = useContext(ResearchStep);
+  const progress = step ?? inheritedStep;
   return (
-    <div className="mt-top">
+    <><div className="mt-top">
       <TopNav
         label="CoWrite"
         heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}
@@ -56,6 +65,8 @@ export function Header({
         }
       />
     </div>
+    {progress && <div className="jr-flow-progress"><StepProgress step={progress}/></div>}
+    </>
   );
 }
 

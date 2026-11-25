@@ -292,7 +292,7 @@ test(`chapter pilot: entire writing trace, 3-5 review units, immutable responses
     await expect(nav.getByRole("button").nth(i)).toHaveAttribute("data-complete","true");
     if (i+1<countChapters) {
       await expect(nav.getByRole("button").nth(i+1)).toHaveAttribute("aria-current","step");
-      await review.getByRole("button",{name:"돌아가기",exact:true}).click();
+      await review.getByRole("button",{name:"이전 글뭉치",exact:true}).click();
     }
     await expect(review.getByText("저장된 평가")).toBeVisible();
     await expect(review.getByRole("status").filter({hasText:/^저장됨$/})).toBeVisible();

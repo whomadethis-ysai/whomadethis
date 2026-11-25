@@ -2,11 +2,14 @@
 
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, api, survey, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
+import { ApiError, PercentField, api, survey, usesIndependentSurveys, usesServerComputedChange, unifiedSurveyOf, unifiedSurveyPreview, roundedSurveyPercent, unifiedReasonAnswer,
+  validUnifiedReason, UNIFIED_PRE_TITLE, UNIFIED_PRE_LEAD, UNIFIED_REASONS, UnifiedAgreement, UnifiedPercentField,
+  UnifiedReasonFields, SurveySubmit, StepProgress, type UnifiedReasonDraft, type UnifiedComparison } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CardPage, Header, PageTitle, Loading } from "./ui";
 import { FieldState } from "./FieldState";
@@ -37,13 +40,13 @@ function SurveyBack({ label, onBack, disabled }: { label: string; onBack: () => 
     }
   }
   return <VStack gap={2} align="start">
-    <Button label={label} variant="ghost" size="sm" isDisabled={disabled} isLoading={busy} onClick={() => void goBack()} />
+    <Button label={`← ${label}`} variant="ghost" size="sm" isDisabled={disabled} isLoading={busy} onClick={() => void goBack()} />
     {failed && <p className="mt-error" role="alert">돌아가지 못했어요. 다시 눌러 주세요.</p>}
   </VStack>;
 }
 
 function useSurveyMode(sessionId: string) {
-  const [mode, setMode] = useState<{ claim: boolean; independent: boolean; computedChange: boolean }>();
+  const [mode, setMode] = useState<{ claim: boolean; independent: boolean; computedChange: boolean; unified: boolean }>();
   const [error,setError]=useState(false);
   const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
@@ -52,6 +55,7 @@ function useSurveyMode(sessionId: string) {
     Promise.all([api.getBaseline(sessionId), api.getSession(sessionId, { includeResultsUiVersion: true })])
       .then(([baseline, session]) => {
         if (live) setMode({
+          unified: unifiedSurveyOf(session),
           claim: baseline.seed?.protocol === "keyword-chapter-v2",
           independent: usesIndependentSurveys(session.results_ui_version),
           computedChange: usesServerComputedChange(session.results_ui_version),
@@ -71,14 +75,15 @@ function ClaimQuestion({value,onChange}:{value:AuthorClaim|null;onChange:(v:Auth
   </RadioList></FieldState>;
 }
 
-function SurveyPage({ memberId, eyebrow, title, lead, back, children }: { memberId: string | null; eyebrow: string; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
+function SurveyPage({ memberId, step, title, lead, back, children }: { memberId: string | null; step: 2 | 4; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
       <Header memberId={memberId} />
       <CardPage className="jr-survey">
           <VStack gap={6}>
+            <StepProgress step={step}/>
             {back}
-            <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
+            <PageTitle title={title} lead={lead} />
             {children}
           </VStack>
       </CardPage>
@@ -120,9 +125,8 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
   );
 }
 
-export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) {
-  const {mode,error:claimLoadError,retry}=useSurveyMode(sessionId);
-  const claimEnabled = mode?.claim;
+function ExistingPreSurvey({ memberId, sessionId, onDone, onBack, mode }: SurveyProps & {mode: {claim: boolean; independent: boolean}}) {
+  const claimEnabled = mode.claim;
   const [claim,setClaim]=useState<AuthorClaim|null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState("");
@@ -151,12 +155,10 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
     }
   }
 
-  if(!mode)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
-
   return (
     <SurveyPage
       memberId={memberId}
-      eyebrow="자기평가"
+      step={2}
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요."
       back={onBack && <SurveyBack label="글 다시 고치기" onBack={onBack} disabled={busy} />}
@@ -175,12 +177,6 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
       </form>
     </SurveyPage>
   );
-}
-
-export function PostSurvey(props: SurveyProps) {
-  const {mode,error,retry} = useSurveyMode(props.sessionId);
-  if (!mode) return <SurveyLoad memberId={props.memberId} failed={error} retry={retry} />;
-  return <PostSurveyForm {...props} claimEnabled={mode.claim} independent={mode.independent} computedChange={mode.computedChange} />;
 }
 
 function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, independent, computedChange }:
@@ -264,7 +260,7 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
   if(!restored)return <Loading label="작성 중인 평가를 불러오는 중이에요." />;
 
   return (
-    <SurveyPage memberId={memberId} eyebrow="다시 평가" title={computedChange ? "결과를 확인한 지금, 자신의 기여도를 다시 평가해 주세요." : "결과를 본 뒤의 생각을 알려 주세요"}
+    <SurveyPage memberId={memberId} step={4} title={computedChange ? "결과를 확인한 지금, 자신의 기여도를 다시 평가해 주세요." : "결과를 본 뒤의 생각을 알려 주세요"}
       back={onBack && <SurveyBack label="결과 다시 보기" onBack={onBack} disabled={busy} />}>
       <form onSubmit={submit} noValidate aria-busy={busy}>
         <VStack gap={6}>
@@ -297,14 +293,15 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
 
 /** This component is mounted on the completed screen for the independent survey version. */
 export function SurveyComparison({ sessionId }: { sessionId: string }) {
-  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof api.surveyComparison>>>();
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof api.surveyComparison>> | UnifiedComparison>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   async function load() {
     setBusy(true);
     setFailed(false);
     try {
-      setAnswer(await api.surveyComparison(sessionId));
+      const session = await api.getSession(sessionId);
+      setAnswer(unifiedSurveyOf(session) ? await unifiedSurveyPreview.comparison(sessionId) : await api.surveyComparison(sessionId));
     } catch {
       setFailed(true);
     } finally {
@@ -320,6 +317,7 @@ export function SurveyComparison({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (answer) void recordView();
   }, [answer, recordView]);
+  const unified = answer && "ownership_difference" in answer ? answer : undefined;
   const before = answer?.pre;
   const after = answer?.post;
   const delta = answer?.difference_pp;
@@ -335,10 +333,105 @@ export function SurveyComparison({ sessionId }: { sessionId: string }) {
       <div><dt>사전 기여도</dt><dd>{before.self_pct}%</dd></div>
       <div><dt>사후 기여도</dt><dd>{after.new_pct}%</dd></div>
       <div><dt>기여도 차이</dt><dd>{delta > 0 ? "+" : ""}{delta}%p</dd></div>
-      <div><dt>사전 저자 주장</dt><dd>{before.author_claim ? claims[before.author_claim] : "미기록"}</dd></div>
-      <div><dt>사후 저자 주장</dt><dd>{after.author_claim ? claims[after.author_claim] : "미기록"}</dd></div>
-      <div><dt>사전 판단 이유</dt><dd>{before.reason}</dd></div>
-      <div><dt>사후 판단 이유</dt><dd>{after.reason}</dd></div>
+      {unified ? <>
+        <div><dt>사전 소유감</dt><dd>{unified.pre.ownership} / 5</dd></div>
+        <div><dt>사후 소유감</dt><dd>{unified.post.ownership} / 5</dd></div>
+        <div><dt>소유감 변화</dt><dd>{unified.ownership_difference > 0 ? "+" : ""}{unified.ownership_difference}</dd></div>
+        <div><dt>척도</dt><dd>1 전혀 아니다 · 5 매우 그렇다</dd></div>
+        <div><dt>사전 판단 이유</dt><dd>{reasonSummary(unified.pre)}</dd></div>
+        <div><dt>사후 판단 이유</dt><dd>{reasonSummary(unified.post)}</dd></div>
+      </> : <>
+        <div><dt>사전 저자 주장</dt><dd>{"author_claim" in before && before.author_claim ? claims[before.author_claim] : "미기록"}</dd></div>
+        <div><dt>사후 저자 주장</dt><dd>{"author_claim" in after && after.author_claim ? claims[after.author_claim] : "미기록"}</dd></div>
+        <div><dt>사전 판단 이유</dt><dd>{before.reason}</dd></div>
+        <div><dt>사후 판단 이유</dt><dd>{after.reason}</dd></div>
+      </>}
     </dl>
   </section>;
 }
+
+
+function reasonSummary(answer: UnifiedComparison["pre"] | UnifiedComparison["post"]) {
+  return [...UNIFIED_REASONS.filter(([tag]) => answer.reason_tags.includes(tag)).map(([,label]) => label),
+    answer.reason_other, answer.reason].filter(Boolean).join(" · ");
+}
+
+function UnifiedChapterSurvey({sessionId, memberId, onDone, onBack, stage}: SurveyProps & {stage: "pre" | "post"}) {
+  const post = stage === "post";
+  const key = `cowrite:post_draft:${sessionId}:common-authorship-v1`;
+  const [draft] = useState(() => {
+    try { return post ? JSON.parse(sessionStorage.getItem(key) ?? "{}") as Partial<{
+      pct: number; reason: UnifiedReasonDraft; ownership: number; liked: string; disliked: string;
+    }> : {}; } catch { return {}; }
+  });
+  const [pct, setPct] = useState<number | null>(draft.pct ?? null);
+  const [reason, setReason] = useState<UnifiedReasonDraft>(draft.reason ?? {tags:[], other:"", note:""});
+  const [ownership, setOwnership] = useState<number | null>(draft.ownership ?? null);
+  const [liked, setLiked] = useState(draft.liked ?? "");
+  const [disliked, setDisliked] = useState(draft.disliked ?? "");
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const score = roundedSurveyPercent(pct);
+  const missing = [
+    score === null && "기여도",
+    !validUnifiedReason(reason.tags, reason.other) && "이유",
+    (ownership === null || ![1, 2, 3, 4, 5].includes(ownership)) && "소유감",
+  ].filter((item): item is string => typeof item === "string");
+
+  useEffect(() => {
+    if (post) try { sessionStorage.setItem(key, JSON.stringify({pct, reason, ownership, liked, disliked})); } catch { /* draft is optional */ }
+  }, [key, post, pct, reason, ownership, liked, disliked]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving.current || missing.length || score === null || ownership === null) return;
+    saving.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const answers = {...unifiedReasonAnswer(reason), ownership};
+      if (post) {
+        await survey.submitUnifiedPostPreview(sessionId, {...answers, new_pct:score, liked:liked.trim(), disliked:disliked.trim()});
+        try { sessionStorage.removeItem(key); } catch { /* draft is optional */ }
+      } else await unifiedSurveyPreview.submitPre(sessionId, {...answers, self_pct:score});
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <SurveyPage memberId={memberId} step={post ? 4 : 2}
+    title={post ? "결과를 확인한 지금, 자신의 기여도를 다시 평가해 주세요." : UNIFIED_PRE_TITLE}
+    lead={post ? undefined : UNIFIED_PRE_LEAD}
+    back={onBack && <SurveyBack label={post ? "결과 다시 보기" : "글 다시 고치기"} onBack={onBack} disabled={busy}/>}>
+    <form onSubmit={submit} noValidate>
+      <VStack gap={6}>
+        <fieldset disabled={busy} className="jr-survey-fields">
+          <UnifiedPercentField label={post ? "지금 생각하는 내 기여도" : "내 기여도"} value={pct} onChange={setPct}/>
+          <UnifiedReasonFields value={reason} onChange={setReason}/>
+          <section aria-label="저자성"><VStack gap={3}><Heading level={2}>저자성</Heading>
+            <UnifiedAgreement value={ownership} onChange={setOwnership}/></VStack></section>
+          {post && <>
+            <TextArea label="이 에디터에서 좋았던 점" value={liked} onChange={setLiked} rows={3} maxLength={1000} isOptional/>
+            <TextArea label="불편했던 점" value={disliked} onChange={setDisliked} rows={3} maxLength={1000} isOptional/>
+          </>}
+        </fieldset>
+        <SurveySubmit label={post ? "제출하기" : "다음"} missing={missing} busy={busy} error={error}/>
+      </VStack>
+    </form>
+  </SurveyPage>;
+}
+
+function SurveyByVersion(props: SurveyProps & {stage: "pre" | "post"}) {
+  const {mode, error, retry} = useSurveyMode(props.sessionId);
+  if (!mode) return <SurveyLoad memberId={props.memberId} failed={error} retry={retry}/>;
+  if (mode.unified) return <UnifiedChapterSurvey {...props}/>;
+  return props.stage === "pre" ? <ExistingPreSurvey {...props} mode={mode}/> : <PostSurveyForm {...props} claimEnabled={mode.claim} independent={mode.independent} computedChange={mode.computedChange}/>;
+}
+
+export function PreSurvey(props: SurveyProps) { return <SurveyByVersion {...props} stage="pre"/>; }
+export function PostSurvey(props: SurveyProps) { return <SurveyByVersion {...props} stage="post"/>; }

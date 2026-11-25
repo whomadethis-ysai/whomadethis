@@ -8,5 +8,7 @@ declare const process: {
     NEXT_PUBLIC_VARIANT?: string;
     NEXT_PUBLIC_PREVIEW?: string;
     NEXT_PUBLIC_BUTTONS?: string;
+    NODE_ENV?: string;
+    NEXT_PUBLIC_UNIFIED_SURVEY_PREVIEW?: string;
   };
 };

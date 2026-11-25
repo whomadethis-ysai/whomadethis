@@ -31,7 +31,7 @@ import {
 } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { variantHooks } from "./hooks";
-import { ColumnPage, Header, Loading } from "./ui";
+import { ColumnPage, Header, Loading, ResearchStep } from "./ui";
 
 const STAGE_LABEL: Record<Stage, string> = {
   idea: "아이디어",
@@ -289,7 +289,7 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
 
   return (
     <>
-      <Header memberId={memberId} />
+      <Header memberId={memberId} step={3} />
       <ColumnPage>
         <p role="status" className="mt-hint">사전 평가 저장됨</p>
         <Card padding={6} elevation="low">
@@ -378,7 +378,13 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   );
 }
 
-export default function Results(props: {memberId: string | null; sessionId:string; onReassess:()=>void}) {
+type ResultsProps = {memberId: string | null; sessionId:string; onReassess:()=>void};
+
+export default function Results(props: ResultsProps) {
+  return <ResearchStep.Provider value={2}><ResultGate {...props}/></ResearchStep.Provider>;
+}
+
+function ResultGate(props: ResultsProps) {
   // The server says which review still locks the results (SDK useRevealGate, results_locked_by).
   const gate = useRevealGate(props.sessionId);
   // Which review this session has: shown before results even once every rating is saved,

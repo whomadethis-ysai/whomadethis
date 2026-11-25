@@ -132,3 +132,9 @@ export {
   wordStem,
 } from "./copyright-compare";
 export type { CopyrightAnalysis, CopyrightCategory, CopyrightCode, CopyrightEdit, CopyrightPromptStats, CopyrightSentence, K4Answer, K4Hint, OwnershipCell, PolishRetention, SoloComparison, TextOverlap } from "./copyright-analysis";
+
+export { StepProgress, SurveySubmit, SurveyQuestion, UnifiedAgreement, UnifiedPercentField, UnifiedReasonFields } from "./ui/survey";
+export type { UnifiedReasonDraft } from "./ui/survey";
+export { UNIFIED_PRE_TITLE, UNIFIED_PRE_LEAD, UNIFIED_REASONS, roundedSurveyPercent, unifiedReasonAnswer, unifiedSurveyOf, validUnifiedReason } from "./unified-survey";
+export type { UnifiedAnswers, UnifiedComparison } from "./unified-survey";
+export { unifiedSurveyPreview } from "./api";

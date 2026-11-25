@@ -20,6 +20,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useId, useState } from "react";
+import { roundedSurveyPercent } from "../unified-survey";
 import type { CowriteEditor } from "../editor";
 import { regionLabel } from "../models";
 import type { QueueStatus } from "../queue";
@@ -157,6 +158,7 @@ export function PercentField({
   describedBy,
   step = 1,
   firstKey = "hint",
+  roundOnCommit = false,
 }: {
   label: string;
   value: number | null;
@@ -164,16 +166,29 @@ export function PercentField({
   describedBy?: string;
   step?: 1 | 5;
   firstKey?: "hint" | "min";
+  /** With step=5, emit valid whole-number drafts while typing. Normalize again on form submit. */
+  roundOnCommit?: boolean;
 }) {
   const id = useId();
   const [hint, setHint] = useState(false);
   const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
-  const unset = value === null;
+  const rounding = step === 5 && roundOnCommit;
+  const [draft, setDraft] = useState<{ text: string; track: number | null }>();
+  const track = rounding ? (draft ? (value === null ? null : draft.track) : roundedSurveyPercent(value)) : value;
+  const unset = track === null;
   // Keep incomplete number input visible while leaving the survey answer unset.
   const [numericDraft, setNumericDraft] = useState("");
   const [numericBlurred, setNumericBlurred] = useState(false);
-  const invalidNumber = step === 5 && numericBlurred && unset && numericDraft !== "";
+  const invalidNumber = step === 5 && numericBlurred && value === null && (rounding ? Boolean(draft?.text) : numericDraft !== "");
+  function commitDraft() {
+    if (!rounding) return;
+    const normalized = roundedSurveyPercent(value);
+    if (!draft && normalized === value) return;
+    setDraft(normalized === null && draft?.text ? {text: draft.text, track: null} : undefined);
+    onChange(normalized);
+  }
   function choose(v: number) {
+    setDraft(undefined);
     setHint(false);
     setNumericDraft("");
     onChange(clamp(v));
@@ -189,9 +204,9 @@ export function PercentField({
             min={0}
             max={100}
             step={step}
-            value={value ?? 50}
-            style={{ ["--cw-pct" as string]: unset ? "0%" : `${value}%` }}
-            aria-valuetext={unset ? "선택 안 함" : `${value}%`}
+            value={track ?? 50}
+            style={{ ["--cw-pct" as string]: unset ? "0%" : `${track}%` }}
+            aria-valuetext={unset ? "선택 안 함" : `${track}%`}
             aria-describedby={[`${id}-status`, describedBy].filter(Boolean).join(" ")}
             // Keyboard handling for the first explicit choice is below.
             onChange={(e) => {
@@ -237,15 +252,19 @@ export function PercentField({
             aria-valuetext={unset ? "선택 안 함" : `${value}%`}
             status={invalidNumber ? {type: "error"} : undefined}
             aria-describedby={step === 5 ? `${id}-status` : undefined}
-            value={value === null ? step === 5 ? numericDraft : "" : String(value)}
-            onBlur={() => setNumericBlurred(true)}
+            value={rounding && draft ? draft.text : value === null ? step === 5 ? numericDraft : "" : String(value)}
+            onBlur={() => {setNumericBlurred(true); commitDraft();}}
             onChange={(text) => {
               setNumericBlurred(false);
               // Whole numbers only: a keystroke that would add "." or "-" is ignored,
               // so "12.5" or "-3" never turns silently into 125 or 3.
               if (!/^\d*$/.test(text)) return;
               setHint(false);
-              if (step === 1) {
+              if (rounding) {
+                setDraft({text, track: draft ? draft.track : track});
+                const number = Number(text);
+                onChange(text !== "" && roundedSurveyPercent(number) !== null ? number : null);
+              } else if (step === 1) {
                 onChange(text === "" ? null : clamp(Number(text)));
               } else {
                 const number = Number(text);
@@ -255,6 +274,12 @@ export function PercentField({
               }
             }}
             onKeyDown={(e) => {
+              if (rounding && e.key === "Enter") {
+                e.preventDefault();
+                setNumericBlurred(true);
+                commitDraft();
+                return;
+              }
               // Keep native caret navigation in the default numeric text field.
               if (firstKey === "min" && (e.key === "Home" || e.key === "End")) {
                 e.preventDefault();
@@ -267,7 +292,7 @@ export function PercentField({
               if (unset) {
                 if (firstKey === "hint") setHint(true);
                 else choose(e.key === "End" ? 100 : 0);
-              } else choose(value + offset);
+              } else if (value !== null) choose((rounding ? roundedSurveyPercent(value) ?? value : value) + offset);
             }}
           />
           <Text color="secondary" aria-hidden="true">
@@ -276,7 +301,7 @@ export function PercentField({
         </HStack>
       </HStack>
       <Text as="p" type="supporting" id={`${id}-status`} className="cw-pct-status" aria-live="polite">
-        {invalidNumber ? "0–100 사이의 5% 단위로 입력해 주세요." : unset
+        {invalidNumber ? (rounding ? "0–100 사이의 숫자를 입력해 주세요." : "0–100 사이의 5% 단위로 입력해 주세요.") : rounding ? "5% 단위로 지정해 주세요." : unset
           ? hint
             ? "처음 값은 막대를 누르거나 숫자로 입력해 고르세요."
             : "아직 고르지 않았어요."

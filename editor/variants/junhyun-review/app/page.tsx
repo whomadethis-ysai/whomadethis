@@ -42,7 +42,7 @@ export default function Page() {
     case "done":
       return (
         <>
-          <Header memberId={f.memberId} />
+          <Header memberId={f.memberId} step="done" />
           <CardPage className="jr-done">
               <VStack gap={5} align="start">
                 <PageTitle eyebrow="작성과 평가 완료" title="모두 저장했어요. 고마워요"
