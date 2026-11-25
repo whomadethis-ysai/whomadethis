@@ -6,11 +6,12 @@ import { publicButtonsJson } from "@whomade/editor-sdk/build";
 import { SEED_QUESTION } from "../../../packages/editor-sdk/src/adoption";
 
 /** The fetch client uses the SDK Mock in an isolated process, so page reloads keep the same sessions. */
-export async function startCompatMock() {
+export async function startCompatMock(judgeArm?: "A" | "B") {
   // The SDK loads ESM dependencies. Run it through the workspace's tsx loader, outside Playwright's transform.
   const worker = fork(join(__dirname, "compat-mock-worker.mts"), {
     execArgv: ["--import", "tsx"],
-    env: { ...process.env, NEXT_PUBLIC_BUTTONS: publicButtonsJson() },
+    env: { ...process.env, NEXT_PUBLIC_BUTTONS: publicButtonsJson(),
+      ...(judgeArm ? { COWRITE_COMPAT_MOCK_ARM: judgeArm, NEXT_PUBLIC_JUDGE_DISCLOSURE: "1" } : {}) },
   });
   await once(worker, "spawn");
   let nextId = 0;

@@ -119,3 +119,8 @@
 - v6 신규 생성은 local·pilot·study 범위입니다(study는 계약 2.25.0부터, 팀장 결정 2026-11-25. 그 전 study 서버는 `chapter_v6`가 false라 Chapter v3였습니다). study의 Judge A/B 동의는 서버 `JUDGE_DISCLOSURE_ENABLED`와 빌드 플래그 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이 모두 켜졌을 때만 받습니다(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). study의 역할 배정은 실험 ID `chapter-v2-study-v1`, Judge 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않습니다. 기존 파일럿 버튼 프롬프트와 역할 우선순위는 v6 Preview에만 씁니다.
 - 기존 Preview와 local은 서버 Judge 설정과 빌드 플래그에 따라 동의를 받습니다. 일반 파일럿 /v는 추가로 `JUDGE_STANDARD_PILOT_ENABLED`가 필요하며 기본값은 false입니다. 일반 파일럿 연구 조건 승인 전에는 운영에서 켜지 않습니다.
 - 신규 UI·루브릭 조합은 생성 시 검사합니다. 기존 세션은 META의 루브릭에 따라 제출·재개하며, v1만 지원했던 기록의 암묵적 v1과 신규 v6의 저장 필수 루브릭을 구분합니다.
+
+## Issue #83 제안
+
+- 문서 Batch Judge와 동의 A/B 공통 대기 관문은 [검토용 명세](BATCH_JUDGE_PROPOSAL.md)를 따릅니다. 이번 브랜치에서는 합성 자료와 개발 전용 어댑터로 검증합니다.
+- R06에서 배정과 실제 점수 공개를 구분하고 최초 EXPOSURE를 유지합니다. R07에서 개별 호출과 Batch 방법을 구분합니다. 대기·최종 미공개·일부 점수 공개·전체 평가 완료 및 실행·검증·게시 시각과 대기 시간은 별도로 기록하는 제안입니다. 기존 기록은 그대로 해석하며 분석은 기술통계 중심입니다.

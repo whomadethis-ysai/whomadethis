@@ -5,6 +5,7 @@ import type { JudgeResults, ChapterResponse } from "@whomade/editor-sdk";
 import Review from "./Review";
 import AdoptionReview from "./AdoptionReview";
 import ChapterReview from "./ChapterReview";
+import {JudgePreparation, judgePreparationTestAdapter} from "./JudgePreparation";
 
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -139,7 +140,7 @@ function savedJudgeReceipt(key: string): JudgeReceipt | null {
   return { status: receipt.status, display_sha256: receipt.display_sha256 };
 }
 
-function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { memberId: string | null; sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
+function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chapter = false, judgeActive = false, preparedDisplay }: { preparedDisplay?: JudgeResults; memberId: string | null; sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -181,7 +182,7 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
         ? { arm: "B", status: saved.status, display_sha256: saved.display_sha256 }
         : saved?.status === "facts_only"
           ? { arm: "A", status: saved.status, display_sha256: saved.display_sha256 }
-          : await api.getJudgeResults(sessionId);
+          : preparedDisplay ?? await api.getJudgeResults(sessionId);
       if (!result.arm || (saved && (result.status !== saved.status || result.display_sha256 !== saved.display_sha256))) {
         if (current) setJudgeFailure("conflict");
         return;
@@ -207,7 +208,7 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
     }
     void loadJudge().catch(() => { if (current) setJudgeFailure("load"); });
     return () => { current = false; };
-  }, [judgeActive, m, sessionId, judge, loadAttempt]);
+  }, [judgeActive, m, sessionId, judge, loadAttempt, preparedDisplay]);
 
   useEffect(() => {
     if (!judge || displayConfirmed) return;
@@ -406,15 +407,25 @@ export default function Results(props: {memberId: string | null; sessionId:strin
       void gate.refresh().catch(() => setFailed(true));
     }}/>}/></ColumnPage></>;
   if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  const judgeActive = kind === "chapter" && current?.judgeActive === true;
+  const adapter = judgeActive ? judgePreparationTestAdapter() : undefined;
+  const waitingKey = adapter ? `cowrite:test-judge-wait:${props.sessionId}` : null;
+  const resumedWait = waitingKey !== null && localStorage.getItem(waitingKey) === "1";
   const reveal = async () => {
     const next = await gate.refresh();
-    if (next.state === "open") setOpened(true);
+    if (next.state === "open") {
+      if (waitingKey) localStorage.setItem(waitingKey, "1");
+      setOpened(true);
+    }
     return next.state === "open";
   };
   const lock = gate.lockedBy[0];
-  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened ? kind : null;
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !resumedWait ? kind : null;
   if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={kind === "chapter" && current?.judgeActive === true}/>;
+  if (adapter) return <JudgePreparation key={props.sessionId} adapter={adapter} memberId={props.memberId} sessionId={props.sessionId}>
+    {display => <OfficialResults {...props} seeded chapter judgeActive preparedDisplay={display}/>}
+  </JudgePreparation>;
+  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}/>;
 }
