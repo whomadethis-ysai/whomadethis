@@ -30,7 +30,7 @@ import {
   type Metrics,
   type Stage,
 } from "@whomade/editor-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { ColumnPage, Header, Loading } from "./ui";
 
@@ -140,7 +140,7 @@ function savedJudgeReceipt(key: string): JudgeReceipt | null {
   return { status: receipt.status, display_sha256: receipt.display_sha256 };
 }
 
-function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chapter = false, judgeActive = false, preparedDisplay }: { preparedDisplay?: JudgeResults; memberId: string | null; sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
+function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { memberId: string | null; sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -182,7 +182,7 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
         ? { arm: "B", status: saved.status, display_sha256: saved.display_sha256 }
         : saved?.status === "facts_only"
           ? { arm: "A", status: saved.status, display_sha256: saved.display_sha256 }
-          : preparedDisplay ?? await api.getJudgeResults(sessionId);
+          : await api.getJudgeResults(sessionId);
       if (!result.arm || (saved && (result.status !== saved.status || result.display_sha256 !== saved.display_sha256))) {
         if (current) setJudgeFailure("conflict");
         return;
@@ -208,7 +208,7 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
     }
     void loadJudge().catch(() => { if (current) setJudgeFailure("load"); });
     return () => { current = false; };
-  }, [judgeActive, m, sessionId, judge, loadAttempt, preparedDisplay]);
+  }, [judgeActive, m, sessionId, judge, loadAttempt]);
 
   useEffect(() => {
     if (!judge || displayConfirmed) return;
@@ -390,6 +390,18 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
+  const waitingKey = `cowrite:test-judge-wait:${props.sessionId}`;
+  const finishWait = useCallback(() => {
+    try { sessionStorage.removeItem(waitingKey); } catch { /* Temporary hint only. */ }
+  }, [waitingKey]);
+  const waitCleanup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    clearTimeout(waitCleanup.current);
+    // A page reload retains the tab hint. A client-side exit clears it;
+    // Strict Mode's immediate remount cancels the deferred cleanup.
+    return () => { waitCleanup.current = setTimeout(finishWait, 0); };
+  }, [finishWait]);
+  useEffect(() => { if (gate.revealed) finishWait(); }, [finishWait, gate.revealed]);
   useEffect(() => {
     let live=true;
     setFailed(false);
@@ -409,12 +421,14 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
   const judgeActive = kind === "chapter" && current?.judgeActive === true;
   const adapter = judgeActive ? judgePreparationTestAdapter() : undefined;
-  const waitingKey = adapter ? `cowrite:test-judge-wait:${props.sessionId}` : null;
-  const resumedWait = waitingKey !== null && localStorage.getItem(waitingKey) === "1";
+  let resumedWait = false;
+  if (adapter && !gate.revealed) {
+    try { resumedWait = sessionStorage.getItem(waitingKey) === "1"; } catch { /* Completed review can reopen. */ }
+  }
   const reveal = async () => {
     const next = await gate.refresh();
     if (next.state === "open") {
-      if (waitingKey) localStorage.setItem(waitingKey, "1");
+      if (adapter) { try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ } }
       setOpened(true);
     }
     return next.state === "open";
@@ -424,8 +438,8 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  if (adapter) return <JudgePreparation key={props.sessionId} adapter={adapter} memberId={props.memberId} sessionId={props.sessionId}>
-    {display => <OfficialResults {...props} seeded chapter judgeActive preparedDisplay={display}/>}
+  if (adapter && !gate.revealed) return <JudgePreparation key={props.sessionId} adapter={adapter} memberId={props.memberId} sessionId={props.sessionId} onTerminal={finishWait}>
+    <OfficialResults {...props} seeded chapter judgeActive/>
   </JudgePreparation>;
   return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}/>;
 }

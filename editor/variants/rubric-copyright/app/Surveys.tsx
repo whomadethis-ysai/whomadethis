@@ -292,6 +292,9 @@ function ReasonItems({ title, value, onChange }: { title: string; value: Reason;
         value={value.tags}
         // Kept in the fixed code order whatever order the boxes were ticked in.
         onChange={(v) => onChange({ ...value, tags: REASON_TAGS.filter((t) => v.includes(t)) })}
+        // Under a finger the whole row is the one tap target (globals.css .mt-reasons): a tap near a
+        // row's edge must not be moved onto the neighbouring row's box.
+        containerClassName="mt-reasons"
         isRequired
       >
         {REASON_TAGS.map((t) => (

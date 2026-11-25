@@ -6,15 +6,10 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Text } from "@astryxdesign/core/Text";
-import type { JudgeResults } from "@whomade/editor-sdk";
 import { useEffect, useState, type ReactNode } from "react";
 import { ColumnPage, Header } from "./ui";
 
-type Display = Extract<JudgeResults, { arm: "A" | "B" }>;
-export type Preparation =
-  | { phase: "pending" | "running" | "validating" }
-  | { phase: "published"; display: Display }
-  | { phase: "failed" | "deadline"; display: Exclude<Display, {status: "available"}> };
+export type Preparation = { status: "waiting" | "ready" | "closed" };
 
 type TestAdapter = (sessionId: string, signal: AbortSignal) => Promise<Preparation>;
 
@@ -23,37 +18,64 @@ export function judgePreparationTestAdapter(): TestAdapter | undefined {
   return (window as Window & { __cowriteJudgePreparationTest?: TestAdapter }).__cowriteJudgePreparationTest;
 }
 
-export function JudgePreparation({ adapter, children, memberId, sessionId }: {
+export function JudgePreparation({ adapter, children, memberId, sessionId, onTerminal, pollMs = 3_000 }: {
   adapter: TestAdapter;
-  children: (display: Display) => ReactNode;
+  children: ReactNode;
   memberId: string | null;
   sessionId: string;
+  onTerminal: () => void;
+  pollMs?: number;
 }) {
-  const [display, setDisplay] = useState<Display>();
+  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (ready) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let failures = 0;
+    const schedule = (delay: number) => {
+      clearTimeout(timer);
+      if (!document.hidden && !controller.signal.aborted) timer = setTimeout(() => void poll(), delay);
+    };
     async function poll() {
+      if (controller.signal.aborted || document.hidden || inFlight || failures >= 3) return;
+      inFlight = true;
       try {
         const state = await adapter(sessionId, controller.signal);
         if (controller.signal.aborted) return;
-        if ("display" in state) setDisplay(state.display);
-        else timer = setTimeout(() => void poll(), 1_000);
+        if (state.status === "ready" || state.status === "closed") {
+          onTerminal();
+          setReady(true);
+        } else {
+          failures = 0;
+          schedule(pollMs);
+        }
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (controller.signal.aborted) return;
+        failures++;
+        if (failures >= 3) setFailed(true);
+        else schedule(pollMs * 2 ** failures);
+      } finally {
+        inFlight = false;
       }
     }
+    function visibilityChanged() {
+      clearTimeout(timer);
+      if (!document.hidden) void poll();
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, [adapter, attempt, sessionId]);
+  }, [adapter, attempt, onTerminal, pollMs, ready, sessionId]);
 
-  if (display) return children(display);
+  if (ready) return children;
   return <><Header memberId={memberId}/><ColumnPage>
     {failed ? <div role="alert"><Banner status="error" title="결과 준비 상태를 확인하지 못했어요."
       endContent={<Button label="다시 확인하기" onClick={() => {

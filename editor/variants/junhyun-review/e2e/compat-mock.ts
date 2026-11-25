@@ -43,6 +43,9 @@ export async function startCompatMock(judgeArm?: "A" | "B") {
   }
   return {
     request: mockRequest,
+    seedJudgePublication(sessionId: string, outcome: "complete" | "partial") {
+      return mockRequest("SEED_JUDGE_FIXTURE", sessionId, outcome);
+    },
     async close() {
       if (!worker.connected) return;
       const exited = once(worker, "exit");

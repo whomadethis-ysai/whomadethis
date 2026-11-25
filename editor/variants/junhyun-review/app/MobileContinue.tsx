@@ -6,6 +6,9 @@ import type { Button, useCowriteEditor } from "@whomade/editor-sdk";
 
 type EditorFlow = ReturnType<typeof useCowriteEditor>;
 
+/** Quiet time after viewport, layout or text movement before the button is shown again. */
+const SETTLE_MS = 180;
+
 export function visibleViewport() {
   const v = window.visualViewport;
   const top = v?.offsetTop ?? 0;
@@ -31,30 +34,56 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
 
   useEffect(() => {
     if (!editor) return;
-    let frame = 0, mountFrame = 0, endTimer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0, mountFrame = 0, settleTimer: ReturnType<typeof setTimeout> | undefined;
+    // Last committed position and the side of the caret it uses. The side is kept while it still
+    // fits, so viewport-only changes (iOS keyboard animation, scroll settling) cannot flip it.
+    let shown: { left: number; top: number } | null = null;
+    let side: "below" | "above" | null = null, head = -1;
+    const commit = (next: { left: number; top: number } | null) => {
+      if (next ? shown && Math.abs(shown.left - next.left) < 1 && Math.abs(shown.top - next.top) < 1 : !shown) return;
+      shown = next; setPosition(next);
+    };
     const place = () => {
       frame = 0;
+      if (settleTimer) return;
       if (!allowed || !window.matchMedia("(max-width: 767px)").matches || composing.current ||
         editor.isDestroyed || !editor.isInitialized || !editor.isEditable || editor.view.composing ||
         (!editor.isFocused && document.activeElement !== ref.current) || !editor.state.selection.empty) {
-        setPosition(null); return;
+        side = null; commit(null); return;
       }
-      const viewport = visibleViewport(), cursor = editor.view.coordsAtPos(editor.state.selection.head);
+      const { head: at } = editor.state.selection;
+      if (at !== head) { head = at; side = null; }
+      // Both rects are layout-viewport coordinates, the same space as `position: fixed`;
+      // the visible part is [offsetTop, offsetTop + height] of that space.
+      const viewport = visibleViewport(), cursor = editor.view.coordsAtPos(at);
       const width = ref.current?.offsetWidth || 144, height = ref.current?.offsetHeight || 48;
-      const bottom = viewport.top + viewport.height;
-      if (cursor.bottom < viewport.top || cursor.top > bottom || viewport.height < height + 24) {
-        setPosition(null); return;
-      }
-      const top = cursor.bottom + height + 12 <= bottom ? cursor.bottom + 8 : cursor.top - height - 8;
-      setPosition({ left: Math.max(viewport.left + 8, Math.min(cursor.left + 8, viewport.left + viewport.width - width - 8)),
-        top: Math.max(viewport.top + 8, Math.min(top, bottom - height - 8)) });
+      const top = viewport.top + 8, bottom = viewport.top + viewport.height - 8;
+      const below = cursor.bottom + 8, above = cursor.top - 8 - height;
+      // A side fits only if the whole button is visible there (a caret under the keyboard has none).
+      const inside = (y: number) => y >= top && y + height <= bottom;
+      const fits = { below: inside(below), above: inside(above) };
+      if (!side || !fits[side]) side = fits.below ? "below" : fits.above ? "above" : null;
+      // Never clamp onto the caret line: with no room on either side, hide.
+      if (!side) { commit(null); return; }
+      commit({ left: Math.round(Math.max(viewport.left + 8, Math.min(cursor.left + 8, viewport.left + viewport.width - width - 8))),
+        top: Math.round(side === "below" ? below : above) });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
-    // Keyboard and responsive layout changes can settle on different frames.
-    const layout = new ResizeObserver(schedule);
-    const start = () => { composing.current = true; setPosition(null); };
-    const end = () => { composing.current = false; schedule(); endTimer = setTimeout(schedule, 80); };
-    editor.on("selectionUpdate", schedule); editor.on("transaction", schedule);
+    // Keyboard animation, page scroll, typing and IME composition move the caret or the visible
+    // area over several frames (and on iOS fixed elements lag behind scrolling). Hide while that
+    // happens and place once, after it has been still for SETTLE_MS.
+    const settle = () => {
+      if (document.activeElement !== ref.current) commit(null);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => { settleTimer = undefined; schedule(); }, SETTLE_MS);
+    };
+    const layout = new ResizeObserver(settle);
+    const start = () => { composing.current = true; side = null; commit(null); };
+    const end = () => { composing.current = false; settle(); };
+    const changed = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (transaction.docChanged) settle(); else schedule();
+    };
+    editor.on("selectionUpdate", schedule); editor.on("transaction", changed);
     editor.on("focus", schedule); editor.on("blur", schedule);
     let dom: HTMLElement | undefined;
     const viewport = window.visualViewport;
@@ -69,17 +98,17 @@ export function MobileContinue({ cw, button }: { cw: EditorFlow; button: Button 
       schedule();
     };
     attach();
-    window.addEventListener("resize", schedule); window.addEventListener("scroll", schedule, true);
-    viewport?.addEventListener("resize", schedule); viewport?.addEventListener("scroll", schedule);
+    window.addEventListener("resize", settle); window.addEventListener("scroll", settle, true);
+    viewport?.addEventListener("resize", settle); viewport?.addEventListener("scroll", settle);
     schedule();
     return () => {
-      cancelAnimationFrame(frame); cancelAnimationFrame(mountFrame); clearTimeout(endTimer);
+      cancelAnimationFrame(frame); cancelAnimationFrame(mountFrame); clearTimeout(settleTimer);
       layout.disconnect();
-      editor.off("selectionUpdate", schedule); editor.off("transaction", schedule);
+      editor.off("selectionUpdate", schedule); editor.off("transaction", changed);
       editor.off("focus", schedule); editor.off("blur", schedule);
       dom?.removeEventListener("compositionstart", start); dom?.removeEventListener("compositionend", end);
-      window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true);
-      viewport?.removeEventListener("resize", schedule); viewport?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", settle); window.removeEventListener("scroll", settle, true);
+      viewport?.removeEventListener("resize", settle); viewport?.removeEventListener("scroll", settle);
     };
   }, [editor, allowed]);
 
