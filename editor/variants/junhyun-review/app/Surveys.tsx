@@ -4,6 +4,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -41,7 +42,8 @@ function SurveyBack({ label, onBack, disabled }: { label: string; onBack: () => 
   }
   return <VStack gap={2} align="start">
     <Button label={`← ${label}`} variant="ghost" size="sm" isDisabled={disabled} isLoading={busy} onClick={() => void goBack()} />
-    {failed && <p className="mt-error" role="alert">돌아가지 못했어요. 다시 눌러 주세요.</p>}
+    {/* Same look as rubric-copyright's survey back button: error as Astryx FieldStatus. */}
+    {failed && <FieldStatus type="error" message="돌아가지 못했어요. 다시 눌러 주세요." variant="detached" />}
   </VStack>;
 }
 
