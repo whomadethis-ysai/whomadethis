@@ -639,6 +639,88 @@ test.describe("mock: phone width (390px)", () => {
   });
 });
 
+/** Which reason boxes are ticked, in screen order, e.g. "0100000". */
+async function reasonState(page: Page, group: string) {
+  const boxes = page.getByRole("group", { name: group }).getByRole("checkbox");
+  return (await boxes.evaluateAll((els) => els.map((e) => ((e as HTMLInputElement).checked ? "1" : "0")))).join("");
+}
+
+/**
+ * Taps each reason row with a finger: in the box column a few px inside the row's top and bottom
+ * edges (where a phone browser's touch adjustment used to move the tap onto the neighbouring row)
+ * and in the middle, and on the label. Each tap must toggle that row and no other; the second tap
+ * at a point toggles it back, so the list ends as it started (nothing ticked).
+ */
+async function expectTapsToggleOnlyTheirRow(page: Page, group: string) {
+  const list = page.getByRole("group", { name: group });
+  const boxes = list.getByRole("checkbox");
+  await expect(boxes).toHaveCount(7);
+  // The whole list in view, first row near the top (the "기타" text appears below the list).
+  await boxes.first().evaluate((el) => window.scrollBy(0, el.closest("li")!.getBoundingClientRect().top - 120));
+  const rows = await boxes.evaluateAll((els) =>
+    els.map((el) => {
+      const row = el.closest("li")!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return { top: row.top, bottom: row.bottom, mid: (row.top + row.bottom) / 2, boxX: box.left + box.width / 2, textX: box.right + 60 };
+    }),
+  );
+  expect(await reasonState(page, group)).toBe("0000000");
+  for (const [i, r] of rows.entries()) {
+    const points: [number, number, string][] = [
+      [r.boxX, r.top + 2, "box column, 2px below the top"],
+      [r.boxX, r.bottom - 3, "box column, 3px above the bottom"],
+      [r.boxX, r.mid, "box column, middle"],
+      [r.textX, r.mid, "label"],
+    ];
+    for (const [x, y, where] of points) {
+      for (const on of [true, false]) {
+        await page.touchscreen.tap(x, y);
+        const want = Array.from({ length: 7 }, (_, k) => (k === i && on ? "1" : "0")).join("");
+        await expect.poll(() => reasonState(page, group), { message: `row ${i} (${where}) ${on ? "on" : "off"}` }).toBe(want);
+      }
+    }
+  }
+  return rows;
+}
+
+test.describe("mock: phone touch (390px, finger taps)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a tap in a reason row toggles only that row, also near its edges (PRE and POST), and the answers submit", async ({ page }) => {
+    await login(page, "anything");
+    await startWriting(page);
+    await write(page);
+    await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+    await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+    const pre = await expectTapsToggleOnlyTheirRow(page, SCREEN.preReasonGroup);
+    // Two rows next to each other, ticked by finger: both stay, nothing else changes.
+    for (const i of [1, 2]) await page.touchscreen.tap(pre[i].textX, pre[i].mid);
+    await expect.poll(() => reasonState(page, SCREEN.preReasonGroup)).toBe("0110000");
+    await answerPre(page, { pct: 70, reasons: [], guess: "일부 인정", ownership: 4, aiPct: 30, coauthor: 2 }, false);
+    await expect.poll(() => reasonState(page, SCREEN.preReasonGroup)).toBe("0110000");
+    await page.getByRole("button", { name: SCREEN.preDone }).click();
+    await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
+    // POST asks the solo-draft item once the results have shown the draft.
+    await expectSoloDraft(page, "바닷가 여행");
+
+    await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+    await expectStep(page, "post");
+    const post = await expectTapsToggleOnlyTheirRow(page, SCREEN.postReasonGroup);
+    for (const i of [3, 4]) await page.touchscreen.tap(post[i].boxX, post[i].top + 2);
+    await expect.poll(() => reasonState(page, SCREEN.postReasonGroup)).toBe("0001100");
+    await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
+    await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("60");
+    await answerCopyright(page, "일부 인정", 4);
+    await answerAiShare(page, 40, 3);
+    await answerSoloDifference(page, 2);
+    await answerQuadrant(page, "over_attribution");
+    await expect.poll(() => reasonState(page, SCREEN.postReasonGroup)).toBe("0001100");
+    // The mock server checks reason_tags (known codes, no repeats) as the real one does.
+    await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
+    await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  });
+});
+
 // Pilot model picker (SDK <ModelPicker>): the chosen model goes with the chat request, and the
 // AI solo draft after PRE uses the same model (SDK sessionModel).
 test("mock: model picker — the chosen model goes with the chat request and the solo draft", async ({ page }) => {
