@@ -72,6 +72,7 @@
 
 - Topic·PRE/POST·글뭉치 평가의 기존 필수 입력 규칙은 유지합니다. 회색 테두리와 미입력, 녹색 테두리·체크와 준비됨, 빨간 테두리와 입력 오류를 함께 표시합니다. 준비됨은 입력 검사 결과이며, API 확인 후 읽기 전용 평가에는 저장됨을 표시합니다.
 - 모바일 커서 AI 버튼은 문서 밖의 Astryx Button입니다. 공개 SDK editor의 좌표만 읽고, 기존 requestAI와 CandidatePopup을 사용합니다. 선택/문서 트랜잭션이나 별도 기록을 만들지 않습니다. IME 조합·요청/후보 선택·편집 불가·오프라인 상태에서는 호출하지 않습니다.
+- 키보드 애니메이션·스크롤·본문 변경·IME 조합 중에는 버튼을 숨기고, 180ms 동안 움직임이 없을 때 한 번 놓습니다. 커서가 그대로면 화면 크기만 바뀌어도 커서 위/아래 쪽을 바꾸지 않습니다(iOS에서 위아래로 튀던 문제). 양쪽 모두 자리가 없으면 커서 줄을 가리지 않도록 숨깁니다.
 - 자동 검증은 Chrome 터치 에뮬레이션, 390/320px 및 합성 VisualViewport 이벤트까지입니다. 실제 Android/iOS 소프트 키보드·Safari 동작을 검증했다는 뜻이 아니며 실기기 확인은 별도로 남깁니다.
 - PR #34는 여기서 병합하지 않습니다. 공통 SDK·Provider와 관리 파일 변경을 피하고 기존 Astryx 0.7.10 토큰·컴포넌트를 사용합니다.
 
@@ -119,3 +120,4 @@
 - v6 신규 생성은 local·pilot·study 범위입니다(study는 계약 2.25.0부터, 팀장 결정 2026-11-25. 그 전 study 서버는 `chapter_v6`가 false라 Chapter v3였습니다). study의 Judge A/B 동의는 서버 `JUDGE_DISCLOSURE_ENABLED`와 빌드 플래그 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이 모두 켜졌을 때만 받습니다(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). study의 역할 배정은 실험 ID `chapter-v2-study-v1`, Judge 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않습니다. 기존 파일럿 버튼 프롬프트와 역할 우선순위는 v6 Preview에만 씁니다.
 - 기존 Preview와 local은 서버 Judge 설정과 빌드 플래그에 따라 동의를 받습니다. 일반 파일럿 /v는 추가로 `JUDGE_STANDARD_PILOT_ENABLED`가 필요하며 기본값은 false입니다. 일반 파일럿 연구 조건 승인 전에는 운영에서 켜지 않습니다.
 - 신규 UI·루브릭 조합은 생성 시 검사합니다. 기존 세션은 META의 루브릭에 따라 제출·재개하며, v1만 지원했던 기록의 암묵적 v1과 신규 v6의 저장 필수 루브릭을 구분합니다.
+- 2026-11-25: study 리허설 의견("이어쓰기 문장이 너무 짧다")으로 `buttons.yaml` `continue`의 `prompt`·`pilot_prompt`에 "문장은 60–100자 정도로 길게, 구체적인 장면·행동·감정을 담아"를 더하고 `max_tokens`를 80 → 160으로 올림(팀장). DeepSeek V3.2로 잰 첫 문장 길이 평균 약 46자 → 약 75자. 세션마다 버튼 설정 원문과 해시가 저장되므로 바뀌기 전 세션과 구분됨
