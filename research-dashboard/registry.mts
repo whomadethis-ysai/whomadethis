@@ -39,7 +39,7 @@ export const REGISTRY: ResearchArea[] = [
     why:"미제출 설문과 공개 기록 누락은 분모에 별도로 표시합니다. 결과 공개 방식의 효과 식별에는 별도 비교 조건이 필요합니다.",
     design:"DEFINED",approval:"DOCUMENTED",dependencies:[],designRequirements:["같은 세션의 PRE와 POST 연결","화면 버전과 실제 공개 확인 분리","사유는 맥락과 함께 질적으로 검토"],
     next:"결측 분모와 결과 버전을 확인하고 참가자 탐색기에서 변화 이유를 읽습니다.",interpretation:"전후 변화는 관찰된 변화이며 공개의 독립 효과를 의미하지 않습니다.",source:doc("ROLE_AUTHORSHIP_RUBRIC_V2"),
-    mappings:[m("기여율·이유","surveys.json → pre.self_pct, post.new_pct, reason","surveys"),m("실제 공개·화면 버전","meta.json / judge_disclosure.json → EXPOSURE","exposure")],
+    mappings:[m("기여율·이유","surveys.json → pre.self_pct, post.new_pct, reason","surveys"),m("실제 공개·화면 버전","meta.json / judge_disclosure.json → EXPOSURE / display.json → results_shown","exposure")],
     charts:[c("prepost","PRE/POST 자기 기여율 분포","같은 세션의 PRE·POST","쌍"),c("delta","개인별 변화 방향","POST − PRE; 감소·유지·증가","세션"),c("reasons","판단 이유 검토","PRE·POST 이유 원문","세션")],
   },
   {

@@ -134,7 +134,16 @@ def _chapter(client, schema: str | None, *, v2: bool = False) -> Session:
     return s
 
 
-COMMON = {"meta.json", "events.jsonl", "ai.jsonl", "surveys.json", "metrics.json"}
+# event_times.jsonl and display.json (contract 2.27.0) are in every session folder.
+COMMON = {
+    "meta.json",
+    "events.jsonl",
+    "ai.jsonl",
+    "surveys.json",
+    "metrics.json",
+    "event_times.jsonl",
+    "display.json",
+}
 REVIEW = {"baseline.json", "reviews.json"}
 SEEDED = REVIEW | {"seed.json", "adoption_reviews.json"}
 CHAPTER = SEEDED | {"chapter_manifest.json", "chapter_reviews.json"}
@@ -185,6 +194,12 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
     }
     # Member-level consent files (contract 2.26.0) of members other tests in this run made.
     participant_files = {str(path.relative_to(new)) for path in new.glob("*/participant.json")}
+    # Every session's server receive times and recorded displays (contract 2.27.0).
+    session_files = {
+        str(path.parent.relative_to(new) / name)
+        for path in new.glob("*/*/meta.json")
+        for name in ("event_times.jsonl", "display.json")
+    }
     assert (
         added
         == {
@@ -194,6 +209,7 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
         }
         | judge_files
         | participant_files
+        | session_files
     )
     assert {rel: digest for rel, digest in files.items() if rel not in added} == legacy_files
     assert json.loads((new / "manifest.json").read_text())["files"] == files

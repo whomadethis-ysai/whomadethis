@@ -85,7 +85,17 @@ async function expectOpenFold(page: Page, name: string, inside: ReturnType<Page[
   await expect(inside).toBeVisible();
 }
 
+/** Display records the mock stored (first write per kind, contract 2.27.0), from its console line. */
+function watchDisplays(page: Page): Record<string, unknown>[] {
+  const displays: Record<string, unknown>[] = [];
+  page.on("console", (msg) => {
+    if (msg.text().startsWith("[cowrite mock] display")) void msg.args()[1]?.jsonValue().then((v) => displays.push(v));
+  });
+  return displays;
+}
+
 test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order with ② values and ③ unique words", async ({ page }) => {
+  const displays = watchDisplays(page);
   await login(page, "anything");
   // E1: the creative task wording is shown on the topic screen (recorded with the session).
   await expect(page.getByText(SCREEN.taskText, { exact: true })).toBeVisible();
@@ -241,6 +251,24 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   // Done: picked aligned_high; POST ownership 3 with the range 60–80% → computed under_attribution.
   await expectQuadrantResult(page, "aligned_high", "under_attribution");
   await expect(page.getByText("두 칸이 달라요.", { exact: true })).toBeVisible();
+
+  // The server's display records (contract 2.27.0): the results once, with what ① and ② showed, then POST opened.
+  await expect.poll(() => displays.map((d) => d.kind)).toEqual(["results_shown", "post_opened"]);
+  expect(displays[0]).toMatchObject({
+    results_ui_version: "rubric-copyright-results-v9",
+    summary: {
+      results_ui_version: "rubric-copyright-results-v9", analysis_version: "copyright-analysis-v5", analysis: "done",
+      range_min_pct: 60, range_max_pct: 80, verdict: "mine", registration_by_range: "partial",
+      sentence_counts: { total: 5, human: 3, ai_verbatim: 1, ai_edited: 0, human_polished: 1 },
+      pre_shown: "done", pre_self_pct: 70, pre_registration_guess: "partial", self_vs_range: "similar",
+      verification: "unverified", prov_note: "new",
+      // ③ state, ④ K4 numbers and ⑤ table numbers as rendered (contract 2.27.0 review).
+      solo: "done",
+      k4: { offered: expect.any(Number), inserted: expect.any(Number), strict_subset: expect.any(Boolean), order_changed: expect.any(Boolean), k4_candidate: expect.any(Boolean) },
+      ai_requested: expect.any(Number), residual_human_chars: expect.any(Number), by_stage_ai_chars: expect.any(Object),
+    },
+  });
+  expect(displays[1]).toMatchObject({ results_ui_version: "rubric-copyright-results-v9", summary: null });
 });
 
 /** uniqueWords(final text, mock solo draft, "바닷가 여행") of the main test (filled from the SDK function). */

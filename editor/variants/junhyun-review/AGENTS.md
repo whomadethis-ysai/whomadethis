@@ -21,6 +21,8 @@
 - 새 응답은 `/adoption-review`와 별도 ADOPTION 레코드로 저장합니다. export에 seed.json·adoption_reviews.json을 추가하며 원본 사건은 기존 재생 검증을 따릅니다.
 - 기존 비글뭉치 v2 세션은 저장된 120–200자 또는 180–200자 정책을 유지합니다. **다홍색 초과 글자 표시는 제거했습니다.** 최종 목표인 **키워드 선택·최소 150자·상한 없음·선택형 퇴고·퇴고 직전/직후 소유감(T0/T1)**은 설계 RFC 단계로, 아직 코드에 적용되지 않았습니다. 후속 RFC는 팀원 로컬에 보관합니다(미공개).
 
+- 서버가 기록하는 화면 표시(계약 2.27.0): 공식 결과(`OfficialResults`)는 지표를 불러오고, Judge 세션이면 Judge 화면이 보이거나 실패한 뒤 SDK `useRecordDisplay(sid, "results_shown", …)`를 부릅니다(`app/Results.tsx` `shownSummary`). Judge를 다시 불러와 보이는 값이 바뀌면 새 요약을 다시 보내고, 서버는 처음 기록을 두고 옆에 남깁니다. `summary`는 화면의 숫자(텍스트 출처 비율, 남은 글자, AI 제안 요청·수락·거절·닫기와 보인 수락률 문구, 직접 입력·지운 글자, 되돌리기, 단계별 AI 글자, 개요), `verification`, `metrics_formula_version`, 평가 종류(`review`: chapter/adoption/baseline), Judge 세션이면 `judge`(`arm`·`status`·`display_sha256`, 실패면 `failure`)입니다. 변형 자체 지표는 늦게 불러와 넣지 않습니다. POST 화면을 처음 열면 `"post_opened"`, 독립 설문(v6)의 사전·사후 비교를 보여 주면 `"comparison_shown"`(`app/Surveys.tsx`, 기존 `survey_comparison_first_viewed_at`은 그대로). 서버가 종류마다 처음 기록을 유지합니다.
+
 ## 실험 전 합의할 것
 
 재수정 없이 바로 다음 AI를 요청하면 여전히 채택도에 천장 효과가 있을 수 있습니다. 의미적 채택·기여의 객관적 측정으로 취급하지 않습니다. 더 긴 글, 의미적 단계 묶음, 검증된 척도, 실제 모델의 반복 평가·근거 검증, 인터뷰 진행은 별도 후속 작업입니다.

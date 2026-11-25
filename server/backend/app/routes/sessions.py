@@ -76,6 +76,8 @@ VARIANT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
 # letters and digits in hyphen-separated groups, at most 64 characters.
 VERSION_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 TASK_TEXT_MAX = 500
+GIT_SHA_PATTERN = r"^[0-9a-f]{40}$"
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
 
 
 def _uuid(v: str) -> str:
@@ -104,6 +106,11 @@ class CreateSessionRequest(BaseModel):
     sdk_version: str = Field(max_length=100)
     sdk_tree_sha256: str = Field(max_length=100)
     schema_version: str | int = Field()
+    # Client build info (contract 2.27.0, optional; older clients send neither): the git commit
+    # the variant site was built from and the sha256 over the variant folder's tracked files.
+    # Stored in META as client_build_git_sha / variant_tree_sha256 only when sent.
+    build_git_sha: str | None = Field(default=None, pattern=GIT_SHA_PATTERN)
+    variant_tree_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
     @field_validator("topic")
     @classmethod
@@ -304,6 +311,10 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
     if body.task_text is not None:
         versions["task_text"] = s(body.task_text)
         versions["task_text_sha256"] = s(str_sha256(body.task_text))
+    if body.build_git_sha is not None:
+        versions["client_build_git_sha"] = s(body.build_git_sha)
+    if body.variant_tree_sha256 is not None:
+        versions["variant_tree_sha256"] = s(body.variant_tree_sha256)
     sid = str(uuid.uuid4())
     b_sha = buttons_sha256(raw)
     doc_sha = json_sha256(INITIAL_DOC)
@@ -356,6 +367,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
                         "schema_version": s(str(body.schema_version)),
                         "contract_version": s(CONTRACT_VERSION),
                         "backend_version": s(BACKEND_VERSION),
+                        "server_git_sha": s(get_settings().server_git_sha),
                         "replay_status": s("unverified"),
                         "created_at": s(now),
                     },

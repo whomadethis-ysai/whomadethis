@@ -81,8 +81,13 @@ function soloNote(version: number | null): string {
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "done"; mine: string; ai: string };
 
-export default function SoloComparison({ sessionId }: { sessionId: string }) {
+/** What ③ currently shows: the AI solo draft (done), its loading spinner or its error banner. */
+export type SoloStatus = State["status"];
+
+export default function SoloComparison({ sessionId, onStatus }: { sessionId: string; onStatus?: (status: SoloStatus) => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  // Reported to the results screen for the display record (contract 2.27.0).
+  useEffect(() => onStatus?.(state.status), [onStatus, state.status]);
   /**
    * The session's results version (results-version.ts; undefined until known, null: not a numbered
    * version) and topic: words in the topic are not "only in my text" (they were given to the AI too).

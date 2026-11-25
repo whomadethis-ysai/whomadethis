@@ -142,7 +142,7 @@ server/
 
 - ECR 저장소는 **태그 변경 불가(immutable)**.
 - `backend-deploy.yml`: OIDC 로그인 → 이미지 빌드·push(`:<git_sha>`) → `taskdef.template.json`에 이미지·환경값 채움(`aws-actions/amazon-ecs-render-task-definition`) → 새 리비전 등록·서비스 갱신·안정화 대기(`aws-actions/amazon-ecs-deploy-task-definition`, `wait-for-service-stability: true`) → Job Summary에 SHA, digest, 리비전 번호 출력.
-- 컨테이너 환경 변수 `GIT_SHA`로 커밋을 주입하고, `/api/v1/health`의 `git_sha`와 세션 META·AI 기록의 `backend_version`에 남깁니다(로컬의 `backend_version`은 코드 상수 `BACKEND_VERSION`, 4.7).
+- 컨테이너 환경 변수 `GIT_SHA`로 커밋을 주입하고, `/api/v1/health`의 `git_sha`와 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16)에 남깁니다. `backend_version`은 어디서나 코드 상수 `BACKEND_VERSION`(4.7)이라 배포를 구분하지 못합니다.
 - **롤백·재배포:** 같은 파일에 수동 워크플로(`workflow_dispatch`)를 둡니다. `rollback`은 이전 태스크 정의 리비전(입력: 리비전 번호)으로 `update-service`합니다. `redeploy`는 지금 도는 이미지를 그대로 두고, 그 이미지 커밋의 템플릿과 현재 저장소 변수로 새 리비전을 만들어 배포합니다(ECR 태그가 immutable이라 같은 커밋은 다시 빌드할 수 없음).
 
 | 대상 | 소유 |
@@ -343,7 +343,7 @@ function handler(event) {
 | `STUDY_TEST_MEMBERS` | `["lead","member1","member2","member3","member4"]` | ✅ | 본 연구(`study`)의 테스트 계정 JSON 목록(계약 2.26.0, 5.15). 기본이 이 다섯 계정. 이 계정은 동의·온보딩·방식 일치 검사를 건너뛰고(`STUDY_VARIANTS`는 그대로), 만든 세션 META에 `is_test: true`가 붙음. 빈 문자열·앞뒤 공백·겹치는 ID·참가자 ID(`user<숫자>`)면 서버가 시작하지 않음. `study`가 아니면 읽지 않음(META도 그대로) |
 | `RESEARCH_VIEWERS` | `["lead","member2"]` | ✅ | 공유용 연구 대시보드 스냅샷(5.14)을 볼 수 있는 `member_id`의 JSON 목록. 기본 `[]`(아무도 못 봄. `lead`도 넣어야 봄). 파일럿 값은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS` |
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
-| `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 로컬의 META·AI 기록 `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
+| `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16. `local`이면 `""`). `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
 GitHub Actions 변수(배포 단계): `AWS_DEPLOY_ROLE_ARN`, `ECR_REPOSITORY`, `ECS_CLUSTER`, `ECS_SERVICE`, `TASK_EXEC_ROLE_ARN`, `TASK_ROLE_ARN`. 저장소 간 PR이 없으므로 PAT 시크릿은 쓰지 않습니다.
 
@@ -403,7 +403,7 @@ terraform {
 |---|---|---|---|---|
 | GET | `/health` | - | `{"status":"ok","git_sha","contract_version"}` | 인증·비밀 헤더 없음 |
 | GET | `/me` | - | `{"member_id"}` | |
-| POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1–100자),"sdk_version","sdk_tree_sha256","schema_version"}` + 선택: 연구 버전·과제 문구, `review_enabled`·`keyword_seed`, `submit_min_chars`·`submit_max_chars`, `judge_disclosure_consent`(5.6) | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | 본 연구(`study`)는 `STUDY_VARIANTS`의 변형만(그 밖 `403 variant_not_allowed`, 5.6), `REQUIRED_CONSENT_VERSION`이 있으면 그 버전의 승인된 동의와 온보딩이 있어야 하고(그 밖 `403 consent_required`) 고른 방식의 변형이어야 함(그 밖 `403 variant_not_allowed`, 테스트 계정 `STUDY_TEST_MEMBERS`는 예외, 5.15) |
+| POST | `/sessions` | `{"variant"(7.1),"topic"(앞뒤 공백 제거 후 1–100자),"sdk_version","sdk_tree_sha256","schema_version"}` + 선택: 연구 버전·과제 문구, `review_enabled`·`keyword_seed`, `submit_min_chars`·`submit_max_chars`, `judge_disclosure_consent`(5.6), 빌드 정보 `build_git_sha`(소문자 hex 40자)·`variant_tree_sha256`(소문자 hex 64자, 5.16, 계약 2.27.0) | `{"session_id","status":"writing","last_seq":0,"buttons_sha256"}` | 본 연구(`study`)는 `STUDY_VARIANTS`의 변형만(그 밖 `403 variant_not_allowed`, 5.6), `REQUIRED_CONSENT_VERSION`이 있으면 그 버전의 승인된 동의와 온보딩이 있어야 하고(그 밖 `403 consent_required`) 고른 방식의 변형이어야 함(그 밖 `403 variant_not_allowed`, 테스트 계정 `STUDY_TEST_MEMBERS`는 예외, 5.15) |
 | GET | `/sessions/judge-consent` | - | `{"enabled","chapter_v6"}` (5.6, 계약 2.24.0): 이 환경·채널에서 Chapter v6 Judge 동의를 받는지, Chapter v6 세션을 만들 수 있는지(`local`·`pilot`·`study`, 본 연구는 계약 2.25.0부터) | 세션과 무관 |
 | GET | `/sessions/{sid}` | 쿼리 `include_results_ui_version`(선택, 기본 false, 계약 2.14.0. true면 저장된 `results_ui_version`도) | `{"session_id","variant","channel","topic","status","submit_min_chars","submit_max_chars"(저장된 경우만),"last_seq","final_seq","final_doc_sha256"(제출 뒤),"lease_client","lease_until","buttons_sha256","active_suggestion":{"suggestion_id","status","button_id","base_seq","proposed_sha256"}\|null,"replay_status","integrity_flags","pre_submitted_at","metrics_first_served_at","post_submitted_at","reopen_count","can_reopen","results_locked_by"}` | 모든 상태 (새로고침 복구용) |
 | GET | `/sessions/{sid}/doc` | 쿼리 `from_start`(선택, 기본 false) | `{"snapshot_seq","doc","doc_sha256","events":[커밋된 Event, seq > snapshot_seq]}`. 기본은 가장 최근 스냅샷부터, `?from_start=true`면 초기 문서(seq 0)와 모든 이벤트 | 모든 상태 (새로고침 복구용, `from_start`는 제출 후 변형 자체 지표 계산용) |
@@ -422,6 +422,7 @@ terraform {
 | GET | `/sessions/{sid}/survey/post` | - | 저장된 POST 설문 JSON (5.13, 계약 2.16.0) | post_done |
 | GET | `/sessions/{sid}/survey/comparison` | - | `{"pre":{"self_pct","author_claim","reason"},"post":{"new_pct","author_claim","reason","changed_computed"},"difference_pp"}` (5.13, 계약 2.24.0) | post_done (Chapter v6 세션만, 그 밖 `404 not_found`) |
 | POST | `/sessions/{sid}/survey/comparison-view` | - | `{"first_viewed_at"}` (5.13, 계약 2.24.0. 재시도해도 처음 값) | post_done (Chapter v6 세션만) |
+| POST | `/sessions/{sid}/display` | `{"kind":"results_shown"\|"post_opened"\|"comparison_shown","results_ui_version","summary"(선택, results_shown만, 정규 JSON 8 KB 이하),"summary_sha256"(선택, 보내면 서버 계산과 같아야 함),"build_git_sha","variant_tree_sha256","sdk_tree_sha256"(선택, 화면을 그린 빌드)}` | `{"kind","shown_at","results_ui_version","summary"\|null,"summary_sha256"\|null,"repeat","differs"}` (5.16, 계약 2.27.0). 종류마다 처음 기록 유지: 재요청은 처음 기록(`shown_at`도 처음 값)에 `repeat: true`, 요약·화면 버전이 다르면 `differs: true`(덮어쓰지 않음) | results_shown·post_opened는 revealed·post_done, comparison_shown은 post_done(그 밖 `409 conflict` + `details.status`). 세션 주인만(그 밖 `404 not_found`) |
 | GET | `/sessions/{sid}/judge-results` | - | 5.13 Judge 공개(`{"arm":null}` 또는 배정된 화면 + `display_sha256`) | revealed, post_done (동의하지 않은 세션은 상태와 무관하게 `{"arm":null}`) |
 | POST | `/sessions/{sid}/judge-exposure` | `{"display_sha256","status"}` | `{"confirmed_at"}` | revealed (같은 영수증의 재전송은 그 뒤에도 처음 값) |
 | GET | `/participant/consent` | 쿼리 `consent_version`(선택) | `{"consent":{"consent_version","consent_text_sha256","agreed_at"}\|null,"onboarding":{"consent_version","display_order","chosen_variant","shown_at","chosen_at","received_at"}\|null}` (5.15, 계약 2.26.0) | 세션과 무관. 자기 기록만 |
@@ -749,7 +750,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | 세션 | `replay_status = verified` | 초기 문서에서 이벤트를 재생한 결과가 모든 스냅샷·최종 문서 해시와 일치 |
 | 세션 | `replay_status = failed` | 재생 실패 또는 해시 불일치. `integrity_flags`에 `replay_failed` 추가 |
 
-- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`. 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다.
+- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`, `event_times.jsonl`(이벤트마다 한 줄 `{"received_at","seq"}`, seq 순. 서버가 이벤트를 받은 시각이고 없으면 `null`. `events.jsonl`은 바이트까지 그대로, 계약 2.27.0), `display.json`(5.16의 화면 표시 기록을 종류별로 `{"<kind>":{"kind","shown_at","results_ui_version","summary","summary_sha256","server_git_sha","build_git_sha","variant_tree_sha256","sdk_tree_sha256","repeat_count","repeats","differs_count","differing_summary_sha256s","differing_summaries","differing_results_ui_versions"}}`, 없으면 `{}`, 계약 2.27.0). 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다.
 - ProseMirror step 재생은 같은 스키마를 가진 SDK에서만 정확하므로, 검증 도구는 `editor/`의 `pnpm verify-sessions`(Node)입니다(editor SPEC 5.9).
 - 검증 항목: seq 연속성, 각 step 적용 성공, 스냅샷 seq마다 문서 해시 일치, 최종 문서 해시 일치, `ai_accept`마다 적용된 텍스트의 해시 = `applied_sha256`, `x_postprocess`가 없는 수락은 `applied_sha256 = proposed_sha256`. **continue 수락은 `proposed_sha256`(후보 묶음 해시) 대신 고른 후보의 해시(`candidate_sha256`)와 비교합니다.**
 - 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots}`를 읽어 META `replay_status`와 `replay_checked`(결과 JSON)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다. 배포 단계에서는 결과 파일을 데이터 버킷 `verification/<member>/<sid>.json`에도 남깁니다.
@@ -796,14 +797,21 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | POST 화면 진입 | POST 본문 `post_opened_at` | 클라이언트 |
 | POST 제출 | META `post_submitted_at` | 서버 |
 | PRE·POST 비교 첫 표시(Chapter v6) | META `survey_comparison_first_viewed_at` | 서버(화면이 그린 뒤 요청) |
+| 결과 화면 첫 표시(계약 2.27.0) | `S#<sid>#DISPLAY#results_shown`의 `shown_at`(보여 준 값 `summary`와 함께, 5.16) | 서버(화면이 그린 뒤 요청) |
+| POST 화면 첫 진입(계약 2.27.0) | `S#<sid>#DISPLAY#post_opened`의 `shown_at` | 서버(화면이 그린 뒤 요청) |
+| PRE·POST 비교 첫 표시(계약 2.27.0, Chapter v6) | `S#<sid>#DISPLAY#comparison_shown`의 `shown_at`(위 META 값은 그대로 함께 기록) | 서버(화면이 그린 뒤 요청) |
 
-결과 화면을 본 시간은 `post_opened_at − results_shown_at`으로 계산합니다. 화면을 실제로 읽었는지는 알 수 없습니다.
+클라이언트 `results_shown_at`·`post_opened_at`은 탭마다 따로 기록되고(새 탭·다시 연 탭은 새 시각) POST와 함께만 오므로, POST 없이 멈춘 세션에는 없습니다. 이 두 값은 호환을 위해 예전처럼 받고 저장합니다.
+
+- **노출 기준 시각(계약 2.27.0):** 서버 기록 `results_shown.shown_at`이 있으면 그 값, 없으면 META `metrics_first_served_at`입니다. 결과 화면을 본 시간은 서버 시각끼리(`post_opened.shown_at − 노출 기준`) 계산하고, 서버 기록이 없는 예전 세션만 `post_opened_at − results_shown_at`(같은 탭의 클라이언트 값)을 씁니다. 화면을 실제로 읽었는지는 알 수 없습니다.
+- **`exposure_uncertain`:** 클라이언트 `results_shown_at`이 노출 기준 시각과 60초 넘게 다른 세션(다시 연 탭, 시계 오차)과, 서버 기록 `results_shown.shown_at`이 `metrics_first_served_at`보다 60초 넘게 늦은 세션(처음 서버에 닿은 기록이 나중 방문일 수 있음: 값이 다 그려지기 전에 떠남, 요청 실패, 이 변경 전에 결과를 연 세션)은 분석 표에 `exposure_uncertain`으로 표시합니다. 노출 시간은 계산하되 해석에 주의하고, 노출 시각의 하한은 `metrics_first_served_at`(실제 표시보다 늦을 수 없음)입니다.
+- **시간 분석의 기준(계약 2.27.0):** 세션 사이 비교와 서버 기록(AI 요청·응답, 상태 전이)과의 비교는 서버 시각(이벤트는 export `event_times.jsonl`의 `received_at`)으로 합니다. 이벤트의 클라이언트 `ts`는 한 세션 안의 간격에만 씁니다(기기 시계가 몇 분씩 다를 수 있음).
 
 **분석 규칙**
 
 - 비교 값: PRE `self_pct`, POST `new_pct`, 변화량 `new_pct − self_pct`, PRE와 텍스트 출처 비율의 차이 `self_pct − human_pct`.
 - POST가 없는 세션: PRE와 지표의 비교에는 포함하고, 변화량 분석에서는 제외합니다. 분석 표에 `post_missing`으로 표시합니다.
-- `results_shown_at`이 없거나 `post_opened_at`보다 늦은 세션: 변화량 분석에 포함하되 "노출 시점 불명"으로 표시합니다.
+- `results_shown_at`이 없거나 `post_opened_at`보다 늦은 세션: 변화량 분석에 포함하되 "노출 시점 불명"으로 표시합니다(서버 기록 `results_shown`이 있으면 노출 기준은 그 값, 위).
 
 **Chapter Judge 공개 (계약 2.22.0, Chapter v6는 2.24.0, `junhyun-review` Chapter v2, `app/judge_disclosure.py`)**
 
@@ -873,6 +881,23 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 - **철회:** 동의 철회(기록·세션 삭제) 도구는 아직 없습니다(6.4).
 - **mock:** SDK mock(`src/mock.ts`)은 같은 규칙과 오류 코드를 메모리로 따릅니다(동의·온보딩 모두 버전별 기록, 검사 순서, 본 연구 변형 목록 검사는 `mockRequest`의 `environment`·`studyVariants` 인자로). mock에는 `REQUIRED_CONSENT_VERSION`·`STUDY_TEST_MEMBERS` 설정이 없고 승인된 동의문 표도 검사하지 않아, 본 연구의 승인 동의문 검사, `POST /sessions`의 동의·온보딩·방식 일치 강제와 테스트 계정 예외는 서버에만 있습니다(`contract/cases.json`의 서버 전용 줄). 본 연구 밖에서 고른 방식과 다른 변형의 세션이 만들어지는 것은 mock도 같습니다.
 
+### 5.16 코드 버전과 서버가 기록하는 화면 표시 (계약 2.27.0)
+
+세션마다 어떤 서버·화면 코드가 쓰였는지, 참가자가 결과 화면에서 실제로 무엇을 언제 봤는지를 서버 시각으로 남깁니다. 기존 필드(META의 시각, POST 본문의 `results_shown_at`·`post_opened_at`, `survey_comparison_first_viewed_at`)는 그대로 두고 옆에 더합니다.
+
+- **서버 코드 버전 `server_git_sha`:** 설정 `GIT_SHA`(배포 때 `render_taskdef --git-sha`가 넣는 커밋, 4.7)를 세션 META(만들 때), AI 요청 REQ(만들 때), METRICS(처음 계산할 때)에 문자열로 저장합니다. GIT_SHA가 없는 로컬(기본 `local`)은 `""`입니다. `backend_version`(고정 `0.2.0`)은 예전처럼 함께 남습니다. METRICS의 값은 항목에만 있고 export `metrics.json`(지표 JSON 그대로)과 `GET /metrics` 응답에는 넣지 않습니다. 이 변경 전 기록에는 키가 없습니다.
+- **클라이언트 빌드 정보:** `POST /sessions`는 선택 필드 `build_git_sha`(빌드한 커밋, 소문자 hex 40자)와 `variant_tree_sha256`(변형 폴더의 추적 파일 해시, 소문자 hex 64자. `editor/scripts/sdk-hash.mjs`와 같은 방식)를 받아 META `client_build_git_sha`·`variant_tree_sha256`에 저장합니다. 형식이 틀리면 `400 invalid_request`. 보내지 않으면(예전 클라이언트, 개발 서버, `next build`를 직접 돌린 빌드) 키가 없습니다. 값은 변형의 `build` 스크립트가 빌드 때 `NEXT_PUBLIC_BUILD_GIT_SHA`·`NEXT_PUBLIC_VARIANT_TREE_SHA256`으로 넣습니다(editor 쪽).
+- **화면 표시 `POST /sessions/{sid}/display`:** 본문 `{"kind","results_ui_version","summary"(선택),"summary_sha256"(선택),"build_git_sha"(선택),"variant_tree_sha256"(선택),"sdk_tree_sha256"(선택)}`.
+  - `kind`: `results_shown`(결과 화면이 값을 처음 그림), `post_opened`(POST 자기평가 화면을 처음 엶), `comparison_shown`(Chapter v6 PRE·POST 비교를 처음 그림). `results_ui_version`은 화면의 버전(5.6의 버전 형식, 64자 이하, 필수)으로 그대로 저장합니다. 지금 변형은 세션에 저장된 값을 보내므로 보통 META와 같습니다. 화면을 그린 코드는 `build_git_sha`(커밋, 소문자 hex 40자)·`variant_tree_sha256`(소문자 hex 64자)·`sdk_tree_sha256`(1–100자)로 남습니다(형식은 `POST /sessions`와 같고, 틀리면 `400 invalid_request`). 배포 뒤 다시 연 화면은 세션을 만든 빌드(META `client_build_git_sha`)와 다를 수 있습니다. 개발 서버·`next build`로 만든 화면은 빌드 필드 없이(SDK 해시는 `"dev"`) 보냅니다.
+  - `summary`(`results_shown`만): 화면이 실제로 보여 준 값(숫자·코드·버전 id, 글 내용과 프롬프트는 넣지 않음)을 담은 JSON 객체. 정규 JSON(RFC 8785, 7.1) UTF-8 8 KB(8192바이트) 이하. 서버가 그 바이트의 sha256을 `summary_sha256`으로 저장합니다. 클라이언트가 `summary_sha256`을 보내면 같아야 합니다.
+  - 검사 순서: 본문 형식(`400 invalid_request` + `details.errors`) → 요약 규칙(`400 invalid_request` + `details.rule`: 다른 `kind`의 요약 `summary_not_allowed`, 정규 JSON으로 만들 수 없음(2^53을 넘는 정수 등) `summary_not_canonical`, 8 KB 초과 `summary_too_large`(`max_bytes`·`bytes`), 해시 불일치 `summary_sha256_mismatch`(서버 값 `summary_sha256`), 요약 없이 해시만 `summary_sha256_without_summary`) → 세션(남의 세션·없는 세션 `404 not_found`, 채널 `409 channel_mismatch`) → 상태(`results_shown`·`post_opened`는 `revealed`·`post_done`, `comparison_shown`은 `post_done`. 그 밖 `409 conflict` + `details.status`·`details.kind`).
+  - 저장: `S#<sid>#DISPLAY#<kind>`(6.1)에 조건부 쓰기, 종류마다 처음 기록 유지. 처음 기록에는 서버의 `server_git_sha`와 보낸 빌드 필드도 저장합니다. 응답 `{"kind","shown_at"(서버 시각),"results_ui_version","summary"|null,"summary_sha256"|null,"repeat","differs"}`(빌드 필드는 응답에 넣지 않고 export에만). 다시 보내면(다른 탭, 새로고침, 다음 날 다시 엶, 다시 불러오기 뒤 바뀐 값) 처음 기록과 처음 `shown_at`을 `repeat: true`로 돌려주고 덮어쓰지 않습니다. 요약 해시나 `results_ui_version`이 처음과 다르면 `differs: true`입니다(빌드만 다르면 `false`). 재요청은 항목에 더하기만 합니다: `repeat_count`, 재요청마다 `{"at"(서버 시각),"results_ui_version","differs","summary_sha256"(있으면),빌드 필드(보냈으면)}`를 `repeats` 목록에 붙임(처음 50개, 그 뒤는 횟수만), 다르면 `differs_count`, 다른 요약의 해시 `differing_summary_sha256s`(전부), 그 가운데 처음 3개는 내용도 `differing_summaries`(`{"at","summary_sha256","summary"}`, 해시는 내용의 정규 JSON에서 다시 계산 가능), 다른 `results_ui_version` 목록 `differing_results_ui_versions`. 처음 기록의 필드는 바꾸지 않습니다.
+  - META·설문·지표는 바꾸지 않고 결과를 열지도 않습니다. 클라이언트 시각은 받지 않습니다.
+- **변형:** 결과·POST 화면을 가진 변형은 화면이 값을 처음 그린 뒤 SDK `recordDisplay`(또는 `useRecordDisplay`)를 부릅니다. SDK는 같은 요약을 한 페이지에서 한 번만 보내고, 보여 준 값이 바뀌면(다시 불러오기 뒤 등) 새 요약을 다시 보내며(서버는 처음 기록을 두고 옆에 남김), 버전 읽기와 POST를 네트워크 오류·5xx에서 1·3·10초 뒤 다시 시도하고, 그래도 실패하면 화면이 열려 있는 동안 30초 뒤 다시 보냅니다(최대 3번). 요청마다 빌드 필드를 보냅니다. 실패해도 화면은 멈추지 않고, 분석은 노출 기준을 `metrics_first_served_at`으로 대신합니다(5.13). POST 본문의 `results_shown_at`·`post_opened_at`은 예전처럼 보냅니다.
+- **설문의 `instrument_version`:** 보내지 않습니다. 설문 문항은 변형과 결과 화면 버전에 따라 정해지므로 `results_ui_version` + `sdk_tree_sha256` + `variant_tree_sha256`(과 `client_build_git_sha`)으로 식별합니다.
+- **export(5.11):** 세션마다 `display.json`(종류별 기록, 재요청 기록 포함, 없으면 `{}`)과 `event_times.jsonl`(이벤트 seq별 서버 수신 시각 `received_at`)을 쓰고 `manifest.json`에 넣습니다. `events.jsonl`을 포함한 기존 파일은 바이트까지 그대로입니다(`tests/test_export.py`).
+- **mock:** SDK mock은 같은 검사 순서와 상태·오류 코드를 따릅니다(`contract/cases.json`의 `display-*`·`create-*client-build*`·`create-variant-tree*` 줄, 시나리오 `revealed_displayed`). 계정을 다루지 않으므로 남의 세션 `404`는 서버 전용 줄입니다.
+
 ## 6. 데이터 모델
 
 ### 6.1 DynamoDB
@@ -881,14 +906,15 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음) |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음). 계약 2.27.0부터 `server_git_sha`(로컬은 `""`), 보냈을 때만 `client_build_git_sha`·`variant_tree_sha256`(5.16) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
-| `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `buttons_sha256`, `client_id`, `candidates`, `instruction`·`instruction_sha256`·`instruction_guard`·`request_document`), review 버튼의 요청이면 `phase`와 5.7.3의 감사 기록(`instructions_*`·`form_probe_*`) |
+| `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `server_git_sha`(계약 2.27.0, 5.16), `buttons_sha256`, `client_id`, `candidates`, `instruction`·`instruction_sha256`·`instruction_guard`·`request_document`), review 버튼의 요청이면 `phase`와 5.7.3의 감사 기록(`instructions_*`·`form_probe_*`) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#RES#<attempt>` | `raw`(응답 원문) 또는 `raw_s3_key`·`raw_sha256`, `model_id`, `latency_ms`, `created_at` (시도마다 따로). 토큰 수·오류 기록은 Bedrock 호출과 함께(배포 단계) |
 | `M#<member_id>` | `S#<sid>#AIACTIVE` | `suggestion_id`(세션의 진행 중 제안 1개) |
 | `M#<member_id>` | `S#<sid>#SURVEY#PRE` / `#POST` | `survey`(본문 JSON, POST는 `changed_computed` 포함), `created_at`, PRE는 `self_pct`도 |
-| `M#<member_id>` | `S#<sid>#METRICS` | `metrics`(7.6 결과 JSON), `created_at` |
+| `M#<member_id>` | `S#<sid>#METRICS` | `metrics`(7.6 결과 JSON), `created_at`, `server_git_sha`(계약 2.27.0, 5.16) |
+| `M#<member_id>` | `S#<sid>#DISPLAY#<kind>` | 서버가 기록한 화면 표시(5.16, 계약 2.27.0. `kind`: `results_shown`·`post_opened`·`comparison_shown`): `kind`, `shown_at`(서버 시각), `results_ui_version`, `results_shown`만 선택 `summary`(정규 JSON 문자열)·`summary_sha256`, `server_git_sha`, 보냈으면 `build_git_sha`·`variant_tree_sha256`·`sdk_tree_sha256`. 종류마다 처음 기록 유지. 재요청이 더하는 `repeat_count`, `repeats`(List of Map, 처음 50개), `differs_count`, `differing_summary_sha256s`·`differing_results_ui_versions`(String Set), `differing_summaries`(List of Map `{at, summary_sha256, summary}`, 처음 3개) |
 | `M#<member_id>` | `CHAPTER-ASSIGNMENT#<실험 ID>#<채널>` | Chapter v2 역할 배정(`study_role`, `role_assignment_id`, `role_assignment_policy_version`). 참가자당 한 번(5.6) |
 | `CHAPTER-BLOCK#<실험 ID>#<채널>` | `CURSOR` | 역할 블록 위치(`position`, 이번 블록의 `roles`) |
 | `M#<member_id>` | `CONSENT#<consent_version>` | 참가자 동의(5.15): `consent_version`, `consent_text_sha256`, `agreed_at`(서버 시각). 참가자·버전마다 하나, 처음 기록 유지. 본 연구에서는 승인된 해시(`APPROVED_CONSENTS`)로만 저장됨 |
@@ -972,7 +998,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 7.0 버전
 
-- 계약 버전은 **2.26.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.27.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -1296,6 +1322,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 | `post_opened_at`(클라이언트, 선택) | POST 화면을 **처음** 연 시각, POST 본문으로 전달 |
 | `post_submitted_at` | POST 저장 |
 | `survey_comparison_first_viewed_at` | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 뒤 `POST /sessions/{sid}/survey/comparison-view`(계약 2.24.0, 재시도해도 처음 값, server 5.13) |
+| 화면 표시 `shown_at`(서버, `S#<sid>#DISPLAY#<kind>`) | 결과 화면이 값을 처음 그린 뒤(`results_shown`, 보여 준 값 `summary`와 함께), POST 화면을 처음 연 뒤(`post_opened`), Chapter v6 비교를 처음 그린 뒤(`comparison_shown`) `POST /sessions/{sid}/display`(계약 2.27.0, 종류마다 처음 기록 유지, 보여 준 값이 바뀌면 다시 보내 옆에 남김, server 5.16). 분석의 노출 기준은 `results_shown`의 `shown_at`, 없으면 `metrics_first_served_at`(server 5.13) |
 
 ## 8. 로컬 개발
 
@@ -1339,6 +1366,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | `test_judge_disclosure.py` | Judge 공개 동의·배정·결과·영수증, Chapter v6 생성 규칙·루브릭·독립 PRE·POST·비교, 철회한 버전의 과거 세션 (5.6, 5.13, 계약 2.24.0) |
 | `test_study.py` | 본 연구(계약 2.25.0): `STUDY_VARIANTS` 허용 목록(기본 `[]`, 요청 형식 검사 다음 다른 생성 규칙보다 먼저, 다른 환경은 무시)·모델 가드(카탈로그 모델 없이는 시작 안 함)·모델 리전·Chapter v6와 Judge A/B(게시 포함)·`render_taskdef --env study`·파일럿 렌더가 바이트까지 같은지(`fixtures/taskdef-pilot.json`) |
 | `test_participant.py` | 참가자 동의·온보딩(5.15, 계약 2.26.0): 버전당 한 기록·재시도·다른 해시 409·거절은 기록 없음, 온보딩의 동의 확인·동의 버전마다 처음 선택 유지·클라이언트 시각 형식(ISO 8601만)·본 연구 변형 목록, `GET`의 버전 지정, 세션 META 연결, 본 연구의 승인된 동의문만 저장(`consent_not_approved`·`consent_text_mismatch`), 본 연구 `REQUIRED_CONSENT_VERSION` 강제(동의·승인 해시·온보딩·고른 방식 일치, 순서·다른 환경은 무시·시작 시 형식과 승인 검사), `STUDY_TEST_MEMBERS` 예외와 `is_test`(본 연구만), export `participant.json`, `render_taskdef --required-consent-version`·`--study-test-members` |
+| `test_display.py` | 화면 표시와 코드 버전(5.16, 계약 2.27.0): 서버 시각·요약 저장과 META 불변, 클라이언트 해시 일치, 종류마다 처음 기록 유지와 다른 재요청의 횟수·해시, 종류별 허용 상태(`409 conflict` + `details.status`), 요약 규칙(8 KB 경계, 다른 종류, 정규 JSON 불가), 남의 세션 `404`, META `server_git_sha`·`client_build_git_sha`·`variant_tree_sha256`과 형식 검사, AI REQ·METRICS의 `server_git_sha`, export `event_times.jsonl`·`display.json` |
 | `test_consent_texts.py` | 승인된 동의문 표 `APPROVED_CONSENTS`가 승인 문구 파일 `contract/consent/<버전>.txt`마다 그 바이트의 SHA-256과 같고, 자리표시 파일("초안 — 승인 전 문구")과 파일 밖의 버전은 없음. 파일은 BOM 없는 UTF-8·LF(5.15) |
 | `test_spec_sync.py` | 계약 버전이 코드·문서에서 같은지, 두 SPEC 7장이 같은지 |
 

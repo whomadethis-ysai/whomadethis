@@ -1,12 +1,17 @@
 export { ApiError, NetworkError, CONTRACT_VERSION, api, getToken, listModels, onUnauthorized } from "./api";
 export { INSTRUCTION_MAX_CHARS, MAX_CHARS, docText, useCowriteEditor, validInstruction } from "./editor";
 export { INSTRUCTION_REFUSAL, answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
-export { CUSTOM_EVENT_TYPE, DOC_CHANGING, EVENT_TYPES, ONBOARDING_VARIANTS, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
+export { CUSTOM_EVENT_TYPE, DISPLAY_KINDS, DISPLAY_SUMMARY_MAX_BYTES, DOC_CHANGING, EVENT_TYPES, ONBOARDING_VARIANTS, REASON_OTHER_MAX_CHARS, REASON_TAGS, SUBMIT_MAX_CHARS, SUBMIT_MIN_CHARS, trimReasonOther } from "./types";
 export { useResearchFlow } from "./flow";
 export { APPROVED_CONSENTS, CONSENT_DRAFT_MARKER, isApprovedConsentHash } from "./consent";
 export type { FlowView, Screen } from "./flow";
 export type { AiRequestOptions, AiState, CowriteEditor, LoadState } from "./editor";
-export { eventContentHash, sha256Json, sha256Text } from "./hash";
+export { canonicalBytes, eventContentHash, sha256Json, sha256Text } from "./hash";
+// Server-recorded displays (contract 2.27.0): results / POST / comparison first shown, and the export-side exposure rule.
+export { displaySummary, recordDisplay, useRecordDisplay } from "./display";
+export type { DisplayInput } from "./display";
+export { EXPOSURE_UNCERTAIN_SECONDS, displayRecordsFromExport, exposureTiming } from "./exposure";
+export type { DisplayExportRecord, ExposureTiming } from "./exposure";
 export { computeMetrics, provenanceCounts } from "./metrics";
 export { MOCK_MODE } from "./mock";
 export { Influence, Prov } from "./prov";
@@ -15,8 +20,10 @@ export type { QueueStatus } from "./queue";
 export { replay } from "./replay";
 export { INITIAL_DOC, baseExtensions, editorSchema, schemaVersion } from "./schema";
 export {
+  BUILD_GIT_SHA,
   SDK_VERSION,
   PREVIEW,
+  VARIANT_TREE_SHA256,
   VARIANT,
   cleanupOldQueues,
   createSession,
@@ -36,6 +43,9 @@ export type {
   ConsentRecord,
   ConsentRequest,
   CowriteEvent,
+  DisplayKind,
+  DisplayRecord,
+  DisplayRequest,
   Metrics,
   ModelList,
   OnboardingRecord,

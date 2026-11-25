@@ -18,6 +18,14 @@ export interface StudyVersions {
 /** Tree hash of packages/editor-sdk, injected at build time later; "dev" locally. */
 export const SDK_TREE_SHA256 = process.env.NEXT_PUBLIC_SDK_TREE_SHA256 ?? "dev";
 
+/**
+ * Client build info (contract 2.27.0), set only by the variant's `build` script
+ * (scripts/build-info.mjs): the git commit the site was built from and the sha256 over the
+ * variant folder's files. "" in dev servers and plain `next build`; then nothing is sent.
+ */
+export const BUILD_GIT_SHA = process.env.NEXT_PUBLIC_BUILD_GIT_SHA ?? "";
+export const VARIANT_TREE_SHA256 = process.env.NEXT_PUBLIC_VARIANT_TREE_SHA256 ?? "";
+
 /** This build's variant (folder name, set in the variant's next.config.ts). */
 export const VARIANT = process.env.NEXT_PUBLIC_VARIANT ?? "";
 /** Preview build version (/p/<variant>/<version>/), "" for the main build (/v/<variant>/). */
@@ -73,6 +81,8 @@ export async function createSession(opts: { variant: string; topic: string; revi
     sdk_version: SDK_VERSION,
     sdk_tree_sha256: SDK_TREE_SHA256,
     schema_version: schemaVersion(),
+    ...(BUILD_GIT_SHA ? { build_git_sha: BUILD_GIT_SHA } : {}),
+    ...(VARIANT_TREE_SHA256 ? { variant_tree_sha256: VARIANT_TREE_SHA256 } : {}),
   });
   setCurrentSessionId(created.session_id);
   return { sessionId: created.session_id };

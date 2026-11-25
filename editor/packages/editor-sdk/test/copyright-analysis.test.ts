@@ -573,12 +573,22 @@ describe("coder sheet", () => {
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
     // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
     // the contract 2.21.0 columns (variant from meta, survey items), empty here, and is_test last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false`);
-    expect(summary[0].split(",")).toHaveLength(65);
-    // A study test account's session (contract 2.26.0, meta is_test) is marked in the last column.
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false,,,`);
+    // The contract 2.27.0 exposure columns come after is_test, empty without display records or times.
+    expect(summary[0].split(",")).toHaveLength(68);
+    // A study test account's session (contract 2.26.0, meta is_test) is marked before the exposure columns.
     const tested = copyrightSummaryRows([{ member: "lead", session: "s1", analysis: s.analysis(), records: s.records, meta: { is_test: true } }]);
-    expect(summary[0].split(",").at(-1)).toBe("is_test");
-    expect(tested[1].split(",").at(-1)).toBe("true");
+    expect(summary[0].split(",").slice(-4)).toEqual(["is_test", "server_results_shown_at", "server_post_opened_at", "exposure_uncertain"]);
+    expect(tested[1].split(",").at(-4)).toBe("true");
+    // A display record two days after the results were first served (a late revisit) is flagged
+    // even though the tab-local time agrees with it (contract 2.27.0, src/exposure.ts).
+    const late = copyrightSummaryRows([{
+      member: "lead", session: "s1", analysis: s.analysis(), records: s.records,
+      meta: { metrics_first_served_at: "2026-11-25T10:00:00.000Z" },
+      surveys: { post: { results_shown_at: "2026-11-27T10:00:01.000Z" } },
+      display: { results_shown: { kind: "results_shown", shown_at: "2026-11-27T10:00:00.000Z" } },
+    }]);
+    expect(late[1].split(",").slice(-3)).toEqual(["2026-11-27T10:00:00.000Z", "", "true"]);
     expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
     const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
@@ -606,13 +616,14 @@ describe("coder sheet", () => {
       files[rel] = createHash("sha256").update(text).digest("hex");
     };
     const exportSession = (member: string, sid: string, variant: string, s: Session, breakHash = false,
-      extra: { meta?: Record<string, unknown>; surveys?: Record<string, unknown> } = {}) => {
+      extra: { meta?: Record<string, unknown>; surveys?: Record<string, unknown>; display?: unknown } = {}) => {
       const finalDoc = s.state.doc.toJSON();
       write(`${member}/${sid}/meta.json`, JSON.stringify({
         member_id: member, session_id: sid, variant, status: "post_done", final_seq: s.events.length,
         final_doc_sha256: breakHash ? "0".repeat(64) : sha256Json(finalDoc), ...extra.meta,
       }));
       write(`${member}/${sid}/surveys.json`, JSON.stringify(extra.surveys ?? {}));
+      if (extra.display !== undefined) write(`${member}/${sid}/display.json`, JSON.stringify(extra.display));
       write(`${member}/${sid}/events.jsonl`, s.events.map((e) => JSON.stringify({ ...e, session_id: sid }) + "\n").join(""));
       write(`${member}/${sid}/ai.jsonl`, s.records.map((r) => JSON.stringify({
         SK: `S#${sid}#AI#${r.suggestion_id}#REQ`, button_id: r.button_id, stage: r.stage, output: r.output,
@@ -639,9 +650,16 @@ describe("coder sheet", () => {
     exportSession("member1", "s-other", "_template", new Session().type("다른 변형."));
     exportSession("member2", "s-bad", "rubric-copyright", new Session().type("깨진 기록."), true);
     exportSession("member3", "s-sw", "seungwoo-rubric-copyright", new Session().type("내가 쓴 문장."), false, {
+      meta: { metrics_first_served_at: "2026-11-25T09:59:59.000Z" },
       surveys: {
         pre: { self_pct: 60, reason: "", ai_pct: 30, coauthor: 2, reason_tags: ["wrote_most", "other"], reason_other: "내 기억, 내 말" },
-        post: { new_pct: 50, ai_pct: 40, coauthor: 3, reason_tags: ["edited_ai"] },
+        // A reopened tab marked the results again much later: the client time is off by 5 minutes.
+        post: { new_pct: 50, ai_pct: 40, coauthor: 3, reason_tags: ["edited_ai"], results_shown_at: "2026-11-25T10:05:00.000Z" },
+      },
+      // Server display records (contract 2.27.0).
+      display: {
+        results_shown: { kind: "results_shown", shown_at: "2026-11-25T10:00:00.000Z", results_ui_version: "seungwoo-rubric-copyright-results-v1", summary_sha256: null },
+        post_opened: { kind: "post_opened", shown_at: "2026-11-25T10:02:00.000Z", results_ui_version: "seungwoo-rubric-copyright-results-v1", summary_sha256: null },
       },
     });
     writeFileSync(join(root, "manifest.json"), JSON.stringify({ files }));
@@ -680,12 +698,13 @@ describe("coder sheet", () => {
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v5,' +
       "quote-strip-v1,2,1,0,31," +
       // Contract 2.21.0 columns: empty for rubric-copyright surveys without them; then is_test.
-      "rubric-copyright,,,,,,,,,,,false",
+      "rubric-copyright,,,,,,,,,,,false,,,",
     );
     // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
     const sw = sessions[2];
     expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
-    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90,false')).toBe(true);
+    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90,false,' +
+      "2026-11-25T10:00:00.000Z,2026-11-25T10:02:00.000Z,true")).toBe(true);
   });
 });
 

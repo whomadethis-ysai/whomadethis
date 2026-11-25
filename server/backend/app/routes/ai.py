@@ -460,6 +460,7 @@ def request_ai(sid: str, body: AiRequest, member_id: str = Depends(current_membe
         "temperature": {"N": str(button.get("temperature", llm.DEFAULT_TEMPERATURE))},
         "max_tokens": n(button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)),
         "backend_version": s(BACKEND_VERSION),
+        "server_git_sha": s(get_settings().server_git_sha),
         "buttons_sha256": s(meta["buttons_sha256"]["S"]),
         "client_id": s(body.client_id),
     }
@@ -579,6 +580,7 @@ def _request_review(member_id: str, sid: str, meta: dict, body: AiRequest) -> di
         "temperature": {"N": str(button.get("temperature", llm.DEFAULT_TEMPERATURE))},
         "max_tokens": n(button.get("max_tokens", llm.DEFAULT_MAX_TOKENS)),
         "backend_version": s(BACKEND_VERSION),
+        "server_git_sha": s(get_settings().server_git_sha),
         "buttons_sha256": s(meta["buttons_sha256"]["S"]),
         "client_id": s(body.client_id),
     }
