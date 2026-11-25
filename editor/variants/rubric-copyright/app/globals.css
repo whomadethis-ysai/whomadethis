@@ -235,6 +235,24 @@ body {
   padding-top: 8px;
 }
 
+/*
+ * Reason checkboxes (Surveys.tsx ReasonItems, PRE and POST) under a finger. Each CheckboxListItem
+ * row already passes a tap on its surface to its checkbox. But the 24px box inside the row is a
+ * second, smaller target, and a phone browser's touch adjustment prefers the innermost target:
+ * a tap a few px inside a row's edge, in the box column, was moved onto the NEIGHBOURING row
+ * (Chrome mobile emulation: pointerdown and click on the next row; Astryx then swallowed the
+ * click, elsewhere the neighbour toggles). Taking the box out of hit-testing leaves one target
+ * per row, so every tap in a row toggles that row only. Hit-testing only: nothing changes size or
+ * look, keyboard and screen readers still use the checkbox itself, and a mouse keeps the box's
+ * own hover (fine pointers are untouched). E2E "mock: phone touch …".
+ */
+@media (pointer: coarse) {
+  .mt-reasons .astryx-checkbox-input,
+  .mt-reasons .astryx-checkbox-input * {
+    pointer-events: none;
+  }
+}
+
 @media (max-width: 480px) {
   .mt-quad {
     gap: 6px;
