@@ -31,7 +31,7 @@
 - 결과 화면의 고정 문구·SDK 컴포넌트를 지우거나 숨기기(`{false && ...}`, `display: none` 포함).
 
 **요청이 연구 조건(3장)과 부딪힐 때**
-거절하고, 이유와 대안을 쉬운 말로 말합니다. 예: "AI가 쓴 글을 회색으로 보이게 하면, 나중에 '내가 몇 % 썼나'를 스스로 평가할 때 영향을 받아 연구 데이터를 쓸 수 없어요. AI 글은 제출 뒤 결과 화면에서 색으로 보여 줘요. 꼭 필요하면 팀장 승인을 받아야 해요(예: `seung-hallmark`는 승인받은 예외)."
+거절하고, 이유와 대안을 쉬운 말로 말합니다. 예: "AI가 쓴 글을 회색으로 보이게 하면, 나중에 '내가 몇 % 썼나'를 스스로 평가할 때 영향을 받아 연구 데이터를 쓸 수 없어요. AI 글은 제출 뒤 결과 화면에서 색으로 보여 줘요. 꼭 필요하면 팀장 승인을 받아야 해요(예: 지금은 보관한 `seung-hallmark`가 승인받은 예외였어요)."
 
 **끝낼 때 (매번)**
 1. `pnpm check <변형 이름>` → "모두 통과"
@@ -114,7 +114,7 @@ pnpm dev:all <변형 이름> --mock          # 서버 없이 화면만 → http:
 pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://localhost:3000/v/<변형 이름>/ (토큰 dev-member1)
 ```
 
-- 변형 이름: 소문자·숫자·하이픈만, `<만든 사람>-<아이디어>` 형식(하이픈 1개 이상). 앞부분은 이름이나 별명 등 자유롭게 정합니다(형식만 검사). **폴더 이름이 곧 변형 이름**이고 연구 기록에 그대로 남습니다.
+- 변형 이름: 소문자·숫자·하이픈만, `<만든 사람>-<아이디어>` 형식(하이픈 1개 이상). 앞부분은 이름이나 별명 등 자유롭게 정합니다(형식만 검사). **폴더 이름이 곧 변형 이름**이고 연구 기록에 그대로 남습니다. 보관한 예전 변형(`editor/archive/variants/`, 예: `seung-wmt`)과 같은 이름은 쓸 수 없습니다(기록이 섞이지 않게). 보관한 변형은 빌드·검사·배포하지 않으니 읽지 않아도 됩니다.
 - `--branch`: git 브랜치 `variant/<변형 이름>`을 만들고 그 브랜치로 바꾼 뒤 폴더를 만듭니다(9장).
 - `OWNER` 파일에는 내 GitHub 아이디가 자동으로 들어갑니다(`gh` 로그인 필요). 비어 있으면 경고가 나오니 직접 적거나 `--owner <아이디>`를 씁니다.
 - 새 변형을 만들면 `editor/pnpm-lock.yaml`도 바뀝니다(수십 줄). 정상이니 함께 커밋하세요.
@@ -129,14 +129,14 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 
 1. **화면 순서는 SDK의 `useResearchFlow()`로만.** 로그인 → 주제 → 글쓰기 → 자기평가 → 결과 → 재평가 → 완료. 자기평가 전에 결과를 보여 주면 안 됩니다.
 2. **글쓰기는 SDK의 `useCowriteEditor()` + `<EditorContent>`로만.** 직접 에디터를 만들면 기록이 빠집니다.
-3. **쓰는 동안 사람 글과 AI 글은 똑같이 보여야 합니다.** 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않습니다. 출처는 결과 화면에서만 보여 줍니다. 브라우저 테스트(`expectProvenanceHidden`)가 실제로 그려진 모양(색, 투명도, 굵기, 밑줄, 테두리 등)을 비교합니다. 예외는 팀장이 승인한 변형뿐입니다(지금은 `seung-hallmark`: 쓰는 동안 출처를 보여 주는 것 자체가 연구 조건).
+3. **쓰는 동안 사람 글과 AI 글은 똑같이 보여야 합니다.** 출처 속성(`data-prov`, `data-origin`, `data-suggestion-id`, `data-stage`, `data-edited`, `data-after-ai`, `data-influence`)을 스타일·코드에서 쓰지 않습니다. 출처는 결과 화면에서만 보여 줍니다. 브라우저 테스트(`expectProvenanceHidden`)가 실제로 그려진 모양(색, 투명도, 굵기, 밑줄, 테두리 등)을 비교합니다. 예외는 팀장이 승인한 변형뿐입니다(지금은 없음. 쓰는 동안 출처를 보여 주는 것 자체가 연구 조건이던 `seung-hallmark`는 보관함).
 4. **기여도 입력은 SDK의 `<PercentField>`로만**(자기평가·재평가 두 곳). 값 없이 시작해야 해서 다른 슬라이더로 바꾸면 안 됩니다.
 5. **결과 화면 제목과 안내 문구는 그대로**: "텍스트 출처 비율 (임시 지표)", "글자의 출처만 센 값입니다. …", 검증 안내. 결과 화면에는 `<ProvenanceText>`, `<ProvenanceLegend>`, `<VerificationBadge>`가 있어야 합니다.
 6. **저장 상태는 SDK의 `<SyncStatus>`로 보여 줍니다.**
 7. **새 글은 `createSession({ variant: VARIANT, ... })`로**, 결과를 연 시각·재평가를 연 시각은 `markOnce(...)`로 기록합니다(`_template`의 `Results.tsx` 참고).
 8. **SDK와 서버를 고칠 때도 위 연구 조건과 기존 동작은 그대로 둡니다.** 새 기능은 켜야만 동작하게 더합니다(10장). 연구 조건을 바꾸는 기능(예: 새 화면 순서)은 PR로 제안할 수 있지만, 기본값은 지금 흐름이고 팀장 승인 후에만 합쳐집니다.
 9. 서버에 직접 요청(`fetch`)하지 말고 SDK 함수를 씁니다. 외부 폰트·이미지·스크립트(CDN)는 쓰지 않습니다(npm 패키지나 내 폴더 파일로).
-10. 제출할 수 있는 글 길이는 기본 120–200자입니다(공백 포함). SDK와 서버도 검사합니다. 예외: 저작권 변형(`rubric-copyright`, `seungwoo-rubric-copyright`)의 새 세션은 120–700자(#66), `junhyun-review`의 새 세션은 글뭉치 평가(`keyword-chapter-v2`)라 400–700자입니다(팀장 승인 2026-11-23, #75). 허용 범위는 서버 `app/protocols.py`와 SDK `protocols.ts`의 표 하나로 정해지고, 변형이 바꾸려면 팀장에게 요청합니다. 범위는 세션에 저장되어 화면은 `cw.submitRange`로 읽습니다.
+10. 제출할 수 있는 글 길이는 기본 120–200자입니다(공백 포함). SDK와 서버도 검사합니다. 예외: 저작권 변형(`rubric-copyright`, 그 미리보기였던 `seungwoo-rubric-copyright`)의 새 세션은 120–700자(#66), `junhyun-review`의 새 세션은 글뭉치 평가(`keyword-chapter-v2`)라 400–700자입니다(팀장 승인 2026-11-23, #75). 허용 범위는 서버 `app/protocols.py`와 SDK `protocols.ts`의 표 하나로 정해지고, 변형이 바꾸려면 팀장에게 요청합니다. 범위는 세션에 저장되어 화면은 `cw.submitRange`로 읽습니다.
 
 ## 4. 내 폴더에서 바꿔도 되는 것
 
@@ -160,7 +160,7 @@ pnpm dev:all <변형 이름>                 # DB + API + 내 변형 → http://
 | `label` | 화면에 보일 이름, 1~20자 |
 | `stage` | `idea`(아이디어) · `structure`(구성) · `sentence`(문장) · `revision`(다듬기). 결과 지표에서 단계별로 셈 |
 | `input` | `selection`(선택한 글) · `topic`(주제) · `document`(글 전체, continue는 커서 앞까지) |
-| `output` | `replace`: 선택한 글을 AI 답으로 바꾸기(본문 안에서 비교 후 [바꾸기]/[그대로 두기]). `input: selection`만 · `panel`: 답을 카드로 받고 "커서 위치에 넣기"(`cw.outlines`, `cw.insertOutline`, 예: `seung-hallmark`) · `continue`: Tab으로 커서 뒤 이어쓰기 후보 1~5개(`candidates`, 예: `seung-coauthor`). `input: document`만 |
+| `output` | `replace`: 선택한 글을 AI 답으로 바꾸기(본문 안에서 비교 후 [바꾸기]/[그대로 두기]). `input: selection`만 · `panel`: 답을 카드로 받고 "커서 위치에 넣기"(`cw.outlines`, `cw.insertOutline`, 예: `rubric-copyright`) · `continue`: Tab으로 커서 뒤 이어쓰기 후보 1~5개(`candidates`, 예: `junhyun-review`). `input: document`만 |
 | `candidates` | `continue`에서만, 1~5(기본 1) |
 | `temperature` | 0~1(기본 0.2). 높을수록 답이 다양함 |
 | `max_tokens` | 1~2000(기본 600). 답의 최대 길이 |
@@ -205,7 +205,7 @@ pnpm check                      # 모든 변형 (팀장. PR의 CI는 바꾼 변�
 ```
 
 - 브라우저 테스트는 개발 서버를 스스로 켜고 끕니다. **같은 변형의 개발 서버(`pnpm dev:all <변형> --mock`)가 켜져 있으면 실패**하니 끄고 돌립니다. live는 3000번에 다른 변형이 떠 있어도 실패합니다.
-- 기본 틀의 테스트는 "어휘 변경"(`vocabButton`, `output: replace`, `stage: revision`) 버튼으로 AI 글을 만듭니다. 이 버튼을 지우거나 바꾸면 `labels.ts`의 `SCREEN.vocabButton`을 다른 `replace` 버튼 이름으로 바꾸고, `replace` 버튼이 하나도 없으면 테스트에서 AI 글을 만드는 부분(`acceptVocab` 등)을 내 버튼 방식에 맞게 고칩니다(예: `seung-coauthor`, `seung-hallmark`의 `e2e/`).
+- 기본 틀의 테스트는 "어휘 변경"(`vocabButton`, `output: replace`, `stage: revision`) 버튼으로 AI 글을 만듭니다. 이 버튼을 지우거나 바꾸면 `labels.ts`의 `SCREEN.vocabButton`을 다른 `replace` 버튼 이름으로 바꾸고, `replace` 버튼이 하나도 없으면 테스트에서 AI 글을 만드는 부분(`acceptVocab` 등)을 내 버튼 방식에 맞게 고칩니다(예: `junhyun-review`, `rubric-copyright`의 `e2e/`).
 - 기본 틀에서 복사한 `live.spec.ts`에는 각각 2~3분 걸리는 테스트 2개가 있어 평소에는 건너뜁니다(결과에 `2 skipped`). 팀장이 SDK를 바꿀 때 `E2E_SLOW=1 pnpm e2e _template`로 돌립니다.
 - 검사와 테스트를 돌리면 변형 폴더에 `.next/`, `.next-mock/`, `out/`, `test-results/`가 생깁니다. git에 올라가지 않습니다.
 

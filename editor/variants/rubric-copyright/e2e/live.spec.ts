@@ -7,7 +7,9 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   TEXT,
   acceptRefine,
-  answerCopyright,
+  answerEarlierPre,
+  answerPre,
+  answerQuadrant,
   askChat,
   editor,
   expectQuadrantResult,
@@ -41,6 +43,25 @@ async function serverPostSurvey(page: Page, sid: string) {
   const resp = await page.request.get(`${API}/sessions/${sid}/survey/post`, { headers: { Authorization: `Bearer ${token}` } });
   return { status: resp.status(), body: await resp.json() };
 }
+
+/** GET /sessions/{sid}/survey/pre (contract 2.21.0): status and body. */
+async function serverPreSurvey(page: Page, sid: string) {
+  const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
+  const resp = await page.request.get(`${API}/sessions/${sid}/survey/pre`, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: resp.status(), body: await resp.json() };
+}
+
+/** The PRE that finishResearchFlow (helpers) saves, as the server stores it. */
+const STORED_PRE = {
+  self_pct: 80,
+  reason: "대부분 직접 썼다",
+  registration_guess: "partial",
+  ownership: 4,
+  ai_pct: 30,
+  coauthor: 2,
+  reason_tags: ["idea_topic", "wrote_most", "other"],
+  reason_other: "제목도 내가 지었다",
+};
 
 /** Export every session (scripts.export), then replay them (pnpm verify-sessions). */
 function exportAndVerify() {
@@ -88,13 +109,30 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   await waitSaved(page);
   const sid = sessionId(page);
   // 5 sentences: 3 typed, 1 AI card, 1 typed then polished → 60%–80% (server mock AI).
-  await finishResearchFlow(page, /최소 60% – 최대 80%/, async () => expectVerdict(page, "mine", "60–80%"));
+  await finishResearchFlow(page, /최소 60% – 최대 80%/, async () => {
+    await expectVerdict(page, "mine", "60–80%");
+    // ② reads my PRE back from the server (GET survey/pre, contract 2.21.0); reading changes nothing.
+    const pre = await serverPreSurvey(page, sid);
+    expect(pre.status).toBe(200);
+    expect(pre.body).toEqual(STORED_PRE);
+    expect((await serverSession(page, sid)).status).toBe("revealed");
+    const compare = page.getByRole("region", { name: SCREEN.compareHeading });
+    await expect(compare.getByRole("listitem").first()).toHaveText(`${SCREEN.compareBars[0]}80%`);
+    await expect(compare.getByText(SCREEN.guessLine("일부 인정", "일부 인정"), { exact: true })).toBeVisible();
+    await expect(compare.getByText(SCREEN.selfVsRange.similar, { exact: true })).toBeVisible();
+  });
 
   // Done: picked aligned_high; POST ownership 3 with the range 60–80% → computed under_attribution.
   await expectQuadrantResult(page, "aligned_high", "under_attribution");
   const stored = await serverPostSurvey(page, sid);
   expect(stored.status).toBe(200);
   expect(stored.body).toMatchObject({ self_quadrant: "aligned_high", ownership: 3, new_pct: 75, solo_difference: 4 });
+  // The new POST items (contract 2.21.0): no "기타", so no reason_other; the free text was left empty.
+  expect(stored.body).toMatchObject({ ai_pct: 40, coauthor: 3, reason_tags: ["wrote_most", "edited_ai"], reason: "" });
+  expect(stored.body).not.toHaveProperty("reason_other");
+  expect(stored.body).toMatchObject({ ai_pct_changed_computed: true, coauthor_changed_computed: true });
+  // PRE stays readable after POST.
+  expect(await serverPreSurvey(page, sid)).toEqual({ status: 200, body: STORED_PRE });
   // A refresh keeps the done screen: everything comes back from the server.
   await page.reload();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
@@ -124,7 +162,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
 
   // PRE/POST copyright items and the computed change, plus the moments of SPEC 7.8.
   const surveys = JSON.parse(readFileSync(join(dir, "surveys.json"), "utf8"));
-  expect(surveys.pre).toMatchObject({ self_pct: 80, registration_guess: "partial", ownership: 4 });
+  expect(surveys.pre).toMatchObject(STORED_PRE);
   expect(surveys.post).toMatchObject({
     new_pct: 75,
     registration_guess: "none",
@@ -151,7 +189,7 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   expect(meta).toMatchObject({
     variant: "rubric-copyright",
-    results_ui_version: "rubric-copyright-results-v8",
+    results_ui_version: "rubric-copyright-results-v9",
     analysis_version: "copyright-analysis-v5",
     rubric_version: "kr-guide-2025-06-rubric-2026-11-14",
     task_version: "creative-free-v1",
@@ -225,6 +263,10 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
   expect([cell("solo_form"), cell("solo_pov"), cell("solo_form_probe")]).toEqual(["이야기", "1인칭", "form-probe-v1/ok"]);
   expect(["solo_instructions_filter", "solo_instructions_quoted", "solo_instructions_dropped"].map(cell)).toEqual(["quote-strip-v1", "1", "0"]);
   expect(line).toContain("creative-free-v1");
+  // Contract 2.21.0 columns at the end: this variant's new PRE/POST items.
+  expect(
+    ["variant", "ai_pct_pre", "ai_pct_post", "coauthor_pre", "coauthor_post", "reason_tags_pre", "reason_tags_post", "reason_other_pre", "reason_other_post", "pct_sum_pre", "pct_sum_post"].map(cell),
+  ).toEqual(["rubric-copyright", "30", "40", "2", "3", "idea_topic wrote_most other", "wrote_most edited_ai", "제목도 내가 지었다", "", "110", "115"]);
 
   const s = await serverSession(page, sid);
   expect(s.status).toBe("post_done");
@@ -244,6 +286,10 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
   const early = await serverPostSurvey(page, sid);
   expect(early.status).toBe(409);
   expect(early.body.error).toMatchObject({ code: "conflict", details: { status: "submitted" } });
+  // PRE cannot be read before it is saved either (contract 2.21.0).
+  const earlyPre = await serverPreSurvey(page, sid);
+  expect(earlyPre.status).toBe(409);
+  expect(earlyPre.body.error).toMatchObject({ code: "conflict", details: { status: "submitted" } });
   await page.getByRole("button", { name: SCREEN.preBack }).click();
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   await editor(page).click();
@@ -268,41 +314,86 @@ test("live: back from PRE to writing is saved, and the records replay (verify-se
   expect(s.integrity_flags).toEqual([]);
 });
 
-// The solo sentence follows the results UI version stored with the session (older sessions'
-// buttons.yaml had no {{text_chars}} before v4 and no {{form}} before v5), and so does the word-mark
-// note (the narrower prov rule from v8). New sessions store the current version (Topic.tsx); the
-// screen's reading of an older version is checked by answering the version lookup
-// as v4 or v3.
-for (const [older, note] of [
-  ["rubric-copyright-results-v4", SCREEN.soloNoteV4],
-  ["rubric-copyright-results-v3", SCREEN.soloNoteOld],
+// New sessions store results v9 (meta.json check above). Sessions of the earlier rubric-copyright
+// screens (v1–v8, still open when this screen replaced them) keep the survey items of their screen
+// (no reason tags or AI share; a written reason; the sentence before the guess), no PRE on the
+// results (② is left out and PRE is never read), the solo sentence of their buttons.yaml (no
+// {{text_chars}} before v4, no {{form}} before v5) and the word-mark note of their prov rule (the
+// narrower one from v8). Checked by answering the version lookup as an older version
+// (results-version.ts).
+async function storedAs(page: Page, older: string) {
+  await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
+    const resp = await route.fetch();
+    const body = await resp.json();
+    expect(body.results_ui_version).toBe("rubric-copyright-results-v9");
+    await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
+  });
+}
+
+for (const [older, note, provNote] of [
+  ["rubric-copyright-results-v8", SCREEN.soloNote, SCREEN.provNote],
+  ["rubric-copyright-results-v4", SCREEN.soloNoteV4, SCREEN.provNoteOld],
+  ["rubric-copyright-results-v3", SCREEN.soloNoteOld, SCREEN.provNoteOld],
 ] as const) {
-  test(`live: a session stored as ${older} keeps its solo sentence`, async ({ page }) => {
-    await page.route(/\/sessions\/[^/?]+\?include_results_ui_version=true$/, async (route) => {
-      const resp = await route.fetch();
-      const body = await resp.json();
-      expect(body.results_ui_version).toBe("rubric-copyright-results-v8");
-      await route.fulfill({ response: resp, json: { ...body, results_ui_version: older } });
+  test(`live: a session stored as ${older} keeps its survey items, solo sentence and word-mark note, and sees no PRE on the results`, async ({ page }) => {
+    await storedAs(page, older);
+    const preReads: string[] = [];
+    page.on("request", (r) => {
+      if (/\/survey\/pre$/.test(r.url()) && r.method() === "GET") preReads.push(r.url());
     });
     await login(page, "dev-member3");
     await startWriting(page, "예전 세션");
     await write(page);
     await waitSaved(page);
     await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
-    await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("90");
-    await page.getByLabel(SCREEN.preReason).fill("직접 썼다");
-    await answerCopyright(page, "전체 인정", 5);
-    await page.getByRole("button", { name: SCREEN.preDone }).click();
+    await answerEarlierPre(page, { pct: 90, reason: "거의 내가 썼다", guess: "전체 인정", ownership: 5 });
     const solo = page.getByRole("region", { name: SCREEN.soloHeading });
     await expect(solo).toContainText(note, { timeout: 15_000 });
-    await expect(solo).not.toContainText(SCREEN.soloNote);
+    if (note !== SCREEN.soloNote) await expect(solo).not.toContainText(SCREEN.soloNote);
     await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible();
-    await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toHaveCount(0);
-    // Written before results v8 (wider prov rule): the word-mark note keeps its old sentence.
-    await expect(page.getByText(SCREEN.provNoteOld)).toBeVisible();
-    await expect(page.getByText(SCREEN.provNote)).toHaveCount(0);
+    await expect(page.getByText(provNote)).toBeAttached();
+    await expect(page.getByText(provNote === SCREEN.provNote ? SCREEN.provNoteOld : SCREEN.provNote)).toHaveCount(0);
+    // No ② (the PRE readback is for results v9 and the preview only), and PRE was never read.
+    await expect(page.getByRole("heading", { name: SCREEN.compareHeading })).toHaveCount(0);
+    await expect(page.getByRole("list", { name: SCREEN.compareList })).toHaveCount(0);
+    expect(preReads).toEqual([]);
   });
 }
+
+test("live: a results v8 session resumed here answers the v8 POST and stores no new items", async ({ page }) => {
+  await storedAs(page, "rubric-copyright-results-v8");
+  // Another member than the tests above, so the AI rate limit they used up does not refuse the solo draft.
+  await login(page, "dev-member2");
+  await startWriting(page, "예전 세션 POST");
+  await write(page);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  await answerEarlierPre(page, { pct: 70, reason: "내가 정했다", guess: "일부 인정", ownership: 4 });
+  const solo = page.getByRole("region", { name: SCREEN.soloHeading });
+  await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await expect(page.getByRole("group", { name: SCREEN.postReasonGroup })).toHaveCount(0);
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.aiPct))).toHaveCount(0);
+  await expect(page.getByText(SCREEN.removedGuessNote)).toBeVisible();
+  await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("70");
+  await page.getByLabel(SCREEN.earlierPostReason).fill("그대로다");
+  await page.getByRole("radiogroup", { name: SCREEN.guessGroup }).getByText("일부 인정", { exact: true }).click();
+  await page.getByRole("radiogroup", { name: SCREEN.ownershipGroup }).getByText("4", { exact: true }).click();
+  await answerQuadrant(page, "aligned_high");
+  await page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup }).getByText("3", { exact: true }).click();
+  await page.getByRole("button", { name: SCREEN.postSubmit }).click();
+  await expect(page.getByRole("region", { name: SCREEN.quadrantHeading })).toBeVisible({ timeout: 15_000 });
+  const pre = await serverPreSurvey(page, sid);
+  expect(pre.status).toBe(200);
+  expect(pre.body).toMatchObject({ self_pct: 70, reason: "내가 정했다", registration_guess: "partial", ownership: 4 });
+  for (const k of ["ai_pct", "coauthor", "reason_tags", "reason_other"]) expect(pre.body).not.toHaveProperty(k);
+  const post = await serverPostSurvey(page, sid);
+  expect(post.status).toBe(200);
+  expect(post.body).toMatchObject({ new_pct: 70, reason: "그대로다", self_quadrant: "aligned_high" });
+  for (const k of ["ai_pct", "coauthor", "reason_tags", "reason_other"]) expect(post.body).not.toHaveProperty(k);
+});
 
 test("live: a second tab is read-only", async ({ page, context }) => {
   await login(page, "dev-member3");

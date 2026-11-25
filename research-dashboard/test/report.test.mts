@@ -295,6 +295,28 @@ test("copyright variants and saved v4/v5 remain distinct while official v5 analy
   assert.match(detail.copyright!.coderSheets.sessions,/pct_sum_pre/);
 });
 
+test("team AI share items are expected by results version: rubric-copyright v9 counts them missing, v1–v8 is not applicable",t=>{
+  const f=copyrightFixture(true); t.after(f.dispose);
+  const dataset=loadDataset(f.root,f.anchor,true);
+  const old=dataset.sessions.find(s=>s.sid==="new-v5")!;
+  assert.equal(old.variant,"rubric-copyright");
+  assert.equal(old.surveys.pre.ai_pct,undefined);
+  const charts=(sessions:typeof dataset.sessions,stratum:string)=>{
+    const report=makeReport({...dataset,sessions},new URLSearchParams({variant:"rubric-copyright",stratum}));
+    return report.teamAreas.flatMap(a=>a.charts);
+  };
+  // Results v1–v8 never asked the items: not applicable, no missing-pair rows.
+  const before=charts(dataset.sessions,old.stratum);
+  assert.equal(before.find(c=>c.id==="teamAiShare")!.state,"NOT_APPLICABLE");
+  assert.ok(!before.find(c=>c.id==="teamSurveyCoverage")!.rows.some(r=>r.label==="AI 기여율 쌍 결측"));
+  // The same session stored as results v9 should have them: counted as missing, not hidden.
+  const v9={...old,ui:"rubric-copyright-results-v9"};
+  const after=charts(dataset.sessions.map(s=>s===old ? v9 : s),old.stratum);
+  assert.notEqual(after.find(c=>c.id==="teamAiShare")!.state,"NOT_APPLICABLE");
+  assert.equal(after.find(c=>c.id==="teamSurveyCoverage")!.rows.find(r=>r.label==="AI 기여율 쌍 결측")?.value,1);
+  assert.equal(after.find(c=>c.id==="teamSurveyCoverage")!.rows.find(r=>r.label==="공동저자 쌍 결측")?.value,1);
+});
+
 test("reason fields use shared Backend/Mock tag codes and rules including empty PRE",()=>{
   for (const [body,pre,expected] of [
     [{reason:"",reason_tags:["edited_ai"]},true,true],

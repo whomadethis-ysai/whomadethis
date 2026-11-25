@@ -103,6 +103,7 @@ def test_study_cannot_start_pilot_judge_even_when_switch_is_enabled(monkeypatch)
     from app.routes.sessions import CreateSessionRequest, create_session
 
     monkeypatch.setattr(get_settings(), "app_env", "study")
+    monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
     body = CreateSessionRequest(
         **session_body(
@@ -611,18 +612,19 @@ def test_existing_ui_alias_keeps_its_stored_legacy_rubric(client, archived_ui, t
     )
 
 
-def test_study_advertises_legacy_chapter_and_accepts_its_existing_stimulus(client, monkeypatch):
+def test_study_advertises_chapter_v6_and_still_accepts_the_legacy_stimulus(client, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "app_env", "study")
+    monkeypatch.setattr(settings, "study_variants", ["junhyun-review"])
     monkeypatch.setattr(settings, "origin_verify_header", "isolated-test-origin")
-    monkeypatch.setattr(settings, "judge_disclosure_enabled", True)
-    monkeypatch.setattr(settings, "judge_standard_pilot_enabled", True)
+    monkeypatch.setattr(settings, "judge_disclosure_enabled", False)
+    monkeypatch.setattr(settings, "judge_standard_pilot_enabled", True)  # pilot only: ignored
     client.headers["x-origin-verify"] = "isolated-test-origin"
     monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
-    assert client.get("/api/v1/sessions/judge-consent").json() == {
-        "enabled": False,
-        "chapter_v6": False,
-    }
+    capability = "/api/v1/sessions/judge-consent"
+    assert client.get(capability).json() == {"enabled": False, "chapter_v6": True}
+    monkeypatch.setattr(settings, "judge_disclosure_enabled", True)
+    assert client.get(capability).json() == {"enabled": True, "chapter_v6": True}
     legacy = session_body(
         variant="junhyun-review",
         review_enabled=True,
@@ -631,7 +633,7 @@ def test_study_advertises_legacy_chapter_and_accepts_its_existing_stimulus(clien
         submit_max_chars=700,
         results_ui_version="junhyun-review-cowrite-chapter-v3",
     )
-    rejected = client.post(
+    mismatched = client.post(
         "/api/v1/sessions",
         json={
             **legacy,
@@ -639,8 +641,8 @@ def test_study_advertises_legacy_chapter_and_accepts_its_existing_stimulus(clien
             "rubric_version": "chapter-contribution-v1",
         },
     )
-    assert rejected.status_code == 400
-    assert rejected.json()["error"]["details"]["rule"] == "chapter_ui_environment"
+    assert mismatched.status_code == 400
+    assert mismatched.json()["error"]["details"]["rule"] == "chapter_rubric"
     assert client.post("/api/v1/sessions", json=legacy).status_code == 200
 
 

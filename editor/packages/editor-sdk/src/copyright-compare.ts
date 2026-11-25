@@ -1,5 +1,6 @@
 /**
- * Pure helpers for the seungwoo-rubric-copyright results screen ("내 예상과 비교", "AI 단독 초안 비교").
+ * Pure helpers for the rubric-copyright results v9 screen, first the seungwoo-rubric-copyright preview
+ * ("내 예상과 비교", "AI 단독 초안 비교").
  * No AI call, no I/O: the same input always gives the same output. Provisional, like the range they
  * read (`copyrightAnalysis(...).range`, ratios 0–1).
  */

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { DOC_START } from "@whomade/editor-sdk/testing";
 import { FIXED, SCREEN } from "./labels";
 
@@ -77,11 +77,97 @@ export async function acceptRefine(page: Page, n = 3, instruction = "더 담백�
   await expect(page.locator(".cw-review")).toHaveCount(0);
 }
 
-/** The copyright items of PRE and POST: registration guess and felt ownership (1–5). */
-export async function answerCopyright(page: Page, guess: "전체 인정" | "일부 인정" | "불인정", ownership: number) {
-  await expect(page.getByText(SCREEN.guessNote, { exact: true })).toBeVisible();
+export type Step = keyof typeof SCREEN.steps;
+
+/**
+ * The progress line at the top of a step screen: the visible "N/4 · <단계>" (or "완료"), the
+ * ProgressBar's name and value, exactly one of each, and no older wording ("재평가").
+ */
+export async function expectStep(page: Page, step: Step) {
+  const s = SCREEN.steps[step];
+  await expect(page.getByText(s.text, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(s.text, { exact: true })).toBeVisible();
+  const bar = page.getByRole("progressbar", { name: s.bar, exact: true });
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveAttribute("aria-valuenow", String(s.value));
+  await expect(bar).toHaveAttribute("aria-valuemax", "4");
+  await expect(bar).toHaveAttribute("aria-valuetext", s.valueText);
+  // Only one step bar per screen (the writing screen's length meter is the other progressbar there).
+  await expect(page.getByRole("progressbar", { name: /^진행 / })).toHaveCount(1);
+  await expect(page.getByText(SCREEN.oldReassessWord)).toHaveCount(0);
+}
+
+/** The four-cell axes as drawn (titles, notes, ticks), inside `scope`; the old axis wording is gone. */
+export async function expectQuadrantAxes(scope: Locator) {
+  for (const t of SCREEN.quadrantAxes) await expect(scope.getByText(t, { exact: true }).first()).toBeVisible();
+  for (const t of SCREEN.oldQuadrantAxes) await expect(scope.getByText(t)).toHaveCount(0);
+}
+
+export type Guess = "전체 인정" | "일부 인정" | "불인정";
+export type ReasonCode = keyof typeof SCREEN.reasonOptions;
+
+/** The copyright items of PRE and POST: registration guess and felt ownership (1–5). No sentence before the guess here. */
+export async function answerCopyright(page: Page, guess: Guess, ownership: number) {
+  await expect(page.getByText(SCREEN.removedGuessNote)).toHaveCount(0);
   await page.getByRole("radiogroup", { name: SCREEN.guessGroup }).getByText(guess, { exact: true }).click();
   await page.getByRole("radiogroup", { name: SCREEN.ownershipGroup }).getByText(String(ownership), { exact: true }).click();
+}
+
+/**
+ * PRE of a session of the earlier rubric-copyright screens (results v1–v8) resumed on this screen:
+ * their items only (written reason, the sentence before the guess; no reason tags, no AI share).
+ */
+export async function answerEarlierPre(page: Page, a: { pct: number; reason: string; guess: Guess; ownership: number }) {
+  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  await expect(page.getByText(SCREEN.oldPreLead)).toBeVisible();
+  await expect(page.getByText(SCREEN.preLead)).toHaveCount(0);
+  await expect(page.getByText(SCREEN.removedGuessNote)).toBeVisible();
+  await expect(page.getByRole("group", { name: SCREEN.preReasonGroup })).toHaveCount(0);
+  await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.aiPct))).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: SCREEN.coauthorGroup })).toHaveCount(0);
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill(String(a.pct));
+  await page.getByLabel(SCREEN.earlierPreReason).fill(a.reason);
+  await page.getByRole("radiogroup", { name: SCREEN.guessGroup }).getByText(a.guess, { exact: true }).click();
+  await page.getByRole("radiogroup", { name: SCREEN.ownershipGroup }).getByText(String(a.ownership), { exact: true }).click();
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
+}
+
+/** The reason checkboxes (PRE or POST group), the "기타" text when `other` is given, and the optional note. */
+export async function answerReasons(page: Page, group: string, codes: readonly ReasonCode[], opts: { other?: string; note?: string } = {}) {
+  const list = page.getByRole("group", { name: group });
+  for (const c of codes) await list.getByRole("checkbox", { name: SCREEN.reasonOptions[c] }).check();
+  if (opts.other !== undefined) await page.getByLabel(SCREEN.reasonOther).fill(opts.other);
+  if (opts.note !== undefined) await page.getByLabel(SCREEN.reasonNote).fill(opts.note);
+}
+
+/** The AI's share items of PRE and POST: "AI의 기여도" (PercentField) and the co-author item (1–5). */
+export async function answerAiShare(page: Page, aiPct: number, coauthor: number) {
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.aiPct)).fill(String(aiPct));
+  await page.getByRole("radiogroup", { name: SCREEN.coauthorGroup }).getByText(String(coauthor), { exact: true }).click();
+}
+
+export type PreAnswers = {
+  pct: number;
+  reasons?: readonly ReasonCode[];
+  other?: string;
+  note?: string;
+  guess: Guess;
+  ownership: number;
+  aiPct: number;
+  coauthor: number;
+};
+
+/** Every PRE item, then "결과 보기" (waits for the results). */
+export async function answerPre(page: Page, a: PreAnswers, submit = true) {
+  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill(String(a.pct));
+  await answerReasons(page, SCREEN.preReasonGroup, a.reasons ?? ["wrote_most"], { other: a.other, note: a.note });
+  await answerCopyright(page, a.guess, a.ownership);
+  await answerAiShare(page, a.aiPct, a.coauthor);
+  if (!submit) return;
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
 }
 
 /** The mock AI solo draft (SDK mock = server mock_ai.mock_review_panel): first sentence names the topic. */
@@ -112,10 +198,14 @@ export async function expectQuadrantResult(page: Page, chosen: Quadrant, compute
   const section = page.getByRole("region", { name: SCREEN.quadrantHeading });
   await expect(section).toBeVisible();
   await expect(section.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  await expectStep(page, "done");
   // The text list is for screen readers only (Astryx VisuallyHidden); the grid is what is seen.
   const list = section.getByRole("list", { name: SCREEN.quadrantList });
   await expect(list.getByRole("listitem").filter({ hasText: SCREEN.chosenMark })).toContainText(SCREEN.quadrantCells[chosen], { timeout: 15_000 });
   if (computed) await expect(list.getByRole("listitem").filter({ hasText: SCREEN.computedMark })).toContainText(SCREEN.quadrantCells[computed]);
+  // Both axes in words for screen readers, and drawn on the grid.
+  await expect(section.getByText(SCREEN.quadrantAxesText, { exact: true })).toBeAttached();
+  await expectQuadrantAxes(section.locator(".mt-quad"));
   // The picture: each mark sits in exactly one cell (the grid itself is aria-hidden; the list is its text).
   for (const cell of Object.keys(SCREEN.quadrantCells) as Quadrant[]) {
     const box = section.locator(`[data-quadrant="${cell}"]`);
@@ -129,14 +219,19 @@ export async function expectQuadrantResult(page: Page, chosen: Quadrant, compute
 /** Submit → PRE → results (checks the copyright range, then `onResults`) → POST → done. Returns the range text. */
 export async function finishResearchFlow(page: Page, expectRange?: RegExp, onResults?: () => Promise<void>) {
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
-  await expect(page.getByRole("heading", { name: SCREEN.preHeading })).toBeVisible();
-  await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("80");
-  await page.getByLabel(SCREEN.preReason).fill("대부분 직접 썼다");
-  await answerCopyright(page, "일부 인정", 4);
-  await page.getByRole("button", { name: SCREEN.preDone }).click();
-  await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
+  await answerPre(page, {
+    pct: 80,
+    reasons: ["idea_topic", "wrote_most", "other"],
+    other: "제목도 내가 지었다",
+    note: "대부분 직접 썼다",
+    guess: "일부 인정",
+    ownership: 4,
+    aiPct: 30,
+    coauthor: 2,
+  });
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
-  await expect(page.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  // ① and ④ both carry the disclaimer.
+  await expect(page.getByText(SCREEN.copyrightDisclaimer)).toHaveCount(2);
   const range = page.getByText(SCREEN.rangeText);
   await expect(range).toBeVisible({ timeout: 15_000 });
   if (expectRange) await expect(range).toHaveText(expectRange);
@@ -144,15 +239,16 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp, onRes
   if (onResults) await onResults();
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
-  // A results v5 session: the solo sentence names what the prompt was given (length and form too).
+  // A results v9 session (solo prompt with {{form}}, as since v5): the solo sentence names what the prompt was given.
   await expect(solo).toContainText(SCREEN.soloNote);
-  await expect(solo.getByText(SCREEN.soloLead, { exact: true })).toBeVisible();
+  await expect(solo.getByText(SCREEN.soloIntro, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
-  await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
+  await answerReasons(page, SCREEN.postReasonGroup, ["wrote_most", "edited_ai"]);
   await answerCopyright(page, "불인정", 3);
+  await answerAiShare(page, 40, 3);
   await answerSoloDifference(page, 4);
   await answerQuadrant(page, "aligned_high");
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
@@ -167,11 +263,15 @@ export type Verdict = keyof typeof SCREEN.verdictWords;
  * and emphasizes only the current word (bold, the verdict's colour); the other two stay dim.
  */
 export async function expectVerdict(page: Page, verdict: Verdict, range: string) {
-  const section = page.getByRole("region", { name: SCREEN.copyrightHeading });
-  await expect(section.getByRole("img", { name: SCREEN.verdictAlt(SCREEN.verdictWords[verdict], range) })).toBeVisible({ timeout: 15_000 });
-  await expect(section.getByText(SCREEN.verdictLabel, { exact: true })).toBeVisible();
+  // ① 결과: the h1 names the verdict; the section is named by it.
+  const section = page.getByRole("region", { name: SCREEN.resultHeading(SCREEN.verdictWords[verdict]) });
+  await expect(section.getByRole("heading", { level: 1 })).toHaveText(SCREEN.resultHeading(SCREEN.verdictWords[verdict]), { timeout: 15_000 });
+  await expect(section.getByText(SCREEN.resultRange(range), { exact: true })).toBeVisible();
+  await expect(section.getByRole("img", { name: SCREEN.verdictAlt(SCREEN.verdictWords[verdict], range) })).toBeVisible();
   await expect(section.getByText(SCREEN.verdictReasons[verdict], { exact: true })).toBeVisible();
-  await expect(section.getByText(SCREEN.verdictQuadrantNote, { exact: true })).toBeVisible();
+  await expect(section.getByText(SCREEN.copyrightDisclaimer)).toBeVisible();
+  // The quadrant note moved to ④ (with the range in words).
+  await expect(page.getByRole("region", { name: SCREEN.copyrightHeading }).getByText(SCREEN.verdictQuadrantNote, { exact: true })).toBeVisible();
   const words = section.locator(".mt-verdict-word");
   await expect(words).toHaveText(Object.values(SCREEN.verdictWords));
   const styles = await words.evaluateAll((els) =>

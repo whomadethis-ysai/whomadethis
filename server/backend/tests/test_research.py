@@ -80,7 +80,7 @@ def test_nobody_may_read_by_default(anon, local_store, member):
     assert get_settings().research_viewers == []
     resp = anon.get(URL, headers={"Authorization": f"Bearer dev-{member}"})
     assert _error(resp) == (403, "research_forbidden")
-    assert resp.headers["X-Contract-Version"] == "2.24.0"
+    assert resp.headers["X-Contract-Version"] == "2.25.0"
 
 
 def test_a_member_outside_the_list_is_refused_before_the_store_is_read(
@@ -108,7 +108,7 @@ def test_a_listed_member_gets_the_stored_bytes_as_they_are(client, anon, viewers
         assert resp.headers["content-type"] == "application/json"
         assert resp.headers["content-length"] == str(len(RAW))
         assert resp.headers["cache-control"] == "no-store"
-        assert resp.headers["X-Contract-Version"] == "2.24.0"
+        assert resp.headers["X-Contract-Version"] == "2.25.0"
     assert _error(anon.get(URL, headers={"Authorization": "Bearer dev-member2"})) == (
         403,
         "research_forbidden",
@@ -381,9 +381,10 @@ def test_taskdef_renders_research_viewers(monkeypatch):
 
     values = render_taskdef.values_from("pilot", RENDER_OUTPUTS, IMAGE, "abc123", "")
     assert _env_of(render_taskdef.render(values))["RESEARCH_VIEWERS"] == "[]"  # nobody
-    for env in ("pilot", "study"):
+    for env, model in (("pilot", ""), ("study", "deepseek.v3.2")):
+        viewers = '[ "member2",\n"member4" ]'
         values = render_taskdef.values_from(
-            env, RENDER_OUTPUTS, IMAGE, "abc123", "", research_viewers='[ "member2",\n"member4" ]'
+            env, RENDER_OUTPUTS, IMAGE, "abc123", model, research_viewers=viewers
         )
         rendered = _env_of(render_taskdef.render(values))["RESEARCH_VIEWERS"]
         assert rendered == '["member2","member4"]'

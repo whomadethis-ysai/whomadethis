@@ -6,10 +6,16 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession } from "@whomade/editor-sdk";
 import { useState } from "react";
-import { CardPage, Header, PageTitle } from "./ui";
+import { CardPage, Header, PageTitle, StepProgress } from "./ui";
 
-/** Version of this variant's results screen (copyright section + AI solo draft), kept in the session META. */
-export const RESULTS_UI_VERSION = "rubric-copyright-results-v8";
+/**
+ * Version of this variant's results screen (copyright section + AI solo draft), kept in the session META.
+ * v9 is the official rubric-copyright made from the seungwoo-rubric-copyright preview (its results v1,
+ * preview v5): the new PRE/POST items, PRE shown on the results screen, results ①–⑤. Sessions of
+ * the earlier rubric-copyright screens keep v1–v8 and the preview's keep
+ * seungwoo-rubric-copyright-results-v1, so the three stay apart in the data.
+ */
+export const RESULTS_UI_VERSION = "rubric-copyright-results-v9";
 
 export default function Topic({
   memberId,
@@ -55,6 +61,7 @@ export default function Topic({
       <CardPage>
         <form onSubmit={start} noValidate>
           <VStack gap={6}>
+            <StepProgress step={1} />
             <PageTitle eyebrow="새 글" title="무엇에 대해 쓸까요?" lead={COPYRIGHT_TASK.text} />
             <Text as="p" type="supporting" color="secondary">
               120자에서 700자 사이로 써요. 주제는 한 줄이면 충분해요.

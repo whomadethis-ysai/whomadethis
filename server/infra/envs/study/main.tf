@@ -79,7 +79,7 @@ module "env" {
   state_bucket_name = "cowrite-ysai-tfstate"
 
   # Site address (domain.tf), e.g. study.whomadethis.dev. Empty = *.cloudfront.net only.
-  site_domain   = ""
+  site_domain   = "study.whomadethis.dev"
   dns_zone_name = "whomadethis.dev"
 
   # First task definition only; after that GitHub Actions deploys new images (SPEC 3.2).
@@ -87,8 +87,15 @@ module "env" {
   # Push the image with this tag before the full apply (README, "처음 만들기").
   bootstrap_image_tag = "bootstrap"
 
-  # Bedrock model / inference profile ARNs the API may call. Empty = no Bedrock permission yet.
-  bedrock_model_arns = []
+  # No preview builds in study: the deploy-preview role would let anyone with write access put
+  # unreviewed pages on the participants' origin (editor SPEC 8.5, README decision 5).
+  enable_preview_deploy = false
+
+  # Bedrock model the API may call. Study uses one model only (lead decision 2026-11-25):
+  # DeepSeek V3.2, the model tested in the pilot editors, called on-demand in us-east-1 (it is
+  # not offered in Seoul through bedrock-runtime). Participants' AI requests are processed in the
+  # US; this is stated in the consent form. BEDROCK_MODEL_ID must be the same ID (deepseek.v3.2).
+  bedrock_model_arns = ["arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2"]
 }
 
 # Separate so it is readable right after the ECR-only first step (README).

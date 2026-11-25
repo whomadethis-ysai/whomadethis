@@ -13,7 +13,19 @@ BEDROCK_MODEL_CHOICES stays empty (no model picker) unless --bedrock-model-choic
 ("*" or comma-separated ids from app/model_catalog.py; pilot only).
 RESEARCH_VIEWERS stays [] (nobody reads the shared research dashboard) unless
 --research-viewers is given: a JSON list of member ids, e.g. '["member2","member4"]'.
+
+The study (--env study; outputs from `terraform -chdir=../infra/envs/study output -json env`,
+kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Actions:
+  - --bedrock-model-id is required and must be in app/model_catalog.py (the server refuses to
+    start otherwise); --bedrock-model-choices is refused.
+  - --study-variants: JSON list of the variants that may start sessions (STUDY_VARIANTS,
+    default [] = none), e.g. '["junhyun-review","rubric-copyright"]'.
+  - --judge-disclosure-enabled true|false: the Chapter v6 Judge A/B consent (default false).
+  These two add STUDY_VARIANTS and JUDGE_DISCLOSURE_ENABLED to the container environment of the
+  study only; they are refused with --env pilot, whose task definition stays byte-identical.
 """
+
+from __future__ import annotations  # the deploy runner's python3 may predate `str | None`
 
 import argparse
 import json
@@ -23,11 +35,15 @@ from pathlib import Path
 
 # These two modules have no dependencies, so the deploy job's plain python3 can import them.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.model_catalog import parse_choices  # noqa: E402
+from app.model_catalog import BY_ID, parse_choices  # noqa: E402
 from app.research_viewers import parse_viewers  # noqa: E402
+from app.study_variants import parse_study_variants  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
+# Container variables only the study's task definition carries (added before GIT_SHA), so the
+# pilot's rendering stays what it was.
+STUDY_ONLY_ENV = ("STUDY_VARIANTS", "JUDGE_DISCLOSURE_ENABLED")
 
 
 def render(values: dict[str, str]) -> dict:
@@ -35,7 +51,13 @@ def render(values: dict[str, str]) -> dict:
     missing = sorted({m for m in PLACEHOLDER.findall(text) if m not in values})
     if missing:
         raise SystemExit(f"missing values: {', '.join(missing)}")
-    return json.loads(PLACEHOLDER.sub(lambda m: json.dumps(values[m.group(1)])[1:-1], text))
+    td = json.loads(PLACEHOLDER.sub(lambda m: json.dumps(values[m.group(1)])[1:-1], text))
+    extra = [{"name": name, "value": values[name]} for name in STUDY_ONLY_ENV if name in values]
+    if extra:
+        environment = td["containerDefinitions"][0]["environment"]
+        at = next(i for i, e in enumerate(environment) if e["name"] == "GIT_SHA")
+        environment[at:at] = extra
+    return td
 
 
 def values_from(
@@ -46,12 +68,34 @@ def values_from(
     model: str,
     model_choices: str = "",
     research_viewers: str = "[]",
+    study_variants: str | None = None,
+    judge_disclosure_enabled: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
         raise SystemExit("image must be in this environment's ECR repository")
     if model_choices.strip() and env != "pilot":
         raise SystemExit("--bedrock-model-choices is pilot only")
+    study = {}
+    if env == "study":
+        # Same rule as the server's startup check (app/config.py), so a bad value fails here.
+        if model not in BY_ID:
+            raise SystemExit(
+                "--env study needs --bedrock-model-id with a model of app/model_catalog.py"
+            )
+        try:
+            names = parse_study_variants("[]" if study_variants is None else study_variants)
+        except ValueError as e:
+            raise SystemExit(f"--study-variants: {e}") from e
+        judge = "false" if judge_disclosure_enabled is None else judge_disclosure_enabled
+        if judge not in ("true", "false"):
+            raise SystemExit("--judge-disclosure-enabled must be true or false")
+        study = {
+            "STUDY_VARIANTS": json.dumps(names, separators=(",", ":")),
+            "JUDGE_DISCLOSURE_ENABLED": judge,
+        }
+    elif study_variants is not None or judge_disclosure_enabled is not None:
+        raise SystemExit("--study-variants and --judge-disclosure-enabled are study only")
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
     except ValueError as e:
@@ -77,6 +121,7 @@ def values_from(
         "TOKENS_PARAM_NAME": task["tokens_param_name"],
         "ORIGIN_VERIFY_ARN": task["origin_verify_arn"],
         "LOG_GROUP": task["log_group"],
+        **study,
     }
 
 
@@ -95,6 +140,17 @@ def main() -> None:
         default="[]",
         help='JSON list of member ids who may read the research dashboard; "[]" = nobody',
     )
+    p.add_argument(
+        "--study-variants",
+        default=None,
+        help='study only: JSON list of variants that may start sessions; "[]" (default) = none',
+    )
+    p.add_argument(
+        "--judge-disclosure-enabled",
+        default=None,
+        choices=["true", "false"],
+        help="study only: Chapter v6 Judge A/B consent (default false)",
+    )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
     values = values_from(
@@ -105,6 +161,8 @@ def main() -> None:
         a.bedrock_model_id,
         a.bedrock_model_choices,
         a.research_viewers,
+        a.study_variants,
+        a.judge_disclosure_enabled,
     )
     print(json.dumps(render(values), indent=2))
 

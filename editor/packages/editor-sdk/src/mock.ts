@@ -418,21 +418,25 @@ function mockJudgeResults(session: MockSession) {
   return { ...shown, display_sha256: sha256Json({ ...shown, facts_sha256: factsHash }) };
 }
 
-function route(method: string, path: string, body: Record<string, unknown>, environment: "local" | "pilot" | "study"): unknown {
-  const chapterV6 = environment === "local" || environment === "pilot";
+function route(method: string, path: string, body: Record<string, unknown>, environment: "local" | "pilot" | "study", studyVariants: readonly string[]): unknown {
   const pilotAllowed = environment === "local" || (environment === "pilot" && !!process.env.NEXT_PUBLIC_PREVIEW);
-  const judgeEnabled = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1" && pilotAllowed;
+  const judgeBuild = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
+  // Same split as the server's _judge_session_allowed: the v6 A/B also in the study, the ordinal UI not.
+  const judgeV6Enabled = judgeBuild && (pilotAllowed || environment === "study");
+  const judgeOrdinalEnabled = judgeBuild && pilotAllowed;
   const invalidRule = (rule: string) => new MockError(400, "invalid_request", {rule});
   const [pathname, query] = path.split("?", 2);
   path = pathname;
   const parts = path.split("/").filter(Boolean); // e.g. ["sessions", sid, "events"]
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
-  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeEnabled, chapter_v6: chapterV6 };
+  if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeV6Enabled, chapter_v6: true }; // v6 starts in every environment since 2.25.0 (the study too)
 
   if (method === "POST" && path === "/sessions") {
-    if (body.keyword_seed != null && (body.review_enabled !== true || !validKeywordSeed(body.keyword_seed, true))) throw new MockError(400, "invalid_request");
-    if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
+    // Request shape first (server: pydantic CreateSessionRequest, checked before the handler runs).
+    if (typeof body.variant !== "string") throw new MockError(400, "invalid_request");
+    if (typeof body.topic !== "string" || !body.topic.trim() || Array.from(body.topic).length > 100) throw new MockError(400, "invalid_request");
+    if (body.keyword_seed != null && !validKeywordSeed(body.keyword_seed, true)) throw new MockError(400, "invalid_request");
     if (!validStudyVersions(body)) throw new MockError(400, "invalid_request");
     const seed = body.keyword_seed as KeywordSeed | undefined;
     const version = body.results_ui_version;
@@ -441,10 +445,14 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
     const consent = body.judge_disclosure_consent;
     if (consent !== undefined && typeof consent !== "boolean") throw new MockError(400, "invalid_request");
+    // STUDY_VARIANTS (contract 2.25.0): the study starts only the listed variants, before every creation rule.
+    if (environment === "study" && !studyVariants.includes(body.variant)) throw new MockError(403, "variant_not_allowed", { variant: body.variant });
+    if (body.keyword_seed != null && body.review_enabled !== true) throw new MockError(400, "invalid_request");
+    if (!creationAllowed(body)) throw new MockError(400, "invalid_request");
     if ([MAIN_REPLAY_UI_VERSION, MAIN_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, AB_JUDGE_UI_VERSION].some(ui => version === ui))
       throw invalidRule("retired_chapter_ui");
     const modern = usesPilotChapterUI(version);
-    if (modern && (!chapterV6 || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+    if (modern && (body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
       throw invalidRule("chapter_ui_environment");
     if (modern !== (body.rubric_version === INVERSE_OWNERSHIP_RUBRIC) ||
         (protocolOf(seed)?.review_kind === "chapter" && body.rubric_version != null &&
@@ -452,7 +460,7 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       throw invalidRule("chapter_rubric");
     if ((consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || usesBarDotsJudge(version)))
       throw invalidRule("judge_consent");
-    if (consent && (!judgeEnabled || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+    if (consent && (!(usesBarDotsJudge(version) ? judgeV6Enabled : judgeOrdinalEnabled) || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
       throw invalidRule("judge_disabled");
     if (version == null && seed?.protocol === "keyword-chapter-v2") throw new MockError(400, "invalid_request");
     const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
@@ -954,10 +962,10 @@ function resolve(s: MockSession, ev: CowriteEvent) {
 }
 
 /** Answer a request in memory, or throw {status, code, details} like the real API. */
-export async function mockRequest(method: string, path: string, body: unknown, environment: "local" | "pilot" | "study" = "local"): Promise<unknown> {
+export async function mockRequest(method: string, path: string, body: unknown, environment: "local" | "pilot" | "study" = "local", studyVariants: readonly string[] = []): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120)); // feel like a network call
   try {
-    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>, environment));
+    return structuredClone(route(method, path, (body ?? {}) as Record<string, unknown>, environment, studyVariants));
   } catch (e) {
     if (e instanceof MockError) throw { status: e.status, code: e.code, details: e.details };
     throw e;

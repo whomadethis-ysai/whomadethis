@@ -61,7 +61,7 @@ output "github_actions_editor" {
     CONFIG_BUCKET        = aws_s3_bucket.this["config"].bucket
     DEPLOY_ROLE_ARN_LEAD = aws_iam_role.github["deploy-variant-lead"].arn
     # Preview builds (deploy-preview.yml): p/* and config/preview/* only.
-    DEPLOY_ROLE_ARN_PREVIEW = aws_iam_role.github["deploy-preview"].arn
+    DEPLOY_ROLE_ARN_PREVIEW = var.enable_preview_deploy ? aws_iam_role.github["deploy-preview"].arn : null # null in study (no preview builds)
   }
 }
 

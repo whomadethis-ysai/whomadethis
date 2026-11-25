@@ -65,8 +65,8 @@ const ASTRYX_PENDING = new Set([
  * Entries are tag names ("button") or hand-made roles ("role=listbox").
  */
 const ASTRYX_RAW_ALLOWED = {
-  "seung-hallmark/app/Hallmark.tsx": ["button"], // timeline tiles (HaLLMark figure 4)
-  "seung-coauthor/app/Writer.tsx": ["role=listbox"], // CoAuthor candidates; Popover breaks activedescendant/click_outside (plan 2.4)
+  // seung-hallmark (timeline tiles) and seung-coauthor (candidate listbox) had entries here; they are
+  // in editor/archive/variants/ now and no longer checked.
   "junhyun-review/app/Writer.tsx": ["role=listbox"], // Tab candidates; same research structure as seung-coauthor (plan 2.4)
 };
 const ASTRYX_FOR = {
@@ -123,16 +123,20 @@ const RESEARCH_NEED = [
 /**
  * Variants approved to show provenance while writing (root AGENTS.md decision record). Their
  * self-assessment is a different research condition ("provenance visible"), so their data is
- * analysed apart from the others. Only the lead adds names here.
+ * analysed apart from the others. Only the lead adds names here. Empty now: the one approved
+ * variant, seung-hallmark, is in editor/archive/variants/ (not checked or deployed; its pilot
+ * sessions stay a separate condition in the analysis).
  */
-const PROVENANCE_VISIBLE = new Set(["seung-hallmark"]);
+const PROVENANCE_VISIBLE = new Set([]);
 /**
  * Variants approved to read the participant's PRE answers back (SDK survey.getPre / api.getSurveyPre,
  * GET /sessions/{sid}/survey/pre) and show them on the results screen before POST (root AGENTS.md
  * 7.5 exception, option A: POST may anchor on PRE, so their data is analysed apart). Only the lead
- * adds names here; everywhere else POST must not see PRE values (SPEC 6).
+ * adds names here; everywhere else POST must not see PRE values (SPEC 6). rubric-copyright shows
+ * them from results v9 on (made from the seungwoo-rubric-copyright preview, which was on this list;
+ * its sessions are told apart from v1–v8 by results_ui_version).
  */
-const PRE_SHOWN_ON_RESULTS = new Set(["seungwoo-rubric-copyright"]);
+const PRE_SHOWN_ON_RESULTS = new Set(["rubric-copyright"]);
 const PRE_READ = /\b(?:getPre|getSurveyPre)\s*\(/;
 /** Wording fixed by SPEC 6 (results screen). Must appear exactly. */
 const RESEARCH_TEXT = [
