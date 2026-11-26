@@ -1,42 +1,41 @@
-# 본 연구 V1 자동 평가 및 결과 대기 계약 제안
+# 본 연구 V1 자동 평가와 결과 대기 제안
 
-Issue #83 · 이 PR은 개발 전용 V1 결과 대기 화면을 제공한다. 아래 Worker 구조는 [팀장 결정](https://github.com/whomadethis-ysai/whomadethis/issues/83#issuecomment-7164188582)을 기록한다. Worker 실행기·단일 세션 Export·운영 상태 API 연결은 별도 작업이다.
+이 PR은 개발 전용 대기 화면과 합성 검증을 제공한다. [팀장 #83 설계안 개정 2판](https://github.com/whomadethis-ysai/whomadethis/issues/83#issuecomment-7180896555)의 범위를 기준으로 삼는다. 아래 추가 라운드와 진행률은 승인 대기 제안이다.
 
-## 자동 평가와 공개
+## D01 · Worker 구조
 
-- PRE 이후 `POST /sessions/{sid}/chapters`가 Manifest/Evidence를 동결하는 성공 트랜잭션 안에서 별도 Judge 동의가 있는 세션의 JOB을 한 번만 등록한다. 서버가 그때 deadline을 고정한다. 동의한 A/B 양쪽과 참가자의 모든 해당 세션이 대상이다.
-- 승인된 글뭉치별 V1 Packet과 검증기를 사용한다. 독립 호출은 글뭉치마다 Nova 2 Lite `global.` 프로필 2회, DeepSeek V3.2 2회다. 모델·리전·인용 검사·봉인·기존 게시 계약을 유지한다.
-- 세션과 확정 문서 해시에서 멱등 작업 키를 만들고, 경합과 재시작에서도 동일 시도를 중복 호출하지 않도록 기록한다. 재시도 횟수에 상한을 둔다. 요청 승인, 사용량 미확정, 타임아웃, 늦은 응답은 시도 단위로 보존한다.
-- 모든 슬롯이 종료(성공 또는 재시도 소진)됐거나 서버 deadline에 도달했을 때 게시를 한 번만 결정한다. 성공 슬롯이 하나 이상이면 기존 부분 성공 정책대로 게시하며 첫 `RESULT` 쓰기를 보존한다. 전체 실패는 기존 unavailable 정책을 따른다. 완결·부분 성공·종료 사유는 별도 기록한다. A/B 모두 같은 작업·deadline·종료 정책을 사용한다. A군에 작업 상세, 점수, 모델 정보를 제공하지 않는다.
+- study 전용 Fargate 서비스 1개, 잠정 0.5 vCPU·1 GB, 동시 세션 1개, 모델별 호출 2개·전체 4개다. 기존 DynamoDB JOB과 조건부 lease를 사용하며 별도 SQS는 두지 않는다.
+- **Python 셸**은 JOB·lease·fencing·예산 및 승인·실제 Bedrock 호출·deadline·게시·운영 감사를 맡는다. **Node Runner**는 세션 Export 검증, V1 Packet·평가 계획, 응답 형식·인용 검증, 봉인과 participant-import를 맡는다. 기존 TypeScript 검증기를 재사용한다.
+- 프로세스는 `judge-worker-ipc-v1` UTF-8 JSON Lines로 통신한다. 시작 `start`, 호출 요청 `invoke`와 `reply`, 검증 기록 `record`, 종료 요청 `stop`, 부분 허용 최종 `result`를 공유 fixture로 검증한다. stdout은 IPC, stderr는 본문 없는 진단으로 분리한다.
+- 후속 Runner PR에서 팀장 설계안의 R1–R9를 검증한다. 번들 가능한 IPC 진입점, 모델당 동시성, 승인된 재시도, Packet SHA가 맞는 이전 호출·시도 재사용, 호출별 예약, stop/abort와 5초 이내 부분 반환, 검증된 요금표, 공통 타입·fixture, 모델 요청의 참가자 정보 배제를 포함한다. Python 셸과 서버·ECS·IAM은 팀장 범위다.
 
-## 참가자 준비 계약
+## D02 · 커버리지 우선 평가 및 게시
 
-- 응답에는 `waiting`, `ready`, `closed` 세 가지 공통 상태만 둔다. 내부 진행·군 배정·점수·표시 DTO는 보내지 않는다. 실제 API 경로는 서버 구현에서 확정한다.
-- 사람 평가 관문이 열린 뒤 동의 세션만 준비를 조회한다. `waiting` 동안 metrics·Judge 결과·EXPOSURE를 보내지 않는다. `ready` 또는 `closed` 이후 기존 `getJudgeResults`로 공식 자료를 읽고, 실제 표시 후 기존 해시와 상태로 EXPOSURE를 확인한다. POST는 영수증 후 연다.
-- 서버는 결과 표시 계약과 deadline을 고정한다. `closed`의 서버 종료 사유는 실패와 deadline을 구분한다. 이미 본 결과를 재방문하거나 POST에서 돌아오면 다시 대기하지 않는다. 늦은 게시가 최초 공개 자극을 바꾸지 않는다.
-- 현재 개발 어댑터에서 조회 간격은 기본 3초, 일시 오류 후 지수 간격은 최대 두 번 늘어난다. 숨긴 탭에서 조회를 예약하지 않고 복귀 시 확인한다. 계속 실패하면 다시 확인 버튼을 표시한다. 클라이언트의 타이머는 unavailable을 확정하지 않는다. 운영 상한과 간격은 리허설의 평가 소요 시간 상위 95%와 사람 평가 시간을 보고 확정한다.
-- 탭의 대기 복원 표시는 임시 `sessionStorage`에 둔다. 최초 표시 값과 해시를 보존하는 기존 `localStorage` 계약과 분리한다. 저장소 실패 때 공식 공개 결과를 만들어 대체하지 않는다.
+- PRE 이후 `POST /sessions/{sid}/chapters`의 Manifest/Evidence 동결 트랜잭션에서 v7 Judge 동의 세션당 JOB을 한 번 기록하고 deadline을 고정한다. A/B에 같은 평가 및 저장 조건을 적용한다.
+- 문서의 모든 확정 글뭉치에서 기존 V1 슬롯 4개를 독립 실행한다. Nova 2 Lite `global.` 2회와 DeepSeek V3.2 2회다. 모델·리전·루브릭·검증을 유지한다. 한 슬롯이 성공해도 나머지 최초 슬롯은 계속 실행한다.
+- **추가 라운드 제안** — 최초 슬롯 4개가 모두 종료된 뒤 유효한 평가가 0개인 글뭉치에 한해 실패 슬롯을 한 번 더 실행한다. 최초 성공이 하나라도 있으면 보충하지 않는다. 전송 오류뿐 아니라 응답 형식·인용 검증 실패도 이 조건에서 복구 대상으로 삼는 안이다. 팀장 설계안의 전송 오류 한정 재시도와 적용 순서·대상을 합의해야 한다. `SLOT_MAX_TRIES=2`는 최초 포함 총 2회다. 앞서 전송 재시도를 사용한 슬롯에는 새 시도를 추가할 수 없다. 글뭉치당 최대 8회, 최종 유효 독립 평가 최대 4개다.
+- 최초 실패 원인과 추가 라운드 여부·사유, 모델·반복·호출/시도 ID, 응답 및 검증, 비용·토큰·사용량 미확정, 최종 커버리지를 구분한다. 첫 실패를 덮어쓰거나 점수에 따라 다시 뽑지 않는다. 최초 성공률과 복구 후 성공률을 분리하고 남은 실패는 결측으로 보존한다.
+- 유효한 평가가 하나 이상이면 그 **글뭉치의 커버리지**가 확보된다. 공식 RESULT는 모든 슬롯과 허용 라운드가 종료되거나 **publish_cutoff**에 이르렀을 때 한 번만 확정한다. 성공 슬롯이 하나 이상이면 기존 부분 성공 규칙으로 게시한다. 전체 실패는 unavailable이다. deadline 뒤에는 JOB을 닫으며 RESULT를 게시하지 않는다. 완료·부분·종료 사유는 내부 기록이다.
+- v7 자동 게시 전 동결 원천·Packet·응답·인용·봉인·projection을 검증한다. RQ2 전 독립 Replay 감사와 분석 제외 사유가 필요하다. A군은 점수를 받지 않으며 B군은 유효한 평가만 본다. 최초 RESULT와 EXPOSURE의 상태·해시·시각을 보존한다. v6 이하 수동 실행·게시 규칙은 계속 적용된다.
 
-## 연구 코호트와 연동
+## D03 · 단일 세션 Export 인수 조건
 
-신규 대기 자극에 사용할 결과 버전은 `junhyun-review-pilot-chapter-judge-ab-v7`이며 활성화와 서버 계약은 팀장 구현 범위다. 공통 설문 버전은 별도 식별자다. 이전 공개와 새 대기 코호트를 합산하지 않고, R06의 배정과 실제 노출을 각각 본다. 기존 RQ2에는 승인된 V1만 쓴다. 기존 unavailable은 그대로 보존한다.
+우리가 맡는 후속 구현은 `export_session(out: Path, member: str, sid: str) -> dict[str, str]` 및 `uv run python -m scripts.export --out <dir> --session <member>/<sid>`다. DynamoDB에서 `PK=M#<member>`, `SK begins_with S#<sid>#`를 `ConsistentRead` Query로 끝 페이지까지 읽는다. 다른 참가자·세션을 읽거나 전체 Scan을 하지 않는다.
 
-서버 기록 제안은 작업 시작·완료·게시, 참가자 대기 시작·종료, deadline, 종료 사유, 일부 성공·전체 완결, 최초 표시 상태와 해시, 최초 EXPOSURE다. #86의 진행률과 통합되면 대기는 2/4, 공식 결과는 3/4다. #81 인증·연구 참여 동의와 Judge 별도 동의를 유지한다.
+전체 Export와 직렬화를 공유한다. 동일 시점·fixture에서 해당 세션 폴더의 파일 목록·바이트·SHA-256이 같아야 한다. 범위가 다른 루트 manifest는 별도로 검증한다. 가변 연구 기록으로 루트 manifest가 달라도 동결 Packet SHA가 같으면 승인된 기존 호출을 재사용할 수 있다. PRE/POST·사람 평가·배정 정보는 모델 Packet에서 제외한다. #90 자료 삭제와의 연계에서는 진행 JOB 취소 및 fencing, 임시 Export 삭제, CALL 원문과 파생 결과의 보존·삭제 범위를 후속 계약에서 함께 확인한다. 개별 세션 Query의 구현과 IAM 집행 범위는 별도로 검증한다.
 
-## 확정 Worker 구조와 구현 인계
+## D04 · 마감과 비용 잠정값
 
-- **실행 위치** — study 전용 ECS Fargate 서비스 한 개. `desired_count=1`, 0.25 vCPU, 0.5 GB 메모리로 편집 API와 분리한다. 기존 DynamoDB 테이블의 JOB 항목과 조건부 lease를 사용한다. SQS와 팀장 PC 실행은 구성에 포함하지 않는다.
-- **런타임** — Node 오케스트레이터 + 기존 Python 스크립트 호출. 이미지에는 Node·editor-sdk·Python·uv·`server/backend/scripts`·승인된 `JUDGE_PROMPT_V1.md`가 필요하다. Bedrock 호출은 기존 `scripts.judge_converse`, 게시 검증·쓰기는 기존 `scripts.publish_judge`를 사용한다. V1 Packet·봉인·게시 호환성을 유지한다.
-- **입력과 권한** — JOB에 해당하는 한 세션을 DynamoDB Query로 읽어 Export한다. 같은 합성 fixture에서 전체 Scan Export의 해당 세션 폴더와 바이트 단위 동등성을 검증한다. Worker는 이 Query와 필요한 객체·게시·모델 경로에만 접근하도록 설계한다. IAM이 세션별 범위를 실제 강제하는지는 팀장의 IAM 설계에서 확인한다.
-- **후속 구현** — 단일 세션 Export와 V1 Worker 진입점을 별도로 개발한다. 팀장은 ECS·이미지·IAM, 트랜잭션의 JOB 등록, 상태 API, `-judge-ab-v7`과 대기·종료·deadline 기록을 구현한다. 이 PR의 개발 어댑터를 실제 API로 교체하는 작업은 계약 확정 뒤 별도로 진행한다. deadline 길이와 재시도 상한은 실측으로 정한다.
+Manifest 동결 + 300초가 deadline이다. 새 호출 시작 마감은 deadline − 80초, 게시 마감은 deadline − 15초다. 세션 $0.60, 일 $15, Bedrock 월 $50 예산 알림을 잠정값으로 둔다. 추가 라운드도 동일한 호출 마감·예산·lease·fencing을 따른다. 커버리지 확보를 위해 마감이나 예산을 연장하지 않는다.
 
-## 리뷰 검증 위치
+리허설에서 모델별 호출 시간, 세션 총 평가 시간과 실제 비용, 글뭉치 최초 성공 시간, 최초 전체 실패율, 추가 라운드 비율·복구율, 자기평가 시간, 실제 대기 시간, deadline 종료율, 슬롯 완결률, 커버리지와 사용량 미확정을 측정한다. 숫자는 V1 실측 뒤 확정한다.
 
-| 리뷰 | 근거 |
-| --- | --- |
-| 공통 준비 상태와 기존 조회 | `app/JudgePreparation.tsx`, `app/Results.tsx`. 대기 세 가지 상태, 기존 결과 조회와 해시. |
-| 재진입·새로고침·저장소 | `app/Results.tsx`. 준비 힌트·최초 표시 분리, 드러난 결과의 대기 생략. |
-| 조회 장애·숨긴 탭 | `app/JudgePreparation.tsx` 및 Chrome, 제한된 backoff·탭 복귀·요청 종료. |
-| 실제 SDK Mock A/B | `e2e/judge-preparation.spec.ts`. 동의 세션과 실제 조회·잘못된 해시 거절·POST 관문. 게시 자료 조성은 격리 worker fixture다. |
-| 버전·운영 시간·실제 API | 팀장 결정 및 구현 대기. |
-| V1 프롬프트와 Batch ID·방법 비교 | 독립 Batch 연구 PR. |
+## D05 · 참가자 계약과 진행률
+
+- #83의 기준 API 제안은 `POST /api/v1/sessions/{sid}/judge-preparation` 본문 `{}`다. 본인 v7 동의 세션과 기존 공개 관문을 검사한다. `409 wrong_protocol`, `409 review_required`의 `details.locked_by`는 기존 reveal gate와 같은 정의를 사용한다. `503 retry_later`도 일시 조회 실패 1회로 센다.
+- 기준 응답은 `{"status":"waiting","deadline_at":"…"}` 또는 `{"status":"done"}`이다. `ready`, `closed`와 종료 사유는 서버 기록에만 남긴다. 실제 연결에서는 대기 중 `GET /metrics`의 `409 judge_preparing`도 처리한다. 다른 탭이나 새로고침에서 이 오류를 받으면 대기로 복귀한다. 실제 API·SDK 연결 및 버전 활성화는 후속 작업이다.
+- **승인 대기 DTO** — waiting에 정수 `progress_percent`를 추가한다. 확정 글뭉치가 N개이고 V1 검증을 통과한 평가가 하나 이상 존재하는 서로 다른 글뭉치가 C개면 `Math.round(100 * C / (N + 1))`이다. N·C·모델·점수·실패 상세·남은 시간은 보내지 않는다. 마지막 단계는 결과 정리·검증·봉인·게시 절차다. N=5의 대기는 0·17·33·50·67·83%, 서버 done만 100%다.
+- 합성 환경은 이 추가 필드를 쓰는 제안형 어댑터로 격리했다. 상태를 모르는 응답은 조회 실패다. 정상 조회는 이전 요청 완료 후 1초, 실패 후 2초·4초 간격이며 세 번째 실패 뒤 수동 재시도한다. 숨긴 탭에서는 새 조회를 중단하고 복귀하면 확인한다. 이전 스냅샷으로 진행률을 낮추지 않는다. 서버 done에서 조회를 종료하고 약 500ms 동안 100%를 표시한 뒤 기존 결과 조회·표시·영수증·POST 흐름으로 이동한다. 100%는 절차 종료를 뜻한다.
+- 서버는 초기에는 CALL Query에서 성공한 서로 다른 글뭉치를 집계하는 안을 비교한다. 실제 모델 호출을 추가하지 않으며, 먼저 읽기 비용과 지연을 측정한 뒤 별도 카운터 필요성을 판단한다.
+- **연구 승인 필요** — A/B 모두 같은 문구와 전환을 사용해도 퍼센트가 평가 커버리지 확보를 간접 노출한다. 참가자의 장시간 대기 경험 개선을 위한 새 연구 자극이다. `progress_percent`·1초 조회·비공개 연구 조건 조정·study/local v7 범위에 팀장 승인이 필요하다. 기존 pilot은 v6이다. 계약 후보 2.28.0은 현재 PR에서 적용하지 않는다.
+- #86의 전체 연구 단계는 대기까지 2/4, 공식 결과 3/4, POST 4/4다. 여기에 결과 준비 절차의 0–100%는 별도 표시다. #88의 첫 화면 표시 기록은 공식 화면에서만 남긴다. #81의 일반 연구 동의와 별도 Judge 동의를 유지하며 #89 Batch는 대기 흐름과 분리한다.

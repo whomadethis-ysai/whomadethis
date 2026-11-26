@@ -1,24 +1,63 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import type { JudgeResults } from "@whomade/editor-sdk";
 import type { Preparation } from "../app/JudgePreparation";
 import { installCompatMock, startCompatMock } from "./compat-mock";
 import { watchBrowserErrors } from "./browser-errors";
 import { chooseAuthorClaim, completeChapter, login, sessionId, startWriting, TEXT, waitSaved, write } from "./helpers";
+import { coveragePercent, proposedAdditionalSlots, slots, type SyntheticCall } from "./judge-preparation-fixture";
 import { FIXED, SCREEN } from "./labels";
 
 test.use({baseURL: "http://localhost:3003/v/junhyun-review/"});
 
+const chapters = ["C01", "C02", "C03", "C04", "C05"];
+const deadline = "2030-01-01T00:05:00Z";
+const verified = (chapter: string): SyntheticCall => ({chapter, slot: slots[0], attempt: 1, outcome:"verified"});
+
+test("v7 proposal fixture counts covered Chapters once and keeps the final step for done", () => {
+  const expected = [[0, 50], [0, 33, 67], [0, 25, 50, 75], [0, 20, 40, 60, 80], [0, 17, 33, 50, 67, 83]];
+  for (let n = 1; n <= chapters.length; n++) {
+    const units = chapters.slice(0, n);
+    expect(Array.from({length:n+1}, (_, c) => coveragePercent(units, units.slice(0, c).map(verified))))
+      .toEqual(expected[n-1]);
+  }
+  const zero: SyntheticCall[] = slots.map((slot, i) => ({
+    chapter: chapters[0], slot, attempt:1,
+    outcome: i === 0 ? "invalid_format" : i === 1 ? "invalid_citation" : "transport_error",
+  }));
+  const four = slots.map(slot => ({...verified(chapters[0]), slot}));
+  expect(coveragePercent(chapters, four)).toBe(coveragePercent(chapters, four.slice(0, 1)));
+  expect(coveragePercent(chapters, zero)).toBe(0);
+  expect(proposedAdditionalSlots(chapters[0], zero.slice(0, 3), true)).toEqual([]);
+  expect(proposedAdditionalSlots(chapters[0], zero, false)).toEqual([]);
+  expect(proposedAdditionalSlots(chapters[0], zero, true)).toEqual(slots);
+  expect(proposedAdditionalSlots(chapters[0], [verified(chapters[0]), ...zero.slice(1)], true)).toEqual([]);
+  const priorTry: SyntheticCall = {...zero[0], attempt:2};
+  expect(proposedAdditionalSlots(chapters[0], [...zero, priorTry], true)).toEqual(slots.slice(1));
+  const additional = zero.map((call): SyntheticCall => ({...call, attempt:2}));
+  expect(proposedAdditionalSlots(chapters[0], [...zero, ...additional], true)).toEqual([]);
+  expect(coveragePercent(chapters, [...zero, ...additional])).toBe(0);
+  expect(coveragePercent(chapters, [...zero, ...additional.slice(1), {...priorTry, outcome:"verified"}])).toBe(17);
+});
+
 for (const [width, arm, consent, ending] of [
   [320, "B", true, "deadline"], [390, "B", true, "complete"], [390, "B", true, "partial"],
-  [1440, "A", true, "failed"], [1440, "A", false, "without-consent"],
+  [1440, "A", true, "failed"], [1440, "A", true, "complete"], [320, "B", true, "failed"], [1440, "A", false, "without-consent"],
 ] as const) {
   test(`isolated V1 preparation ${width}px ${arm} ${ending}`, async ({page}) => {
-    test.setTimeout(120_000);
+    test.setTimeout(arm === "A" && ending === "complete" ? 180_000 : 120_000);
     const backend = await startCompatMock(arm);
     const {errors} = watchBrowserErrors(page);
     let polls = 0, active = 0, maxActive = 0, faults = 0;
+    let lastPolledSid: string | undefined;
     let status: Preparation["status"] = "waiting";
+    let calls: SyntheticCall[] = [];
+    let overrideProgress: number | undefined;
+    let requestDelay = 0;
+    let doneAt = 0, firstOfficialAt = 0;
+    const started: number[] = [];
+    const durations: number[] = [];
     const requested: string[] = [];
     let releaseReceipt!: () => void;
     const receiptGate = new Promise<void>(resolve => { releaseReceipt = resolve; });
@@ -29,13 +68,30 @@ for (const [width, arm, consent, ending] of [
         await receiptGate;
         await route.fallback(); // Existing Mock validates and stores the receipt.
       });
-      await page.exposeBinding("syntheticPreparation", async (): Promise<Preparation> => {
+      await page.exposeBinding("syntheticPreparation", async (_source, sid: string): Promise<Preparation | {status:"unknown-test"}> => {
+        lastPolledSid = sid;
         polls++;
+        const start = performance.now();
+        started.push(start);
+        const response = status === "done" ? {status} : {
+          status, deadline_at:deadline, progress_percent:overrideProgress ?? coveragePercent(chapters, calls),
+        };
+        const latency = requestDelay;
         maxActive = Math.max(maxActive, ++active);
         try {
-          if (faults > 0) { faults--; throw Error("synthetic connection failure"); }
-          return {status};
-        } finally { active--; }
+          if (latency) await delay(latency);
+          if (faults > 0) {
+            faults--;
+            // Both a failed request and unknown responses enter the same bounded retry path.
+            if (faults === 1) throw Error("synthetic 503 retry_later");
+            return {status:"unknown-test"};
+          }
+          if (response.status === "done" && !doneAt) doneAt = performance.now();
+          return response;
+        } finally {
+          durations.push(performance.now() - start);
+          active--;
+        }
       });
       await page.addInitScript(() => {
         const target = window as unknown as {
@@ -51,7 +107,10 @@ for (const [width, arm, consent, ending] of [
       });
       page.on("request", request => {
         const path = new URL(request.url()).pathname;
-        if (/\/(metrics|judge-results|judge-exposure)$/.test(path)) requested.push(path.split("/").at(-1)!);
+        if (/\/(metrics|judge-results|judge-exposure)$/.test(path)) {
+          if (!firstOfficialAt) firstOfficialAt = performance.now();
+          requested.push(path.split("/").at(-1)!);
+        }
       });
       const capture = async (stage: string, anchor?: Locator) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -79,21 +138,26 @@ for (const [width, arm, consent, ending] of [
           removeItem.call(this, key);
         };
       });
+      const writeAndReview = async () => {
+        if (consent) await page.getByLabel("기계 평가 공개에 동의합니다").check();
+        await startWriting(page);
+        const id = sessionId(page);
+        expect(mock.creation?.judge_disclosure_consent === true).toBe(consent);
+        // One complete Chapter is enough for the gate and still gives four independent slots.
+        await write(page, TEXT.replaceAll(".", "").repeat(3) + ".");
+        await waitSaved(page);
+        await page.getByRole("button", {name:SCREEN.submitButton, exact:true}).click();
+        await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
+        await page.getByLabel(SCREEN.preReason).fill("작성 과정에 대한 합성 사전 응답입니다.");
+        await chooseAuthorClaim(page);
+        const before = polls;
+        await page.getByRole("button", {name:SCREEN.preDone}).click();
+        expect(polls).toBe(before);
+        await completeChapter(page);
+        return id;
+      };
       await login(page);
-      if (consent) await page.getByLabel("기계 평가 공개에 동의합니다").check();
-      await startWriting(page);
-      const sid = sessionId(page);
-      expect(mock.creation?.judge_disclosure_consent === true).toBe(consent);
-      // One complete Chapter is enough for this gate and still gives four independent slots.
-      await write(page, TEXT.replaceAll(".", "").repeat(3) + ".");
-      await waitSaved(page);
-      await page.getByRole("button", {name:SCREEN.submitButton, exact:true}).click();
-      await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
-      await page.getByLabel(SCREEN.preReason).fill("작성 과정에 대한 합성 사전 응답입니다.");
-      await chooseAuthorClaim(page);
-      await page.getByRole("button", {name:SCREEN.preDone}).click();
-      expect(polls).toBe(0);
-      await completeChapter(page);
+      const sid = await writeAndReview();
       const waiting = page.getByRole("heading", {name:"결과를 준비하고 있어요"});
       const result = page.getByRole("heading", {name:FIXED.resultsTitle});
       const panel = page.getByRole("region", {name:"독립 기계 평가"});
@@ -103,13 +167,41 @@ for (const [width, arm, consent, ending] of [
         await expect.poll(() => polls).toBeGreaterThan(0);
         await expect(result).toHaveCount(0);
         expect(requested).toEqual([]);
-        await expect(page.getByText("작성하신 글과 응답을 정리하고 있습니다. 준비가 끝나면 자동으로 다음 화면으로 이동합니다.", {exact:true})).toBeVisible();
-        await expect(page.getByRole("progressbar", {name:"결과 준비 중"})).toBeVisible();
-        if (ending === "complete") await capture("waiting");
+        await expect(page.getByText("작성하신 글과 응답을 정리하고 있습니다.", {exact:true})).toBeVisible();
+        await expect(page.getByText("준비가 끝나면 자동으로 다음 화면으로 이동합니다.", {exact:true})).toBeVisible();
+        const progress = page.getByRole("progressbar", {name:"결과 준비 진행률"});
+        const showPercent = (value: number) => expect(progress).toHaveAttribute("aria-valuenow", String(value));
+        await showPercent(0);
+        await expect(panel).toHaveCount(0);
+        if (arm === "B" && ending === "complete") await capture("proposal-00");
+        if (ending === "complete") {
+          await expect.poll(() => started.length).toBeGreaterThanOrEqual(3);
+          expect(started[1] - started[0]).toBeGreaterThanOrEqual(990);
+          expect(started[2] - started[1]).toBeGreaterThanOrEqual(990);
+          requestDelay = 1_200;
+          calls = chapters.slice(0, 2).map(verified);
+          await showPercent(33);
+          expect(maxActive).toBe(1);
+          expect(Math.max(...durations)).toBeGreaterThanOrEqual(1_190);
+          if (arm === "B") await capture("proposal-33");
+          requestDelay = 0;
+        }
         if (ending === "deadline" || ending === "complete") {
           await page.reload();
           await expect(waiting).toBeVisible({timeout:15_000});
           expect(await page.evaluate(id => sessionStorage.getItem("cowrite:test-judge-wait:" + id), sid)).toBe("1");
+          if (ending === "complete") {
+            await showPercent(33);
+            if (arm === "B") await capture("proposal-restored");
+            calls = chapters.map(verified);
+            await showPercent(83);
+            if (arm === "B") await capture("proposal-83");
+            const before = polls;
+            overrideProgress = 33;
+            await expect.poll(() => polls).toBeGreaterThan(before + 1);
+            await showPercent(83);
+            overrideProgress = undefined;
+          }
         }
         if (ending === "deadline") {
           await page.evaluate(() => {
@@ -118,7 +210,7 @@ for (const [width, arm, consent, ending] of [
           });
           const before = polls;
           // Intentionally wait longer than the configured polling interval.
-          await new Promise(resolve => setTimeout(resolve, 3_250));
+          await delay(1_250);
           expect(polls).toBe(before);
           await page.evaluate(() => {
             Object.defineProperty(document, "hidden", {value:false, configurable:true});
@@ -132,7 +224,10 @@ for (const [width, arm, consent, ending] of [
         if (ending === "failed") {
           faults = 3;
           await expect(page.getByRole("alert").filter({hasText:"결과 준비 상태를 확인하지 못했어요."})).toBeVisible({timeout:28_000});
-          await capture("network-retry");
+          const retryStarts = started.slice(-3);
+          expect(retryStarts[1] - retryStarts[0]).toBeGreaterThanOrEqual(1_990);
+          expect(retryStarts[2] - retryStarts[1]).toBeGreaterThanOrEqual(3_990);
+          if (arm === "A") await capture("proposal-retry");
           await page.getByRole("button", {name:"다시 확인하기"}).focus();
           await page.keyboard.press("Enter");
           await expect(waiting).toBeVisible({timeout:15_000});
@@ -151,8 +246,35 @@ for (const [width, arm, consent, ending] of [
             original.call(this,key,value);
           };
         });
-        status = ending === "complete" || ending === "partial" ? "ready" : "closed";
+        if (ending === "partial") {
+          // A zero-coverage Chapter can gain its first verified slot in the proposed second round.
+          calls = [{...verified(chapters[0]), attempt:2}];
+          await showPercent(17);
+        }
+        const captureTerminal = arm === "B" && ending === "complete";
+        if (captureTerminal) {
+          await page.clock.install();
+          await page.clock.pauseAt(new Date(Date.now() + 2_000));
+        }
+        status = "done";
+        if (captureTerminal) {
+          await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+          await showPercent(100);
+          expect(requested).toEqual([]);
+          const terminalPolls = polls;
+          await capture("proposal-done");
+          await page.clock.runFor(499);
+          expect(requested).toEqual([]);
+          expect(polls).toBe(terminalPolls);
+          await page.clock.runFor(1);
+          await page.clock.resume();
+        }
         await expect(result).toBeVisible({timeout:15_000});
+        expect(doneAt).toBeGreaterThan(0);
+        if (!captureTerminal) expect(firstOfficialAt - doneAt).toBeGreaterThanOrEqual(480);
+        console.log("Judge preparation checks", JSON.stringify({arm, ending, polls, maxActive,
+          longestRequestMs:Math.round(Math.max(...durations)), officialDelayMs:Math.round(firstOfficialAt - doneAt),
+          firstPollIntervalsMs:started.slice(1, 3).map((value, index) => Math.round(value - started[index]))}));
         if (ending !== "failed") expect(await page.evaluate(id => sessionStorage.getItem("cowrite:test-judge-wait:" + id), sid)).toBeNull();
         await expect.poll(() => requested.includes("judge-results")).toBe(true);
         if (ending === "partial") {
@@ -203,8 +325,9 @@ for (const [width, arm, consent, ending] of [
           else await expect(panel.getByText("×4").first()).toBeVisible();
         } else await expect(panel).toContainText("이번 결과 화면에 공개된 기계 평가 기록이 없습니다.");
         if (ending === "deadline") await capture("late-publication", panel.getByRole("heading").first());
-        else if (ending === "complete") await capture("ready-resumed");
-        if (ending === "complete" || ending === "partial") await capture("official", panel.getByRole("heading").first());
+        else if (arm === "B" && ending === "complete") await capture("ready-resumed");
+        if (arm === "B" && (ending === "complete" || ending === "partial")) await capture("official", panel.getByRole("heading").first());
+        if (arm === "B" && ending === "failed") await capture("proposal-no-success", panel.getByRole("heading").first());
         if (arm === "A") await capture("official");
         const before = polls;
         await page.reload();
@@ -236,6 +359,16 @@ for (const [width, arm, consent, ending] of [
       await chooseAuthorClaim(page);
       await page.getByRole("button", {name:SCREEN.postSubmit, exact:true}).click();
       await expect(page.getByRole("heading", {name:SCREEN.doneHeading})).toBeVisible();
+      if (arm === "A" && ending === "complete") {
+        await page.getByRole("button", {name:"새 글 쓰기", exact:true}).click();
+        status = "waiting";
+        calls = [];
+        const nextSid = await writeAndReview();
+        expect(nextSid).not.toBe(sid);
+        await expect.poll(() => lastPolledSid).toBe(nextSid);
+        await expect(page.getByRole("progressbar", {name:"결과 준비 진행률"})).toHaveAttribute("aria-valuenow", "0");
+        await expect(result).toHaveCount(0);
+      }
       expect(errors).toEqual([]);
     } finally {
       releaseReceipt();

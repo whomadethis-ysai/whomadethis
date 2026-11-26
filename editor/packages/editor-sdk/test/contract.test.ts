@@ -123,7 +123,11 @@ const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", dislike
   reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
 
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
-async function build(scenario: string, judgeVersion = JUDGE_RESULTS_UI_VERSION, reason = "판단"): Promise<Record<string, unknown>> {
+async function build(scenario: string): Promise<Record<string, unknown>> {
+  return buildScenario(scenario);
+}
+
+async function buildScenario(scenario: string, judgeVersion = JUDGE_RESULTS_UI_VERSION, reason = "판단"): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
   let finalDoc: unknown = textDoc("가".repeat(150));
   let extra: Record<string, unknown> = {};
@@ -192,7 +196,14 @@ async function build(scenario: string, judgeVersion = JUDGE_RESULTS_UI_VERSION, 
       if (judge) {
         const view = await ok("GET", `${s.url}/judge-results`);
         extra.$judge_digest = view.display_sha256;
-        if (scenario === "judge_acknowledged") {
+        if (scenario === "judge_published" || scenario === "judge_frozen_unavailable") {
+          const { seedMockJudgePublication } = await import("../src/mock");
+          seedMockJudgePublication(s.sid, "complete");
+          const available = await ok("GET", `${s.url}/judge-results`);
+          expect(available.status).toBe("available");
+          extra.$judge_available_digest = available.display_sha256;
+        }
+        if (scenario === "judge_acknowledged" || scenario === "judge_frozen_unavailable") {
           await ok("POST", `${s.url}/judge-exposure`, { display_sha256: view.display_sha256, status: view.status });
         }
       }
@@ -239,6 +250,9 @@ describe("contract table (mock)", () => {
     if (judge) {
       vi.resetModules();
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+      if (c.scenario === "judge_published" || c.scenario === "judge_frozen_unavailable") {
+        vi.stubEnv("COWRITE_COMPAT_MOCK_ARM", "B");
+      }
       vi.spyOn(Math, "random").mockReturnValue(c.scenario === "judge_facts_only" ? 0.25 : 0.75);
     } else {
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "0");
@@ -277,10 +291,10 @@ describe("Mock Judge publication and first exposure", () => {
   ])("checks late publication, hashes and retry for %s", async (version, presentation) => {
     try {
       const publish = await fixture("B");
-      const { $sid } = await build("judge_unavailable", version);
+      const { $sid } = await buildScenario("judge_unavailable", version);
       const path = `/sessions/${$sid}`;
       const unavailable = await ok("GET", `${path}/judge-results`);
-      const { $judge_digest: otherHash } = await build("judge_unavailable", version, "다른 사람 평가");
+      const { $judge_digest: otherHash } = await buildScenario("judge_unavailable", version, "다른 사람 평가");
       expect(otherHash).not.toBe(unavailable.display_sha256);
       publish(String($sid), "complete");
       const available = await ok("GET", `${path}/judge-results`);
