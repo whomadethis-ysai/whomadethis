@@ -103,7 +103,7 @@ async function fullFlow({width, height, variant, roll, capture, largeText = fals
     if (capture === "common") await shot("consent");
     await click(page.getByText("기록 목록과 상세 동의서",{exact:true}));
     for (const wording of [/AI 단독 초안/,/시각이 있는 입력·수정·삭제 기록/,/배정된 작성 역할/,/대응표 보관과 폐기/]) {
-      await expect(page.getByText(wording)).toBeVisible();
+      await expect(page.locator("details").getByText(wording)).toBeVisible();
     }
     await click(page.getByRole("checkbox"));
     await click(page.getByRole("checkbox"));
