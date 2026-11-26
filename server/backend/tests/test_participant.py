@@ -373,10 +373,8 @@ def test_study_reconsent_only_gates_new_sessions(client, study, monkeypatch):
     new_meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
     assert new_meta["consent_version"]["S"] == second
     assert old_meta["consent_version"]["S"] == VERSION
-    assert client.get("/api/v1/participant/consent", params={"consent_version": VERSION}).json() == {
-        "consent": agreed,
-        "onboarding": chosen,
-    }
+    original = client.get("/api/v1/participant/consent", params={"consent_version": VERSION})
+    assert original.json() == {"consent": agreed, "onboarding": chosen}
 
 
 def test_study_session_must_use_the_chosen_method(client, study, monkeypatch):
