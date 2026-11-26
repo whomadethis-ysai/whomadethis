@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -112,7 +113,7 @@ def test_pre_metrics_post_flow(sess, tmp_path):
     manifest = json.loads((out / "manifest.json").read_text())
     assert f"member1/{sess.sid}/meta.json" in manifest["files"]
 
-    # Apply a verification result.
+    # Apply a verification result: dry run first, then --yes against the export's anchor.
     results = tmp_path / "results"
     results.mkdir()
     (results / "a.json").write_text(
@@ -123,14 +124,29 @@ def test_pre_metrics_post_flow(sess, tmp_path):
                 "status": "failed",
                 "first_mismatch_seq": 2,
                 "checked_snapshots": 2,
+                "provenance": {
+                    "export_manifest_sha256": hashlib.sha256(
+                        (out / "manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "session": {
+                        f: meta[f] for f in ("status", "final_seq", "last_seq", "final_doc_sha256")
+                    },
+                    "verifier": {
+                        "tool": "verify-sessions",
+                        "version": 2,
+                        "sdk_version": "0.1.0",
+                        "git_sha": None,
+                        "git_dirty": None,
+                    },
+                },
             }
         )  # fmt: skip
     )
-    subprocess.run(
-        [sys.executable, "-m", "scripts.reconcile", "--apply-verification", str(results)],
-        check=True,
-        cwd=backend,
-    )
+    apply = [sys.executable, "-m", "scripts.reconcile", "--apply-verification", str(results)]
+    dry = subprocess.run(apply, check=True, cwd=backend, capture_output=True, text=True)
+    assert "would write unverified -> failed" in dry.stdout
+    assert c.get(sess.url).json()["replay_status"] == "unverified"
+    subprocess.run(apply + ["--yes", "--export", str(out)], check=True, cwd=backend)
     state = c.get(sess.url).json()
     assert state["replay_status"] == "failed"
     assert "replay_failed" in state["integrity_flags"]

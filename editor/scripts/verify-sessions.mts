@@ -6,8 +6,18 @@
  * Input is the folder written by `server/backend/scripts/export.py`. For each session it
  * replays the events from the initial document, compares the document hash at every
  * snapshot seq and at the final seq, and writes <output>/<session_id>.json:
- *   {session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason}
- * Record the results on the server with `scripts/reconcile.py --apply-verification <output>`.
+ *   {session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason,
+ *    protocol_audit, provenance}
+ * provenance ties the result to what was checked (export-dir.mts `resultProvenance`): the sha256 of
+ * the export's manifest.json, the session state in meta.json (status, final_seq, last_seq,
+ * final_doc_sha256) and the verifier (tool version, SDK version, git sha). reconcile writes a
+ * result only while the session in the table still has that state.
+ * Record the results on the server with `scripts/reconcile.py --apply-verification <output>`
+ * (dry run; add --yes to write), or run the whole chain with `server/backend/scripts/verify_apply.py`.
+ *
+ * Exit codes: 0 every check passed; 1 a replay or protocol audit failed (every result was
+ * written); 2 usage; 3 the run stopped (manifest mismatch or an unexpected error), so results
+ * may be missing or partial and must not be recorded.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -16,7 +26,13 @@ import { eventContentHash, sha256Json } from "../packages/editor-sdk/src/hash";
 import { applySteps } from "../packages/editor-sdk/src/replay";
 import { INITIAL_DOC, editorSchema } from "../packages/editor-sdk/src/schema";
 import { DOC_CHANGING, type CowriteEvent } from "../packages/editor-sdk/src/types";
-import { manifestMismatches, sessionDirs, sessionReader } from "./export-dir.mts";
+import { manifestMismatches, manifestSha256, resultProvenance, sessionDirs, sessionReader, verifierInfo } from "./export-dir.mts";
+
+// Anything thrown is a stop (3), never the "a check failed" exit 1: callers record results on 1.
+process.on("uncaughtException", (err) => {
+  console.error(`verify-sessions stopped: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+  process.exit(3);
+});
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -36,8 +52,10 @@ mkdirSync(output, { recursive: true });
 const badFiles = manifestMismatches(input);
 if (badFiles.length) {
   console.error(`manifest mismatch: ${badFiles.join(", ")}`);
-  process.exit(1);
+  process.exit(3);
 }
+const anchor = manifestSha256(input);
+const verifier = verifierInfo();
 
 interface Result {
   session_id: string;
@@ -131,7 +149,7 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   const read = sessionReader(dir);
   const audit: ProtocolAudit | null =
     replay.status === "verified" ? auditSession(read, JSON.parse(read("meta.json")!)) : replayFailedAudit(read);
-  const result = { ...replay, protocol_audit: audit };
+  const result = { ...replay, protocol_audit: audit, provenance: resultProvenance(anchor, JSON.parse(read("meta.json")!), verifier) };
   writeFileSync(join(output, `${sid}.json`), JSON.stringify(result, null, 2));
   if (replay.status === "verified") verified++;
   else failed++;
@@ -139,8 +157,9 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   const auditNote = audit && audit.status !== "verified" ? `  [${audit.protocol} audit ${audit.status}${audit.reason ? `: ${audit.reason}` : ""}]` : "";
   console.log(`${replay.status.padEnd(8)} ${relative(input, dir)}${replay.reason ? `  (${replay.reason})` : ""}${auditNote}`);
 }
+console.log(`\nexport manifest sha256 ${anchor}; verifier ${verifier.tool}/${verifier.version} at ${verifier.git_sha ?? "unknown"}${verifier.git_dirty ? " (uncommitted changes)" : ""}`);
 console.log(
-  `\nverified ${verified}, failed ${failed}; protocol audit verified ${audits.verified}, failed ${audits.failed}, skipped ${audits.skipped}`,
+  `verified ${verified}, failed ${failed}; protocol audit verified ${audits.verified}, failed ${audits.failed}, skipped ${audits.skipped}`,
 );
 if (audits.failed) console.log("exit 1: a protocol audit failed (see protocol_audit in the result files)");
 process.exit(failed || audits.failed ? 1 : 0);

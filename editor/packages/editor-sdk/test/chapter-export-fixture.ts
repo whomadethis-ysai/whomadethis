@@ -72,7 +72,7 @@ export function writeSession(root: string, s: FixtureSession): void {
   const status = s.status ?? "post_done";
   const protocol = s.protocol === undefined ? "keyword-chapter-v1" : s.protocol;
   const meta: Record<string, unknown> = {
-    member_id: member, session_id: s.sid, status, final_seq: finalSeq,
+    member_id: member, session_id: s.sid, status, final_seq: finalSeq, last_seq: finalSeq,
     final_doc_sha256: s.breakReplay ? "0".repeat(64) : sha256Json(finalDoc),
   };
   if (protocol) {

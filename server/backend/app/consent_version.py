@@ -29,10 +29,10 @@ _VERSION_RE = re.compile(VERSION_PATTERN)
 # First line of a consent file that is still a placeholder; such a file is never approved.
 DRAFT_MARKER = "초안 — 승인 전 문구"
 
-# version -> sha256 hex of contract/consent/<version>.txt, approved wording only. Empty while
-# study-consent-v1.txt is still the placeholder; the teammate replaces that file with the approved
-# wording (without DRAFT_MARKER) and adds its hash here and in the SDK.
-APPROVED_CONSENTS: dict[str, str] = {}
+# Version -> SHA-256 of the exact approved UTF-8 file bytes. Changes require a new version.
+APPROVED_CONSENTS: dict[str, str] = {
+    "study-consent-v1": "2ca9434575bb8ffb012167faa0d3df31a49e93f4eeac1027ab7897425cfa047b",
+}
 
 # The study's test accounts by default (the lead and team members, not participants).
 DEFAULT_STUDY_TEST_MEMBERS = ["lead", "member1", "member2", "member3", "member4"]

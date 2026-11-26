@@ -534,3 +534,30 @@ test("Chapter writing retains the paper, tools and submit bar at all review widt
   }
   expect(errors).toEqual([]);
 });
+
+for (const code of ["consent_required", "variant_not_allowed"] as const) {
+  test(`study onboarding recovery from Chapter Topic: ${code}`, async ({page}) => {
+    const backend = await startCompatMock();
+    try {
+      await installCompatMock(page, backend);
+      await page.route("**/__e2e/api/v1/sessions", async route => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fulfill({status:403,json:{error:{code, details:{
+          rule:code === "consent_required" ? "onboarding_missing" : "onboarding_variant_mismatch",
+        }}}});
+      });
+      await page.goto("http://localhost:3003/v/junhyun-review/");
+      await page.getByLabel(SCREEN.tokenLabel).fill("synthetic-onboarding");
+      await page.getByRole("button",{name:SCREEN.loginButton}).click();
+      await page.getByLabel(SCREEN.topicLabel).fill("합성 Topic");
+      await page.getByLabel(SCREEN.keywordsLabel).fill("바다");
+      await page.getByLabel(SCREEN.intentLabel).fill("합성 연구 흐름");
+      await page.getByRole("button",{name:SCREEN.startButton}).click();
+      await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"}))
+        .toHaveAttribute("href","/v/rubric-copyright/onboarding/");
+      await expect(editor(page)).toHaveCount(0);
+    } finally {
+      await backend.close();
+    }
+  });
+}
