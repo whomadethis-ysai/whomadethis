@@ -37,6 +37,9 @@ const approved = approvedInstructions(readFileSync(new URL("../editor/scripts/ex
 const protocols = new Set(["none", "keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"]);
 const parseRows = (input?: string | null) => (input ?? "").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 
+/** Last element of a test account's cohort key (study sessions with META is_test). */
+export const TEST_COHORT = "테스트 계정";
+
 function inspect(files: Map<string, string>, path: string) {
   const [member, sid] = path.split("/");
   const folder = `${member}/${sid}/`;
@@ -46,7 +49,7 @@ function inspect(files: Map<string, string>, path: string) {
   const record = {
     member, sid, folder, files: subset, variant: "미기록", protocol: "unknown", experiment: "미기록", ui: "미기록", channel: "미기록", taskText: "", taskHash: "",
     analysisVersion: "미기록", rubricVersion: "미기록", taskVersion: "미기록",
-    role: "미기록", arm: "", date: "", scope: "", stratum: "", prompt: "", status: "",
+    role: "미기록", arm: "", date: "", scope: "", stratum: "", prompt: "", status: "", isTest: false,
     integrity: "UNKNOWN", reason: "", ready: false, audit: null as ReturnType<typeof auditSession>,
     judgeError: "", judge: null as JudgeAnalysis | null, mode: "no_run",
     judgeEnrollmentError: "", judgeReceiptError: "",
@@ -83,9 +86,13 @@ function inspect(files: Map<string, string>, path: string) {
     record.taskText = typeof meta.task_text === "string" ? meta.task_text : "";
     record.taskHash = typeof meta.task_text_sha256 === "string" ? meta.task_text_sha256 : "";
     if (record.taskHash && sha256Text(record.taskText) !== record.taskHash) throw Error("과제 문구 해시 불일치");
-    // Copyright variant has no keyword protocol. Never pool unrelated writing tasks.
+    // A study test account's session (contract 2.26.0, STUDY_TEST_MEMBERS) is not a participant's.
+    record.isTest = meta.is_test === true;
+    // Copyright variant has no keyword protocol. Never pool unrelated writing tasks, and keep test
+    // sessions in their own cohort (the marker is added only for them, so other strata are unchanged).
     record.stratum = JSON.stringify([record.experiment, record.variant, record.protocol, record.ui,
-      record.scope || record.channel, record.analysisVersion, record.rubricVersion, record.taskVersion]);
+      record.scope || record.channel, record.analysisVersion, record.rubricVersion, record.taskVersion,
+      ...(record.isTest ? [TEST_COHORT] : [])]);
     record.status = meta.status ?? "";
     record.events = parseRows(read("events.jsonl"));
     record.requests = parseRows(read("ai.jsonl")).filter(row => row.SK?.endsWith("#REQ"));

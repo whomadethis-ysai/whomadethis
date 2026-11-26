@@ -572,9 +572,13 @@ describe("coder sheet", () => {
     const summary = copyrightSummaryRows([{ member: "member1", session: "s1", analysis: s.analysis(), records: s.records }]);
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
     // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
-    // the contract 2.21.0 columns (variant from meta, survey items), empty here.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)}`);
-    expect(summary[0].split(",")).toHaveLength(64);
+    // the contract 2.21.0 columns (variant from meta, survey items), empty here, and is_test last.
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false`);
+    expect(summary[0].split(",")).toHaveLength(65);
+    // A study test account's session (contract 2.26.0, meta is_test) is marked in the last column.
+    const tested = copyrightSummaryRows([{ member: "lead", session: "s1", analysis: s.analysis(), records: s.records, meta: { is_test: true } }]);
+    expect(summary[0].split(",").at(-1)).toBe("is_test");
+    expect(tested[1].split(",").at(-1)).toBe("true");
     expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
     const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
@@ -675,13 +679,13 @@ describe("coder sheet", () => {
       "4,2,partial,none,5,over_attribution,aligned_low,aligned_low,true," +
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v5,' +
       "quote-strip-v1,2,1,0,31," +
-      // Contract 2.21.0 columns: empty for rubric-copyright surveys without them.
-      "rubric-copyright,,,,,,,,,,",
+      // Contract 2.21.0 columns: empty for rubric-copyright surveys without them; then is_test.
+      "rubric-copyright,,,,,,,,,,,false",
     );
     // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
     const sw = sessions[2];
     expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
-    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90')).toBe(true);
+    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90,false')).toBe(true);
   });
 });
 

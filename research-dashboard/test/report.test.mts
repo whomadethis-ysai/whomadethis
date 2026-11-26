@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
+import { TEST_COHORT,loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
 import { redactReport } from "../share.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
@@ -263,6 +263,29 @@ test("copyright writing variant and task version have a separate cohort",t=>{
   assert.ok(report.options.variant.includes("rubric-copyright"));
   assert.equal(report.totals.complete,7);
   assert.equal(report.teamAreas.length,5);
+});
+
+test("study test account sessions (META is_test) get their own cohort and are never the default",t=>{
+  const f=copyrightFixture(true); t.after(f.dispose);
+  const plain=makeReport(loadDataset(f.root,f.anchor,true));
+  const metaPath=join(f.root,"synthetic-author","new-v5","meta.json");
+  writeFileSync(metaPath,JSON.stringify({...JSON.parse(readFileSync(metaPath,"utf8")),is_test:true})+"\n");
+  writeManifest(f.root);
+  const dataset=loadDataset(f.root,anchorFor(f.root),true);
+  const tested=dataset.sessions.find(s=>s.sid==="new-v5")!;
+  assert.equal(tested.isTest,true);
+  assert.equal(JSON.parse(tested.stratum).at(-1),TEST_COHORT);
+  assert.ok(dataset.sessions.filter(s=>s.sid!=="new-v5").every(s=>!s.isTest && JSON.parse(s.stratum).at(-1)!==TEST_COHORT));
+  const report=makeReport(dataset);
+  assert.ok(!plain.strata.includes(tested.stratum) && report.strata.includes(tested.stratum));
+  assert.notEqual(report.chosen,tested.stratum);
+  assert.equal(report.totals.test,1);
+  assert.equal(plain.totals.test,0);
+  assert.equal(report.sessions.find(row=>row.session==="new-v5")!.test,true);
+  // Picked on purpose, the test cohort holds only test sessions.
+  const only=makeReport(dataset,new URLSearchParams({stratum:tested.stratum}));
+  assert.equal(only.chosen,tested.stratum);
+  assert.equal(only.totals.cohort,1);
 });
 
 test("copyright variants and saved v4/v5 remain distinct while official v5 analyzes replay",t=>{

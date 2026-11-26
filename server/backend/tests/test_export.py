@@ -183,6 +183,8 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
         for path in new.glob("*/*/meta.json")
         if json.loads(path.read_text()).get("judge_arm")
     }
+    # Member-level consent files (contract 2.26.0) of members other tests in this run made.
+    participant_files = {str(path.relative_to(new)) for path in new.glob("*/participant.json")}
     assert (
         added
         == {
@@ -191,6 +193,7 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
             for name in ("chapter_manifest.json", "chapter_reviews.json")
         }
         | judge_files
+        | participant_files
     )
     assert {rel: digest for rel, digest in files.items() if rel not in added} == legacy_files
     assert json.loads((new / "manifest.json").read_text())["files"] == files

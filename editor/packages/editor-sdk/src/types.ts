@@ -330,3 +330,59 @@ export interface VariantHooks {
 /** Submittable length (SPEC 7.1): characters of the text, spaces in, paragraph breaks out (like `charCount`). The server checks the same range. */
 export const SUBMIT_MIN_CHARS = 120;
 export const SUBMIT_MAX_CHARS = 200;
+
+/**
+ * The two writing methods a participant chooses between after consent (contract 2.26.0):
+ * rubric-copyright (conversation) and junhyun-review (continuation). The order here is not the
+ * display order: screens shuffle it 50:50 and send what they showed as `display_order`.
+ * In the study each shown method must also be in STUDY_VARIANTS (403 variant_not_allowed).
+ */
+export const ONBOARDING_VARIANTS = ["rubric-copyright", "junhyun-review"] as const;
+export type OnboardingVariant = (typeof ONBOARDING_VARIANTS)[number];
+
+/** PUT /participant/consent body (contract 2.26.0). Declining is not sent: nothing is recorded. */
+export interface ConsentRequest {
+  /** Version id of the shown consent text, `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 64 characters. */
+  consent_version: string;
+  /** sha256Text of the shown consent text, 64 lowercase hex. */
+  consent_text_sha256: string;
+  agreed: true;
+}
+
+/** One stored consent (one per member and consent_version). `agreed_at` is server time, first write kept. */
+export interface ConsentRecord {
+  consent_version: string;
+  consent_text_sha256: string;
+  agreed_at: string;
+}
+
+/** PUT /participant/onboarding body (contract 2.26.0). Needs a stored consent of `consent_version`. */
+export interface OnboardingRequest {
+  consent_version: string;
+  /** The two writing methods in the order shown (exactly the two study variants). */
+  display_order: string[];
+  /** One of `display_order`. */
+  chosen_variant: string;
+  /**
+   * Optional client times, ISO 8601 with seconds and an offset (e.g. `new Date().toISOString()`);
+   * anything else is 400. The server adds its own `received_at`.
+   */
+  shown_at?: string;
+  chosen_at?: string;
+}
+
+/** The stored onboarding choice (first write wins). */
+export interface OnboardingRecord {
+  consent_version: string;
+  display_order: string[];
+  chosen_variant: string;
+  shown_at?: string | null;
+  chosen_at?: string | null;
+  received_at: string;
+}
+
+/** GET /participant/consent: the caller's own records, null when absent. */
+export interface ParticipantConsentState {
+  consent: ConsentRecord | null;
+  onboarding: OnboardingRecord | null;
+}

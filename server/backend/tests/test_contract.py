@@ -113,9 +113,53 @@ def _chapter_values(manifest: dict) -> dict:
     }
 
 
+CONSENT = {"consent_version": "study-consent-v1", "consent_text_sha256": "a" * 64, "agreed": True}
+ONBOARDING = {
+    "consent_version": "study-consent-v1",
+    "display_order": ["rubric-copyright", "junhyun-review"],
+    "chosen_variant": "junhyun-review",
+}
+CONSENT_V2 = {**CONSENT, "consent_version": "study-consent-v2", "consent_text_sha256": "b" * 64}
+# cases.json $approved_consent_sha256: the approved study-consent-v1 hash in study cases (put in
+# APPROVED_CONSENTS per case, so the cases never depend on contract/consent/). contract.test.ts too.
+APPROVED_CONSENT_SHA256 = "e" * 64
+ONBOARDING_COPYRIGHT = {
+    **ONBOARDING,
+    "display_order": ["junhyun-review", "rubric-copyright"],
+    "chosen_variant": "rubric-copyright",
+}
+PARTICIPANT = (
+    "participant_consented",
+    "participant_onboarded",
+    "participant_reconsented",
+    "participant_chose_copyright",
+)
+# Scenarios without a session: their cases call paths without $sid.
+NO_SESSION = ("none", *PARTICIPANT)
+
+
 def build(scenario: str, client) -> dict:
     """Scenario state as placeholder values. Keep in step with contract.test.ts."""
     if scenario == "none":
+        return {}
+    if scenario in PARTICIPANT:
+        from app.config import get_settings
+
+        consent = CONSENT
+        if get_settings().app_env == "study":
+            # The study stores only the approved text of the version (test_contract_case).
+            consent = {**CONSENT, "consent_text_sha256": APPROVED_CONSENT_SHA256}
+        saved = client.put("/api/v1/participant/consent", json=consent)
+        assert saved.status_code == 200, saved.text
+        if scenario != "participant_consented":
+            choice = (
+                ONBOARDING_COPYRIGHT if scenario == "participant_chose_copyright" else ONBOARDING
+            )
+            chosen = client.put("/api/v1/participant/onboarding", json=choice)
+            assert chosen.status_code == 200, chosen.text
+        if scenario == "participant_reconsented":
+            again = client.put("/api/v1/participant/consent", json=CONSENT_V2)
+            assert again.status_code == 200, again.text
         return {}
     final_doc = text_doc(150)
     extra: dict = {}
@@ -296,9 +340,29 @@ def test_contract_case(client, case, monkeypatch):
 
         monkeypatch.setattr(get_settings(), "app_env", "study")
         monkeypatch.setattr(get_settings(), "study_variants", case.get("study_variants", []))
+        monkeypatch.setattr(
+            get_settings(), "required_consent_version", case.get("required_consent_version", "")
+        )
         monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
+        monkeypatch.setattr(get_settings(), "study_test_members", [])
         monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): "member1"})
+        from app.consent_version import APPROVED_CONSENTS
+
+        monkeypatch.setitem(APPROVED_CONSENTS, CONSENT["consent_version"], APPROVED_CONSENT_SHA256)
         client.headers["x-origin-verify"] = "isolated-test-origin"
+    if (
+        "required_consent_version" in case
+        or case["request"]["path"].startswith("/participant/")
+        or scenario in PARTICIPANT
+    ):
+        # Consent records are per member and outlive a case: start each from a fresh member.
+        from app.auth import token_hash
+        from app.config import get_settings
+
+        fresh = f"contract-{uuid.uuid4().hex[:12]}"
+        monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): fresh})
+        if case.get("caller_is_test_member"):
+            monkeypatch.setattr(get_settings(), "study_test_members", [fresh])
     if scenario.startswith("judge_"):
         from app.config import get_settings
         from app.judge_disclosure import SLOT_UI_VERSION
@@ -355,6 +419,7 @@ def test_contract_case(client, case, monkeypatch):
                     assert client.post(f"{session.url}/judge-exposure", json=ack).status_code == 200
     else:
         values = build(scenario, client)
+    values = {**values, "$approved_consent_sha256": APPROVED_CONSENT_SHA256}
     req = case["request"]
     path = "/api/v1" + req["path"].replace("$sid", values.get("$sid", "$sid"))
     body = resolve(req.get("body"), values) if "body" in req else None
@@ -366,7 +431,7 @@ def test_contract_case(client, case, monkeypatch):
         resp.text
     )
     if "body_subset" in expect:
-        assert is_subset(expect["body_subset"], data), data
+        assert is_subset(resolve(expect["body_subset"], values), data), data
     assert all(field not in data for field in expect.get("body_absent", [])), data
     if expect.get("details_subset"):
         assert is_subset(expect["details_subset"], error["details"]), error
@@ -406,4 +471,4 @@ def test_contract_table_is_well_formed():
             if s.startswith("$"):
                 assert PLACEHOLDER.match(s), (c["id"], s)
                 assert s.split(":")[0] in KNOWN or s in KNOWN, (c["id"], s)
-        assert "$sid" in c["request"]["path"] or c["scenario"] == "none", c["id"]
+        assert "$sid" in c["request"]["path"] or c["scenario"] in NO_SESSION, c["id"]

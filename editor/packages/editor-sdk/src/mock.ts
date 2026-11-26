@@ -19,7 +19,8 @@ import type { ChapterManifest } from "./chapter-analysis";
 import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
-import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
+import { ONBOARDING_VARIANTS } from "./types";
+import type { Button, ConsentRecord, CowriteEvent, ModelList, OnboardingRecord, ResultsLock, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
 /** Characters in text nodes (same count as the server's submit check). */
@@ -128,6 +129,17 @@ const sessions = new Map<string, MockSession>();
 // Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
 const judgeArms = new Map<string, "A" | "B">();
 
+// The mock participant's consent records and first onboarding choices, both by consent_version
+// (server PK M#<member>, SK CONSENT#<version> / ONBOARDING#<version>; contract 2.26.0). Lost on refresh.
+const consents = new Map<string, ConsentRecord>();
+const onboardings = new Map<string, OnboardingRecord>();
+
+/** Forget the mock participant's consent and onboarding (tests: one fresh member per case, like the server). */
+export function resetMockParticipant(): void {
+  consents.clear();
+  onboardings.clear();
+}
+
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
   if (stage === "revision") return selection.replace(/\S+/u, (w) => `[수정]${w}`);
@@ -184,6 +196,89 @@ function validStudyVersions(body: Record<string, unknown>): boolean {
   const text = body.task_text;
   if (text != null && (typeof text !== "string" || Array.from(text).length > 500 || !text.trim())) return false;
   return (text == null) === (body.task_version == null);
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+/** A version id like the other study versions: the server's pattern, at most 64 characters. */
+const versionId = (v: unknown): v is string => typeof v === "string" && v.length <= 64 && VERSION_RE.test(v);
+/** Same as the server's CLIENT_TIME_PATTERN: an ISO 8601 date-time with seconds and an offset. */
+const CLIENT_TIME_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+/** Optional client time: absent/null, or an ISO 8601 time of at most 64 characters (no free text). */
+const clientTime = (v: unknown) => v == null || (typeof v === "string" && v.length <= 64 && CLIENT_TIME_RE.test(v));
+/** Unknown fields are refused like the server's extra="forbid" request models. */
+const onlyKeys = (body: Record<string, unknown>, keys: readonly string[]) => Object.keys(body).every((k) => keys.includes(k));
+
+/** PUT /participant/consent (contract 2.26.0): validate, then store once per consent_version. */
+function putConsent(body: Record<string, unknown>): ConsentRecord {
+  if (!onlyKeys(body, ["consent_version", "consent_text_sha256", "agreed"]) || !versionId(body.consent_version) ||
+    typeof body.consent_text_sha256 !== "string" || !SHA256_RE.test(body.consent_text_sha256) || body.agreed !== true) {
+    throw new MockError(400, "invalid_request");
+  }
+  const old = consents.get(body.consent_version);
+  if (old) {
+    if (old.consent_text_sha256 !== body.consent_text_sha256) throw new MockError(409, "conflict", { consent_version: old.consent_version });
+    return old;
+  }
+  const record: ConsentRecord = { consent_version: body.consent_version, consent_text_sha256: body.consent_text_sha256, agreed_at: now() };
+  consents.set(record.consent_version, record);
+  return record;
+}
+
+/**
+ * PUT /participant/onboarding (contract 2.26.0), in the server's order: the body shape (display_order
+ * is exactly the ONBOARDING_VARIANTS pair in some order, 400), then in the study 403
+ * variant_not_allowed for the first shown method not in STUDY_VARIANTS, then the consent of that
+ * version (409 consent_required). One record per consent_version, first write wins (a different
+ * order or choice for the same version: 409 conflict with the stored order and choice).
+ */
+function putOnboarding(body: Record<string, unknown>, environment: "local" | "pilot" | "study", studyVariants: readonly string[]): OnboardingRecord {
+  const order = body.display_order;
+  if (!onlyKeys(body, ["consent_version", "display_order", "chosen_variant", "shown_at", "chosen_at"]) ||
+    !versionId(body.consent_version) || !Array.isArray(order) || order.length !== 2 ||
+    !order.every((v) => typeof v === "string") || [...order].sort().join("\n") !== [...ONBOARDING_VARIANTS].sort().join("\n") ||
+    typeof body.chosen_variant !== "string" || !order.includes(body.chosen_variant) ||
+    !clientTime(body.shown_at) || !clientTime(body.chosen_at)) {
+    throw new MockError(400, "invalid_request");
+  }
+  const displayOrder = order as string[];
+  if (environment === "study") {
+    const unlisted = displayOrder.find((v) => !studyVariants.includes(v));
+    if (unlisted !== undefined) throw new MockError(403, "variant_not_allowed", { variant: unlisted });
+  }
+  if (!consents.has(body.consent_version)) throw new MockError(409, "consent_required", { consent_version: body.consent_version });
+  const stored = onboardings.get(body.consent_version);
+  if (stored) {
+    const same = stored.chosen_variant === body.chosen_variant && stored.display_order.join("\n") === displayOrder.join("\n");
+    if (!same) throw new MockError(409, "conflict", { display_order: [...stored.display_order], chosen_variant: stored.chosen_variant });
+    return stored;
+  }
+  const record: OnboardingRecord = {
+    consent_version: body.consent_version,
+    display_order: [...displayOrder],
+    chosen_variant: body.chosen_variant,
+    shown_at: (body.shown_at as string | null | undefined) ?? null,
+    chosen_at: (body.chosen_at as string | null | undefined) ?? null,
+    received_at: now(),
+  };
+  onboardings.set(record.consent_version, record);
+  return record;
+}
+
+/**
+ * GET /participant/consent[?consent_version=]: that version's consent (or, without the parameter,
+ * the latest stored one, insertion order) and the onboarding of the same consent version.
+ */
+function participantState(query: string | undefined) {
+  const params = new URLSearchParams(query ?? "");
+  let consent: ConsentRecord | null;
+  if (params.has("consent_version")) {
+    const version = params.get("consent_version");
+    if (!versionId(version)) throw new MockError(400, "invalid_request");
+    consent = consents.get(version) ?? null;
+  } else {
+    consent = [...consents.values()].at(-1) ?? null;
+  }
+  return { consent, onboarding: consent ? onboardings.get(consent.consent_version) ?? null : null };
 }
 
 /** Same as server mock_ai.mock_instruction_rewrite. */
@@ -431,6 +526,10 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
   if (method === "GET" && path === "/me") return { member_id: "member1" };
   if (method === "GET" && path === "/models") return MOCK_MODELS;
   if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeV6Enabled, chapter_v6: true }; // v6 starts in every environment since 2.25.0 (the study too)
+
+  if (method === "GET" && path === "/participant/consent") return participantState(query);
+  if (method === "PUT" && path === "/participant/consent") return putConsent(body);
+  if (method === "PUT" && path === "/participant/onboarding") return putOnboarding(body, environment, studyVariants);
 
   if (method === "POST" && path === "/sessions") {
     // Request shape first (server: pydantic CreateSessionRequest, checked before the handler runs).
