@@ -96,7 +96,7 @@ for (const [width, arm, consent, ending] of [
             // Missing and out-of-range progress must enter the same retry path as a 503.
             if (faults === 2) return {status:"waiting", deadline_at:deadline};
             if (faults === 1) throw Error("synthetic 503 retry_later");
-            return ending === "failed" ? {status:"waiting", deadline_at:deadline, progress_percent:100} : {status:"unknown-test"};
+            return arm === "A" ? {status:"unknown-test"} : {status:"waiting", deadline_at:deadline, progress_percent:100};
           }
           if (response.status === "done" && !doneAt) doneAt = performance.now();
           return response;
