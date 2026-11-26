@@ -9,7 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { useEffect, useState, type ReactNode } from "react";
 import { ColumnPage, Header } from "./ui";
 
-// Development proposal. The server's baseline waiting response has no progress field yet.
+// The development adapter mirrors the participant DTO in contract 2.28.0.
 export type Preparation =
   | { status: "waiting"; deadline_at: string; progress_percent: number }
   | { status: "done" };
@@ -21,7 +21,7 @@ export function judgePreparationTestAdapter(): TestAdapter | undefined {
   return (window as Window & { __cowriteJudgePreparationTest?: TestAdapter }).__cowriteJudgePreparationTest;
 }
 
-export function JudgePreparation({ adapter, children, memberId, sessionId, onTerminal, pollMs = 1_000 }: {
+export function JudgePreparation({ adapter, children, memberId, sessionId, onTerminal, pollMs = 3_000 }: {
   adapter: TestAdapter;
   children: ReactNode;
   memberId: string | null;

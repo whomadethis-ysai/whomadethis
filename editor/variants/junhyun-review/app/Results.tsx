@@ -5,7 +5,6 @@ import type { JudgeResults, ChapterResponse } from "@whomade/editor-sdk";
 import Review from "./Review";
 import AdoptionReview from "./AdoptionReview";
 import ChapterReview from "./ChapterReview";
-import {JudgePreparation, judgePreparationTestAdapter} from "./JudgePreparation";
 
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -379,6 +378,8 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   );
 }
 
+type PreparationModule = typeof import("./JudgePreparation");
+
 type ResultsProps = {memberId: string | null; sessionId: string; onReassess: () => void};
 
 export default function Results(props: ResultsProps) {
@@ -396,12 +397,29 @@ function SessionResults(props: ResultsProps) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
-  const waitingKey = `cowrite:test-judge-wait:${props.sessionId}`;
+  const judgeActive = kind === "chapter" && current?.judgeActive === true;
+  const waitingKey = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST === "1"
+    ? `cowrite:test-judge-wait:${props.sessionId}` : undefined;
   const [resumedWait] = useState(() => {
-    if (!judgePreparationTestAdapter()) return false;
-    try { return sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
+    try { return waitingKey !== undefined && sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
   });
+  const [preparation, setPreparation] = useState<{
+    View: PreparationModule["JudgePreparation"];
+    adapter: NonNullable<ReturnType<PreparationModule["judgePreparationTestAdapter"]>>;
+  } | null>();
+  const loadPreparation = waitingKey !== undefined && judgeActive && !gate.revealed && preparation === undefined;
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST !== "1" || !loadPreparation) return;
+    let live = true;
+    void import("./JudgePreparation").then(({ JudgePreparation, judgePreparationTestAdapter }) => {
+      if (!live) return;
+      const adapter = judgePreparationTestAdapter();
+      setPreparation(adapter ? { View: JudgePreparation, adapter } : null);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [loadPreparation, attempt]);
   const clearWaitHint = useCallback(() => {
+    if (!waitingKey) return;
     try { sessionStorage.removeItem(waitingKey); } catch { /* Temporary hint only. */ }
   }, [waitingKey]);
   const waitCleanup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -433,23 +451,27 @@ function SessionResults(props: ResultsProps) {
       void gate.refresh().catch(() => setFailed(true));
     }}/>}/></ColumnPage></>;
   if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
-  const judgeActive = kind === "chapter" && current?.judgeActive === true;
-  const adapter = judgeActive ? judgePreparationTestAdapter() : undefined;
   const reveal = async () => {
     const next = await gate.refresh();
     if (next.state === "open") {
-      if (adapter) { try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ } }
+      if (waitingKey && judgeActive && !next.revealed && preparation !== null) {
+        try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ }
+      }
       setOpened(true);
     }
     return next.state === "open";
   };
   const lock = gate.lockedBy[0];
-  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !(adapter && resumedWait) ? kind : null;
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !(resumedWait && (loadPreparation || preparation)) ? kind : null;
   if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  if (adapter && !gate.revealed) return <JudgePreparation key={props.sessionId} adapter={adapter} memberId={props.memberId} sessionId={props.sessionId} onTerminal={finishWait}>
-    <OfficialResults {...props} seeded chapter judgeActive/>
-  </JudgePreparation>;
+  if (loadPreparation) return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (preparation && !gate.revealed) {
+    const { View, adapter } = preparation;
+    return <View adapter={adapter} memberId={props.memberId} sessionId={props.sessionId} onTerminal={finishWait} pollMs={1000}>
+      <OfficialResults {...props} seeded chapter judgeActive/>
+    </View>;
+  }
   return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}/>;
 }

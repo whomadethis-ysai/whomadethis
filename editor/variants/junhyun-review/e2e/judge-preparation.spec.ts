@@ -12,6 +12,7 @@ import { FIXED, SCREEN } from "./labels";
 test.use({baseURL: "http://localhost:3003/v/junhyun-review/"});
 
 const chapters = ["C01", "C02", "C03", "C04", "C05"];
+const preparationChunk = /\/_next\/static\/chunks\/[^/]*JudgePreparation[^/]*\.js(?:\?|$)/i;
 const deadline = "2030-01-01T00:05:00Z";
 const verified = (chapter: string): SyntheticCall => ({chapter, slot: slots[0], attempt: 1, outcome:"verified"});
 
@@ -60,16 +61,25 @@ for (const [width, arm, consent, ending] of [
     const started: number[] = [];
     const durations: number[] = [];
     const requested: string[] = [];
+    const holdModule = arm === "B" && ending === "complete";
+    let moduleRequests = 0;
+    let releaseModule!: () => void;
+    const moduleGate = new Promise<void>(resolve => { releaseModule = resolve; });
     let releaseReceipt!: () => void;
     const receiptGate = new Promise<void>(resolve => { releaseReceipt = resolve; });
     try {
       await page.setViewportSize({width, height:width === 320 ? 720 : width === 390 ? 844 : 900});
       const mock = await installCompatMock(page, backend);
+      await page.route(preparationChunk, async route => {
+        moduleRequests++;
+        if (holdModule) await moduleGate;
+        await route.continue();
+      });
       await page.route("**/__e2e/api/v1/sessions/*/judge-exposure", async route => {
         await receiptGate;
         await route.fallback(); // Existing Mock validates and stores the receipt.
       });
-      await page.exposeBinding("syntheticPreparation", async (_source, sid: string): Promise<Preparation | {status:"unknown-test"}> => {
+      await page.exposeBinding("syntheticPreparation", async (_source, sid: string): Promise<Preparation | {status:"unknown-test"} | {status:"waiting"; deadline_at: string}> => {
         lastPolledSid = sid;
         polls++;
         const start = performance.now();
@@ -83,9 +93,10 @@ for (const [width, arm, consent, ending] of [
           if (latency) await delay(latency);
           if (faults > 0) {
             faults--;
-            // Both a failed request and unknown responses enter the same bounded retry path.
+            // Missing and out-of-range progress must enter the same retry path as a 503.
+            if (faults === 2) return {status:"waiting", deadline_at:deadline};
             if (faults === 1) throw Error("synthetic 503 retry_later");
-            return {status:"unknown-test"};
+            return ending === "failed" ? {status:"waiting", deadline_at:deadline, progress_percent:100} : {status:"unknown-test"};
           }
           if (response.status === "done" && !doneAt) doneAt = performance.now();
           return response;
@@ -170,6 +181,14 @@ for (const [width, arm, consent, ending] of [
       const panel = page.getByRole("region", {name:"독립 기계 평가"});
       const post = page.getByRole("button", {name:SCREEN.reassessButton, exact:true});
       if (consent) {
+        if (holdModule) {
+          await expect.poll(() => moduleRequests, {timeout:15_000}).toBeGreaterThan(0);
+          await expect(page.getByLabel("평가 준비를 불러오는 중이에요.")).toBeVisible();
+          await expect(result).toHaveCount(0);
+          expect(polls).toBe(0);
+          expect(requested).toEqual([]);
+          releaseModule();
+        }
         await expect(waiting).toBeVisible({timeout:15_000});
         await expect.poll(() => polls).toBeGreaterThan(0);
         await expect(result).toHaveCount(0);
@@ -183,8 +202,10 @@ for (const [width, arm, consent, ending] of [
         if (arm === "B" && ending === "complete") await capture("proposal-00");
         if (ending === "complete") {
           await expect.poll(() => started.length).toBeGreaterThanOrEqual(3);
-          expect(started[1] - started[0]).toBeGreaterThanOrEqual(990);
-          expect(started[2] - started[1]).toBeGreaterThanOrEqual(990);
+          for (const interval of [started[1] - started[0], started[2] - started[1]]) {
+            expect(interval).toBeGreaterThanOrEqual(990);
+            expect(interval).toBeLessThan(2_800); // distinguishes an explicit 1 s from the 3 s component default
+          }
           requestDelay = 1_200;
           calls = documentChapters.slice(0, 2).map(verified);
           await showPercent(33);
@@ -358,6 +379,7 @@ for (const [width, arm, consent, ending] of [
       } else {
         await expect(post).toBeEnabled({timeout:15_000});
         expect(polls).toBe(0);
+        expect(moduleRequests).toBe(0);
         expect(requested).not.toContain("judge-results");
         expect(requested).not.toContain("judge-exposure");
       }
@@ -379,6 +401,7 @@ for (const [width, arm, consent, ending] of [
       }
       expect(errors).toEqual([]);
     } finally {
+      releaseModule();
       releaseReceipt();
       await backend.close();
     }
