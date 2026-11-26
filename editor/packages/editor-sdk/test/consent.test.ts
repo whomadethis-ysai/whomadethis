@@ -33,9 +33,13 @@ describe("approved consent texts", () => {
         expect(isApprovedConsentHash(version, sha256Text(text))).toBe(false);
         continue;
       }
+      expect(text.endsWith("\n") && !text.endsWith("\n\n"), name).toBe(true);
       expect(parseStudyConsent(text), `${name} cannot be displayed by the onboarding UI`).not.toBeNull();
       expect(APPROVED_CONSENTS[version], `${name} is approved wording: add its hash here and on the server`).toBe(sha256Text(text));
       expect(isApprovedConsentHash(version, sha256Text(text))).toBe(true);
+      const altered = text.replace(/[^\s](?=\n$)/u, "!");
+      expect(parseStudyConsent(altered)).not.toBeNull();
+      expect(isApprovedConsentHash(version, sha256Text(altered))).toBe(false);
     }
   });
 

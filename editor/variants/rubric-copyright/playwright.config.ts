@@ -20,14 +20,14 @@ export default defineConfig({
   webServer: [
     { command: "pnpm dev:mock", url: `http://localhost:3001/v/${VARIANT}/`, reuseExistingServer: true, timeout: 60_000 },
     ...(process.env.E2E_ONLY === "live" ? [] : [
-      { port: 3017, approved: true, dist: ".next-onboarding-test" },
-      { port: 3018, approved: false, dist: ".next-onboarding-unapproved" },
-      { port: 3019, approved: true, dist: ".next-onboarding-preview", preview: "onboarding-review" },
-    ].map(({port, approved, dist, preview}) => ({
+      { port: 3017, mockText: true, dist: ".next-onboarding-test" },
+      { port: 3018, mockText: false, dist: ".next-onboarding-official" },
+      { port: 3019, mockText: true, dist: ".next-onboarding-preview", preview: "onboarding-review" },
+    ].map(({port, mockText, dist, preview}) => ({
       command: `pnpm exec next dev --port ${port}`,
       url: `http://localhost:${port}/${preview ? `p/${VARIANT}/${preview}` : `v/${VARIANT}`}/onboarding/`,
       env: { NEXT_PUBLIC_AI_MODE: "live", NEXT_PUBLIC_API_BASE: "/__onboarding_test__/api/v1",
-        NEXT_PUBLIC_ONBOARDING_MOCK_CONSENT: approved ? "1" : "0", NEXT_DIST_DIR: dist,
+        NEXT_PUBLIC_ONBOARDING_MOCK_CONSENT: mockText ? "1" : "0", NEXT_DIST_DIR: dist,
         COWRITE_PREVIEW_VERSION: preview ?? "" },
       timeout: 120_000,
     }))),

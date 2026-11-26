@@ -1,23 +1,26 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { ConsentRecord, OnboardingRecord, OnboardingVariant } from "@whomade/editor-sdk";
-import { mockConsent, writingOrder } from "../app/onboarding/content";
+import { methods, mockConsent, writingOrder } from "../app/onboarding/content";
 
 const base = "http://localhost:3017";
 const onboardingURL = base + "/v/rubric-copyright/onboarding/";
 const preview = "http://localhost:3019";
 const previewBase = "/p/rubric-copyright/onboarding-review/";
-test.use({launchOptions: {ignoreDefaultArgs: ["--disable-back-forward-cache"]}});
 const version = "study-consent-v1";
 const digest = createHash("sha256").update(mockConsent).digest("hex");
+const officialText = readFileSync("../../../contract/consent/study-consent-v1.txt", "utf8");
+const officialDigest = createHash("sha256").update(officialText).digest("hex");
+const officialURL = onboardingURL.replace(":3017", ":3018");
 const order = ["rubric-copyright", "junhyun-review"] as const;
 
 function emptyState(): { consent: ConsentRecord | null; onboarding: OnboardingRecord | null } {
   return {consent:null, onboarding:null};
 }
 
-async function mockAPI(page: Page, state = emptyState()) {
+async function mockAPI(page: Page, state = emptyState(), expectedDigest = digest) {
   const calls: string[] = [];
   const faults: {saveConsent: boolean; saveChoice: boolean; holdConsent?: Promise<void>} = {saveConsent:false, saveChoice:false};
   const otherState = emptyState();
@@ -54,10 +57,10 @@ async function mockAPI(page: Page, state = emptyState()) {
       return route.fulfill({ json: records });
     }
     if (path === "/participant/consent" && method === "PUT") {
-      expect(request.postDataJSON()).toEqual({ consent_version: version, consent_text_sha256: digest, agreed: true });
+      expect(request.postDataJSON()).toEqual({ consent_version: version, consent_text_sha256: expectedDigest, agreed: true });
       if (faults.saveConsent) return error(503, "retry_later");
       await faults.holdConsent;
-      records.consent ??= { consent_version: version, consent_text_sha256: digest, agreed_at: new Date().toISOString() };
+      records.consent ??= { consent_version: version, consent_text_sha256: expectedDigest, agreed_at: new Date().toISOString() };
       return route.fulfill({ json: records.consent });
     }
     if (path === "/participant/onboarding" && method === "PUT") {
@@ -238,14 +241,19 @@ test("실패 재시도, 중복 방지 및 409에서 서버 최초 선택 복원"
   await other.getByRole("radio", { name: "이어쓰기형 글쓰기" }).check();
   await other.getByRole("button", { name: "다음" }).click();
   await expect(other.getByRole("heading", {name:"글의 재료 준비하기"})).toBeVisible();
-  const original = structuredClone(mock.state.onboarding);
+  const original = structuredClone(mock.state);
   await other.close();
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page.getByRole("heading", { name: "글의 재료 준비하기" })).toBeVisible();
-  await expect(page.getByRole("status").filter({hasText:"처음 고른 이어쓰기형으로 진행돼요."})).toBeVisible();
+  await expect(page.getByRole("status").filter({hasText:"처음 고른 이어쓰기형 글쓰기로 진행돼요."})).toBeVisible();
   expect(mock.state.onboarding?.chosen_variant).toBe("junhyun-review" satisfies OnboardingVariant);
-  expect(mock.state.onboarding).toEqual(original);
+  expect(mock.state).toEqual(original);
   await capture(page,"390-choice-conflict");
+  for (let i = 0; i < 5; i++) await page.getByRole("button", {name:"다음"}).click();
+  const editorURL = base + "/v/junhyun-review/";
+  await page.route(editorURL, route => route.fulfill({body:"Editor destination"}));
+  await page.getByRole("button", {name:"시작", exact:true}).click();
+  await expect(page).toHaveURL(editorURL);
   expect(mock.errors).toEqual([]);
 });
 
@@ -262,18 +270,51 @@ test("참여 거절은 쓰기 요청 없이 종료", async ({ page }) => {
   expect(mock.errors).toEqual([]);
 });
 
-test("미승인 원문과 서버에 저장된 다른 해시를 모두 차단", async ({ page }) => {
-  const mock = await mockAPI(page);
-  await page.goto(onboardingURL.replace(":3017",":3018"));
+for (const width of [320, 390, 1440]) {
+  test(`승인 원문·헤더·동의 해시 ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height:width >= 1440 ? 900 : 844});
+    const mock = await mockAPI(page, emptyState(), officialDigest);
+    await page.goto(officialURL);
+    await signIn(page);
+    const nav = page.getByRole("navigation", {name:"CoWrite"});
+    await expect(nav.getByText("CoWrite", {exact:true})).toBeVisible();
+    await expect(nav.getByText("fixture-user1", {exact:true})).toBeVisible();
+    const logout = nav.getByRole("button", {name:"나가기"});
+    await expect(logout).toBeVisible();
+    const bounds = await logout.boundingBox();
+    expect(bounds?.height).toBeGreaterThanOrEqual(24);
+    expect(bounds?.width).toBeGreaterThanOrEqual(24);
+    await expect(page.getByText(/초안 — 승인 전 문구|합성 테스트 동의문입니다/)).toHaveCount(0);
+    const [summary, detailsAndAgreement] = officialText.split("\n\n## 자세한 연구 안내\n");
+    const [details, agreement] = detailsAndAgreement.split("\n\n## 동의 확인\n");
+    for (const section of summary.split("\n\n")) {
+      const [heading, ...paragraph] = section.split("\n");
+      await expect(page.getByRole("heading", {name:heading.slice(3), exact:true})).toBeVisible();
+      await expect(page.getByText(paragraph.join("\n"), {exact:true})).toBeVisible();
+    }
+    await expect(page.getByRole("checkbox", {name:agreement.trim(), exact:true})).not.toBeChecked();
+    await checkLayout(page);
+    await capture(page, `approved-${width}-consent`);
+    await page.getByText("자세한 연구 안내", {exact:true}).click();
+    await expect(page.getByText(details, {exact:true})).toBeVisible();
+    await checkLayout(page);
+    if (width === 390) await capture(page, "approved-390-details");
+    await agree(page);
+    expect(mock.state.consent?.consent_text_sha256).toBe(officialDigest);
+    await checkLayout(page);
+    if (width === 390) await capture(page, "approved-390-choice");
+    expect(mock.errors).toEqual([]);
+  });
+}
+
+test("승인 빌드에서도 서버에 저장된 다른 해시는 차단", async ({ page }) => {
+  const state = emptyState();
+  state.consent = { consent_version: version, consent_text_sha256: "a".repeat(64), agreed_at: new Date().toISOString() };
+  const mock = await mockAPI(page, state, officialDigest);
+  await page.goto(officialURL);
   await signIn(page);
   await expect(page.getByRole("heading", { name: "아직 연구에 참여할 수 없어요" })).toBeVisible();
-  expect(mock.calls).toEqual(["GET /me"]);
-  await capture(page, "unapproved-official");
-  mock.state.consent = { consent_version: version, consent_text_sha256: "a".repeat(64), agreed_at: new Date().toISOString() };
-  await page.goto(onboardingURL);
-  await signIn(page);
-  await expect(page.getByRole("heading", { name: "아직 연구에 참여할 수 없어요" })).toBeVisible();
-  expect(mock.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  expect(mock.calls).toEqual(["GET /me", "GET /participant/consent"]);
   expect(mock.errors).toEqual([]);
 });
 
@@ -358,30 +399,47 @@ for (const choice of ["대화형 글쓰기", "이어쓰기형 글쓰기"] as con
   });
 }
 
-test("브라우저 뒤로가기 후 시작 가능, 중복 쓰기 없음", async ({page}) => {
-  const mock = await mockAPI(page);
-  await page.addInitScript(() => {
-    addEventListener("pageshow", event => { document.documentElement.dataset.pageRestored = String(event.persisted); });
-  });
-  await page.goto(onboardingURL);
+test("동일 문서의 persisted pageshow가 에디터 이동 잠금을 해제", async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  const mock = await mockAPI(page, emptyState(), officialDigest);
+  await page.goto(officialURL);
   await signIn(page);
   await agree(page);
-  await page.getByRole("radio", {name:"대화형 글쓰기"}).check();
+  await page.getByRole("radio", {name:methods["rubric-copyright"].name}).check();
   await page.getByRole("button", {name:"다음"}).click();
   for (let i = 0; i < 3; i++) await page.getByRole("button", {name:"다음"}).click();
-  const editorURL = base + "/v/rubric-copyright/";
-  await page.route(editorURL, route => route.fulfill({body:"Editor destination"}));
-  await page.getByRole("button", {name:"시작"}).click();
-  await expect(page).toHaveURL(editorURL);
-  await page.goBack();
-  await expect(page).toHaveURL(onboardingURL);
-  const persisted = await page.locator("html").getAttribute("data-page-restored");
-  if (persisted === "true") await expect(page.getByRole("button",{name:"시작"})).toBeVisible();
-  else for (let i = 0; i < 3; i++) await page.getByRole("button",{name:"다음"}).click();
-  test.info().annotations.push({type:"bfcache",description:persisted ?? "unknown"});
-  await page.getByRole("button", {name:"시작"}).click();
-  await expect(page).toHaveURL(editorURL);
-  expect(mock.calls.filter(call => call.startsWith("PUT "))).toHaveLength(2);
+  const original = structuredClone(mock.state);
+  const editorURL = base.replace(":3017", ":3018") + "/v/rubric-copyright/";
+  let navigations = 0;
+  // A 204 navigation retains the same Document and React refs, like BFCache restoration.
+  await page.route(editorURL, route => {
+    navigations++;
+    return route.fulfill({status:204});
+  });
+  const start = page.getByRole("button", {name:"시작", exact:true});
+  const request = () => page.waitForResponse(response => response.url() === editorURL && response.status() === 204, {timeout:10_000});
+  const first = request();
+  await start.click({noWaitAfter:true});
+  await first;
+  await expect(page).toHaveURL(officialURL);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted:false})));
+  const duplicate = page.waitForRequest(editorURL, {timeout:700}).catch(() => null);
+  await start.click({noWaitAfter:true});
+  expect(await duplicate).toBeNull();
+  expect(navigations).toBe(1);
+
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true})));
+  await expect(page.getByText(methods["rubric-copyright"].name, {exact:true})).toBeVisible();
+  await expect(start).toBeEnabled();
+  const restored = request();
+  await start.click({noWaitAfter:true});
+  await restored;
+  await expect(page).toHaveURL(officialURL);
+  expect(navigations).toBe(2);
+  expect(mock.state).toEqual(original);
+  expect(mock.calls.filter(call => call.startsWith("PUT "))).toEqual(["PUT /participant/consent", "PUT /participant/onboarding"]);
+  await capture(page, "approved-390-pageshow");
+  expect(mock.errors).toEqual([]);
 });
 
 for (const code of ["consent_required","variant_not_allowed"] as const) {

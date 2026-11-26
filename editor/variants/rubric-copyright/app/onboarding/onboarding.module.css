@@ -1,6 +1,6 @@
 /* Long participant IDs and enlarged text may take a second line. */
-.header nav { flex-wrap: wrap; block-size: auto; min-block-size: 3rem; }
-.header nav > div { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.header { flex-wrap: wrap; min-block-size: 3rem; }
+.account { max-inline-size: calc(100dvw - 2rem); flex-wrap: wrap; overflow-wrap: anywhere; }
 
 .main {
   max-width: 52rem;

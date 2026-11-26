@@ -105,7 +105,7 @@ export default function Onboarding({ officialText }: { officialText: string }) {
       return;
     }
     setChoiceNotice(attempted && attempted !== chosen
-      ? `처음 고른 ${chosen === "junhyun-review" ? "이어쓰기형" : "대화형"}으로 진행돼요.` : "");
+      ? `처음 고른 ${methods[chosen].name}로 진행돼요.` : "");
     setVariant(chosen);
     setIndex(0);
     previousCard.current = 0;
@@ -171,7 +171,9 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   }
 
   useEffect(() => {
-    function pageShown() { started.current = false; }
+    function pageShown(event: PageTransitionEvent) {
+      if (event.persisted) started.current = false;
+    }
     window.addEventListener("pageshow", pageShown);
     return () => window.removeEventListener("pageshow", pageShown);
   }, []);
@@ -284,7 +286,7 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   const activeMethod = variant && methods[variant];
   const count = activeMethod ? activeMethod.cards.length : 0;
   const destination = variant ? studyOnboardingPath(variant) : null;
-  const header = <Header className={styles.header} memberId={member} onLogout={member ? reset : undefined} />;
+  const header = <Header navClassName={styles.header} accountClassName={styles.account} memberId={member} onLogout={member ? reset : undefined} />;
   const issue = error && <div role="alert"><Banner status="error" title={error} /></div>;
 
   if (stage === "checking") return <>{header}<Loading label="참여 기록을 확인하고 있어요." /></>;

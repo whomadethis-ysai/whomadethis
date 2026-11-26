@@ -1,5 +1,7 @@
 # 동의문 최종안 검토본
 
+이 문서는 승인 전 검토 이력이다. 참가자 화면은 [승인된 study-consent-v1](../../contract/consent/study-consent-v1.txt)을 사용한다.
+
 **빈칸 확인 중 · 승인 해시 미등록 · 참가자 배포 불가**
 
 아래는 [팀장 리뷰의 최종안](https://github.com/whomadethis-ysai/whomadethis/pull/81#issuecomment-7163013838) 원문이다. [운영 조건 결정표](PARTICIPANT_ONBOARDING_RFC.md#동의문-운영-조건)에서 빈칸을 확정한 뒤 승인 원문과 양쪽 해시를 함께 등록한다.
