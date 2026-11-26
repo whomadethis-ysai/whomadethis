@@ -18,6 +18,12 @@ locals {
   ddb_dims = ["TableName", aws_dynamodb_table.main.name]
   br_dims  = ["ModelId", var.bedrock_model_id]
 
+  service_alarm_arns = concat(
+    aws_cloudwatch_metric_alarm.api_5xx[*].arn,
+    aws_cloudwatch_metric_alarm.api_unhealthy[*].arn,
+    aws_cloudwatch_metric_alarm.llm_failed[*].arn,
+  )
+
   # ThrottledRequests and SystemErrors are reported per Operation (only when non-zero),
   # so a search over the table's operations is summed into one line.
   ddb_search = "SEARCH('{AWS/DynamoDB,Operation,TableName} TableName=\"${aws_dynamodb_table.main.name}\" MetricName=\"%s\"', 'Sum', ${local.dashboard_period})"
@@ -91,6 +97,16 @@ locals {
           sortBy = "stateUpdatedTimestamp"
         }
       },
+      # Service alarms (enable_service_alarms); an empty list adds nothing after flatten.
+      [for alarms in [local.service_alarm_arns] : {
+        type   = "alarm"
+        height = 3
+        properties = {
+          title  = "서버 경보"
+          alarms = alarms
+          sortBy = "stateUpdatedTimestamp"
+        }
+      } if length(alarms) > 0],
       {
         type   = "metric"
         height = 6
