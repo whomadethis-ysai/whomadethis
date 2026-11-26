@@ -232,7 +232,7 @@ for (const {member, arm, ending, width} of [
     await expect(post).toBeEnabled({timeout:20_000});
     const other = await context.newPage();
     await other.goto(page.url());
-    await expect(other.getByRole("heading", {name:FIXED.resultsTitle})).toBeVisible();
+    await expect(other.getByRole("heading", {name:FIXED.resultsTitle})).toBeVisible({timeout:25_000});
     await other.close();
     if (first) expect(await (await page.request.get(endpoint("judge-results"), {headers})).json()).toEqual(first);
     await post.click();

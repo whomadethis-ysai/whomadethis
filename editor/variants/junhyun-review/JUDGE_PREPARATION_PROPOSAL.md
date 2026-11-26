@@ -22,7 +22,7 @@
 
 #83에서 담당을 확정한 별도 Worker PR의 구현은 `export_session(out: Path, member: str, sid: str) -> dict[str, str]` 및 `uv run python -m scripts.export --out <dir> --session <member>/<sid>`다. DynamoDB에서 `PK=M#<member>`, `SK begins_with S#<sid>#`를 `ConsistentRead` Query로 끝 페이지까지 읽는다. 다른 참가자·세션을 읽거나 전체 Scan을 하지 않는다.
 
-전체 Export와 직렬화를 공유한다. 동일 시점·fixture에서 해당 세션 폴더의 파일 목록·바이트·SHA-256이 같아야 한다. 범위가 다른 루트 manifest는 별도로 검증한다. 가변 연구 기록으로 루트 manifest가 달라도 동결 Packet SHA가 같으면 승인된 기존 호출을 재사용할 수 있다. PRE/POST·사람 평가·배정 정보는 모델 Packet에서 제외한다. #90 자료 삭제와의 연계에서는 진행 JOB 취소 및 fencing, 임시 Export 삭제, CALL 원문과 파생 결과의 보존·삭제 범위를 후속 계약에서 함께 확인한다. 개별 세션 Query의 구현과 IAM 집행 범위는 별도로 검증한다.
+전체 Export와 직렬화를 공유한다. 동일 시점·fixture에서 해당 세션 폴더의 파일 목록·바이트·SHA-256이 같아야 한다. 범위가 다른 루트 manifest는 별도로 검증한다. 가변 연구 기록으로 루트 manifest가 달라도 동결 Packet SHA가 같으면 승인된 기존 호출을 재사용할 수 있다. PRE/POST·사람 평가·배정 정보는 모델 Packet에서 제외한다. #96의 탈퇴 도구는 JW JOB·ATTEMPT·CALL, 해당 큐 포인터와 평가 blob의 이전 버전까지 대상으로 삼는다. CALL의 원문 참조는 해당 세션의 `blobs/judge/<member>/<sid>/` 아래로 제한한다. 진행 중 JOB 취소, 늦은 쓰기·재게시 방지, 임시 Export 정리는 W07에서 결합 검증한다. 개별 세션 Query의 구현과 IAM 집행 범위는 별도로 검증한다.
 
 ## D04 · 마감과 비용 잠정값
 
