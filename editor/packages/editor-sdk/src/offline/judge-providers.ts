@@ -1,6 +1,6 @@
 /** Offline Judge providers. The AWS transport is injected only by the Node runner. */
 import {DIMENSIONS, MODEL_DEFAULTS, type Judgment} from "./judge-contract";
-import {UNKNOWN_USAGE, type Usage} from "./judge-cost";
+import {estimateCost, UNKNOWN_USAGE, type PriceCard, type Usage} from "./judge-cost";
 import type {JudgeProvider, ProviderRequest, ProviderReply} from "./judge-runner";
 
 export const MOCK_USAGE: Usage = {input_tokens: 10_000, output_tokens: 1_000, details: {},
@@ -33,6 +33,15 @@ export function bedrockConverseRequest(request: ProviderRequest) {
       ...(request.settings.top_p === undefined ? {} : {topP: request.settings.top_p})},
   }};
 }
+/** Conservative UTF-8 request size including the V1 envelope allowance. */
+export function reserveJudgeRequest(request: ProviderRequest, prices: readonly PriceCard[]) {
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(bedrockConverseRequest(request).body)).byteLength;
+  const inputTokens = payloadBytes + 256;
+  const cost = estimateCost(request.model, {...MOCK_USAGE, input_tokens:inputTokens,
+    output_tokens:request.settings.max_tokens}, prices);
+  return {payload_bytes:payloadBytes, input_token_reserve:inputTokens, cost};
+}
+
 const obj = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const count = (v: unknown): number | null => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 /** Preserve the entire provider receipt, even when text/schema/billing cannot be interpreted. */
