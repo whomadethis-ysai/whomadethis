@@ -10,6 +10,14 @@ baseline.json and reviews.json; a keyword seed adds seed.json and adoption_revie
 Chapter sessions also have chapter_manifest.json and chapter_reviews.json (full stored
 response items, including timestamps and hashes).
 <dir>/manifest.json contains the sha256 of every exported file.
+
+The table scan is paged, not one snapshot: a session's EV items sort before its META, so a
+session can gain events and be submitted between the page with its events and the page with its
+META. A session whose stored events are not exactly seq 1..last_seq is therefore read again
+with one consistent query (EV and META are written in one transaction, sessions.py and
+events.py). A gap that stays while META stays the same is real and is exported as it is (the
+replay then fails it); a submitted session that keeps changing is left out and reported, so
+verification never sees half a session.
 """
 
 import argparse
@@ -19,7 +27,15 @@ import sys
 from pathlib import Path
 
 from app import blobs
-from app.store import canonical_json, get_client, item_json, load_ai_item, load_event, table
+from app.store import (
+    canonical_json,
+    get_client,
+    item_json,
+    load_ai_item,
+    load_event,
+    query_prefix,
+    table,
+)
 from scripts.export_protocols import PROTOCOL_EXPORTS, dump
 
 
@@ -34,7 +50,51 @@ def scan_all() -> list[dict]:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
-def export(out: Path) -> dict[str, str]:
+def _by_kind(items: list[dict]) -> dict[str, list[dict]]:
+    by_kind: dict[str, list[dict]] = {}
+    for item in items:
+        by_kind.setdefault(item["SK"]["S"].split("#")[2], []).append(item)
+    return by_kind
+
+
+def _complete(by_kind: dict[str, list[dict]]) -> bool:
+    """Stored events are exactly seq 1..META last_seq."""
+    meta = by_kind["META"][0]
+    last = int(meta["last_seq"]["N"]) if "last_seq" in meta else None
+    seqs = sorted(int(i["seq"]["N"]) for i in by_kind.get("EV", []))
+    return last is None or seqs == list(range(1, last + 1))
+
+
+def _state(meta: dict) -> tuple:
+    return tuple(
+        meta.get(f, {}).get("S") or meta.get(f, {}).get("N")
+        for f in ("status", "last_seq", "final_seq", "final_doc_sha256")
+    )
+
+
+def _consistent(member: str, sid: str, by_kind: dict[str, list[dict]], tries: int = 3):
+    """by_kind, read again until events match META (see the module docstring). None: leave
+    the session out."""
+    previous = _state(by_kind["META"][0])
+    for _ in range(tries):
+        if _complete(by_kind):
+            return by_kind
+        fresh = _by_kind(query_prefix(member, f"S#{sid}#"))
+        if not fresh.get("META"):
+            return None
+        state = _state(fresh["META"][0])
+        if state == previous and not _complete(fresh):
+            return fresh  # a real gap: META did not move while the events were read
+        by_kind, previous = fresh, state
+    if _complete(by_kind):
+        return by_kind
+    # Still moving. A writing session is not replayed (no final_doc_sha256): keep the last read.
+    return by_kind if by_kind["META"][0]["status"]["S"] == "writing" else None
+
+
+def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
+    """Write the export; returns {relative path: sha256}. Sessions left out because they kept
+    changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>"."""
     sessions: dict[tuple[str, str], list[dict]] = {}
     for item in scan_all():
         pk, sk = item["PK"]["S"], item["SK"]["S"]
@@ -53,14 +113,16 @@ def export(out: Path) -> dict[str, str]:
 
     for (member, sid), items in sorted(sessions.items()):
         base = f"{member}/{sid}"
-        by_kind: dict[str, list[dict]] = {}
-        for item in items:
-            kind = item["SK"]["S"].split("#")[2]
-            by_kind.setdefault(kind, []).append(item)
-        metas = by_kind.get("META")
-        if not metas:
+        by_kind = _by_kind(items)
+        if not by_kind.get("META"):
             continue
-        meta = item_json(metas[0])
+        by_kind = _consistent(member, sid, by_kind)
+        if by_kind is None:
+            print(f"skipped {base}: the session changed during the export (export again)")
+            if skipped is not None:
+                skipped.append(base)
+            continue
+        meta = item_json(by_kind["META"][0])
         meta.update(member_id=member, session_id=sid)
         meta.setdefault("final_seq", None)
         meta.setdefault("final_doc_sha256", None)
