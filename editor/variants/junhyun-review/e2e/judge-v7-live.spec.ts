@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { expectProvenanceHidden } from "@whomade/editor-sdk/testing";
 import {
-  TEXT, acceptContinue, chooseAuthorClaim, completeChapter, login, sessionId, startWriting, waitSaved, write,
+  TEXT, candidates, chooseAuthorClaim, completeChapter, fitForSubmission, login, sessionId, startWriting, toEnd, waitSaved, write,
 } from "./helpers";
 import { FIXED, SCREEN } from "./labels";
 
@@ -15,7 +15,7 @@ const api = "http://127.0.0.1:8012/api/v1";
 const run = promisify(execFile);
 async function fixture(operation: string, member: string, sid: string, ...args: string[]) {
   const {stdout} = await run("uv", ["run", "--no-sync", "python", "-m", "tests.judge_v7_live", operation, member, sid, ...args],
-    {cwd: join(root, "server/backend"), timeout: 15_000});
+    {cwd: join(root, "server/backend"), timeout: 60_000});
   return stdout.trim();
 }
 
@@ -91,7 +91,13 @@ for (const {member, arm, ending, width} of [
     sid = sessionId(page);
     await write(page, TEXT.repeat(3) + TEXT.slice(0, 72));
     if (ending === "complete" || ending === "runner") {
-      await acceptContinue(page);
+      await toEnd(page);
+      await page.keyboard.press("Tab");
+      await expect(candidates(page).getByRole("option").first()).toBeVisible({timeout:25_000});
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect(candidates(page)).toHaveCount(0);
+      await fitForSubmission(page);
       await expectProvenanceHidden(page);
     }
     await waitSaved(page);
@@ -146,6 +152,12 @@ for (const {member, arm, ending, width} of [
       expect(tooEarly.status()).toBe(409);
       expect((await tooEarly.json()).error.code).toBe("judge_preparing");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const showTerminal = async (publish: Promise<unknown>) => {
+        await Promise.all([
+          expect(progress).toHaveAttribute("aria-valuenow", "100", {timeout:60_000}),
+          publish,
+        ]);
+      };
       if (ending === "complete") {
         for (const [index, value] of [17, 33, 50, 67, 83].entries()) {
           const response = JSON.parse(await fixture("advance", member, sid, String(index*4), String(index*4 + 1)));
@@ -170,20 +182,21 @@ for (const {member, arm, ending, width} of [
         expect(seenPreparation.every(reply => reply.status === "waiting")).toBe(true);
         expect(requested).toEqual([]);
         // Fill the remaining slots using their existing call builders.
-        for (let i=0; i<5; i++) await fixture("advance", member, sid, String(i*4 + (i === 0 ? 2 : 1)), String(i*4 + 4));
-        await fixture("publish", member, sid, "20");
+        await fixture("advance", member, sid, "2", "4", "5", "8", "9", "12", "13", "16", "17", "20");
+        await showTerminal(fixture("publish", member, sid, "20"));
       } else if (ending === "runner") {
-        const execution = await fixture("runner", member, sid);
+        const response = fixture("runner", member, sid);
+        await showTerminal(response);
+        const execution = await response;
         expect(JSON.parse(execution.split("\n").at(-1)!)).toMatchObject({invokes:20, records:20});
         console.log(execution);
       } else if (ending === "partial") {
         await fixture("advance", member, sid, "0", "1");
         await percent(17);
-        await fixture("publish", member, sid, "1");
+        await showTerminal(fixture("publish", member, sid, "1"));
       } else {
-        await fixture("deadline", member, sid);
+        await showTerminal(fixture("deadline", member, sid));
       }
-      await percent(100);
       await expect(result).toBeVisible({timeout:20_000});
       expect(seenPreparation.some(state => state.status === "done")).toBe(true);
       if (waitingTab) {
@@ -226,8 +239,11 @@ for (const {member, arm, ending, width} of [
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("65");
     await page.getByLabel(SCREEN.postReason).fill("브라우저 리허설의 합성 사후 응답입니다.");
     await chooseAuthorClaim(page);
+    const comparison = page.waitForResponse(res => res.ok() && res.request().method() === "POST" &&
+      res.url().endsWith("/display") && res.request().postDataJSON()?.kind === "comparison_shown");
     await page.getByRole("button", {name:SCREEN.postSubmit, exact:true}).click();
     await expect(page.getByRole("heading", {name:SCREEN.doneHeading})).toBeVisible();
+    await comparison;
     const final = await (await page.request.get(endpoint("").slice(0, -1), {headers})).json();
     expect(final.metrics_first_served_at).toBe(served.metrics_first_served_at);
     expect(final.status).toBe("post_done");
@@ -240,6 +256,7 @@ for (const {member, arm, ending, width} of [
       const display = JSON.parse(readFileSync(join(directory, "display.json"), "utf8"));
       expect(display.results_shown).toBeTruthy();
       expect(display.post_opened).toBeTruthy();
+      expect(display.comparison_shown).toBeTruthy();
       const output = join(process.env.W08_RUN_DIR!, `replay-${sid}`);
       mkdirSync(output, {mode:0o700});
       await run("pnpm", ["verify-sessions", "--input", exported, "--output", output], {cwd:join(root, "editor"), timeout:30_000});

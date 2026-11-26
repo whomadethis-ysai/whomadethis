@@ -111,7 +111,9 @@ def run_command(command, args):
 
         now = datetime.now(UTC)
         job = db.update_item(
-            **claim_request(member, sid, "first", me=ACTOR, now=now, authorization_id="synthetic")
+            **claim_request(
+                member, sid, "first", me=ACTOR, now=now, authorization_id="synthetic", lease_sec=120
+            )
         )["Attributes"]
         start, export_ms = _start(Path(os.environ["W08_RUN_DIR"]), member, sid)
         result, invokes, records = _drive(start, "all_success", persist=True)
@@ -148,21 +150,46 @@ def run_command(command, args):
 
     from app.hashing import json_sha256
     from app.routes.chapters import chapter_state
-    from tests.test_judge_disclosure import synthetic_publication
+    from scripts.publish_judge import approved_hashes
 
     now = datetime.now(UTC)
     if job["state"]["S"] == "queued":
         job = db.update_item(
-            **claim_request(member, sid, "first", me=ACTOR, now=now, authorization_id="synthetic")
+            **claim_request(
+                member, sid, "first", me=ACTOR, now=now, authorization_id="synthetic", lease_sec=120
+            )
         )["Attributes"]
     else:
-        db.update_item(**heartbeat_request(member, sid, me=ACTOR, epoch=1, now=now))
+        db.update_item(**heartbeat_request(member, sid, me=ACTOR, epoch=1, now=now, lease_sec=120))
     meta = get_item(member, meta_sk(sid))
     state = chapter_state(member, sid, meta)
-    entry = synthetic_publication(member, sid, state["manifest"], state)
-    projection = entry["projection"]
-    projection["run_id"] = job["run_id"]["S"]
-    prototype = projection["chapters"][0]["calls"][1]
+    prompt_hash, rubric_hash = approved_hashes()
+    projection = {
+        "schema": "chapter-judge-projection-v1",
+        "mode": "mock",
+        "run_id": job["run_id"]["S"],
+        "prompt_sha256": prompt_hash,
+        "rubric_sha256": rubric_hash,
+        "manifest_sha256": state["manifest_sha256"],
+        "evidence_sha256": state["evidence_sha256"],
+        "final_doc_sha256": state["manifest"]["final_doc_sha256"],
+        "chapters": [
+            {
+                "chapter_id": chapter["chapter_id"],
+                "calls": [
+                    {
+                        "model_key": model,
+                        "repeat_index": repeat,
+                        "status": "missing",
+                        "judgment": None,
+                    }
+                    for model in ("nova", "deepseek")
+                    for repeat in (1, 2)
+                ],
+            }
+            for chapter in state["manifest"]["chapters"]
+        ],
+    }
     judgments = []
     for chapter in projection["chapters"]:
         unit = f"synthetic:{chapter['chapter_id']}"
@@ -176,7 +203,6 @@ def run_command(command, args):
             attempt_id = f"{unit}:{model}:{repeat}:1"
             digest = hashlib.sha256(unit.encode()).hexdigest()
             sealed = {
-                **prototype["judgment"],
                 "unit_id": unit,
                 "packet_sha256": digest,
                 "repeat_index": repeat,
@@ -195,7 +221,6 @@ def run_command(command, args):
                     },
                 ),
             }
-            sealed.pop("response_sha256")
             candidate = {
                 **call,
                 "status": "succeeded",
@@ -209,8 +234,13 @@ def run_command(command, args):
             judgments.append((unit, call, candidate))
 
     if command == "advance":
-        start, end = map(int, options)
-        for unit, call, candidate in judgments[start:end]:
+        boundaries = list(map(int, options))
+        selected = [
+            row
+            for start, end in zip(boundaries[::2], boundaries[1::2], strict=True)
+            for row in judgments[start:end]
+        ]
+        for unit, call, candidate in selected:
             model, repeat = call["model_key"], call["repeat_index"]
             db.transact_write_items(
                 TransactItems=call_start_items(
@@ -249,15 +279,6 @@ def run_command(command, args):
         return
     if command == "publish":
         count = int(options[0])
-        for _unit, call, candidate in judgments:
-            # The helper's first success is a template only. Restore missing for every slot.
-            call.clear()
-            call.update(
-                model_key=candidate["model_key"],
-                repeat_index=candidate["repeat_index"],
-                status="missing",
-                judgment=None,
-            )
         for _unit, call, candidate in judgments[:count]:
             call.update(candidate)
         digest = json_sha256(projection)
