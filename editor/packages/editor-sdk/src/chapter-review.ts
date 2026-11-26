@@ -11,9 +11,20 @@ export const AB_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v5";
 
 export const INDEPENDENT_POST_UI_VERSION = "junhyun-review-pilot-chapter-v6";
 export const INDEPENDENT_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v6";
+/**
+ * Chapter v6 with the automatic Judge wait (contract 2.28.0, study and local only; the pilot keeps
+ * -judge-ab-v6): the same surveys, rubric, A/B assignment key and B screen as v6, plus a server
+ * Judge JOB at the Chapter freeze and the wait (`api.judgePreparation`, `GET /metrics` 409
+ * judge_preparing while it runs).
+ */
+export const INDEPENDENT_JUDGE_UI_VERSION_V7 = "junhyun-review-pilot-chapter-judge-ab-v7";
+
+export function usesJudgeWait(version: unknown): boolean {
+  return version === INDEPENDENT_JUDGE_UI_VERSION_V7;
+}
 
 export function usesIndependentSurveys(version: unknown): boolean {
-  return version === INDEPENDENT_POST_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION;
+  return version === INDEPENDENT_POST_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION || usesJudgeWait(version);
 }
 
 export function usesServerComputedChange(version: unknown): boolean {
@@ -21,7 +32,7 @@ export function usesServerComputedChange(version: unknown): boolean {
 }
 
 export function usesBarDotsJudge(version: unknown): boolean {
-  return version === AB_JUDGE_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION;
+  return version === AB_JUDGE_UI_VERSION || version === INDEPENDENT_JUDGE_UI_VERSION || usesJudgeWait(version);
 }
 
 export function usesPilotChapterUI(version: unknown): boolean {

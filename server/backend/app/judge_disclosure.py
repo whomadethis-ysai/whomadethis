@@ -11,6 +11,7 @@ from app.chapter_study import (
     AB_JUDGE_UI_VERSION,
     BAR_DOTS_JUDGE_UI_VERSIONS,
     INDEPENDENT_JUDGE_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION_V7,
     MAIN_JUDGE_UI_VERSION,
 )
 from app.config import get_settings
@@ -31,6 +32,8 @@ DISCLOSURE_BY_UI = {
     MAIN_JUDGE_UI_VERSION: SINGLE_ARM_DISCLOSURE_VERSION,
     AB_JUDGE_UI_VERSION: AB_DISCLOSURE_VERSION,
     INDEPENDENT_JUDGE_UI_VERSION: AB_DISCLOSURE_VERSION,
+    # v7 keeps the v6 assignment key: a participant is in the same arm under v6 and v7.
+    INDEPENDENT_JUDGE_UI_VERSION_V7: AB_DISCLOSURE_VERSION,
 }
 MODEL_SLOT = {"nova": 0, "deepseek": 2}
 
@@ -228,3 +231,40 @@ def confirm_judge_exposure(body: ExposureAck, sid: str, member_id: str = Depends
     ):
         raise ApiError(409, "judge_result_invalid", "exposure already recorded for another display")
     return {"confirmed_at": saved["confirmed_at"]["S"]}
+
+
+class PreparationRequest(BaseModel):
+    """POST /judge-preparation takes an empty object."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/sessions/{sid}/judge-preparation")
+def judge_preparation(body: PreparationRequest, sid: str, member_id: str = Depends(current_member)):
+    """The automatic Judge wait of -judge-ab-v7 (contract 2.28.0). Owner only. Answers
+    {"status": "waiting", "deadline_at", "progress_percent"} while the JOB runs and
+    {"status": "done"} after; the arm, the scores, the outcome and the close reason never reach
+    the participant (same bytes for A and B in the same JOB and CALL state).
+    Open once the Chapter reviews unlock the results gate; revealed/post_done are always done."""
+    from app.judge_job import is_wait_session, participant_answer, record_wait, settle_for_api
+    from app.reveal import results_locked_by
+
+    meta = load_session_meta(member_id, sid)
+    if not is_wait_session(meta):
+        raise ApiError(409, "wrong_protocol", "not an automatic Judge wait session")
+    status = meta["status"]["S"]
+    if status in ("revealed", "post_done"):
+        return {"status": "done"}
+    # v7 is always a Chapter session: before PRE the Chapter reviews cannot have unlocked it.
+    locks = (
+        results_locked_by(member_id, sid, meta, persist=False)
+        if status == "pre_done"
+        else ["chapter_review"]
+    )
+    if locks:
+        raise ApiError(
+            409, "review_required", "complete Chapter ratings before results", {"locked_by": locks}
+        )
+    view = settle_for_api(member_id, sid)
+    record_wait(member_id, sid, view)
+    return participant_answer(member_id, sid, view)

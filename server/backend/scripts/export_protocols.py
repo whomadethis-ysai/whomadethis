@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app import blobs
+from app.chapter_study import INDEPENDENT_JUDGE_UI_VERSION_V7
 from app.protocols import PROTOCOLS
 from app.store import item_json
 
@@ -71,6 +72,34 @@ def _write_judge(base: str, meta: dict, by_kind: ByKind, write: Write) -> None:
     write(f"{base}/judge_disclosure.json", dump(judge) + "\n")
 
 
+# The worker's JW#<member>#<sid> items of the session (scripts/export.py puts them under this
+# by_kind key; no SK kind contains "#"). Contract 2.28.0, -judge-ab-v7 only.
+WORKER_ITEMS = "JW#"
+# A CALL keeps hashes and the S3 key of the raw model answer, never the answer itself; should a
+# body ever be stored on the item, the export still leaves it out.
+WORKER_BODY_FIELDS = ("raw_response",)
+
+
+def is_judge_wait_meta(meta: dict) -> bool:
+    return meta.get("results_ui_version") == INDEPENDENT_JUDGE_UI_VERSION_V7 and bool(
+        meta.get("judge_arm")
+    )
+
+
+def _write_judge_worker(base: str, meta: dict, by_kind: ByKind, write: Write) -> None:
+    def row(item: dict) -> dict:
+        return {k: v for k, v in item_json(item).items() if k not in WORKER_BODY_FIELDS}
+
+    items = sorted(by_kind.get(WORKER_ITEMS, []), key=lambda i: i["SK"]["S"])
+    job = [row(i) for i in items if i["SK"]["S"] == "JOB"]
+    worker = {
+        "job": job[0] if job else None,
+        "attempts": [row(i) for i in items if i["SK"]["S"].startswith("ATTEMPT#")],
+        "calls": [row(i) for i in items if i["SK"]["S"].startswith("CALL#")],
+    }
+    write(f"{base}/judge_worker.json", dump(worker) + "\n")
+
+
 PROTOCOL_EXPORTS: list[ProtocolExport] = [
     ProtocolExport("review", lambda meta: bool(meta.get("review_enabled")), _write_review),
     # A seed exists only with review_enabled (sessions.py); the check keeps the old nesting.
@@ -81,4 +110,7 @@ PROTOCOL_EXPORTS: list[ProtocolExport] = [
     ),
     ProtocolExport("chapter", is_chapter_meta, _write_chapter),
     ProtocolExport("judge-disclosure", lambda meta: bool(meta.get("judge_arm")), _write_judge),
+    # judge_worker.json (contract 2.28.0): the JOB, its leases and paid calls, -judge-ab-v7 only.
+    # The same sessions' judge_disclosure.json also carries the participant's "WAIT" record.
+    ProtocolExport("judge-worker", is_judge_wait_meta, _write_judge_worker),
 ]

@@ -17,6 +17,9 @@ Every session also gets (contract 2.27.0) event_times.jsonl, one line {"seq", "r
 event in seq order with the server's receive time (null for an event stored without one), beside
 events.jsonl, which stays byte for byte as before; and display.json, the server-recorded displays
 of the results/POST screens keyed by kind ({} when none; app/routes/display.export_record).
+A -judge-ab-v7 Judge session (contract 2.28.0) also gets judge_worker.json: {"job", "attempts",
+"calls"} from its JW#<member>#<sid> partition (hashes and S3 keys, never a raw model answer), and
+its judge_disclosure.json carries the participant's wait record under "WAIT".
 <dir>/manifest.json contains the sha256 of every exported file.
 
 The table scan is paged, not one snapshot: a session's EV items sort before its META, so a
@@ -47,7 +50,7 @@ from app.store import (
     query_prefix,
     table,
 )
-from scripts.export_protocols import PROTOCOL_EXPORTS, dump
+from scripts.export_protocols import PROTOCOL_EXPORTS, WORKER_ITEMS, dump
 
 
 def scan_all() -> list[dict]:
@@ -124,8 +127,13 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
     changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>"."""
     sessions: dict[tuple[str, str], list[dict]] = {}
     participants: dict[str, list[dict]] = {}
+    worker: dict[tuple[str, str], list[dict]] = {}
     for item in scan_all():
         pk, sk = item["PK"]["S"], item["SK"]["S"]
+        if pk.startswith("JW#"):  # JW#<member>#<sid> (app/judge_job.py); sids have no "#"
+            member, sid = pk[3:].rsplit("#", 1)
+            worker.setdefault((member, sid), []).append(item)
+            continue
         if pk.startswith("M#") and sk.startswith(PARTICIPANT_PREFIXES):
             participants.setdefault(pk[2:], []).append(item)
         if not pk.startswith("M#") or not sk.startswith("S#"):
@@ -152,6 +160,7 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
             if skipped is not None:
                 skipped.append(base)
             continue
+        by_kind[WORKER_ITEMS] = worker.get((member, sid), [])
         meta = item_json(by_kind["META"][0])
         meta.update(member_id=member, session_id=sid)
         meta.setdefault("final_seq", None)

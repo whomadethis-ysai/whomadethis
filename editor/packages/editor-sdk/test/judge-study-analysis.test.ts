@@ -98,3 +98,27 @@ it.each([["bedrock", "uncertain", 0], ["bedrock", "4", 1], ["mock", "uncertain",
     });
   },
 );
+
+it("counts -judge-ab-v7 (automatic Judge wait, contract 2.28.0) as its own cohort beside v6", () => {
+  const scope = "chapter-judge-disclosure-ab-v4#study#main";
+  const files = new Map<string, string>();
+  function rows(session: string, ui: string, when: string, post: number, wait?: unknown) {
+    const base = "m1/" + session + "/";
+    const write = (name: string, value: unknown) => files.set(base + name, JSON.stringify(value));
+    write("meta.json", { member_id: "m1", session_id: session, created_at: when, judge_arm: "A", results_ui_version: ui,
+      judge_disclosure_version: "chapter-judge-disclosure-ab-v4", judge_disclosure_scope: scope });
+    write("judge_disclosure.json", wait ? { WAIT: wait } : {});
+    write("surveys.json", { pre: { self_pct: 50, author_claim: "yes", reason: "PRE" }, post: { new_pct: post, author_claim: "no", reason: "POST" } });
+    write("chapter_manifest.json", { manifest: { chapters: [{ chapter_id: "C01" }] } });
+    const response = { chapter_id: "C01", rubric_version: "chapter-contribution-ownership-inverse-v2", ratings: { content: "3", structure: "3",
+      expression: "2", word: "1" }, ownership: 2 };
+    write("chapter_reviews.json", [{ response: JSON.stringify(response), response_sha256: sha256Json(response) }]);
+  }
+  rows("v6", "junhyun-review-pilot-chapter-judge-ab-v6", "a", 60);
+  rows("v7", "junhyun-review-pilot-chapter-judge-ab-v7", "b", 70,
+    { first_status: "waiting", wait_started_at: "t0", wait_ended_at: "t1", end_status: "closed", close_reason: "deadline" });
+  const { rq1 } = analyzeJudgeStudy(files);
+  expect(Object.keys(rq1).sort()).toEqual([scope + "#independent-post-v6", scope + "#independent-post-v7-wait"]);
+  expect(rq1[scope + "#independent-post-v6"].A).toMatchObject({ total: 1, mean_delta: 10 });
+  expect(rq1[scope + "#independent-post-v7-wait"].A).toMatchObject({ total: 1, mean_delta: 20 });
+});

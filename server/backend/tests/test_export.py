@@ -200,6 +200,13 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
         for path in new.glob("*/*/meta.json")
         for name in ("event_times.jsonl", "display.json")
     }
+    # The Judge worker file of -judge-ab-v7 consenters (contract 2.28.0) other tests made.
+    worker_files = {
+        str(path.parent.relative_to(new) / "judge_worker.json")
+        for path in new.glob("*/*/meta.json")
+        if (meta := json.loads(path.read_text())).get("judge_arm")
+        and meta.get("results_ui_version") == "junhyun-review-pilot-chapter-judge-ab-v7"
+    }
     assert (
         added
         == {
@@ -210,6 +217,7 @@ def test_protocol_files_are_byte_identical_to_the_frozen_export(protocol_session
         | judge_files
         | participant_files
         | session_files
+        | worker_files
     )
     assert {rel: digest for rel, digest in files.items() if rel not in added} == legacy_files
     assert json.loads((new / "manifest.json").read_text())["files"] == files

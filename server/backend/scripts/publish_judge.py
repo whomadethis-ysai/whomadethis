@@ -9,6 +9,7 @@ from pathlib import Path
 from app.config import REPO_ROOT, get_settings
 from app.hashing import json_sha256, str_sha256
 from app.judge_disclosure import active_disclosure, result_sk
+from app.judge_job import get_job
 from app.routes.chapters import chapter_state
 from app.store import get_client, get_item, key, meta_sk, now_iso, opt_s, s, table
 
@@ -105,6 +106,10 @@ def publish(entry: dict, source_sha256: str):
             successful += 1
     if not successful:
         raise ValueError("at least one successful Judge slot is required")
+    # -judge-ab-v7 sessions (contract 2.28.0) are published only by the worker, in the same
+    # transaction that ends their JOB (app/judge_job.py publish_transaction).
+    if get_job(member, sid) is not None:
+        raise ValueError("worker-managed session")
     encoded = json.dumps(projection, ensure_ascii=False)
     if len(encoded.encode()) > 350_000:
         raise ValueError("Judge projection exceeds storage limit")
