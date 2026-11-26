@@ -152,10 +152,22 @@ for (const {member, arm, ending, width} of [
       expect(tooEarly.status()).toBe(409);
       expect((await tooEarly.json()).error.code).toBe("judge_preparing");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      const showTerminal = async (publish: Promise<unknown>) => {
+      const showTerminal = async (publish: () => Promise<unknown>) => {
+        // Record the actual DOM update so Playwright polling cannot skip the 500 ms frame.
+        await progress.evaluate(element => {
+          const root = document.documentElement;
+          delete root.dataset.w08Terminal;
+          const observer = new MutationObserver(() => {
+            if (element.getAttribute("aria-valuenow") === "100") {
+              root.dataset.w08Terminal = "100";
+              observer.disconnect();
+            }
+          });
+          observer.observe(element, {attributes:true, attributeFilter:["aria-valuenow"]});
+        });
         await Promise.all([
-          expect(progress).toHaveAttribute("aria-valuenow", "100", {timeout:60_000}),
-          publish,
+          expect(page.locator("html")).toHaveAttribute("data-w08-terminal", "100", {timeout:60_000}),
+          publish(),
         ]);
       };
       if (ending === "complete") {
@@ -183,19 +195,20 @@ for (const {member, arm, ending, width} of [
         expect(requested).toEqual([]);
         // Fill the remaining slots using their existing call builders.
         await fixture("advance", member, sid, "2", "4", "5", "8", "9", "12", "13", "16", "17", "20");
-        await showTerminal(fixture("publish", member, sid, "20"));
+        await showTerminal(() => fixture("publish", member, sid, "20"));
       } else if (ending === "runner") {
-        const response = fixture("runner", member, sid);
-        await showTerminal(response);
-        const execution = await response;
+        let execution = "";
+        await showTerminal(async () => {
+          execution = await fixture("runner", member, sid);
+        });
         expect(JSON.parse(execution.split("\n").at(-1)!)).toMatchObject({invokes:20, records:20});
         console.log(execution);
       } else if (ending === "partial") {
         await fixture("advance", member, sid, "0", "1");
         await percent(17);
-        await showTerminal(fixture("publish", member, sid, "1"));
+        await showTerminal(() => fixture("publish", member, sid, "1"));
       } else {
-        await showTerminal(fixture("deadline", member, sid));
+        await showTerminal(() => fixture("deadline", member, sid));
       }
       await expect(result).toBeVisible({timeout:20_000});
       expect(seenPreparation.some(state => state.status === "done")).toBe(true);
