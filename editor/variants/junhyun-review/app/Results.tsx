@@ -379,7 +379,13 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   );
 }
 
-export default function Results(props: {memberId: string | null; sessionId:string; onReassess:()=>void}) {
+type ResultsProps = {memberId: string | null; sessionId: string; onReassess: () => void};
+
+export default function Results(props: ResultsProps) {
+  return <SessionResults key={props.sessionId} {...props}/>;
+}
+
+function SessionResults(props: ResultsProps) {
   // The server says which review still locks the results (SDK useRevealGate, results_locked_by).
   const gate = useRevealGate(props.sessionId);
   // Which review this session has: shown before results even once every rating is saved,
@@ -391,7 +397,11 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
   const waitingKey = `cowrite:test-judge-wait:${props.sessionId}`;
-  const finishWait = useCallback(() => {
+  const [resumedWait] = useState(() => {
+    if (!judgePreparationTestAdapter()) return false;
+    try { return sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
+  });
+  const clearWaitHint = useCallback(() => {
     try { sessionStorage.removeItem(waitingKey); } catch { /* Temporary hint only. */ }
   }, [waitingKey]);
   const waitCleanup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -399,9 +409,13 @@ export default function Results(props: {memberId: string | null; sessionId:strin
     clearTimeout(waitCleanup.current);
     // A page reload retains the tab hint. A client-side exit clears it;
     // Strict Mode's immediate remount cancels the deferred cleanup.
-    return () => { waitCleanup.current = setTimeout(finishWait, 0); };
-  }, [finishWait]);
-  useEffect(() => { if (gate.revealed) finishWait(); }, [finishWait, gate.revealed]);
+    return () => { waitCleanup.current = setTimeout(clearWaitHint, 0); };
+  }, [clearWaitHint]);
+  useEffect(() => { if (gate.revealed) clearWaitHint(); }, [clearWaitHint, gate.revealed]);
+  const finishWait = useCallback(() => {
+    setOpened(true);
+    clearWaitHint();
+  }, [clearWaitHint]);
   useEffect(() => {
     let live=true;
     setFailed(false);
@@ -421,10 +435,6 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
   const judgeActive = kind === "chapter" && current?.judgeActive === true;
   const adapter = judgeActive ? judgePreparationTestAdapter() : undefined;
-  let resumedWait = false;
-  if (adapter && !gate.revealed) {
-    try { resumedWait = sessionStorage.getItem(waitingKey) === "1"; } catch { /* Completed review can reopen. */ }
-  }
   const reveal = async () => {
     const next = await gate.refresh();
     if (next.state === "open") {
@@ -434,7 +444,7 @@ export default function Results(props: {memberId: string | null; sessionId:strin
     return next.state === "open";
   };
   const lock = gate.lockedBy[0];
-  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !resumedWait ? kind : null;
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !(adapter && resumedWait) ? kind : null;
   if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;

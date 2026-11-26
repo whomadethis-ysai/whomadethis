@@ -414,21 +414,22 @@ export function seedMockJudgePublication(sessionId: string, outcome: "complete" 
   session.mockJudgePublication = outcome;
 }
 
-function mockJudgeResults(session: MockSession): JudgeResults {
+function mockJudgeResults(session: MockSession, acknowledgeUnavailable = false): JudgeResults {
   if (!session.judgeArm) return { arm: null };
   if (!["revealed", "post_done"].includes(session.state.status) ||
       resultsLockedBy(session, false).length || !session.metrics || !session.chapterManifest) {
     throw new MockError(409, "review_required");
   }
-  if (session.mockFirstJudgeDisplay) return session.mockFirstJudgeDisplay;
+  if (session.mockFirstJudgeDisplay && !acknowledgeUnavailable) return session.mockFirstJudgeDisplay;
   let shown: Omit<Extract<JudgeResults, {status: "available"}>, "display_sha256"> |
     {arm: "A"; status: "facts_only"} | {arm: "B"; status: "unavailable"};
   if (session.judgeArm === "A") shown = {arm: "A", status: "facts_only"};
-  else if (!session.mockJudgePublication) shown = {arm: "B", status: "unavailable"};
+  else if (acknowledgeUnavailable || !session.mockJudgePublication) shown = {arm: "B", status: "unavailable"};
   else {
     const score: JudgeScoreView = {status: "succeeded", ratings: {content: "3", structure: "3", expression: "3", word: "3"}};
     const remaining: JudgeScoreView = session.mockJudgePublication === "partial" ? {status: "failed", ratings: null} : score;
-    shown = {arm: "B", status: "available", presentation: "bar-dots-v1", is_demo: true,
+    shown = {arm: "B", status: "available",
+      presentation: usesBarDotsJudge(session.resultsUiVersion) ? "bar-dots-v1" : "ordinal-v2", is_demo: true,
       chapters: session.chapterResponses.map(({chapter_id}) => ({chapter_id, calls: [score, remaining, remaining, remaining]}))};
   }
   const factsHash = sha256Json({
@@ -542,16 +543,22 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
         typeof body.status !== "string" || !["facts_only", "available", "unavailable"].includes(body.status)) {
         throw new MockError(400, "invalid_request");
       }
-      const shown = mockJudgeResults(s);
+      // Match the server: a late publication does not change the unavailable view's digest.
+      const shown = mockJudgeResults(s, body.status === "unavailable");
       if (!shown.arm || shown.status !== body.status || shown.display_sha256 !== body.display_sha256) {
         throw new MockError(409, "judge_result_invalid");
       }
-      if (!s.judgeExposure) {
-        requireStatus(s, "revealed");
-        s.mockFirstJudgeDisplay = shown;
-        s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at: now() };
+      if (s.judgeExposure) {
+        if (s.judgeExposure.status !== shown.status || s.judgeExposure.display_sha256 !== shown.display_sha256) {
+          throw new MockError(409, "judge_result_invalid");
+        }
+        return { confirmed_at: s.judgeExposure.confirmed_at };
       }
-      return { confirmed_at: s.judgeExposure.confirmed_at };
+      requireStatus(s, "revealed");
+      const confirmed_at = now();
+      s.mockFirstJudgeDisplay = shown;
+      s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at };
+      return { confirmed_at };
     }
     case "GET baseline":
       return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}),
