@@ -61,6 +61,7 @@ export function JudgePreparation({ adapter, children, memberId, sessionId, onTer
         const state = await adapter(sessionId, controller.signal);
         if (controller.signal.aborted) return;
         if (state.status === "done") {
+          controller.abort();
           setDone(true);
           return;
         }

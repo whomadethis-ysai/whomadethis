@@ -269,6 +269,7 @@ for (const [width, arm, consent, ending] of [
           await showPercent(100);
           expect(requested).toEqual([]);
           const terminalPolls = polls;
+          await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
           await capture("proposal-done");
           await page.clock.runFor(499);
           expect(requested).toEqual([]);
