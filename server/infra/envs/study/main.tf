@@ -94,6 +94,11 @@ module "env" {
   # Mail the lead on API 5xx, no healthy API task, and AI request failures (README "서버 경보").
   # Uses the Seoul SNS topic from account/alerts.tf: apply account first.
   enable_service_alarms = true
+  # Participants may sit in one lab behind one public IP. A v7 writer sends up to ~320 /api requests
+  # per 5 minutes (1 s judge-preparation polling while waiting), so 2000 covers only 4-5 people.
+  # 10000 covers about 25 (team decision 2026-11-26). The rule stays in count mode: a WAF block
+  # would stop the editor without automatic recovery.
+  waf_api_rate_limit = 10000
 
   # Bedrock model the API may call. Study uses one model only (lead decision 2026-11-25):
   # DeepSeek V3.2, the model tested in the pilot editors, called on-demand in us-east-1 (it is
