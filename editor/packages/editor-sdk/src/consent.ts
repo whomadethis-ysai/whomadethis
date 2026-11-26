@@ -13,7 +13,7 @@
  * mock does not check this table.
  */
 export const APPROVED_CONSENTS: Readonly<Record<string, string>> = Object.freeze({
-  // Empty while contract/consent/study-consent-v1.txt is still the placeholder.
+  "study-consent-v1": "2ca9434575bb8ffb012167faa0d3df31a49e93f4eeac1027ab7897425cfa047b",
 });
 
 /** First line of a consent file that is still a placeholder (server DRAFT_MARKER); never approved. */
