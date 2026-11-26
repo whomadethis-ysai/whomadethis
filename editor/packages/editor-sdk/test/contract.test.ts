@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { INDEPENDENT_JUDGE_UI_VERSION } from "../src/chapter-review";
 import { chapterManifest } from "../src/chapter-analysis";
 import { sha256Json, sha256Text } from "../src/hash";
 import { JUDGE_RESULTS_UI_VERSION } from "../src/judge-results";
@@ -140,6 +141,10 @@ const NO_SESSION = ["none", ...PARTICIPANT];
 
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
 async function build(scenario: string, environment?: "study"): Promise<Record<string, unknown>> {
+  return buildScenario(scenario, undefined, undefined, environment);
+}
+
+async function buildScenario(scenario: string, judgeVersion = JUDGE_RESULTS_UI_VERSION, reason = "판단", environment?: "study"): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
   if (PARTICIPANT.includes(scenario)) {
     // The study stores only the approved text (server check; the mock takes either, same scenario).
@@ -191,10 +196,10 @@ async function build(scenario: string, environment?: "study"): Promise<Record<st
     await pre(s);
   } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2") || scenario.startsWith("independent_")) {
     const judge = scenario.startsWith("judge_");
-    const independent = scenario.startsWith("independent_");
+    const independent = scenario.startsWith("independent_") || (judge && judgeVersion === INDEPENDENT_JUDGE_UI_VERSION);
     const rubric = independent ? "chapter-contribution-ownership-inverse-v2" : "chapter-contribution-v1";
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
-      results_ui_version: judge ? JUDGE_RESULTS_UI_VERSION : independent ? "junhyun-review-pilot-chapter-v6" : "results-test-v1",
+      results_ui_version: judge ? judgeVersion : independent ? "junhyun-review-pilot-chapter-v6" : "results-test-v1",
       ...(independent ? { rubric_version: rubric } : {}),
       ...(judge ? { judge_disclosure_consent: true } : {}), keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
     finalDoc = textDoc(CHAPTER_TEXT);
@@ -211,7 +216,7 @@ async function build(scenario: string, environment?: "study"): Promise<Record<st
       for (const { chapter_id } of manifest.chapters) {
         await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
           rubric_version: rubric, ratings: { content: "3", structure: "3", expression: "3", word: "3" },
-          ownership: 3, reason: "판단" });
+          ownership: 3, reason });
       }
       if (judge || independent || scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
       if (scenario === "independent_post_done") await ok("POST", `${s.url}/survey/post`, {
@@ -220,7 +225,14 @@ async function build(scenario: string, environment?: "study"): Promise<Record<st
       if (judge) {
         const view = await ok("GET", `${s.url}/judge-results`);
         extra.$judge_digest = view.display_sha256;
-        if (scenario === "judge_acknowledged") {
+        if (scenario === "judge_published" || scenario === "judge_frozen_unavailable") {
+          const { seedMockJudgePublication } = await import("../src/mock");
+          seedMockJudgePublication(s.sid, "complete");
+          const available = await ok("GET", `${s.url}/judge-results`);
+          expect(available.status).toBe("available");
+          extra.$judge_available_digest = available.display_sha256;
+        }
+        if (scenario === "judge_acknowledged" || scenario === "judge_frozen_unavailable") {
           await ok("POST", `${s.url}/judge-exposure`, { display_sha256: view.display_sha256, status: view.status });
         }
       }
@@ -267,6 +279,9 @@ describe("contract table (mock)", () => {
     if (judge) {
       vi.resetModules();
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+      if (c.scenario === "judge_published" || c.scenario === "judge_frozen_unavailable") {
+        vi.stubEnv("COWRITE_COMPAT_MOCK_ARM", "B");
+      }
       vi.spyOn(Math, "random").mockReturnValue(c.scenario === "judge_facts_only" ? 0.25 : 0.75);
     } else {
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "0");
@@ -290,6 +305,64 @@ describe("contract table (mock)", () => {
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);
     if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
   }
+});
+
+describe("Mock Judge publication and first exposure", () => {
+  async function fixture(arm: "A" | "B") {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+    vi.stubEnv("COWRITE_COMPAT_MOCK_ARM", arm);
+    vi.spyOn(Math, "random").mockReturnValue(arm === "A" ? 0.25 : 0.75);
+    return (await import("../src/mock")).seedMockJudgePublication;
+  }
+
+  it.each([
+    [JUDGE_RESULTS_UI_VERSION, "ordinal-v2"],
+    [INDEPENDENT_JUDGE_UI_VERSION, "bar-dots-v1"],
+  ])("checks late publication, hashes and retry for %s", async (version, presentation) => {
+    try {
+      const publish = await fixture("B");
+      const { $sid } = await buildScenario("judge_unavailable", version);
+      const path = `/sessions/${$sid}`;
+      const unavailable = await ok("GET", `${path}/judge-results`);
+      const { $judge_digest: otherHash } = await buildScenario("judge_unavailable", version, "다른 사람 평가");
+      expect(otherHash).not.toBe(unavailable.display_sha256);
+      publish(String($sid), "complete");
+      const available = await ok("GET", `${path}/judge-results`);
+      expect(available).toMatchObject({ status: "available", presentation });
+      const acknowledge = (status: unknown, display_sha256: unknown) =>
+        call("POST", `${path}/judge-exposure`, { status, display_sha256 });
+      for (const hash of ["0".repeat(64), otherHash, available.display_sha256]) {
+        expect(await acknowledge("unavailable", hash)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      }
+      const receipt = await acknowledge(unavailable.status, unavailable.display_sha256);
+      expect(receipt).toMatchObject({ status: 200, body: { confirmed_at: expect.any(String) } });
+      expect(await acknowledge(available.status, available.display_sha256)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      expect(await acknowledge(unavailable.status, unavailable.display_sha256)).toEqual(receipt);
+      expect(await ok("GET", `${path}/judge-results`)).toEqual(unavailable);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("retains review, consent and A-arm restrictions on unavailable acknowledgements", async () => {
+    try {
+      await fixture("A");
+      const { $sid: writing } = await build("judge_writing");
+      const { $sid: unconsented } = await build("revealed_chapter_v2");
+      const { $sid: factsOnly, $judge_digest: factsHash } = await build("judge_facts_only");
+      const acknowledge = (sid: unknown) => call("POST", `/sessions/${sid}/judge-exposure`, {
+        status: "unavailable", display_sha256: factsHash,
+      });
+      expect(await acknowledge(writing)).toMatchObject({ status: 409, code: "review_required" });
+      expect(await acknowledge(unconsented)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      expect(await acknowledge(factsOnly)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 describe("contract table is well formed", () => {

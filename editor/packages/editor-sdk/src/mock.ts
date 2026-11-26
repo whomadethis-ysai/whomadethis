@@ -8,7 +8,7 @@
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { canonicalBytes, sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
+import { JUDGE_RESULTS_UI_VERSION, type JudgeResults, type JudgeScoreView } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
@@ -101,6 +101,8 @@ interface MockReq {
 interface MockSession {
   reviewEnabled: boolean;
   judgeArm?: "A" | "B";
+  mockJudgePublication?: "complete" | "partial";
+  mockFirstJudgeDisplay?: Exclude<JudgeResults, { arm: null }>;
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
   rubricVersion?: string;
@@ -499,13 +501,35 @@ function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
   }
 }
 
-function mockJudgeResults(session: MockSession) {
+/** Isolated E2E fixture. There is no HTTP publication path in the SDK Mock. */
+export function seedMockJudgePublication(sessionId: string, outcome: "complete" | "partial") {
+  const env: Record<string, string | undefined> = process.env;
+  if (env.COWRITE_COMPAT_MOCK_ARM === undefined) throw Error("isolated Mock worker required");
+  const session = get(sessionId);
+  if (!session.judgeArm || !session.chapterManifest || !chaptersRated(session)) {
+    throw Error("only a consented Chapter fixture with completed human ratings can publish");
+  }
+  session.mockJudgePublication = outcome;
+}
+
+function mockJudgeResults(session: MockSession, acknowledgeUnavailable = false): JudgeResults {
   if (!session.judgeArm) return { arm: null };
   if (!["revealed", "post_done"].includes(session.state.status) ||
       resultsLockedBy(session, false).length || !session.metrics || !session.chapterManifest) {
     throw new MockError(409, "review_required");
   }
-  const shown = { arm: session.judgeArm, status: session.judgeArm === "A" ? "facts_only" : "unavailable" };
+  if (session.mockFirstJudgeDisplay && !acknowledgeUnavailable) return session.mockFirstJudgeDisplay;
+  let shown: Omit<Extract<JudgeResults, {status: "available"}>, "display_sha256"> |
+    {arm: "A"; status: "facts_only"} | {arm: "B"; status: "unavailable"};
+  if (session.judgeArm === "A") shown = {arm: "A", status: "facts_only"};
+  else if (acknowledgeUnavailable || !session.mockJudgePublication) shown = {arm: "B", status: "unavailable"};
+  else {
+    const score: JudgeScoreView = {status: "succeeded", ratings: {content: "3", structure: "3", expression: "3", word: "3"}};
+    const remaining: JudgeScoreView = session.mockJudgePublication === "partial" ? {status: "failed", ratings: null} : score;
+    shown = {arm: "B", status: "available",
+      presentation: usesBarDotsJudge(session.resultsUiVersion) ? "bar-dots-v1" : "ordinal-v2", is_demo: true,
+      chapters: session.chapterResponses.map(({chapter_id}) => ({chapter_id, calls: [score, remaining, remaining, remaining]}))};
+  }
   const factsHash = sha256Json({
     metrics: session.metrics,
     manifest_sha256: sha256Json(session.chapterManifest),
@@ -627,15 +651,22 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
         typeof body.status !== "string" || !["facts_only", "available", "unavailable"].includes(body.status)) {
         throw new MockError(400, "invalid_request");
       }
-      const shown = mockJudgeResults(s);
+      // Match the server: a late publication does not change the unavailable view's digest.
+      const shown = mockJudgeResults(s, body.status === "unavailable");
       if (!shown.arm || shown.status !== body.status || shown.display_sha256 !== body.display_sha256) {
         throw new MockError(409, "judge_result_invalid");
       }
-      if (!s.judgeExposure) {
-        requireStatus(s, "revealed");
-        s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at: now() };
+      if (s.judgeExposure) {
+        if (s.judgeExposure.status !== shown.status || s.judgeExposure.display_sha256 !== shown.display_sha256) {
+          throw new MockError(409, "judge_result_invalid");
+        }
+        return { confirmed_at: s.judgeExposure.confirmed_at };
       }
-      return { confirmed_at: s.judgeExposure.confirmed_at };
+      requireStatus(s, "revealed");
+      const confirmed_at = now();
+      s.mockFirstJudgeDisplay = shown;
+      s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at };
+      return { confirmed_at };
     }
     case "GET baseline":
       return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}),
