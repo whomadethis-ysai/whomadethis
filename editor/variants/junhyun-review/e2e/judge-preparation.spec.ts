@@ -46,12 +46,13 @@ for (const [width, arm, consent, ending] of [
   [1440, "A", true, "failed"], [1440, "A", true, "complete"], [320, "B", true, "failed"], [1440, "A", false, "without-consent"],
 ] as const) {
   test(`isolated V1 preparation ${width}px ${arm} ${ending}`, async ({page}) => {
-    test.setTimeout(arm === "A" && ending === "complete" ? 180_000 : 120_000);
+    test.setTimeout(ending === "complete" ? 240_000 : 120_000);
     const backend = await startCompatMock(arm);
     const {errors} = watchBrowserErrors(page);
     let polls = 0, active = 0, maxActive = 0, faults = 0;
     let lastPolledSid: string | undefined;
     let status: Preparation["status"] = "waiting";
+    let documentChapters: string[] = [];
     let calls: SyntheticCall[] = [];
     let overrideProgress: number | undefined;
     let requestDelay = 0;
@@ -74,7 +75,7 @@ for (const [width, arm, consent, ending] of [
         const start = performance.now();
         started.push(start);
         const response = status === "done" ? {status} : {
-          status, deadline_at:deadline, progress_percent:overrideProgress ?? coveragePercent(chapters, calls),
+          status, deadline_at:deadline, progress_percent:overrideProgress ?? coveragePercent(documentChapters, calls),
         };
         const latency = requestDelay;
         maxActive = Math.max(maxActive, ++active);
@@ -138,13 +139,13 @@ for (const [width, arm, consent, ending] of [
           removeItem.call(this, key);
         };
       });
-      const writeAndReview = async () => {
+      const writeAndReview = async (fiveChapters = false) => {
         if (consent) await page.getByLabel("기계 평가 공개에 동의합니다").check();
         await startWriting(page);
         const id = sessionId(page);
         expect(mock.creation?.judge_disclosure_consent === true).toBe(consent);
-        // One complete Chapter is enough for the gate and still gives four independent slots.
-        await write(page, TEXT.replaceAll(".", "").repeat(3) + ".");
+        const text = fiveChapters ? TEXT.repeat(3) + TEXT.slice(0, 110) : TEXT.replaceAll(".", "").repeat(3) + ".";
+        await write(page, text);
         await waitSaved(page);
         await page.getByRole("button", {name:SCREEN.submitButton, exact:true}).click();
         await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
@@ -153,11 +154,17 @@ for (const [width, arm, consent, ending] of [
         const before = polls;
         await page.getByRole("button", {name:SCREEN.preDone}).click();
         expect(polls).toBe(before);
+        const navigation = page.getByRole("navigation", {name:"평가할 글뭉치 선택"});
+        await expect(navigation.getByRole("button")).toHaveCount(fiveChapters ? 5 : 1, {timeout:15_000});
+        const state = await backend.request("GET", `/sessions/${id}/chapters`, undefined) as {
+          manifest: {chapters: {chapter_id:string}[]};
+        };
+        documentChapters = state.manifest.chapters.map(chapter => chapter.chapter_id);
         await completeChapter(page);
         return id;
       };
       await login(page);
-      const sid = await writeAndReview();
+      const sid = await writeAndReview(ending === "complete");
       const waiting = page.getByRole("heading", {name:"결과를 준비하고 있어요"});
       const result = page.getByRole("heading", {name:FIXED.resultsTitle});
       const panel = page.getByRole("region", {name:"독립 기계 평가"});
@@ -179,12 +186,12 @@ for (const [width, arm, consent, ending] of [
           expect(started[1] - started[0]).toBeGreaterThanOrEqual(990);
           expect(started[2] - started[1]).toBeGreaterThanOrEqual(990);
           requestDelay = 1_200;
-          calls = chapters.slice(0, 2).map(verified);
+          calls = documentChapters.slice(0, 2).map(verified);
           await showPercent(33);
           expect(maxActive).toBe(1);
           expect(Math.max(...durations)).toBeGreaterThanOrEqual(1_190);
-          if (arm === "B") await capture("proposal-33");
           requestDelay = 0;
+          if (arm === "B") await capture("proposal-33");
         }
         if (ending === "deadline" || ending === "complete") {
           await page.reload();
@@ -193,7 +200,7 @@ for (const [width, arm, consent, ending] of [
           if (ending === "complete") {
             await showPercent(33);
             if (arm === "B") await capture("proposal-restored");
-            calls = chapters.map(verified);
+            calls = documentChapters.map(verified);
             await showPercent(83);
             if (arm === "B") await capture("proposal-83");
             const before = polls;
@@ -248,8 +255,8 @@ for (const [width, arm, consent, ending] of [
         });
         if (ending === "partial") {
           // A zero-coverage Chapter can gain its first verified slot in the proposed second round.
-          calls = [{...verified(chapters[0]), attempt:2}];
-          await showPercent(17);
+          calls = [{...verified(documentChapters[0]), attempt:2}];
+          await showPercent(50);
         }
         const captureTerminal = arm === "B" && ending === "complete";
         if (captureTerminal) {
