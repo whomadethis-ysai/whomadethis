@@ -43,7 +43,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
 | `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
-| `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts`(`us-east-1`), `budget_alert_emails`로 메일 구독 |
+| `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts` 두 개(`us-east-1`: WAF 경보, `ap-northeast-2`: 서버 경보. 경보는 같은 리전의 주제에만 보냄), 둘 다 `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
 | `envs/<env>/main.tf` | 그 환경의 값(커밋함, 빈 값은 아직 안 정한 것)과 state `cowrite/<env>.tfstate`, provider 버전 고정 (4.9). 파일럿의 `locals`는 모델 선택(파일럿 전용)에 쓰는 Bedrock 모델 목록이고 여기서 `bedrock_model_arns`를 만듦. 서버 목록(`server/backend/app/model_catalog.py`)과 같게 유지. 배포 값은 GitHub 저장소 변수 `PILOT_BEDROCK_MODEL_ID`(기본 모델, 비면 mock)와 `PILOT_BEDROCK_MODEL_CHOICES`(`*` 또는 쉼표로 나눈 모델 ID, 비면 모델 선택 끔) |
 | `modules/cowrite-env/` | 환경 하나의 리소스. 이름은 모두 `cowrite-<env>-…` |
@@ -55,7 +55,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
 | ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
-| ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts` → 메일 |
+| ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts`(us-east-1) → 메일. `enable_service_alarms`(기본 끔, study만 켬)면 서버 경보 3개 + 로그 지표 필터 1개 → 서울 `cowrite-alerts` → 메일(아래 "서버 경보") |
 | ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
 | ├ `iam.tf` | ECS 역할 2개(태스크 역할의 데이터 버킷 권한은 아래 "데이터 버킷 prefix"), 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
 | ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
@@ -281,7 +281,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 - `waf_mode = "count"`(기본)는 걸린 요청을 기록만 합니다. 처음 1주는 count로 두고, 콘솔(WAF → Web ACL → Sampled requests, 지표)에서 정상 사용이 걸리는지 본 뒤 `envs/<env>/main.tf`에 `waf_mode = "block"`을 넣어 apply합니다.
 - 국가 제한은 넣지 않았습니다(GitHub Actions의 배포 확인이 미국에서 오고, 해외 접속자도 막힘).
 - WAF 전체 로그(유료)는 켜지 않았고, 샘플 요청과 CloudWatch 지표만 씁니다.
-- **메일 알림**(`alarms.tf`, 무료 한도 안): 상태가 바뀔 때(울림·회복)만 메일이 옵니다.
+- **메일 알림**(`alarms.tf`): 상태가 바뀔 때(울림·회복)만 메일이 옵니다. 지표 수식(metric math) 경보는 읽는 지표 수만큼 "경보 지표"로 과금되어(계정 무료 10개, 그 뒤 개당 월 0.1달러) 이 세 개가 환경마다 2 + 8 + 1 = 11개, 파일럿·본 연구 합쳐 22개입니다(무료 10개를 넘는 12개, 월 약 1.2달러. 과금 문서 해석 기준이며 Cost Explorer로 확인 전).
 
 | 경보 | 조건 |
 |---|---|
@@ -290,6 +290,21 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 | `cowrite-<env>-waf-blocked` | 차단 요청이 1시간 동안 50건 이상(block 모드에서 의미 있음. 정상 사용이 막히는지도 확인) |
 
   `aws-common`은 경보가 없습니다(본문 크기 규칙이 정상 이벤트 배치를 계속 셈). count 모드의 관리 규칙 그룹은 지표를 그룹 안 규칙 이름(`AWSManagedIPReputationList` 등)으로 남겨서 경보가 그 이름들도 함께 더합니다. 메일 구독은 처음 한 번 "Subscription Confirmation" 메일의 링크를 눌러야 동작합니다.
+
+## 서버 경보 (study)
+
+`envs/study/main.tf`의 `enable_service_alarms = true`(모듈 기본 `false`, 파일럿은 끔)가 서버 경보 3개를 만들고, 서울(`ap-northeast-2`)의 SNS `cowrite-alerts`로 메일을 보냅니다. 울릴 때와 회복될 때 한 번씩 옵니다. 운영 대시보드 맨 위 "서버 경보" 위젯에도 나옵니다.
+
+| 경보 | 조건 | 이유 |
+|---|---|---|
+| `cowrite-study-api-5xx` | ALB `HTTPCode_Target_5XX_Count` + `HTTPCode_ELB_5XX_Count`가 5분 합계 3건 이상 | 참가자가 적어 한 건은 일시 오류일 수 있고, 5분에 3건이면 계속되는 문제. ELB 5xx는 응답하는 태스크가 없을 때(502·503·504). AI 실패(502)도 여기에 들어가서 Bedrock 장애 때는 `llm-failed`와 함께 옴 |
+| `cowrite-study-api-unhealthy` | 대상 그룹 `HealthyHostCount` 최솟값 < 1이 최근 3분 중 2분(1분 단위). 지표가 없으면 울리지 않음(`notBreaching`) | 태스크가 1개(`desired_count = 1`)라 정상 대상이 0이면 서비스가 멈춘 것. 배포는 새 태스크가 정상이 된 뒤 옛 태스크를 내리므로 울리지 않음. 태스크가 한 번만 죽어도 대체 태스크가 정상이 될 때까지(배치·이미지 받기·시작·health 2×15초, 대략 1.5~2.5분) 2분을 넘기면 울림(정상 동작). 재시작 반복·health 실패도 잡음. ALB가 요청이 있을 때만 지표를 보낼 수 있어 지표 없음은 울리지 않게 둠(태스크가 떠 있는데 비정상이면 0이 보고되어 울리고, 요청 중 태스크가 없으면 `api-5xx`의 ELB 503이 잡음). 대시보드 "ALB 정상 대상 (최소)"가 새벽에도 끊기지 않는 것을 확인하면 `breaching`으로 바꿔도 됨. ECS `RunningTaskCount`는 Container Insights(유료)가 있어야 해서 ALB 지표를 씀 |
+| `cowrite-study-llm-failed` | 로그 지표 `CoWrite/study` `AiRequestFailed`가 5분 합계 2건 이상 | AI 버튼 실패는 연구 진행에 바로 영향. 한 참가자가 5분에 여러 번 누르지 않으므로 2건이면 우연보다 장애(시간 초과·한도 초과·모델 오류) 쪽. 드물게 실패 1건이 같은 `request_id` 재시도(네트워크 오류, 사용자가 다시 보냄)로 저장된 502를 다시 받아 2건으로 세어져 울릴 수 있음 |
+
+- **AI 실패 지표:** 서버는 `llm_error`를 따로 로그에 남기지 않습니다. 대신 로그 그룹 `/ecs/cowrite-study-api`의 uvicorn 접근 로그(`INFO:     <ip>:<port> - "POST /api/v1/sessions/<sid>/ai HTTP/1.1" 502 Bad Gateway`)를 지표 필터 `"POST /api/v1/sessions/" "/ai HTTP/" "502 Bad Gateway"`로 셉니다. 이 경로의 502는 `llm_error`(시간 초과·한도 초과·모델 오류, 이미 실패한 요청의 재시도)뿐입니다(`app/routes/ai.py`). 로그 줄에는 `error_code`가 없으므로 원인은 DynamoDB의 REQ(`status = failed`, `error_code`)나 us-east-1의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)에서 봅니다.
+- **원인까지 메일에 담으려면(서버 변경, 아직 안 함):** `app/routes/ai.py`의 `_fail` 마지막 `raise` 앞에 `log.warning("llm_error code=%s model=%s latency_ms=%d", code, model_id, latency_ms)` 한 줄(모듈에 `log = logging.getLogger(__name__)`, `research.py`와 같은 방식)을 넣으면 필터를 `"llm_error code="`로 바꾸고 `code`별로 셀 수 있습니다. 글 내용·토큰은 들어가지 않습니다(`server/AGENTS.md`).
+- **비용:** 경보 지표 4개(5xx 경보가 지표 2개를 읽음) × 월 0.1달러 = 월 0.4달러(WAF 경보가 이미 무료 10개를 넘음), 로그 필터의 사용자 지정 지표 1개 월 0.3달러(계정 사용자 지정 지표가 10개 미만이면 무료). 합계 월 0.4~0.7달러(과금 문서 해석 기준, Cost Explorer로 확인 전). 필터 자체와 SNS 메일(월 1,000건)은 무료.
+- **apply 순서:** `account`를 먼저 apply해 서울 주제를 만들고(받는 주소로 온 "Subscription Confirmation"을 다시 한 번 눌러야 함. us-east-1 주제와 따로임), 그다음 `envs/study`를 apply합니다. 거꾸로 하면 study plan이 주제를 찾지 못해 멈춥니다.
 
 ## 사이트 주소 (도메인)
 

@@ -91,6 +91,10 @@ module "env" {
   # unreviewed pages on the participants' origin (editor SPEC 8.5, README decision 5).
   enable_preview_deploy = false
 
+  # Mail the lead on API 5xx, no healthy API task, and AI request failures (README "서버 경보").
+  # Uses the Seoul SNS topic from account/alerts.tf: apply account first.
+  enable_service_alarms = true
+
   # Bedrock model the API may call. Study uses one model only (lead decision 2026-11-25):
   # DeepSeek V3.2, the model tested in the pilot editors, called on-demand in us-east-1 (it is
   # not offered in Seoul through bedrock-runtime). Participants' AI requests are processed in the
