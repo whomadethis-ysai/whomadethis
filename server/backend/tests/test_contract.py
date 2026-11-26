@@ -134,6 +134,12 @@ PARTICIPANT = (
     "participant_reconsented",
     "participant_chose_copyright",
 )
+# revealed_displayed (contract 2.27.0): the first results_shown record. contract.test.ts too.
+DISPLAYED = {
+    "kind": "results_shown",
+    "results_ui_version": "contract-display-v1",
+    "summary": {"range_min": 10, "range_max": 30},
+}
 # Scenarios without a session: their cases call paths without $sid.
 NO_SESSION = ("none", *PARTICIPANT)
 
@@ -163,13 +169,16 @@ def build(scenario: str, client) -> dict:
         return {}
     final_doc = text_doc(150)
     extra: dict = {}
-    if scenario in ("writing", "submitted", "revealed"):
+    if scenario in ("writing", "submitted", "revealed", "revealed_displayed"):
         s = _start(client)
         if scenario != "writing":
             _submit(s, final_doc)
-        if scenario == "revealed":
+        if scenario.startswith("revealed"):
             _pre(client, s)
             assert client.get(f"{s.url}/metrics").status_code == 200
+        if scenario == "revealed_displayed":
+            shown = client.post(f"{s.url}/display", json=DISPLAYED)
+            assert shown.status_code == 200, shown.text
     elif scenario in ("pre_done_reasons", "post_done_reasons"):
         s = _start(client)
         _submit(s, final_doc)

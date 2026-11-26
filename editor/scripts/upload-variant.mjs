@@ -13,7 +13,8 @@
  *  2. everything else (HTML, build-info.json, …) with --delete, `no-cache`, so new HTML never
  *     points at static files that are not there yet.
  *  3. buttons.yaml → config/<variant>/buttons.yaml (the server copies it into each new session).
- * Writes out/build-info.json first: git SHA, SDK tree hash and versions, build time.
+ * Writes out/build-info.json first: git SHA, SDK tree hash, variant tree hash (the same values the
+ * build script put into the site and new sessions store in META, contract 2.27.0), versions, build time.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -54,6 +55,8 @@ const buildInfo = {
   variant,
   git_sha: process.env.GITHUB_SHA ?? sh("git", ["rev-parse", "HEAD"]),
   sdk_tree_sha256: sh("node", ["scripts/sdk-hash.mjs"]),
+  // Same command as the variant's build script (run in the variant folder); "" without git.
+  variant_tree_sha256: execFileSync("node", [join(editor, "scripts/build-info.mjs"), "--variant-tree"], { cwd: dir, encoding: "utf8" }).trim(),
   sdk_version: sdkPkg.version,
   contract_version: api.match(/CONTRACT_VERSION = "([^"]+)"/)?.[1] ?? "unknown",
   built_at: new Date().toISOString(),

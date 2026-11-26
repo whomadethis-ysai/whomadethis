@@ -25,11 +25,13 @@ import {
   protocolOf,
   replay,
   survey,
+  useRecordDisplay,
   useRevealGate,
+  type DisplayInput,
   type Metrics,
   type Stage,
 } from "@whomade/editor-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { variantHooks } from "./hooks";
 import { ColumnPage, Header, Loading } from "./ui";
 
@@ -122,6 +124,40 @@ function ResultsOverview({ metrics, rate }: { metrics: Metrics; rate: string | n
       </VStack>
     </section>
   );
+}
+
+/**
+ * The numbers the official results showed (KPI cards and the summary table) and the Judge view
+ * state, for the server display record (contract 2.27.0, `results_shown`). Codes and numbers only.
+ */
+function shownSummary(m: Metrics, rate: string | null, review: "chapter" | "adoption" | "baseline",
+  judgeActive: boolean, judge: JudgeDisplay | null, judgeFailure: JudgeFailure | null): Record<string, unknown> {
+  const s = m.ai_suggestions;
+  return {
+    metrics_formula_version: m.formula_version,
+    verification: m.verification,
+    human_pct: m.text_source.human_pct,
+    residual_human_chars: m.residual.human_chars,
+    residual_ai_chars: m.residual.ai_chars,
+    ai_requested: s.requested,
+    ai_accepted: s.accepted,
+    ai_rejected: s.rejected,
+    ai_dismissed: s.dismissed,
+    accept_rate_shown: rate,
+    direct_inserted_chars: m.direct_edit.inserted_chars,
+    direct_deleted_chars: m.direct_edit.deleted_chars,
+    undo_chars: m.history.undo_chars,
+    redo_chars: m.history.redo_chars,
+    ai_chars_edited: m.post_ai_edit.ai_chars_edited,
+    human_chars_after_ai: m.post_ai_edit.human_chars_after_ai,
+    by_stage_ai_chars: (Object.keys(STAGE_LABEL) as Stage[]).reduce<Record<string, number>>((o, k) => ({ ...o, [k]: m.by_stage.ai_chars[k] ?? 0 }), {}),
+    panel_responses: m.by_stage.panel_responses,
+    outline_copies: m.by_stage.outline_copies,
+    review,
+    judge: !judgeActive ? null : judge
+      ? { arm: judge.arm, status: judge.status, display_sha256: judge.display_sha256 }
+      : { failure: judgeFailure },
+  };
 }
 
 type JudgeDisplay = Exclude<JudgeResults, { arm: null }>;
@@ -247,6 +283,16 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   useEffect(() => {
     if (m) markOnce(`cowrite:shown:${sessionId}`);
   }, [m, sessionId]);
+
+  // The server's record of the first time these results were shown (contract 2.27.0): with the
+  // metrics loaded and, in a Judge session, once the Judge view is shown or has failed.
+  const review = chapter ? "chapter" : seeded ? "adoption" : "baseline";
+  const display = useMemo<DisplayInput | null>(() => {
+    if (!m || (judgeActive && !judge && !judgeFailure)) return null;
+    const rate = hasNumber(m.ai_suggestions.accept_rate) ? `${Math.round(m.ai_suggestions.accept_rate * 100)}%` : null;
+    return { summary: shownSummary(m, rate, review, judgeActive, judge, judgeFailure) };
+  }, [m, judgeActive, judge, judgeFailure, review]);
+  useRecordDisplay(sessionId, "results_shown", display);
 
   if (error) {
     return (

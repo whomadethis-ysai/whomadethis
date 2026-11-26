@@ -15,6 +15,13 @@ export function sha256Json(value: unknown): string {
   return sha256Text(json);
 }
 
+/** UTF-8 bytes of the RFC 8785 canonical JSON of a value (e.g. the display summary limit, contract 2.27.0). */
+export function canonicalBytes(value: unknown): number {
+  const json = canonicalize(value);
+  if (json === undefined) throw new Error("value cannot be canonicalized");
+  return utf8ToBytes(json).length;
+}
+
 export function eventContentHash(event: Omit<CowriteEvent, "content_sha256">): string {
   const { event_id, session_id, seq, ts, type, payload } = event;
   return sha256Json({ event_id, session_id, seq, ts, type, payload });

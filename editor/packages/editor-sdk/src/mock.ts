@@ -6,7 +6,7 @@
  * local backend. Data is lost on refresh.
  */
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
-import { sha256Json, sha256Text } from "./hash";
+import { canonicalBytes, sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
 import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
@@ -19,7 +19,8 @@ import type { ChapterManifest } from "./chapter-analysis";
 import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
-import { ONBOARDING_VARIANTS } from "./types";
+import { DISPLAY_KINDS, DISPLAY_SUMMARY_MAX_BYTES, ONBOARDING_VARIANTS } from "./types";
+import type { DisplayKind, DisplayRecord } from "./types";
 import type { Button, ConsentRecord, CowriteEvent, ModelList, OnboardingRecord, ResultsLock, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
@@ -120,6 +121,8 @@ interface MockSession {
   reqs: Map<string, MockReq>;
   finalDoc: unknown;
   metrics: unknown;
+  /** First display record per kind (server SK S#<sid>#DISPLAY#<kind>, contract 2.27.0). */
+  displays: Map<DisplayKind, DisplayRecord>;
   /** Stored survey answers (server SURVEY#PRE / SURVEY#POST `survey` JSON). */
   pre?: Record<string, unknown>;
   post?: Record<string, unknown>;
@@ -544,6 +547,9 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
     const consent = body.judge_disclosure_consent;
     if (consent !== undefined && typeof consent !== "boolean") throw new MockError(400, "invalid_request");
+    // Client build info (contract 2.27.0): optional, exact formats when sent.
+    if (body.build_git_sha != null && (typeof body.build_git_sha !== "string" || !/^[0-9a-f]{40}$/.test(body.build_git_sha))) throw new MockError(400, "invalid_request");
+    if (body.variant_tree_sha256 != null && (typeof body.variant_tree_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(body.variant_tree_sha256))) throw new MockError(400, "invalid_request");
     // STUDY_VARIANTS (contract 2.25.0): the study starts only the listed variants, before every creation rule.
     if (environment === "study" && !studyVariants.includes(body.variant)) throw new MockError(403, "variant_not_allowed", { variant: body.variant });
     if (body.keyword_seed != null && body.review_enabled !== true) throw new MockError(400, "invalid_request");
@@ -601,10 +607,13 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       reqs: new Map(),
       finalDoc: null,
       metrics: null,
+      displays: new Map(),
     });
     return { session_id: sid, status: "writing", last_seq: 0, buttons_sha256: "mock" };
   }
 
+  // Server order for /display: the body and summary rules (400) before the session (404, 409).
+  const display = method === "POST" && parts.length === 3 && parts[2] === "display" ? displayBody(body) : null;
   const s = get(parts[1]);
   const action = parts.slice(2).join("/");
   const st = s.state;
@@ -942,6 +951,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       requireStatus(s, "post_done");
       if (!s.post) throw new MockError(404, "not_found");
       return structuredClone(s.post);
+    case "POST display":
+      return recordDisplay(s, display!);
     case "GET survey/comparison":
     case "POST survey/comparison-view": {
       if (!usesIndependentSurveys(s.resultsUiVersion)) throw new MockError(404, "not_found");
@@ -961,6 +972,84 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
   }
   throw new MockError(404, "not_found");
+}
+
+/** Statuses in which each display may be recorded (server display.DISPLAY_STATUSES, contract 2.27.0). */
+const DISPLAY_STATUSES: Record<DisplayKind, readonly string[]> = {
+  results_shown: ["revealed", "post_done"],
+  post_opened: ["revealed", "post_done"],
+  comparison_shown: ["post_done"],
+};
+const DISPLAY_FIELDS = new Set(["kind", "results_ui_version", "summary", "summary_sha256", "build_git_sha", "variant_tree_sha256", "sdk_tree_sha256"]);
+
+interface DisplayBody {
+  kind: DisplayKind;
+  version: string;
+  summary: Record<string, unknown> | null;
+  summarySha: string | null;
+}
+
+/** A number the server's RFC 8785 canonicalization refuses: an integer beyond ±(2^53 − 1). */
+function hasUnsafeInteger(value: unknown): boolean {
+  if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.some(hasUnsafeInteger);
+  if (value && typeof value === "object") return Object.values(value).some(hasUnsafeInteger);
+  return false;
+}
+
+/**
+ * Server display.DisplayRequest and display._summary (contract 2.27.0), checked before the session
+ * is read: shape (400 invalid_request), then the summary rules (400 with details.rule, in the
+ * server's order and with its details).
+ */
+function displayBody(body: Record<string, unknown>): DisplayBody {
+  const { kind, results_ui_version: version, summary, summary_sha256: clientSha } = body;
+  const optional = (v: unknown, re: RegExp) => v == null || (typeof v === "string" && re.test(v));
+  if (Object.keys(body).some((k) => !DISPLAY_FIELDS.has(k)) ||
+      typeof kind !== "string" || !DISPLAY_KINDS.includes(kind as DisplayKind) ||
+      typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version) ||
+      (summary != null && (typeof summary !== "object" || Array.isArray(summary))) ||
+      !optional(clientSha, /^[0-9a-f]{64}$/) ||
+      !optional(body.build_git_sha, /^[0-9a-f]{40}$/) ||
+      !optional(body.variant_tree_sha256, /^[0-9a-f]{64}$/) ||
+      !optional(body.sdk_tree_sha256, /^.{1,100}$/su)) throw new MockError(400, "invalid_request");
+  const rule = (name: string, details: Record<string, unknown> = {}) => new MockError(400, "invalid_request", { rule: name, ...details });
+  if (summary == null) {
+    if (clientSha != null) throw rule("summary_sha256_without_summary");
+    return { kind: kind as DisplayKind, version, summary: null, summarySha: null };
+  }
+  if (kind !== "results_shown") throw rule("summary_not_allowed", { kind });
+  if (hasUnsafeInteger(summary)) throw rule("summary_not_canonical");
+  const bytes = canonicalBytes(summary);
+  if (bytes > DISPLAY_SUMMARY_MAX_BYTES) throw rule("summary_too_large", { max_bytes: DISPLAY_SUMMARY_MAX_BYTES, bytes });
+  const summarySha = sha256Json(summary);
+  if (clientSha != null && clientSha !== summarySha) throw rule("summary_sha256_mismatch", { summary_sha256: summarySha });
+  return { kind: kind as DisplayKind, version, summary: summary as Record<string, unknown>, summarySha };
+}
+
+/**
+ * Server POST /sessions/{sid}/display after the body checks: status (409 conflict with
+ * details.status and details.kind), then first write wins per kind. A repeat returns the stored
+ * first record with `repeat: true`; `differs` says whether its summary or results UI version
+ * differs (nothing is overwritten; the mock keeps no repeat bookkeeping, which only the export reads).
+ */
+function recordDisplay(s: MockSession, body: DisplayBody): DisplayRecord & { repeat: boolean; differs: boolean } {
+  const { kind, version, summary, summarySha } = body;
+  if (!DISPLAY_STATUSES[kind].includes(s.state.status)) throw new MockError(409, "conflict", { status: s.state.status, kind });
+  const stored = s.displays.get(kind);
+  if (stored) {
+    return { ...structuredClone(stored), repeat: true, differs: stored.summary_sha256 !== summarySha || stored.results_ui_version !== version };
+  }
+  const record: DisplayRecord = {
+    kind,
+    shown_at: now(),
+    results_ui_version: version,
+    summary: summary == null ? null : structuredClone(summary),
+    summary_sha256: summarySha,
+  };
+  s.displays.set(record.kind, record);
+  console.log("[cowrite mock] display", record);
+  return { ...structuredClone(record), repeat: false, differs: false };
 }
 
 /** Server ai._request_review: a review button after PRE (pre_done or revealed), topic only. */

@@ -24,6 +24,7 @@ import {
   soloDraftOf,
   survey,
   trimReasonOther,
+  useRecordDisplay,
   type OwnershipCell,
   type ReasonTag,
   type RegistrationGuess,
@@ -373,7 +374,12 @@ export function PreSurvey(props: SurveyProps) {
   );
 }
 
+/** No summary for post_opened; the SDK reads the session's results UI version (contract 2.27.0). */
+const POST_OPENED = {};
+
 export function PostSurvey(props: SurveyProps) {
+  // The server's record of the first time POST was opened (the button's markOnce stays as it was).
+  useRecordDisplay(props.sessionId, "post_opened", POST_OPENED);
   return (
     <WithSessionRules sessionId={props.sessionId} step={4}>
       {(earlier) => <PostForm {...props} earlier={earlier} />}

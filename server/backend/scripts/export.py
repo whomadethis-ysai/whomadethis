@@ -13,6 +13,10 @@ A member with consent or onboarding records (contract 2.26.0) also gets
 <dir>/<member>/participant.json: {"member_id", "consent": [...], "onboarding": [...]}, the
 records as GET /participant/consent shows them, oldest consent first. It sits beside the
 session folders; readers that walk <member>/<sid>/ folders do not see it.
+Every session also gets (contract 2.27.0) event_times.jsonl, one line {"seq", "received_at"} per
+event in seq order with the server's receive time (null for an event stored without one), beside
+events.jsonl, which stays byte for byte as before; and display.json, the server-recorded displays
+of the results/POST screens keyed by kind ({} when none; app/routes/display.export_record).
 <dir>/manifest.json contains the sha256 of every exported file.
 
 The table scan is paged, not one snapshot: a session's EV items sort before its META, so a
@@ -31,6 +35,7 @@ import sys
 from pathlib import Path
 
 from app import blobs
+from app.routes.display import export_record
 from app.routes.participant import consent_record, onboarding_record
 from app.store import (
     canonical_json,
@@ -38,6 +43,7 @@ from app.store import (
     item_json,
     load_ai_item,
     load_event,
+    opt_s,
     query_prefix,
     table,
 )
@@ -154,6 +160,10 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
 
         events = sorted(by_kind.get("EV", []), key=lambda i: int(i["seq"]["N"]))
         write(f"{base}/events.jsonl", "".join(canonical_json(load_event(i)) + "\n" for i in events))
+        times = (
+            {"received_at": opt_s(i, "received_at"), "seq": int(i["seq"]["N"])} for i in events
+        )
+        write(f"{base}/event_times.jsonl", "".join(canonical_json(t) + "\n" for t in times))
 
         for snap in by_kind.get("SNAP", []):
             doc = blobs.get_json(snap["s3_key"]["S"])
@@ -174,6 +184,9 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
         metrics_items = by_kind.get("METRICS")
         metrics = json.loads(metrics_items[0]["metrics"]["S"]) if metrics_items else None
         write(f"{base}/metrics.json", dump(metrics) + "\n")
+
+        displays = {i["kind"]["S"]: export_record(i) for i in by_kind.get("DISPLAY", [])}
+        write(f"{base}/display.json", dump(displays) + "\n")
 
     for member, items in sorted(participants.items()):
         write(f"{member}/participant.json", dump(participant_file(member, items)) + "\n")

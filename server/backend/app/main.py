@@ -12,6 +12,7 @@ from app.errors import ApiError, api_error_handler, error_body, validation_error
 from app.routes import (
     ai,
     chapters,
+    display,
     events,
     models,
     participant,
@@ -128,6 +129,7 @@ for module in (
     events,
     ai,
     surveys,
+    display,
     review,
     chapters,
     models,

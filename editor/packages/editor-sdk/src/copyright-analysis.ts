@@ -44,8 +44,9 @@ import { Step } from "@tiptap/pm/transform";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { answerPartRanges, isInstructionRefusal, splitAnswerParts } from "./answer-parts";
 import { commonEnds } from "./common-ends";
+import { exposureTiming, type DisplayExportRecord } from "./exposure";
 import { INITIAL_DOC, editorSchema } from "./schema";
-import { DOC_CHANGING, type AiRecord, type CowriteEvent, type SelfQuadrant } from "./types";
+import { DOC_CHANGING, type AiRecord, type CowriteEvent, type DisplayKind, type SelfQuadrant } from "./types";
 
 /**
  * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
@@ -1120,6 +1121,8 @@ export interface CopyrightSheetSession {
   formProbes?: Readonly<Record<string, SoloFormProbe>>;
   /** Quote filter audits of the exported REQ rows by suggestion id (`soloInstructionsFromExportRow`). */
   soloInstructions?: Readonly<Record<string, SoloInstructionsAudit>>;
+  /** Exported display.json by kind (`displayRecordsFromExport`, contract 2.27.0); absent for older exports. */
+  display?: Partial<Record<DisplayKind, DisplayExportRecord>>;
 }
 
 /**
@@ -1354,6 +1357,14 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   // Contract 2.26.0: "true" for a session a study test account (STUDY_TEST_MEMBERS) started
   // (meta.json is_test), else "false". Leave these rows out of the study's analysis.
   "is_test",
+  // Contract 2.27.0 (src/exposure.ts): the server's times of the first results screen and POST
+  // screen (display.json; empty without a record), and "true" when the POST survey's tab-local
+  // results_shown_at is more than EXPOSURE_UNCERTAIN_SECONDS from the exposure baseline (the server
+  // results time, else meta metrics_first_served_at) or unreadable, "false" within, empty when
+  // either is missing. Exposure durations use the baseline, never the client time.
+  "server_results_shown_at",
+  "server_post_opened_at",
+  "exposure_uncertain",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1361,8 +1372,9 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
   const ratio = (n: number | undefined) => (n === undefined ? "" : n.toFixed(4));
   return [
     COPYRIGHT_SUMMARY_COLUMNS.join(","),
-    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions }) => {
+    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions, display }) => {
       const cells = copyrightSurveyCells({ analysis: a, surveys });
+      const exposure = exposureTiming({ meta, surveys, display });
       const probe = a.solo ? (formProbes?.[a.solo.suggestion_id] ?? null) : null;
       const quotes = a.solo ? (soloInstructions?.[a.solo.suggestion_id] ?? null) : null;
       const metaText = (name: string) => (typeof meta?.[name] === "string" ? (meta[name] as string) : "");
@@ -1433,6 +1445,9 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         cells.pct_sum_pre ?? "",
         cells.pct_sum_post ?? "",
         String(meta?.is_test === true),
+        exposure.server_results_shown_at ?? "",
+        exposure.server_post_opened_at ?? "",
+        exposure.exposure_uncertain === null ? "" : String(exposure.exposure_uncertain),
       ]
         .map(csvCell)
         .join(",");

@@ -11,6 +11,9 @@ Item layout (based on server SPEC 6.1):
   PK M#<member>  SK S#<sid>#SNAP#<seq:08d>  snapshot reference (file in DATA_LOCAL_DIR)
   PK M#<member>  SK S#<sid>#SURVEY#PRE|POST
   PK M#<member>  SK S#<sid>#METRICS
+  PK M#<member>  SK S#<sid>#DISPLAY#<kind>  server-recorded display of the results/POST screens
+                                            (results_shown | post_opened | comparison_shown;
+                                            first write wins, contract 2.27.0)
   PK M#<member>  SK CONSENT#<consent_version>     participant consent (one per version)
   PK M#<member>  SK ONBOARDING#<consent_version>  chosen writing method (first write wins)
   PK RATE#<member> SK MIN#<yyyyMMddHHmm> | DAY#<yyyyMMdd>  AI rate counters
@@ -80,6 +83,10 @@ def survey_sk(sid: str, kind: str) -> str:
 
 def metrics_sk(sid: str) -> str:
     return f"S#{sid}#METRICS"
+
+
+def display_sk(sid: str, kind: str) -> str:
+    return f"S#{sid}#DISPLAY#{kind}"
 
 
 def consent_sk(consent_version: str) -> str:

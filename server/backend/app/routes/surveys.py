@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app import blobs
 from app.buttons import is_review_req
 from app.chapter_study import INDEPENDENT_SURVEY_UI_VERSIONS, SERVER_COMPUTED_POST_UI_VERSIONS
+from app.config import get_settings
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.judge_disclosure import exposure_required
@@ -242,6 +243,7 @@ def get_metrics(sid: str, member_id: str = Depends(current_member)):
                 Item={
                     **key(member_id, metrics_sk(sid)),
                     "metrics": s(json.dumps(metrics, ensure_ascii=False)),
+                    "server_git_sha": s(get_settings().server_git_sha),
                     "created_at": s(now_iso()),
                 },
                 ConditionExpression="attribute_not_exists(SK)",

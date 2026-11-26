@@ -268,6 +268,31 @@ test("live: chat card insert, refine, copyright survey items — saved, replayed
     ["variant", "ai_pct_pre", "ai_pct_post", "coauthor_pre", "coauthor_post", "reason_tags_pre", "reason_tags_post", "reason_other_pre", "reason_other_post", "pct_sum_pre", "pct_sum_post"].map(cell),
   ).toEqual(["rubric-copyright", "30", "40", "2", "3", "idea_topic wrote_most other", "wrote_most edited_ai", "제목도 내가 지었다", "", "110", "115"]);
 
+  // Contract 2.27.0: the server's display records (what ① and ② showed, server times), the events'
+  // server receive times beside events.jsonl, the version fields in META and the exposure columns.
+  const display = JSON.parse(readFileSync(join(dir, "display.json"), "utf8"));
+  expect(Object.keys(display).sort()).toEqual(["post_opened", "results_shown"]);
+  expect(display.results_shown).toMatchObject({
+    results_ui_version: "rubric-copyright-results-v9",
+    summary: {
+      analysis_version: "copyright-analysis-v5", range_min_pct: 60, range_max_pct: 80, verdict: "mine",
+      registration_by_range: "partial", pre_self_pct: STORED_PRE.self_pct, self_vs_range: "similar",
+    },
+  });
+  expect(display.results_shown.summary_sha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(display.post_opened).toMatchObject({ results_ui_version: "rubric-copyright-results-v9", summary: null, summary_sha256: null });
+  expect(Date.parse(display.post_opened.shown_at)).toBeGreaterThanOrEqual(Date.parse(display.results_shown.shown_at));
+  const times = readJsonl(join(dir, "event_times.jsonl"));
+  expect(times.map((t) => t.seq)).toEqual(events.map((e) => e.seq));
+  expect(times.every((t) => typeof t.received_at === "string")).toBe(true);
+  expect(typeof meta.server_git_sha).toBe("string");
+  // The live test runs the dev server, which sends no client build info (only the build script does).
+  expect(meta).not.toHaveProperty("client_build_git_sha");
+  expect(meta).not.toHaveProperty("variant_tree_sha256");
+  expect(["server_results_shown_at", "server_post_opened_at", "exposure_uncertain"].map(cell)).toEqual([
+    display.results_shown.shown_at, display.post_opened.shown_at, "false",
+  ]);
+
   const s = await serverSession(page, sid);
   expect(s.status).toBe("post_done");
   expect(s.integrity_flags).toEqual([]);
