@@ -274,7 +274,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 
 | 규칙 | 하는 일 |
 |---|---|
-| `rate-limit-api` | `/api/*` 요청이 IP당 5분에 `waf_api_rate_limit`(기본 2000)를 넘으면 걸림. 로그인 전 요청에는 서버 한도가 없어서 둠(폭주·요청 비용). 같은 네트워크(연구실)에서 여럿이 쓰면 합산되므로 본 연구 전에 값을 다시 봄 |
+| `rate-limit-api` | `/api/*` 요청이 IP당 5분에 `waf_api_rate_limit`(기본 2000)를 넘으면 걸림. 로그인 전 요청에는 서버 한도가 없어서 둠(폭주·요청 비용). 같은 네트워크(연구실)에서 여럿이 쓰면 합산됨. study는 10000(연구실 한 IP에서 v7 기준 약 25명, 1인 5분 최대 약 320건), pilot은 기본값. count 모드 유지(WAF가 막으면 에디터가 자동 복구 없이 멈춤) |
 | `aws-ip-reputation` | AWS 관리 규칙 `AWSManagedRulesAmazonIpReputationList`(알려진 봇·스캐너 IP) |
 | `aws-common` | AWS 관리 규칙 `AWSManagedRulesCommonRuleSet`. 그중 `SizeRestrictions_BODY`(본문 8 KB 초과)는 항상 Count: 에디터의 이벤트 배치가 자주 8 KB를 넘음(설치 직후 smoke의 70 KB 배치가 이 규칙에 걸리는 것을 확인) |
 
