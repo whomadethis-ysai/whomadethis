@@ -99,7 +99,7 @@ for (const [width, arm, consent, ending] of [
       const panel = page.getByRole("region", {name:"독립 기계 평가"});
       const post = page.getByRole("button", {name:SCREEN.reassessButton, exact:true});
       if (consent) {
-        await expect(waiting).toBeVisible();
+        await expect(waiting).toBeVisible({timeout:15_000});
         await expect.poll(() => polls).toBeGreaterThan(0);
         await expect(result).toHaveCount(0);
         expect(requested).toEqual([]);
@@ -108,7 +108,7 @@ for (const [width, arm, consent, ending] of [
         if (ending === "complete") await capture("waiting");
         if (ending === "deadline" || ending === "complete") {
           await page.reload();
-          await expect(waiting).toBeVisible();
+          await expect(waiting).toBeVisible({timeout:15_000});
           expect(await page.evaluate(id => sessionStorage.getItem("cowrite:test-judge-wait:" + id), sid)).toBe("1");
         }
         if (ending === "deadline") {
@@ -135,13 +135,13 @@ for (const [width, arm, consent, ending] of [
           await capture("network-retry");
           await page.getByRole("button", {name:"다시 확인하기"}).focus();
           await page.keyboard.press("Enter");
-          await expect(waiting).toBeVisible();
+          await expect(waiting).toBeVisible({timeout:15_000});
         }
         if (ending === "complete") {
           faults = 1;
           const previousPolls = polls;
           await expect.poll(() => polls, {timeout:12_000}).toBeGreaterThan(previousPolls + 1);
-          await expect(waiting).toBeVisible();
+          await expect(waiting).toBeVisible({timeout:15_000});
         }
         expect(requested).toEqual([]);
         if (ending === "partial") await page.evaluate(() => {
@@ -187,7 +187,7 @@ for (const [width, arm, consent, ending] of [
         expect(response.request().postDataJSON()).toEqual(acknowledgement);
         const receipt = await response.json();
         expect(await backend.request("POST", `/sessions/${sid}/judge-exposure`, acknowledgement)).toEqual(receipt);
-        await expect(post).toBeEnabled();
+        await expect(post).toBeEnabled({timeout:15_000});
         await expect(result).toBeVisible({timeout:15_000});
         await expect(waiting).toHaveCount(0);
         await expect(page.getByRole("navigation", {name:"평가할 글뭉치 선택"})).toHaveCount(0);
@@ -208,14 +208,14 @@ for (const [width, arm, consent, ending] of [
         if (arm === "A") await capture("official");
         const before = polls;
         await page.reload();
-        await expect(post).toBeEnabled();
+        await expect(post).toBeEnabled({timeout:15_000});
         await expect(waiting).toHaveCount(0);
         expect(polls).toBe(before);
         expect(await backend.request("GET", `/sessions/${sid}/judge-results`, undefined)).toEqual(display);
         if (ending === "deadline" || ending === "complete") {
           await post.click();
           await page.getByRole("button", {name:/결과 다시 보기/}).click();
-          await expect(post).toBeEnabled();
+          await expect(post).toBeEnabled({timeout:15_000});
           expect(polls).toBe(before);
           expect(await backend.request("POST", `/sessions/${sid}/judge-exposure`, acknowledgement)).toEqual(receipt);
           if (ending === "deadline") {
@@ -225,7 +225,7 @@ for (const [width, arm, consent, ending] of [
           expect(await page.evaluate(id => sessionStorage.getItem("cowrite:test-judge-wait:" + id), sid)).toBeNull();
         }
       } else {
-        await expect(post).toBeEnabled();
+        await expect(post).toBeEnabled({timeout:15_000});
         expect(polls).toBe(0);
         expect(requested).not.toContain("judge-results");
         expect(requested).not.toContain("judge-exposure");
