@@ -2,7 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import type { JudgeResults } from "@whomade/editor-sdk";
-import type { Preparation } from "../app/JudgePreparation";
+import type { JudgePreparation as Preparation } from "@whomade/editor-sdk";
 import { installCompatMock, startCompatMock } from "./compat-mock";
 import { watchBrowserErrors } from "./browser-errors";
 import { chooseAuthorClaim, completeChapter, login, sessionId, startWriting, TEXT, waitSaved, write } from "./helpers";

@@ -45,6 +45,23 @@ describe("useRevealGate", () => {
     act(() => root.unmount());
   });
 
+  it("returns the persisted UI version on the same session read and refresh", async () => {
+    const spy = vi.spyOn(api, "getSession").mockResolvedValueOnce({
+      status: "pre_done", results_locked_by: [], results_ui_version: "junhyun-review-pilot-chapter-judge-ab-v7",
+    } as SessionState).mockResolvedValueOnce({
+      status: "revealed", results_locked_by: [], results_ui_version: "junhyun-review-pilot-chapter-judge-ab-v7",
+    } as SessionState);
+    let seen: ReturnType<typeof useRevealGate> | undefined;
+    function Probe() { seen = useRevealGate("sid-v7", {includeResultsUiVersion:true}); return null; }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    expect(spy).toHaveBeenCalledExactlyOnceWith("sid-v7", {includeResultsUiVersion:true});
+    expect(seen).toMatchObject({state:"open", revealed:false, resultsUiVersion:"junhyun-review-pilot-chapter-judge-ab-v7"});
+    await act(async () => { expect(await seen!.refresh()).toMatchObject({revealed:true}); });
+    expect(spy).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
+
   it("a failed refresh keeps the last gate and rejects", async () => {
     const spy = vi.spyOn(api, "getSession").mockResolvedValueOnce({ status: "pre_done", results_locked_by: ["chapter_review"] } as SessionState);
     let seen: (RevealGate & { refresh: () => Promise<RevealGate> }) | null = null;
