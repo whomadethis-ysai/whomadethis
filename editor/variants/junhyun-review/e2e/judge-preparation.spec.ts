@@ -190,7 +190,7 @@ for (const [width, arm, consent, ending] of [
         await expect(post).toBeEnabled({timeout:15_000});
         await expect(result).toBeVisible({timeout:15_000});
         await expect(waiting).toHaveCount(0);
-        await expect(page.getByRole("navigation", {name:"평가할 글뭉치 선택"})).toHaveCount(0);
+        await expect(page.getByRole("button", {name:"평가 완료 · 결과 보기", exact:true})).toHaveCount(0);
         expect(maxActive).toBe(1);
         expect(requested).toContain("judge-exposure");
         if (arm === "A") await expect(panel).toHaveCount(0);
