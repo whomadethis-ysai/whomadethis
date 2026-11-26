@@ -42,6 +42,7 @@ def test_table_matches_the_approved_consent_files():
             with pytest.raises(ValueError, match="not an approved consent version"):
                 check_study_consent_version(version)
             continue
+        assert data.endswith(b"\n") and not data.endswith(b"\n\n"), path.name
         assert APPROVED_CONSENTS.get(version) == digest, (
             f"{path.name} is approved wording: set APPROVED_CONSENTS[{version!r}] = {digest!r} "
             f"({UPDATE}). Never edit an approved file a study record may name; ship new "

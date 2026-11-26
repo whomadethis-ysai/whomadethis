@@ -337,3 +337,33 @@ def test_scoped_export_missing_blob_leaves_destination_empty(sess, broken_res, t
     with pytest.raises(FileNotFoundError):
         export_session(tmp_path, "member1", sess.sid)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("recovered", [True, False], ids=["paged-read-recovered", "stable-gap"])
+def test_scoped_export_rechecks_an_incomplete_read(sess, tmp_path, monkeypatch, recovered):
+    from scripts import export as export_mod
+
+    sess.send(payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    member = "member1"
+    prefix = f"S#{sess.sid}#"
+    complete = export_mod.query_prefix(member, prefix)
+    without_events = [row for row in complete if not row["SK"]["S"].startswith(prefix + "EV#")]
+    assert len(complete) == len(without_events) + 1
+    reads = []
+
+    def query(request_member, request_prefix):
+        assert (request_member, request_prefix) == (member, prefix)
+        reads.append(request_prefix)
+        return complete if recovered and len(reads) > 1 else without_events
+
+    monkeypatch.setattr(export_mod, "query_prefix", query)
+    out = tmp_path / "scoped"
+    if recovered:
+        files = export_mod.export_session(out, member, sess.sid)
+        assert f"{member}/{sess.sid}/events.jsonl" in files
+        assert len((out / member / sess.sid / "events.jsonl").read_text().splitlines()) == 1
+    else:
+        with pytest.raises(ValueError, match="incomplete session events"):
+            export_mod.export_session(out, member, sess.sid)
+        assert not out.exists()
+    assert len(reads) == 2

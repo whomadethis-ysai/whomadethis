@@ -4,6 +4,7 @@ REQUIRED_CONSENT_VERSION gate on POST /sessions (consent, onboarding, chosen var
 STUDY_TEST_MEMBERS exemption and is_test mark, the META copy, the export's participant.json and
 the study task definition flags."""
 
+import hashlib
 import json
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.auth import token_hash
-from app.config import Settings, get_settings
+from app.config import REPO_ROOT, Settings, get_settings
 from app.consent_version import APPROVED_CONSENTS
 from app.store import get_item, meta_sk
 from scripts import render_taskdef
@@ -22,8 +23,7 @@ from tests.test_aws import RENDER_OUTPUTS
 SHA = "a" * 64
 OTHER_SHA = "b" * 64
 VERSION = "study-consent-v1"
-# The approved text's hash in these tests (approved_consent puts it in APPROVED_CONSENTS), the only
-# one the study takes. The real table stays empty while contract/consent/ holds the placeholder.
+# The synthetic approved hash for contract cases. The approved_wording tests use the real table.
 APPROVED = "e" * 64
 ORDER = ["rubric-copyright", "junhyun-review"]
 COPYRIGHT = session_body(variant="rubric-copyright", submit_min_chars=120, submit_max_chars=700)
@@ -40,15 +40,16 @@ def buttons(buttons_dir):
 
 
 @pytest.fixture(autouse=True)
-def approved_consent(monkeypatch):
-    """VERSION approved with APPROVED for every test, whatever contract/consent/ holds now."""
-    monkeypatch.setitem(APPROVED_CONSENTS, VERSION, APPROVED)
+def approved_consent(monkeypatch, request):
+    """Use a synthetic approval except in the real approved-wording cases."""
+    if request.function is not test_approved_wording_enforces_study_entry:
+        monkeypatch.setitem(APPROVED_CONSENTS, VERSION, APPROVED)
 
 
 @pytest.fixture
 def participant(client, monkeypatch) -> str:
     """dev-member1 logs in as a fresh participant id, so consent records start empty."""
-    member = f"user-{uuid4().hex[:12]}"
+    member = f"user{uuid4().int}"
     monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): member})
     return member
 
@@ -350,6 +351,33 @@ def test_study_requires_the_configured_consent(client, study, monkeypatch):
     assert "is_test" not in meta
 
 
+def test_study_reconsent_only_gates_new_sessions(client, study, monkeypatch):
+    second = "study-consent-v2"
+    monkeypatch.setitem(APPROVED_CONSENTS, second, OTHER_SHA)
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    agreed = consent(client, sha=APPROVED).json()
+    chosen = onboarding(client, chosen="rubric-copyright").json()
+    started = client.post("/api/v1/sessions", json=COPYRIGHT)
+    old_meta = _meta(study, started)
+    sid = started.json()["session_id"]
+
+    monkeypatch.setattr(get_settings(), "required_consent_version", second)
+    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert error(refused) == (403, "consent_required")
+    assert refused.json()["error"]["details"] == {
+        "consent_version": second,
+        "rule": "consent_missing",
+    }
+    assert client.get(f"/api/v1/sessions/{sid}").json()["status"] == "writing"
+    assert consent(client, version=second, sha=OTHER_SHA).status_code == 200
+    assert onboarding(client, version=second, chosen="rubric-copyright").status_code == 200
+    new_meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert new_meta["consent_version"]["S"] == second
+    assert old_meta["consent_version"]["S"] == VERSION
+    original = client.get("/api/v1/participant/consent", params={"consent_version": VERSION})
+    assert original.json() == {"consent": agreed, "onboarding": chosen}
+
+
 def test_study_session_must_use_the_chosen_method(client, study, monkeypatch):
     monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
     consent(client, sha=APPROVED)
@@ -576,3 +604,42 @@ def test_study_taskdef_carries_the_test_members(monkeypatch):
     # What the task definition carries is what the server reads.
     monkeypatch.setenv("STUDY_TEST_MEMBERS", env_of()["STUDY_TEST_MEMBERS"])
     assert Settings(_env_file=None).study_test_members[0] == "lead"
+
+
+@pytest.mark.parametrize("variant", ORDER)
+def test_approved_wording_enforces_study_entry(client, study, monkeypatch, variant):
+    from tests.test_study import V6
+
+    monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
+    payload = COPYRIGHT if variant == "rubric-copyright" else V6
+    path = "/api/v1/sessions"
+    text = (REPO_ROOT / "contract" / "consent" / f"{VERSION}.txt").read_bytes()
+    digest = hashlib.sha256(text).hexdigest()
+    assert APPROVED_CONSENTS[VERSION] == digest
+    _gate(client.post(path, json=payload), "consent_missing")
+    assert error(consent(client, sha=digest, agreed=False)) == (400, "invalid_request")
+    assert error(consent(client, version="study-consent-v9", sha=digest)) == (
+        400,
+        "invalid_request",
+    )
+    for altered in (text[:-2] + b"!\n", text.replace(b"\n", b"\r\n"), b"\xef\xbb\xbf" + text):
+        refused = consent(client, sha=hashlib.sha256(altered).hexdigest())
+        assert error(refused) == (400, "invalid_request")
+        assert refused.json()["error"]["details"]["rule"] == "consent_text_mismatch"
+    accepted = consent(client, sha=digest)
+    assert accepted.status_code == 200, accepted.text
+    agreed = accepted.json()
+    assert consent(client, sha=digest).json() == agreed
+    _gate(client.post(path, json=payload), "onboarding_missing")
+    picked = onboarding(client, chosen=variant)
+    assert picked.status_code == 200, picked.text
+    assert error(
+        onboarding(client, chosen=next(method for method in ORDER if method != variant))
+    ) == (409, "conflict")
+    mismatch = client.post(path, json=V6 if variant == "rubric-copyright" else COPYRIGHT)
+    assert error(mismatch) == (403, "variant_not_allowed")
+    assert mismatch.json()["error"]["details"]["rule"] == "onboarding_variant_mismatch"
+    meta = _meta(study, client.post(path, json=payload))
+    assert meta["consent_agreed_at"]["S"] == agreed["agreed_at"]
+    assert meta["onboarding_chosen_variant"]["S"] == variant
+    assert "is_test" not in meta and "judge_arm" not in meta

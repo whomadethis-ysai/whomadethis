@@ -1,6 +1,7 @@
 """Use DynamoDB Local, the approved V1 validator, and the bundled Node IPC entrypoint."""
 
 import json
+import os
 import queue
 import subprocess
 import threading
@@ -188,6 +189,7 @@ def _drive(start, scenario, *, persist=False, epoch=1):
     db = get_client()
     events = queue.Queue()
     begun = time.perf_counter()
+    wire_timeout = scenario == "wire_timeout"
     with subprocess.Popen(
         ["node", str(BUNDLE)],
         stdin=subprocess.PIPE,
@@ -222,7 +224,7 @@ def _drive(start, scenario, *, persist=False, epoch=1):
             peak_by_model = {}
             startup_ms = None
             while True:
-                raw = events.get(timeout=15)
+                raw = events.get(timeout=85 if wire_timeout else 15)
                 assert raw is not None, child.stderr.read().decode()
                 max_bytes = max(max_bytes, len(raw))
                 message = json.loads(raw)
@@ -324,9 +326,12 @@ def _drive(start, scenario, *, persist=False, epoch=1):
                     send(_reply(message, True))
                     continue
                 for request in reversed(batch):
+                    if wire_timeout and request["id"] == invokes[0]["id"]:
+                        continue
                     current = request["slot"]
                     success = (
-                        scenario in ("all_success", "takeover", "stop", "seed_takeover")
+                        scenario
+                        in ("all_success", "takeover", "stop", "seed_takeover", "wire_timeout")
                         or (
                             scenario == "one_per_unit"
                             and current["model_key"] == "nova"
@@ -489,7 +494,9 @@ def _rewrite_export(start, files):
     manifest = json.loads(manifest_path.read_bytes())
     for name, value in files.items():
         path = directory / start["member"] / start["sid"] / name
-        encoded = json.dumps(value, ensure_ascii=False).encode()
+        encoded = (
+            value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
+        )
         path.write_bytes(encoded)
         manifest["files"][str(path.relative_to(directory))] = sha256(encoded).hexdigest()
     manifest_path.write_bytes(json.dumps(manifest).encode())
@@ -508,9 +515,11 @@ def test_judge_requests_ignore_arm_assessments_and_exposure(frozen, tmp_path):
             "meta.json": {**meta, "judge_arm": "A"},
             "surveys.json": {"pre": {"self_pct": 0}, "post": {"self_pct": 100}},
             "chapter_reviews.json": [{"ownership": 1}],
-            "judge_disclosure.json": {"exposure": "SYNTHETIC_PRIVATE_BIAS"},
+            "judge_disclosure.json": {
+                "EXPOSURE": {"status": "unavailable"},
+                "WAIT": {"first_status": "waiting", "first_at": "2026-11-26T02:00:00Z"},
+            },
             "display.json": {"SYNTHETIC_PRIVATE_BIAS": 1},
-            "wait.json": {"SYNTHETIC_PRIVATE_BIAS": 2},
         },
     )
     assert a_arm["manifest_sha256"] != original["manifest_sha256"]
@@ -651,12 +660,40 @@ def test_fast_model_can_advance_while_other_model_is_held(frozen, tmp_path):
                 child.kill()
 
 
-def test_rehashed_export_cannot_replace_frozen_document(frozen, tmp_path):
+@pytest.mark.parametrize("source", ["snapshot", "event", "ai", "manifest"])
+def test_rehashed_export_cannot_replace_frozen_source(frozen, tmp_path, source):
     start, _ = _start(tmp_path, *frozen)
-    source = Path(start["export_dir"]) / start["member"] / start["sid"] / "snapshots/1.json"
-    changed = json.loads(source.read_bytes())
-    changed["content"][0]["content"][0]["text"] += " 다른 원문"
-    rehashed = _rewrite_export(start, {"snapshots/1.json": changed})
+    directory = Path(start["export_dir"]) / start["member"] / start["sid"]
+    if source == "snapshot":
+        path = "snapshots/1.json"
+        changed = json.loads((directory / path).read_bytes())
+        changed["content"][0]["content"][0]["text"] += " 다른 원문"
+    elif source == "event":
+        path = "events.jsonl"
+        event = json.loads((directory / path).read_bytes())
+        event["payload"]["steps"][0]["slice"]["content"][0]["content"][0]["text"] += " 변경"
+        changed = (json.dumps(event) + "\n").encode()
+    elif source == "ai":
+        path = "ai.jsonl"
+        changed = (
+            json.dumps(
+                {
+                    "SK": f"S#{start['sid']}#AI#synthetic#REQ",
+                    "button_id": "continue",
+                    "stage": "generate",
+                    "output": "continue",
+                    "status": "dismissed",
+                    "base_seq": 1,
+                    "started_at": "2026-11-26T02:00:00Z",
+                }
+            )
+            + "\n"
+        ).encode()
+    else:
+        path = "chapter_manifest.json"
+        changed = json.loads((directory / path).read_bytes())
+        changed["manifest"]["chapters"][0]["text"] += " 변경"
+    rehashed = _rewrite_export(start, {path: changed})
     assert rehashed["manifest_sha256"] != start["manifest_sha256"]
     with subprocess.Popen(
         ["node", str(BUNDLE)],
@@ -669,3 +706,22 @@ def test_rehashed_export_cannot_replace_frozen_document(frozen, tmp_path):
         assert child.wait(timeout=5) == 1
         assert child.stdout.read() == b""
         assert child.stderr.read() == b"judge worker: packet_drift\n"
+
+
+@pytest.mark.skipif(
+    os.environ.get("JUDGE_TEST_REAL_IPC_TIMEOUT") != "1",
+    reason="opt-in real 75-second IPC timeout",
+)
+def test_real_wire_timeout_preserves_unknown_billing(frozen, tmp_path):
+    start, _ = _start(tmp_path, *frozen)
+    before = time.perf_counter()
+    result, invokes, records = _drive(start, "wire_timeout")
+    elapsed = time.perf_counter() - before
+    assert 75 <= elapsed < 85
+    assert len(invokes) == 20 and all(call["try"] == 1 for call in invokes)
+    assert len(records) == 19
+    assert sum(slot["status"] == "succeeded" for slot in result["slots"]) == 19
+    first_id = invokes[0]["attempt_id"]
+    unknown = [slot for slot in result["slots"] if slot["status"] == "unknown_billing"]
+    assert len(unknown) == 1 and unknown[0]["attempt_id"] == first_id
+    assert all(record["attempt_id"] != first_id for record in records)

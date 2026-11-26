@@ -22,6 +22,15 @@ A -judge-ab-v7 Judge session (contract 2.28.0) also gets judge_worker.json: {"jo
 "calls"} from its JW#<member>#<sid> partition (hashes and S3 keys, never a raw model answer), and
 its judge_disclosure.json carries the participant's wait record under "WAIT".
 <dir>/manifest.json contains the sha256 of every exported file.
+
+The table scan is paged, not one snapshot: a session's EV items sort before its META, so a
+session can gain events and be submitted between the page with its events and the page with its
+META. A session whose stored events are not exactly seq 1..last_seq is therefore read again
+with one consistent query (EV and META are written in one transaction, sessions.py and
+events.py). A gap that stays while META stays the same is real and is exported as it is (the
+replay then fails it); a submitted session that keeps changing is left out and reported, so
+verification never sees half a session. The single-session path rejects any remaining gap
+before writing a manifest, including a stable gap that a full research export would retain.
 """
 
 import argparse
@@ -61,6 +70,48 @@ def scan_all() -> list[dict]:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
+def _by_kind(items: list[dict]) -> dict[str, list[dict]]:
+    by_kind: dict[str, list[dict]] = {}
+    for item in items:
+        by_kind.setdefault(item["SK"]["S"].split("#")[2], []).append(item)
+    return by_kind
+
+
+def _complete(by_kind: dict[str, list[dict]]) -> bool:
+    """Stored events are exactly seq 1..META last_seq."""
+    meta = by_kind["META"][0]
+    last = int(meta["last_seq"]["N"]) if "last_seq" in meta else None
+    seqs = sorted(int(i["seq"]["N"]) for i in by_kind.get("EV", []))
+    return last is None or seqs == list(range(1, last + 1))
+
+
+def _state(meta: dict) -> tuple:
+    return tuple(
+        meta.get(f, {}).get("S") or meta.get(f, {}).get("N")
+        for f in ("status", "last_seq", "final_seq", "final_doc_sha256")
+    )
+
+
+def _consistent(member: str, sid: str, by_kind: dict[str, list[dict]], tries: int = 3):
+    """by_kind, read again until events match META (see the module docstring). None: leave
+    the session out."""
+    previous = _state(by_kind["META"][0])
+    for _ in range(tries):
+        if _complete(by_kind):
+            return by_kind
+        fresh = _by_kind(query_prefix(member, f"S#{sid}#"))
+        if not fresh.get("META"):
+            return None
+        state = _state(fresh["META"][0])
+        if state == previous and not _complete(fresh):
+            return fresh  # a real gap: META did not move while the events were read
+        by_kind, previous = fresh, state
+    if _complete(by_kind):
+        return by_kind
+    # Still moving. A writing session is not replayed (no final_doc_sha256): keep the last read.
+    return by_kind if by_kind["META"][0]["status"]["S"] == "writing" else None
+
+
 PARTICIPANT_PREFIXES = ("CONSENT#", "ONBOARDING#")
 
 
@@ -75,13 +126,6 @@ def participant_file(member: str, items: list[dict]) -> dict:
             onboarding_record(i) for i in rows if i["SK"]["S"].startswith("ONBOARDING#")
         ],
     }
-
-
-def _group_session(items: list[dict]) -> dict[str, list[dict]]:
-    by_kind: dict[str, list[dict]] = {}
-    for item in items:
-        by_kind.setdefault(item["SK"]["S"].split("#")[2], []).append(item)
-    return by_kind
 
 
 def _writer(out: Path, files: dict[str, str]) -> Write:
@@ -137,7 +181,9 @@ def _export_one(member: str, sid: str, by_kind: dict[str, list[dict]], write: Wr
     write(f"{base}/display.json", dump(displays) + "\n")
 
 
-def export(out: Path) -> dict[str, str]:
+def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
+    """Write the export; returns {relative path: sha256}. Sessions left out because they kept
+    changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>"."""
     sessions: dict[tuple[str, str], list[dict]] = {}
     participants: dict[str, list[dict]] = {}
     worker: dict[tuple[str, str], list[dict]] = {}
@@ -156,10 +202,18 @@ def export(out: Path) -> dict[str, str]:
     files: dict[str, str] = {}
     write = _writer(out, files)
     for (member, sid), items in sorted(sessions.items()):
-        by_kind = _group_session(items)
-        if by_kind.get("META"):
-            by_kind[WORKER_ITEMS] = worker.get((member, sid), [])
-            _export_one(member, sid, by_kind, write)
+        base = f"{member}/{sid}"
+        by_kind = _by_kind(items)
+        if not by_kind.get("META"):
+            continue
+        by_kind = _consistent(member, sid, by_kind)
+        if by_kind is None:
+            print(f"skipped {base}: the session changed during the export (export again)")
+            if skipped is not None:
+                skipped.append(base)
+            continue
+        by_kind[WORKER_ITEMS] = worker.get((member, sid), [])
+        _export_one(member, sid, by_kind, write)
 
     for member, items in sorted(participants.items()):
         write(f"{member}/participant.json", dump(participant_file(member, items)) + "\n")
@@ -218,13 +272,14 @@ def export_session(out: Path, member: str, sid: str) -> dict[str, str]:
     if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
         raise ValueError("single-session export destination must be new or empty")
 
-    by_kind = _group_session(query_prefix(member, f"S#{sid}#"))
+    by_kind = _by_kind(query_prefix(member, f"S#{sid}#"))
     if not by_kind.get("META"):
         raise ValueError("session META not found")
+    by_kind = _consistent(member, sid, by_kind)
+    if by_kind is None or not _complete(by_kind):
+        raise ValueError("incomplete session events")
     meta = item_json(by_kind["META"][0])
-    seqs = sorted(int(i["seq"]["N"]) for i in by_kind.get("EV", []))
-    last = int(meta.get("last_seq", 0))
-    if len(seqs) != last or any(i != seq for i, seq in enumerate(seqs, 1)):
+    if "last_seq" not in meta and by_kind.get("EV"):
         raise ValueError("incomplete session events")
     if meta.get("final_seq") is not None and not any(
         int(i["seq"]["N"]) == int(meta["final_seq"]) for i in by_kind.get("SNAP", [])

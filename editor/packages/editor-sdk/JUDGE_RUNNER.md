@@ -77,7 +77,7 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 ## 파일럿·본 연구 공개 활성화와 운영 승인
 
-1. **서버부터 확인한다.** SDK와 Backend 계약은 2.26.0이다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.28.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
 
    ```bash
    # server/backend
@@ -97,6 +97,12 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 The Python shell owns JOB, lease, fencing, CONTROL, the Bedrock call, durable audit, and
 actual publication. The Node child reads one private Export and reuses the V1 Packet,
 request, response and citation validation, sealing, and participant-import projection.
+
+Main includes the #92 server JOB/CALL builders, participant preparation API, WAIT
+and `validated_units` progress accounting. The #84 browser wait remains a development
+adapter. The operating Python shell and its API-to-screen integration are follow-ups.
+Study accepts v7 sessions only when the server enables `JUDGE_ENQUEUE_ENABLED`;
+consult the main SPEC for version and environment rules.
 
 | Rule | Manual v6 and earlier | Automatic v7 |
 |---|---|---|
@@ -118,7 +124,9 @@ From `server/backend`, the scoped exporter is
 `uv run python -m scripts.export --out <dir> --session <member>/<sid>`, or
 `scripts.export.export_session(out, member, sid)`. Use a fresh private directory
 (or an empty output directory). The exporter stages the output before publishing
-the directory and queries just the session and its v7 Worker partition. The shell
+the directory and queries just the session and its v7 Worker partition. It
+rechecks an incomplete paged read and rejects a remaining event gap before emitting
+a manifest. The full Export retains its existing research reporting behavior for gaps. The shell
 hashes the exact root `manifest.json` bytes, hands that digest to Node, and removes
 the temporary Export after process termination on every exit path. Node keeps
 packets, request bodies and candidate results in memory and does not write files.
@@ -182,7 +190,8 @@ the manual CLI's file-byte hash. The existing manual publisher deliberately
 rejects Worker-managed sessions. The shell integration must reuse its validation
 before constructing the RESULT item; the subprocess itself performs no publication.
 
-Withdrawal must invalidate the running lease before any further state write,
+The #90 withdrawal tool covers participant records and their existing blob versions.
+The Worker extension must invalidate the running lease before any further state write,
 then remove the session's `JW#<member>#<sid>` JOB/CALL/ATTEMPT and queue pointer,
 temporary Export/Packet, stored responses, partial or late imports, and relevant
 S3 object versions according to the approved withdrawal policy. The shell owns
@@ -195,3 +204,6 @@ To exercise the bundled subprocess against DynamoDB Local, build first and run
 from `server/backend`. The Python harness supplies synthetic Converse receipts
 and runs the same sealed result validation and transaction builders. It is not
 the operating Worker and does not assess real model performance or AWS costs.
+
+Set `JUDGE_TEST_REAL_IPC_TIMEOUT=1` and run the IPC tests with `-k real_wire_timeout`
+to exercise the real 75-second deadline on a withheld synthetic reply.

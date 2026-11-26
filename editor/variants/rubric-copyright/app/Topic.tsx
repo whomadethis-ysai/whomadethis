@@ -1,10 +1,11 @@
 "use client";
 
+import { Link } from "@astryxdesign/core/Link";
 import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession } from "@whomade/editor-sdk";
+import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession, studyOnboardingPath, studyOnboardingRecovery } from "@whomade/editor-sdk";
 import { useState } from "react";
 import { CardPage, Header, PageTitle, StepProgress } from "./ui";
 
@@ -28,6 +29,8 @@ export default function Topic({
 }) {
   const [topic, setTopic] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const onboardingPath = studyOnboardingPath();
   const [busy, setBusy] = useState(false);
   const tooLong = topic.length > 100;
 
@@ -36,6 +39,7 @@ export default function Topic({
     if (!topic.trim() || tooLong || busy) return;
     setBusy(true);
     setError(null);
+    setOnboarding(false);
     try {
       const { sessionId } = await createSession({
         variant: VARIANT,
@@ -48,8 +52,10 @@ export default function Topic({
         studyVersions: COPYRIGHT_STUDY_VERSIONS,
       });
       onStart(sessionId);
-    } catch {
-      setError("글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (err) {
+      const recovery = studyOnboardingRecovery(err);
+      setOnboarding(!!recovery);
+      setError(recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(false);
     }
@@ -81,6 +87,9 @@ export default function Topic({
                     : undefined
               }
             />
+            {onboarding && (onboardingPath
+                ? <Link href={onboardingPath}>연구 참여 안내로 이동</Link>
+                : <p role="status">이 미리보기에는 연구 참여 안내가 연결되어 있지 않아요.</p>)}
             <Button
               label={busy ? "준비하는 중" : "쓰기 시작"}
               variant="primary"
