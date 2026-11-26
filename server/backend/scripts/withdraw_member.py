@@ -18,9 +18,18 @@ What belongs to a member (found by key, no Scan):
     2.26.0 when they exist). An unknown kind under the member's PK is deleted too and named
     in the report.
   - table items PK RATE#<member> (AI rate counters; whole-member withdrawal only).
+  - the automatic Judge's items of each session (contract 2.28.0, app/judge_job.py): PK
+    JW#<member>#<sid> (JOB, ATTEMPT#..., CALL#...; one Query per session, the sessions found
+    under M#<member> plus, for the whole member, those named by earlier tombstones and by the
+    member's queue pointers) and the queue pointers PK JUDGEQ#study SK <deadline_at>#<sid> whose
+    `member` is this member (one Query of that small partition). A key a JW# item refers to must
+    be under that session's blobs/judge/<member>/<sid>/ (judge_job.call_blob_prefix); any other
+    one stops --apply. The CONTROL item JUDGECTL#study (pause switch, daily spend) is never
+    deleted.
   - blobs under snapshots/<member>/, blobs/events/<member>/, blobs/ai/<member>/,
     events/<member>/ (older local payload key) and verification/<member>/ (per session:
-    <root><member>/<sid>/ of the first four and the one file verification/<member>/<sid>.json).
+    <root><member>/<sid>/ of those and the one file verification/<member>/<sid>.json), and
+    blobs/judge/<member>/ (the Judge worker's raw answers).
     With DATA_BUCKET (versioned) every object version and delete marker under those keys is
     listed and deleted, not only the current object.
   - keys an item refers to (s3_key, *_s3_key, *_doc_key such as META baseline_doc_key). In
@@ -34,6 +43,12 @@ What belongs to a member (found by key, no Scan):
     already be gone). With a real table (DDB_ENDPOINT_URL empty) DATA_BUCKET is required.
   - a session still `writing` stops --apply until the lead has removed the participant's
     token from the SSM token map (the server caches it 5 minutes) and passes --token-revoked.
+  - a Judge JOB a worker may be working on stops --apply until the lead has stopped the worker
+    (pause it with the CONTROL item JUDGECTL#study, or scale the service to 0) and passes
+    --judge-stopped: a JOB `running` with a lease that has not expired, or an open JOB (queued,
+    released, lease expired) for a worker (worker_expected) before its deadline, which a worker
+    may still claim. A running worker would otherwise write its CALL items and raw-answer blobs
+    after they were deleted.
   Left alone: CHAPTER-BLOCK#... CURSOR (the shared allocation cursor: a position and role
   order, nothing of the member) and research/dashboard/snapshot.json (aggregate only; the lead
   regenerates it from a fresh export).
@@ -41,18 +56,24 @@ What belongs to a member (found by key, no Scan):
 --session limits the withdrawal to those sessions: member-level items and rate counters stay.
 
 Order (re-running after a failure continues, because every run finds what is left by key):
-  1. a tombstone item PK WITHDRAWAL#<member> SK RUN#<time> (status started, no text),
+  1. a tombstone item PK WITHDRAWAL#<member> SK RUN#<time> (status started, no text; its
+     session_ids and judge_session_ids let a re-run find a session whose M# items or queue
+     pointer an earlier run already deleted),
   2. referenced blobs outside the member prefixes (none in today's layout; only with
      --delete-outside-refs),
   3. the sessions' META items, so export / usage_report / reconcile stop seeing a
      half-deleted session as a session,
-  4. blob objects (all versions) under the member or session prefixes,
-  5. the remaining items (session items, then member-level items, then rate counters),
-  6. the tombstone gets the counts, status complete or incomplete, and what remains.
+  4. the Judge queue pointers, so no worker picks the JOB up again,
+  5. blob objects (all versions) under the member or session prefixes,
+  6. the Judge items (CALL and ATTEMPT, the JOB last),
+  7. the remaining items (session items, then member-level items, then rate counters),
+  8. the tombstone gets the counts, status complete or incomplete, and what remains.
 
 --scan-check (report only) also scans PK/SK of the whole table for any other item whose key
 names the member (cost estimate and --max-cost like usage_report; --accept-cost there is
-usage_report's --yes, and --yes here only skips the typed confirmation of --apply).
+usage_report's --yes, and --yes here only skips the typed confirmation of --apply). A JW#
+partition not found by key (no M#, tombstone or pointer names its session) is listed with its
+sid; --session <sid> deletes it.
 """
 
 import argparse
@@ -67,14 +88,23 @@ from typing import Any
 
 from app import blobs
 from app.config import get_settings
+from app.judge_job import (
+    CALL_BLOB_ROOT,
+    CONTROL_PK,
+    JOB_SK,
+    OPEN_STATES,
+    QUEUE_PK,
+    call_blob_prefix,
+    job_pk,
+)
 from app.store import canonical_json, get_client, now_iso, pk, table
 
-TOOL_VERSION = "withdraw-member-v2"
+TOOL_VERSION = "withdraw-member-v3"
 TEAM_ID = re.compile(r"^(lead|member[0-9]+)$")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 SID_PATTERN = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 TOMBSTONE_PREFIX = "WITHDRAWAL#"
-BLOB_ROOTS = ("snapshots/", "blobs/events/", "blobs/ai/", "events/")
+BLOB_ROOTS = ("snapshots/", "blobs/events/", "blobs/ai/", "events/", CALL_BLOB_ROOT)
 KNOWN_ROOTS = (*BLOB_ROOTS, "verification/")
 SAFE_KEY = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
 BATCH = 25
@@ -111,6 +141,13 @@ def item_kind(sk: str) -> str:
             return f"{parts[2]}#{parts[3]}"
         return parts[2]
     return parts[0]
+
+
+def judge_kind(item: dict) -> str:
+    """Report label of a Judge item: JW#JOB, JW#ATTEMPT, JW#CALL, or JUDGEQ (queue pointer)."""
+    if item["PK"]["S"] == QUEUE_PK:
+        return "JUDGEQ"
+    return "JW#" + item["SK"]["S"].split("#")[0]
 
 
 def blob_refs(item: dict) -> set[str]:
@@ -164,6 +201,11 @@ class Plan:
     missing_refs: list[str] = field(default_factory=list)  # referenced, no object version
     blob_versions: list[BlobVersion] = field(default_factory=list)
     tombstones: list[dict] = field(default_factory=list)
+    judge_items: list[dict] = field(default_factory=list)  # PK JW#<member>#<sid>
+    judge_queue: list[dict] = field(default_factory=list)  # PK JUDGEQ#study, this member's
+    # Every session whose JW# partition was queried (M#, earlier tombstones, queue pointers).
+    # The tombstone keeps them, so a re-run finds a pointer-only session after its pointer went.
+    judge_session_ids: list[str] = field(default_factory=list)
 
     @property
     def whole_member(self) -> bool:
@@ -183,8 +225,34 @@ class Plan:
             if i.get("status", {}).get("S") == "writing"
         )
 
+    def judge_active(self, now: str) -> list[str]:
+        """Sessions whose JOB a worker may hold or take now: running with a lease that has not
+        expired (even past the deadline: a late answer is still written), or still open
+        (queued, released or with an expired lease) for a worker before its deadline, which
+        judge_job.claim_request lets a worker claim."""
+        active = set()
+        for job in self.judge_items:
+            if job["SK"]["S"] != JOB_SK:
+                continue
+            state = job.get("state", {}).get("S")
+            lease = job.get("lease_until", {}).get("S", "")
+            claimable = (
+                state in OPEN_STATES
+                and job.get("worker_expected", {}).get("BOOL", False)
+                and job.get("deadline_at", {}).get("S", "") > now
+            )
+            if (state == "running" and lease > now) or claimable:
+                active.add(job["PK"]["S"].rsplit("#", 1)[1])
+        return sorted(active)
+
     def empty(self) -> bool:
-        return not (self.items or self.rate_items or self.blob_versions)
+        return not (
+            self.items
+            or self.rate_items
+            or self.blob_versions
+            or self.judge_items
+            or self.judge_queue
+        )
 
     def unfinished_runs(self) -> int:
         return sum(1 for t in self.tombstones if t.get("status", {}).get("S") != "complete")
@@ -223,8 +291,32 @@ def list_versions(prefix: str, exact: bool = False) -> list[BlobVersion]:
     ]
 
 
+def discover_judge(
+    member: str, sids: set[str], whole_member: bool
+) -> tuple[list[dict], list[dict], list[str]]:
+    """The queue pointers of the member (one Query of the small JUDGEQ#study partition: SK
+    <deadline_at>#<sid>, and the pointer names its member and sid) and the JW#<member>#<sid>
+    items (a Query per session). Without --session the sessions the member's pointers name are
+    looked up too. Never the CONTROL item (another PK). Returns (items, pointers, the sessions
+    queried)."""
+    queue = []
+    for q in query_pk(QUEUE_PK):
+        sid = q["SK"]["S"].rsplit("#", 1)[-1]
+        if q.get("member", {}).get("S") != member or q.get("sid", {}).get("S", sid) != sid:
+            continue
+        if whole_member and SID_PATTERN.fullmatch(sid):
+            sids = sids | {sid}
+        if sid in sids:
+            queue.append(q)
+    items: list[dict] = []
+    for sid in sorted(sids):
+        items.extend(query_pk(job_pk(member, sid)))
+    return items, queue, sorted(sids)
+
+
 def discover(member: str, sessions: list[str] | None) -> Plan:
     plan = Plan(member, sessions)
+    plan.tombstones = query_pk(f"{TOMBSTONE_PREFIX}{member}")
     items = query_pk(pk(member))
     if sessions is not None:
         wanted = tuple(f"S#{sid}#" for sid in sessions)
@@ -234,11 +326,30 @@ def discover(member: str, sessions: list[str] | None) -> Plan:
     plan.items = items
     found = {i["SK"]["S"].split("#")[1] for i in items if i["SK"]["S"].startswith("S#")}
     plan.session_ids = sorted(found | set(sessions or ()))
+    # An earlier run may have deleted a session's M# items before its JW# items (it stopped in
+    # between): the sessions its tombstone names are looked up too.
+    judge_sids = set(plan.session_ids)
+    if sessions is None:
+        for t in plan.tombstones:
+            for attr in ("session_ids", "judge_session_ids"):
+                judge_sids |= {v["S"] for v in t.get(attr, {}).get("L", [])}
+    judge_sids = {sid for sid in judge_sids if SID_PATTERN.fullmatch(sid)}
+    plan.judge_items, plan.judge_queue, plan.judge_session_ids = discover_judge(
+        member, judge_sids, sessions is None
+    )
     plan.prefixes, exact = _prefixes(member, sessions)
     refs: set[str] = set()
     for item in items:
         refs |= blob_refs(item)
     ours: set[str] = set()
+    for item in plan.judge_items:
+        # Only the blob prefix of that JW# item's own session; never "outside".
+        own = call_blob_prefix(member, item["PK"]["S"].rsplit("#", 1)[1])
+        for ref in blob_refs(item):
+            if safe_key(ref) and ref.startswith(own) and ref != own:
+                ours.add(ref)
+            else:
+                plan.blocked_refs.append(ref)
     for ref in refs:
         if not safe_key(ref):
             plan.blocked_refs.append(ref)
@@ -264,7 +375,7 @@ def discover(member: str, sessions: list[str] | None) -> Plan:
                 plan.blob_versions.append(v)
     found = {v.key for v in plan.blob_versions if not v.delete_marker}
     plan.missing_refs = sorted(ours - found)
-    plan.tombstones = query_pk(f"{TOMBSTONE_PREFIX}{member}")
+    plan.blocked_refs = sorted(set(plan.blocked_refs))
     return plan
 
 
@@ -275,11 +386,21 @@ def summary(plan: Plan) -> dict:
     kinds = Counter(item_kind(i["SK"]["S"]) for i in plan.items)
     if plan.rate_items:
         kinds["RATE"] = len(plan.rate_items)
+    judge = Counter(judge_kind(i) for i in plan.judge_items + plan.judge_queue)
+    kinds.update(judge)
     versions = [v for v in plan.blob_versions if not v.delete_marker]
+    every = plan.items + plan.rate_items + plan.judge_items + plan.judge_queue
     return {
         "items": dict(sorted(kinds.items())),
-        "item_count": len(plan.items) + len(plan.rate_items),
-        "item_bytes_approx": sum(approx_size(i) for i in plan.items + plan.rate_items),
+        "item_count": len(every),
+        "item_bytes_approx": sum(approx_size(i) for i in every),
+        "judge": {
+            "jobs": judge["JW#JOB"],
+            "attempts": judge["JW#ATTEMPT"],
+            "calls": judge["JW#CALL"],
+            "queue_pointers": judge["JUDGEQ"],
+            "blob_versions": sum(1 for v in versions if v.key.startswith(CALL_BLOB_ROOT)),
+        },
         "blob_keys": len({v.key for v in plan.blob_versions}),
         "blob_versions": len(versions),
         "blob_delete_markers": len(plan.blob_versions) - len(versions),
@@ -330,6 +451,13 @@ def print_report(plan: Plan, title: str = "삭제 대상") -> dict:
         )
     if plan.missing_refs:
         print(f"참조는 있는데 찾지 못한 blob: {len(plan.missing_refs)}개")
+    j = s["judge"]
+    if any(j.values()):
+        print(
+            f"Judge 자동 실행: JOB {j['jobs']}개, ATTEMPT {j['attempts']}개, "
+            f"CALL {j['calls']}개, 큐 포인터 {j['queue_pointers']}개, "
+            f"원본 응답 blob 버전 {j['blob_versions']}개"
+        )
     if plan.tombstones:
         print(f"이전 탈퇴 기록: {len(plan.tombstones)}건")
         for t in sorted(plan.tombstones, key=lambda t: t["SK"]["S"]):
@@ -358,6 +486,8 @@ def _key_of(item: dict) -> dict:
 
 
 def delete_items(items: list[dict]) -> int:
+    if any(it["PK"]["S"] == CONTROL_PK for it in items):
+        raise RuntimeError("refusing to delete the Judge CONTROL item")
     client = get_client()
     deleted = 0
     for i in range(0, len(items), BATCH):
@@ -421,6 +551,7 @@ def put_tombstone(plan: Plan, started_at: str) -> dict:
         "member_id": {"S": plan.member},
         "scope": {"S": "member" if plan.whole_member else "sessions"},
         "session_ids": {"L": [{"S": sid} for sid in plan.session_ids]},
+        "judge_session_ids": {"L": [{"S": sid} for sid in plan.judge_session_ids]},
         "status": {"S": "started"},
         "started_at": {"S": started_at},
         "tool_version": {"S": TOOL_VERSION},
@@ -452,7 +583,13 @@ def apply(plan: Plan) -> tuple[dict, Plan]:
     """Delete in the order of the module docstring. Returns (deleted counts, what is left)."""
     started_at = now_iso()
     tomb = put_tombstone(plan, started_at)
-    deleted = {"items": 0, "blob_versions": 0}
+    deleted = {
+        "items": 0,
+        "blob_versions": 0,
+        "judge_items": 0,
+        "judge_queue_pointers": 0,
+        "judge_blob_objects": 0,
+    }
     error: Exception | None = None
     try:
         outside = set(plan.outside_refs)
@@ -461,9 +598,17 @@ def apply(plan: Plan) -> tuple[dict, Plan]:
         )
         metas = plan.metas()
         deleted["items"] += delete_items(metas)
-        deleted["blob_versions"] += delete_blobs(
-            [v for v in plan.blob_versions if v.key not in outside]
+        deleted["judge_queue_pointers"] = delete_items(plan.judge_queue)
+        deleted["items"] += deleted["judge_queue_pointers"]
+        rest_blobs = [v for v in plan.blob_versions if v.key not in outside]
+        deleted["blob_versions"] += delete_blobs(rest_blobs)
+        deleted["judge_blob_objects"] = sum(
+            1 for v in rest_blobs if v.key.startswith(CALL_BLOB_ROOT)
         )
+        # CALL and ATTEMPT first, each session's JOB last.
+        jw = sorted(plan.judge_items, key=lambda i: (i["SK"]["S"] == JOB_SK, i["PK"]["S"]))
+        deleted["judge_items"] = delete_items(jw)
+        deleted["items"] += deleted["judge_items"]
         meta_keys = {i["SK"]["S"] for i in metas}
         rest = [i for i in plan.items if i["SK"]["S"] not in meta_keys]
         # Session items first, member-level items (consent, assignments) last.
@@ -493,8 +638,10 @@ def apply(plan: Plan) -> tuple[dict, Plan]:
 # ---------------------------------------------------------------- scan check
 
 
-def scan_check(member: str, max_cost: float, accept_cost: bool) -> int | None:
-    """Other items whose PK or SK names the member as one #-separated part. Report only."""
+def scan_check(plan: Plan, max_cost: float, accept_cost: bool) -> int | None:
+    """Other items whose PK or SK names the member as one #-separated part. Report only. A JW#
+    partition counts as found only when discover queried it by key: an orphan one (no M#,
+    tombstone or queue pointer names its session) is listed with its sid."""
     from scripts.usage_report import check_cost, describe
 
     check = check_cost(describe(), max_cost, accept_cost)
@@ -502,7 +649,11 @@ def scan_check(member: str, max_cost: float, accept_cost: bool) -> int | None:
         print(line)
     if not check.ok:
         return None
+    member = plan.member
     expected = {pk(member), f"RATE#{member}", f"{TOMBSTONE_PREFIX}{member}"}
+    expected |= {i["PK"]["S"] for i in plan.judge_items}
+    judge = job_pk(member, "")  # JW#<member>#
+    orphans: set[str] = set()
     hits = 0
     paginator = get_client().get_paginator("scan")
     for page in paginator.paginate(TableName=table(), ProjectionExpression="PK, SK"):
@@ -513,7 +664,14 @@ def scan_check(member: str, max_cost: float, accept_cost: bool) -> int | None:
             if member in p.split("#") or member in s.split("#"):
                 hits += 1
                 print(f"  {p} {s}")
+                if p.startswith(judge):
+                    orphans.add(p[len(judge) :])
     print(f"그 밖에 키에 이 참가자가 나오는 항목: {hits}개")
+    for sid in sorted(orphans):
+        print(
+            f"주의: Judge 항목 {judge}{sid}를 키로 찾지 못했습니다. "
+            f"--session {sid}로 다시 실행하면 지웁니다."
+        )
     return hits
 
 
@@ -557,6 +715,14 @@ def apply_blocker(plan: Plan, args: argparse.Namespace) -> str | None:
             f"아직 쓰는 중인 세션이 {len(writing)}개 있습니다. SSM 토큰 맵에서 이 참가자의 "
             "해시를 빼고 5분(서버 캐시) 기다린 뒤 --token-revoked를 붙이세요."
         )
+    if (active := plan.judge_active(now_iso())) and not args.judge_stopped:
+        return (
+            f"Judge 워커가 잡고 있거나 곧 잡을 수 있는 JOB이 {len(active)}개 있습니다(running이고 "
+            "lease가 남았거나, 워커가 아직 잡을 수 있는 열린 JOB이고 deadline 전). "
+            "돌아가는 워커는 지운 뒤에도 CALL 항목과 원본 응답 blob을 다시 쓸 수 "
+            "있습니다. 워커를 멈추거나(JUDGECTL#study CONTROL로 일시 정지, 또는 "
+            "서비스 0개) deadline이 지나기를 기다린 뒤 --judge-stopped를 붙이세요."
+        )
     return None
 
 
@@ -570,6 +736,9 @@ def main(argv: list[str], input_fn=input) -> int:
     parser.add_argument("--yes", action="store_true", help="skip the typed confirmation")
     parser.add_argument("--allow-team", action="store_true", help="allow lead / memberN ids")
     parser.add_argument("--token-revoked", action="store_true", help="token removed from SSM")
+    parser.add_argument(
+        "--judge-stopped", action="store_true", help="the Judge worker is stopped or paused"
+    )
     parser.add_argument(
         "--delete-outside-refs", action="store_true", help="also delete outside referenced keys"
     )
@@ -604,12 +773,17 @@ def main(argv: list[str], input_fn=input) -> int:
             f"주의: 아직 쓰는 중인 세션 {len(writing)}개. "
             "토큰을 먼저 막지 않으면 새 기록이 생길 수 있습니다."
         )
+    if active := plan.judge_active(now_iso()):
+        print(
+            f"주의: Judge 워커가 잡고 있거나 곧 잡을 수 있는 JOB {len(active)}개. "
+            "워커를 먼저 멈추지 않으면 새 기록이 생길 수 있습니다."
+        )
 
     if args.scan_check:
         from scripts.usage_report import DEFAULT_MAX_COST_USD
 
         max_cost = DEFAULT_MAX_COST_USD if args.max_cost is None else args.max_cost
-        if scan_check(args.member, max_cost, args.accept_cost) is None:
+        if scan_check(plan, max_cost, args.accept_cost) is None:
             return 1
 
     if not args.apply:
@@ -637,6 +811,12 @@ def main(argv: list[str], input_fn=input) -> int:
         print("같은 명령을 다시 실행하면 남은 것부터 이어서 지웁니다.")
         return 1
     print(f"지움: 항목 {deleted['items']}개, blob 버전·삭제 마커 {deleted['blob_versions']}개")
+    if deleted["judge_items"] or deleted["judge_queue_pointers"]:
+        print(
+            f"  그중 Judge 자동 실행: JW# 항목 {deleted['judge_items']}개, "
+            f"큐 포인터 {deleted['judge_queue_pointers']}개, "
+            f"원본 응답 blob 버전·삭제 마커 {deleted['judge_blob_objects']}개"
+        )
     if not left.empty():
         print_report(left, title="남은 것")
         print("남은 것이 있습니다. 같은 명령을 다시 실행하세요.")

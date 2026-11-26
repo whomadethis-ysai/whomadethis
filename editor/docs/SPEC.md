@@ -57,8 +57,10 @@ editor/
 │   ├── dev-all.mjs              # pnpm dev:all <변형> [--mock]: DynamoDB Local + API + 변형을 한 번에 (5.12, 9장)
 │   ├── check-rules.mjs          # [연구] 조건, 정적 export 금지 항목, next.config, buttons.yaml 검사 (8.1)
 │   ├── sdk-hash.mjs             # packages/editor-sdk 트리 해시 계산
+│   ├── build-info.mjs           # 변형 빌드 정보 NEXT_PUBLIC_BUILD_GIT_SHA·NEXT_PUBLIC_VARIANT_TREE_SHA256 (4장, 계약 2.27.0)
 │   ├── copyright-sheet.mts      # 저작권 변형 세션의 코더 시트 (5.9, tsx로 실행)
 │   ├── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
+│   ├── export-dir.mts           # export 폴더 읽기·manifest 확인·결과 provenance (verify-sessions·copyright-sheet가 씀, 5.9)
 │   └── verify-export-session.mts # 연구 대시보드용 export 세션 검증 (9장)
 ├── packages/
 │   └── editor-sdk/              # 공통 SDK `@whomade/editor-sdk` (팀장만 수정)
@@ -83,7 +85,9 @@ editor/
 │       │   ├── copyright-analysis.ts # 저작권 변형의 문장별 출처 분류·잠정 범위·코더 시트 행 (5.1)
 │       │   ├── copyright-compare.ts  # rubric-copyright 결과 v9(예전 seungwoo-rubric-copyright) 결과 화면용 비교 (5.1)
 │       │   ├── chapter-replay.ts # 글뭉치 누적 재생(표시용, 5.1, server 5.6)
-│       │   ├── judge-results.ts # Judge 결과 화면 타입·점수 차 (server 5.13)
+│       │   ├── judge-results.ts # Judge 결과 화면 타입·점수 차·대기 진행률 (server 5.13)
+│       │   ├── display.ts       # 서버가 기록하는 화면 표시 recordDisplay·useRecordDisplay (5.1, server 5.16)
+│       │   ├── exposure.ts      # export display.json 읽기와 노출 기준 시각 exposureTiming (5.1, server 5.13·5.16)
 │       │   ├── models.ts        # 모델 선택(sessionModel 등, 5.1)
 │       │   ├── mock.ts          # mock 모드 메모리 서버 (5.12)
 │       │   ├── testing.ts       # 변형 E2E용 [연구] 검사 expectProvenanceHidden (8.1)
@@ -200,6 +204,8 @@ getCurrentSessionId() / setCurrentSessionId(sid | null)  // localStorage cowrite
 cleanupOldQueues(keepSid): void
 markOnce(key: string): string                         // sessionStorage에 처음 시각만 기록 (cowrite:shown:<sid>, cowrite:post_opened:<sid>)
 recordDisplay(sid, kind, { resultsUiVersion?, summary? }) / useRecordDisplay(sid, kind, input | null)  // 2.27.0: 화면이 처음 그려진 뒤 서버에 표시 기록(POST /sessions/{sid}/display, server 5.16). kind는 results_shown(summary = 화면이 보여 준 값, 8 KB 이하)·post_opened·comparison_shown. 서버가 종류마다 처음 기록을 서버 시각으로 유지. 같은 요약은 한 페이지에서 한 번, 보여 준 값이 바뀌면(다시 불러오기 뒤) 다시 보냄(서버가 옆에 남김). 요청마다 화면을 그린 빌드(build_git_sha·variant_tree_sha256·sdk_tree_sha256)도 보냄. 네트워크 오류·5xx는 다시 시도. 실패해도 화면을 막지 않음. markOnce 값은 예전처럼 POST에 붙음
+DISPLAY_KINDS, DISPLAY_SUMMARY_MAX_BYTES(8192), canonicalBytes(value), displaySummary(summary)   // 2.27.0: 표시 종류, 요약 상한, 정규 JSON(7.1) UTF-8 바이트 수. displaySummary는 상한을 넘는 요약을 자르지 않고 {summary_omitted:"too_large", canonical_bytes}로 바꿈
+displayRecordsFromExport(displayJson), exposureTiming({ meta, surveys, display }), EXPOSURE_UNCERTAIN_SECONDS(60)   // exposure.ts(2.27.0, 분석용 순수 함수): export display.json을 종류별로 읽고, 노출 기준 시각(서버 results_shown.shown_at, 없으면 metrics_first_served_at)과 결과 화면 노출이 불확실한지(POST의 클라이언트 results_shown_at이 기준과 60초 넘게 다르거나, 서버 results_shown 기록이 metrics_first_served_at보다 60초 넘게 늦음)를 돌려줌(server 5.13)
 survey.submitPre(sid, { selfPct, reason, authorClaim?, registrationGuess?, ownership?, aiPct?, coauthor?, reasonTags?, reasonOther? })   // authorClaim: "yes"|"no"|"unsure", `keyword-chapter-v2` 세션만, 그 세션에서는 필수(없거나 다른 세션에 보내면 400, server 5.13). 선택 항목(2.15.0): "full"|"partial"|"none", 1–5 정수. 2.21.0: aiPct 0–100, coauthor 1–5, reasonTags(REASON_TAGS 코드 1–7개, 있으면 reason은 빈칸 가능), reasonOther(reasonTags에 "other"가 있을 때만, trimReasonOther 뒤 1–200자). 보낸 것만 전송 (server 5.13)
 survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
 survey.submitPost(sid, { changed, newPct, reason, liked, disliked, authorClaim?, registrationGuess?, ownership?, soloDifference?, selfQuadrant?, aiPct?, coauthor?, reasonTags?, reasonOther? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임. authorClaim은 submitPre와 같은 규칙. selfQuadrant(2.16.0): SelfQuadrant 네 칸 중 하나
@@ -480,8 +486,8 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 ### 5.9 재현 검증 (`replay.ts`, `pnpm verify-sessions`)
 
 - `replay(events, schema, start = INITIAL_DOC, startSeq = 0)` → `{doc, failedSeq, error}`: 시작 문서(초기 문서 7.1 또는 스냅샷)에서 `startSeq` 다음 이벤트의 step을 `seq` 순서대로 적용합니다. 대상 타입은 `DOC_CHANGING`(`human_input`, `undo`, `redo`, `paste_internal`, `ai_accept`, `outline_copy`, `label_mark`). seq가 비면 그 seq를 `failedSeq`로 돌려줍니다. 에디터 복구(5.4)와 결과 화면의 변형 자체 지표(5.2)도 이 함수를 씁니다.
-- `pnpm verify-sessions --input <export 폴더> --output <결과 폴더>`(`scripts/verify-sessions.mts`, tsx): 입력은 server `scripts/export.py` 형식(`<member>/<session>/meta.json`·`events.jsonl`·`snapshots/<seq>.json`, server SPEC 5.11). `manifest.json` 파일 해시부터 확인한 뒤, 제출된 세션(`final_doc_sha256` 있음)마다 초기 문서에서 재생하며 → 각 이벤트의 `content_sha256` 재계산 → 각 스냅샷 seq에서 문서 해시 비교 → `ai_accept.applied_sha256`이 `proposed_sha256`(continue는 `candidate_sha256`)과 같은지(세션에 `x_postprocess`가 있으면 건너뜀) → 마지막 seq = `final_seq` → 최종 문서 해시 = `final_doc_sha256`. 결과는 세션마다 `<결과 폴더>/<session_id>.json` `{session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason}`. 하나라도 `failed`면 종료 코드 1.
-- seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(server SPEC 5.11).
+- `pnpm verify-sessions --input <export 폴더> --output <결과 폴더>`(`scripts/verify-sessions.mts`, tsx): 입력은 server `scripts/export.py` 형식(`<member>/<session>/meta.json`·`events.jsonl`·`snapshots/<seq>.json`, server SPEC 5.11). `manifest.json` 파일 해시부터 확인한 뒤, 제출된 세션(`final_doc_sha256` 있음)마다 초기 문서에서 재생하며 → 각 이벤트의 `content_sha256` 재계산 → 각 스냅샷 seq에서 문서 해시 비교 → `ai_accept.applied_sha256`이 `proposed_sha256`(continue는 `candidate_sha256`)과 같은지(세션에 `x_postprocess`가 있으면 건너뜀) → 마지막 seq = `final_seq` → 최종 문서 해시 = `final_doc_sha256`. 결과는 세션마다 `<결과 폴더>/<session_id>.json` `{session_id, member_id, status: "verified" | "failed", first_mismatch_seq, checked_snapshots, reason, protocol_audit, provenance}`(결과 형식 버전 `VERIFY_TOOL_VERSION` 2, `export-dir.mts`). `protocol_audit`은 프로토콜별 검사(`@whomade/editor-sdk/audit`의 `PROTOCOL_AUDITS`: `verified`/`failed`/`skipped`, `reason`, `checks`. 검사가 없는 프로토콜은 `null`). `provenance`는 결과를 검사한 대상에 묶습니다: export `manifest.json`의 sha256(앵커), `meta.json`의 세션 상태(`status`·`final_seq`·`last_seq`·`final_doc_sha256`), 검증 도구(`tool`·`version`·`sdk_version`·`git_sha`·`git_dirty`(커밋 안 된 editor 변경 여부)). 종료 코드: 0 모두 통과, 1 재현이나 프로토콜 검사 실패(결과는 모두 씀), 2 사용법 오류, 3 manifest 불일치나 예상 못 한 오류로 멈춤(결과가 빠졌을 수 있어 기록하지 않음).
+- seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(기본 dry run, 쓰려면 `--yes`. 세션이 `provenance`의 상태 그대로일 때만 조건부로 씀, server SPEC 5.11). 세 단계를 한 번에: `server/backend`에서 `uv run python -m scripts.verify_apply --env local`.
 - `pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>`(`scripts/copyright-sheet.mts`, tsx): 저작권 변형(`COPYRIGHT_VARIANTS`) 세션의 코더 시트. 제출된 세션마다 재생해 최종 문서 해시가 `final_doc_sha256`과 같을 때만 `copyrightAnalysis`를 돌리고(다르면 빼고 종료 코드 1), UTF-8(BOM) CSV 두 개를 씁니다.
   - `copyright-sheet.csv`: README 줄, 머리줄, 문장마다 한 줄(임시 분류, 연결된 AI 요청 글, 비어 있는 `coder1_code`·`coder2_code`(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 `typed`·`polished`·`deleted`, 다듬기가 내 원래 글 없이 새로 쓴 문장이면 `ai_new_in_polish`).
   - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸), 그 뒤 계약 2.26.0 열 `is_test`(`true`/`false`: 본 연구 테스트 계정의 세션. 행은 그대로 두므로 분석에서 `true` 행을 걸러 냄, server SPEC 5.15).
@@ -1042,7 +1048,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 | `pnpm check-setup` | 준비물 확인(Node 24, pnpm 12, git 사용자, Chrome, 패키지 설치, gh 로그인, Docker, uv). `node scripts/check-setup.mjs`로도 |
 | `pnpm dev:all <변형> [--mock]` | `scripts/dev-all.mjs`: (live) DynamoDB Local(Docker, `server/`의 `docker compose up -d`) → 테이블 생성 → API `:8010`(이미 켜져 있으면 재사용) → 변형 `:3000`. `--mock`이면 변형만 `:3001`. 포트가 이미 쓰이면 안내 후 종료. Ctrl+C로 이 명령이 켠 것만 끔(DynamoDB Local은 Docker에 남음) |
 | `pnpm copyright-sheet` | 저작권 변형 세션의 코더 시트(5.9). 입력은 서버 `scripts.export` 결과 |
-| `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification` |
+| `pnpm verify-sessions` | 기록 재현 검증(5.9). 전체 순서: 서버 `scripts.export` → `verify-sessions` → 서버 `scripts.reconcile --apply-verification`(dry run, `--yes`로 씀). 한 번에: 서버 `scripts.verify_apply` |
 
 CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main` push는 그 push가 바꾼 파일(`before`..`sha`, 모르면 전체)로 범위를 정합니다(`.github/scripts/ci-scope.sh`). 범위 안에서 `pnpm check`, 변형의 `pnpm e2e <변형> --mock`, 서버 ruff·pytest를 돌립니다. 설치는 공통 action `.github/actions/editor-setup`(pnpm store와 변형별 Next 빌드 캐시, 서버는 uv 캐시)을 씁니다.
 
