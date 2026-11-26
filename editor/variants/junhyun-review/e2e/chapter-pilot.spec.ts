@@ -884,9 +884,16 @@ test.describe("mobile input and cursor controls",()=>{
     await editor(page).dispatchEvent("compositionstart",{data:"ㅎ"});await expect(floating).toHaveCount(0);
     await editor(page).dispatchEvent("compositionend",{data:""});await expect(floating).toBeVisible();
     for(const width of [320,390]){
-      await page.setViewportSize({width,height:620});await expect(floating).toBeVisible();
-      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-      const b=await floating.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width);
+      await page.setViewportSize({width,height:620});
+      // The overlay deliberately unmounts while ResizeObserver is settling. Sample the
+      // final visible box and both edges together so visibility cannot race the measurement.
+      await expect(async () => {
+        const box = await floating.boundingBox();
+        expect(box, "the cursor button reappears after viewport changes").not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+      }).toPass({timeout: 5_000});
       expect(await selection()).toEqual(before);
     }
     await page.setViewportSize({width:768,height:844});
