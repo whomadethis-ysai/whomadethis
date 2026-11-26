@@ -91,3 +91,107 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 4. **게시 전 대상과 파일을 대조한다.** 담당자는 승인된 Backend와 같은 `APP_ENV`, `DDB_TABLE`, `DDB_ENDPOINT_URL`, `JUDGE_DISCLOSURE_ENABLED`(본 연구는 `BEDROCK_MODEL_ID`도) 설정과 해당 테이블에 필요한 권한을 확인한다. 게시는 로컬·파일럿·본 연구에서만 된다. 로컬 Mock 투영은 로컬에만 게시할 수 있다. `uv run python -m scripts.publish_judge --help`에서 확인한 인자는 `source`와 신뢰된 `sha256`이다. 위 게시 명령으로 원본 Import SHA를 검사하면 게시기가 저장 세션의 동의, 동결된 Manifest·Evidence·최종 문서 지문, 성공 슬롯을 확인한 뒤 `RESULT`를 조건부로 한 번 쓴다. 같은 투영의 재시도는 최초 게시 정보를 유지한다. 오류가 나면 실행 ID·Import SHA·대상 세션을 읽기 전용 Export로 확인한다. 일부 세션이 먼저 게시됐을 수 있고, 다른 투영으로 덮어쓰거나 기존 `RESULT`를 자동 철회하는 기능은 없다. 참가자가 먼저 확인한 `unavailable` 영수증도 이후 게시로 바뀌지 않는다.
 
 코드 병합, 파일럿 기능 활성화, 일반 파일럿 /v의 Judge 공개(`JUDGE_STANDARD_PILOT_ENABLED`), 유료 Bedrock 실행, 11월 24일 실험 적용은 각각 별도의 팀장 결정이다. 본 연구에서 A/B 공개를 허용하는 것은 2026-11-25에 정했고, 실제로 켜는 값은 본 연구 태스크 정의의 `--judge-disclosure-enabled`다(`server/infra/README.md` "본 연구 배포"). 배포 워크플로와 서버 운영 설정은 팀장이 관리한다.
+
+## v7 Worker subprocess (contract 2.28.0)
+
+The Python shell owns JOB, lease, fencing, CONTROL, the Bedrock call, durable audit, and
+actual publication. The Node child reads one private Export and reuses the V1 Packet,
+request, response and citation validation, sealing, and participant-import projection.
+
+| Rule | Manual v6 and earlier | Automatic v7 |
+|---|---|---|
+| Selection | Explicit sample IDs | Every frozen Chapter in one session |
+| Invocation | Existing approved path | Python shell via JSON Lines |
+| Execution | Existing sequence | Up to 2 in flight per model, 4 total |
+| Retry | Existing manual rules | At most 2 tries per slot including the initial try, shared between technical retry and D02 |
+| Publication | Existing manual review | Python shell publishes at most once, using the fenced transaction |
+| Audit | Existing manual rules | V1 validation before publication, independent Replay audit before RQ2 analysis |
+| Spend | Existing approval | Shell approval, reservation, and CONTROL |
+
+Build from `editor/` with `pnpm --filter @whomade/editor-sdk build:judge-worker`.
+The bundle is `editor/dist/judge-worker-entry.mjs`; deploy that file to
+`/srv/editor/dist/judge-worker-entry.mjs` and run it with Node 22 or newer.
+One child serves one session. The fixed V1 Prompt is embedded at build time and
+still goes through the existing approved prompt and rubric hash checks.
+
+From `server/backend`, the scoped exporter is
+`uv run python -m scripts.export --out <dir> --session <member>/<sid>`, or
+`scripts.export.export_session(out, member, sid)`. Use a fresh private directory
+(or an empty output directory). The exporter stages the output before publishing
+the directory and queries just the session and its v7 Worker partition. The shell
+hashes the exact root `manifest.json` bytes, hands that digest to Node, and removes
+the temporary Export after process termination on every exit path. Node keeps
+packets, request bodies and candidate results in memory and does not write files.
+DynamoDB/S3 clients, IAM, and deployment changes belong to the Python integration.
+
+### JSON Lines handoff
+
+See `tools/judge-worker-protocol.ts` and
+`contract/judge-worker/` at the repository root. UTF-8, LF, one object per line,
+at most 1,000,000 bytes per object. Standard output is IPC only. Bound child
+stderr capture to 4 KiB and keep request/response bodies out of diagnostic logs.
+
+| Direction | Operation | Shell and child agreement |
+|---|---|---|
+| Shell → Node | `start` | Protocol `judge-worker-ipc-v1`, scoped Export path and manifest SHA, member, SID, stable JOB run ID, V1 settings, prices, mode, prior records and used tries. The used-try key is `unit_id#model_key#repeat_index`. |
+| Node → Shell | `invoke` | Correlation `id`, slot, `try`, `round`, stable attempt and independent call IDs, Packet SHA, existing Converse request and decimal-string `reserve_usd` for `call_start_items`. |
+| Shell → Node | `reply` | Same `id`. Success carries the Converse receipt. Rejections use the reason mapping below. |
+| Node → Shell | `record` | Same `id` and V1 validation, outcome, usage, cost and hashes; raw provider response remains with the shell. |
+| Shell → Node | `stop` | Deadline, lease loss, pause, or cancellation. The child stops dispatching and emits one partial result for an orderly stop. |
+| Node → Shell | `result` | One participant-import array, canonical import SHA-256, and every SlotSummary. Empty import means zero publishable successes. |
+
+On a valid `record` the shell applies `call_finish_items` with the active fence.
+It processes records in output order before evaluating additional-round eligibility
+or accepting `result`. If persistence fails, decline new calls and do not publish
+that result. The protocol has no record ACK. The shell owns durability and must
+retain the prior records and a consistent scoped CALL snapshot for takeover. The
+child verifies slot/attempt identity, Packet and request hashes, and reseals the
+matched persisted judgment before accepting a prior success. Changes to WAIT or
+human responses may change the Export hash without changing the frozen Packet.
+
+| Reply or event | Effect |
+|---|---|
+| `retry_later` | Confirmed pre-call contention: same try and attempt ID, new IPC correlation ID, with a limited retry after 1.5 s. |
+| `budget` | Pre-call denial; no consumed try and no supplemental round for an unreached slot. |
+| `transport_error` | A durably started CALL. Only `detail` codes `throttle` / `throttled`, `timeout`, `5xx`, and `unknown_billing` may consume an approved technical retry. |
+| IPC reply timeout (75 s) | Billing and CALL state require shell reconciliation. Node marks the invocation uncertain and does not authorize another try. |
+| `lease_lost`, `deadline`, `paused`, `cancel` | Stop dispatch and seal only previously validated results. A result after cancellation is a handoff, not authorization to publish. |
+| Invalid IPC or stdin EOF before result | Stop, exit nonzero, and do not emit a successful partial result. |
+
+The initial round completes all four slots per Chapter, including permitted
+technical retries. If there are zero validated evaluations and all four slots
+have ended, D02 can grant one extra round for slots with one consumed try,
+including invalid format or citation results. The shell takes eligibility from
+`extra_round_slots` before starting the round and recomputes it after takeover.
+An abandoned prior-epoch CALL consumes its try. Late or invalid results never
+increment `validated_units`. The new lease never treats a previously confirmed
+success as a new invocation. The remaining slots of an extra-round eligibility
+snapshot are serviced independently; confirm the snapshot semantics with the
+shell owner before deployment.
+
+The shell checks fencing, deadline room, duplicate CALL identity, CONTROL and
+session/day budget before creating each CALL and contacting the provider. The
+configuration targets (subject to rehearsal) are 0.5 vCPU / 1 GB, 1 concurrent
+session, a 300 s deadline from freeze, a new-call cutoff 80 s before the deadline
+and a publish cutoff 15 s before it, with USD 0.60/session and USD 15/day caps
+and a USD 50/month alarm. The shell handles `call_late_request` and validates
+the binding and projection before the single fenced `publish_transaction` write.
+The import SHA uses the existing RFC 8785 JSON hashing, with no trailing newline
+(`sha256Json` in Node, `app.hashing.jcs_bytes` in Python); it does not replace
+the manual CLI's file-byte hash. The existing manual publisher deliberately
+rejects Worker-managed sessions. The shell integration must reuse its validation
+before constructing the RESULT item; the subprocess itself performs no publication.
+
+Withdrawal must invalidate the running lease before any further state write,
+then remove the session's `JW#<member>#<sid>` JOB/CALL/ATTEMPT and queue pointer,
+temporary Export/Packet, stored responses, partial or late imports, and relevant
+S3 object versions according to the approved withdrawal policy. The shell owns
+process termination, temporary directory cleanup, and prevention of late
+publication. No deletion mechanism or production readiness API connection is
+included in this subprocess.
+
+To exercise the bundled subprocess against DynamoDB Local, build first and run
+`uv run pytest tests/test_judge_worker_ipc.py tests/test_export.py tests/test_judge_job.py`
+from `server/backend`. The Python harness supplies synthetic Converse receipts
+and runs the same sealed result validation and transaction builders. It is not
+the operating Worker and does not assess real model performance or AWS costs.
