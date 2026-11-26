@@ -35,8 +35,8 @@
     ".next-mock-3012/dev/types/**/*.ts",
     ".next-onboarding-test/types/**/*.ts",
     ".next-onboarding-test/dev/types/**/*.ts",
-    ".next-onboarding-unapproved/types/**/*.ts",
-    ".next-onboarding-unapproved/dev/types/**/*.ts",
+    ".next-onboarding-official/types/**/*.ts",
+    ".next-onboarding-official/dev/types/**/*.ts",
     ".next-onboarding-preview/types/**/*.ts",
     ".next-onboarding-preview/dev/types/**/*.ts"
   ],
