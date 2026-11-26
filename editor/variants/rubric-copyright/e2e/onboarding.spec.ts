@@ -81,7 +81,7 @@ async function mockAPI(page: Page, state = emptyState()) {
 
 async function capture(page: Page, name: string) {
   if (process.env.ONBOARDING_CAPTURES) {
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => { window.getSelection()?.removeAllRanges(); window.scrollTo(0, 0); });
     await page.screenshot({ path: resolve(process.env.ONBOARDING_CAPTURES, `${name}.png`), fullPage: true, animations: "disabled", style: "nextjs-portal { display: none; }" });
   }
 }
