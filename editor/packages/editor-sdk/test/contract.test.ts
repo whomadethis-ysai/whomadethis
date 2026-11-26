@@ -189,6 +189,30 @@ async function build(scenario: string, environment?: "study"): Promise<Record<st
       steps: [{ stepType: "replace" }], chars: { inserted: 1, deleted: 0 } });
     await submit(s, finalDoc);
     await pre(s);
+  } else if (scenario.startsWith("wait_v7_")) {
+    // -judge-ab-v7 (contract 2.28.0). Keep in step with test_contract.py; the case runner turned the
+    // Judge build flag on and set the JOB deadline (0 s for wait_v7_done).
+    const rubric = "chapter-contribution-ownership-inverse-v2";
+    s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
+      results_ui_version: "junhyun-review-pilot-chapter-judge-ab-v7", rubric_version: rubric, judge_disclosure_consent: true,
+      keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
+    finalDoc = textDoc(CHAPTER_TEXT);
+    await submit(s, finalDoc);
+    await ok("POST", `${s.url}/survey/pre`, { self_pct: 50, reason: "처음 판단", author_claim: "yes" });
+    const manifest = chapterManifest(finalDoc, s.lastSeq);
+    const values = chapterValues(manifest, s.lastSeq);
+    extra = values;
+    await ok("POST", `${s.url}/chapters`, { manifest, evidence_schema: "chapter-evidence-v2", evidence_sha256: "c".repeat(64), coverage: values.$coverage });
+    if (scenario !== "wait_v7_frozen") {
+      for (const { chapter_id } of manifest.chapters) {
+        await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
+          rubric_version: rubric, ratings: { content: "3", structure: "3", expression: "3", word: "3" }, ownership: 3, reason: "판단" });
+      }
+    }
+    if (scenario === "wait_v7_progress") {
+      // test_contract.py writes the worker's validated CALL of the first Chapter instead.
+      (await import("../src/mock")).markMockJudgeChapterValidated(s.sid, manifest.chapters[0].chapter_id);
+    }
   } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2") || scenario.startsWith("independent_")) {
     const judge = scenario.startsWith("judge_");
     const independent = scenario.startsWith("independent_");
@@ -264,10 +288,15 @@ function resolve(value: Json | undefined, values: Record<string, unknown>): unkn
 describe("contract table (mock)", () => {
   it.each(MOCK_CASES.map((c) => [c.id, c] as const))("%s", async (_id, c) => {
     const judge = c.scenario.startsWith("judge_");
+    const wait = c.scenario.startsWith("wait_v7_");
     if (judge) {
       vi.resetModules();
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
       vi.spyOn(Math, "random").mockReturnValue(c.scenario === "judge_facts_only" ? 0.25 : 0.75);
+    } else if (wait) {
+      // test_contract.py: judge_disclosure_enabled, no worker queue, JUDGE_DEADLINE_SEC 300 (0 when done).
+      vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+      (await import("../src/mock")).setMockJudgeDeadlineSec(c.scenario === "wait_v7_done" ? 0 : 300);
     } else {
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "0");
     }
@@ -276,6 +305,7 @@ describe("contract table (mock)", () => {
     } finally {
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
+      (await import("../src/mock")).setMockJudgeDeadlineSec(300);
     }
   });
 

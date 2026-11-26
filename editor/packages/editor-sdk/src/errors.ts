@@ -26,6 +26,8 @@ export const ERROR_MESSAGES_KO: Readonly<Record<string, string>> = Object.freeze
   channel_mismatch: "다른 버전의 화면에서 시작한 글이에요. 그 화면에서 이어 써 주세요.",
   invalid_request: "요청 내용을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요.",
   consent_required: "연구 참여 동의와 글쓰기 방식 선택을 먼저 마쳐 주세요.",
+  // GET /metrics of a -judge-ab-v7 session while its preparation runs (contract 2.28.0).
+  judge_preparing: "결과를 준비하는 중이에요. 잠시 뒤 다시 확인해 주세요.",
 });
 
 /** An ApiError whose code is not in the table (and not in `overrides`). */

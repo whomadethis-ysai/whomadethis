@@ -15,7 +15,7 @@ from app.research_viewers import check_viewers
 from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.27.0"
+CONTRACT_VERSION = "2.28.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     origin_verify_header: str | None = None
     judge_disclosure_enabled: bool = False
     judge_standard_pilot_enabled: bool = False
+    # Automatic Judge wait (results UI -judge-ab-v7, contract 2.28.0; app/judge_job.py). The JOB
+    # written at the Chapter freeze closes JUDGE_DEADLINE_SEC after the freeze (deadline_at).
+    # Provisional 300 s until the paid measurement run (design 1.3).
+    judge_deadline_sec: int = 300
+    # Whether the JOB is put on the worker queue (worker_expected=true + JUDGEQ pointer). Off by
+    # default: the JOB is still written (worker_expected=false) and the wait ends at the deadline
+    # the same way for A and B, with end_reason worker_disabled; no worker ever claims it.
+    judge_enqueue_enabled: bool = False
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.
@@ -71,6 +79,13 @@ class Settings(BaseSettings):
     @classmethod
     def check_model_choices(cls, v: str | None) -> str | None:
         parse_choices(v)
+        return v
+
+    @field_validator("judge_deadline_sec")
+    @classmethod
+    def check_judge_deadline(cls, v: int) -> int:
+        if not 1 <= v <= 3600:
+            raise ValueError("JUDGE_DEADLINE_SEC must be 1-3600 seconds")
         return v
 
     @field_validator("research_viewers")

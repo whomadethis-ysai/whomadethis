@@ -16,13 +16,25 @@ DEFAULTED_POST_UI_VERSION = "junhyun-review-pilot-chapter-v5"
 AB_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v5"
 INDEPENDENT_POST_UI_VERSION = "junhyun-review-pilot-chapter-v6"
 INDEPENDENT_JUDGE_UI_VERSION = "junhyun-review-pilot-chapter-judge-ab-v6"
-INDEPENDENT_SURVEY_UI_VERSIONS = {INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION}
+# Chapter v6 with the automatic Judge wait (contract 2.28.0, study and local only): the same
+# surveys, rubric, A/B assignment key and B screen as -judge-ab-v6, plus a server-side Judge JOB
+# written at the freeze and the wait gate (app/judge_job.py, POST /judge-preparation).
+INDEPENDENT_JUDGE_UI_VERSION_V7 = "junhyun-review-pilot-chapter-judge-ab-v7"
+INDEPENDENT_SURVEY_UI_VERSIONS = {
+    INDEPENDENT_POST_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION_V7,
+}
 SERVER_COMPUTED_POST_UI_VERSIONS = {
     DEFAULTED_POST_UI_VERSION,
     AB_JUDGE_UI_VERSION,
     *INDEPENDENT_SURVEY_UI_VERSIONS,
 }
-BAR_DOTS_JUDGE_UI_VERSIONS = {AB_JUDGE_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION}
+BAR_DOTS_JUDGE_UI_VERSIONS = {
+    AB_JUDGE_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION_V7,
+}
 MAIN_REPLAY_UI_VERSIONS = {
     MAIN_REPLAY_UI_VERSION,
     MAIN_JUDGE_UI_VERSION,

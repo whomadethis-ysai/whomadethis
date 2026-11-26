@@ -16,6 +16,7 @@ from app.chapter_study import (
     AB_JUDGE_UI_VERSION,
     DEFAULTED_POST_UI_VERSION,
     INDEPENDENT_JUDGE_UI_VERSION,
+    INDEPENDENT_JUDGE_UI_VERSION_V7,
     INVERSE_OWNERSHIP_RUBRIC,
     LEGACY_CHAPTER_RUBRIC,
     MAIN_JUDGE_UI_VERSION,
@@ -160,6 +161,14 @@ def _judge_session_allowed(version: str | None) -> bool:
     site = channel.request_channel() or channel.MAIN
     if not settings.judge_disclosure_enabled:
         return False
+    if version == INDEPENDENT_JUDGE_UI_VERSION_V7:
+        # The automatic Judge wait (contract 2.28.0) runs only where a worker can exist: local
+        # (mock worker) and the study once its worker queue is on (JUDGE_ENQUEUE_ENABLED), so a
+        # study variant never makes every participant wait out the deadline with no worker.
+        # The pilot keeps -judge-ab-v6.
+        return settings.app_env == "local" or (
+            settings.app_env == "study" and settings.judge_enqueue_enabled
+        )
     if version == INDEPENDENT_JUDGE_UI_VERSION:
         # The study takes the v6 A/B disclosure on JUDGE_DISCLOSURE_ENABLED alone (contract
         # 2.25.0); the ordinary pilot /v also needs JUDGE_STANDARD_PILOT_ENABLED.

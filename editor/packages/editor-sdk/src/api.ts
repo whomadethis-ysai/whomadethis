@@ -2,7 +2,7 @@ import { MOCK_MODE, mockRequest } from "./mock";
 import type { AiRecord, Button, ConsentRecord, ConsentRequest, CowriteEvent, DisplayRecord, DisplayRequest, Metrics, ModelList, OnboardingRecord, OnboardingRequest, ParticipantConsentState, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.27.0";
+export const CONTRACT_VERSION = "2.28.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -49,15 +49,23 @@ export function onUnauthorized(listener: Listener): () => void {
   };
 }
 
+function abortError(): Error {
+  return typeof DOMException === "function" ? new DOMException("aborted", "AbortError") : Object.assign(new Error("aborted"), { name: "AbortError" });
+}
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
   token: string | null = getToken(),
+  signal?: AbortSignal,
 ): Promise<T> {
   if (MOCK_MODE) {
+    if (signal?.aborted) throw abortError();
     try {
-      return (await mockRequest(method, path, body)) as T;
+      const result = (await mockRequest(method, path, body)) as T;
+      if (signal?.aborted) throw abortError();
+      return result;
     } catch (e) {
       const err = e as { status?: number; code?: string; details?: Record<string, unknown> };
       if (err.status === undefined) throw e;
@@ -73,8 +81,10 @@ async function request<T>(
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   } catch (e) {
+    if (signal?.aborted) throw e;
     throw new NetworkError(e instanceof Error ? e.message : String(e));
   }
   const data = await resp.json().catch(() => ({}));
@@ -91,6 +101,16 @@ export const api = {
     request<import("./judge-results").JudgeResults>("GET", `/sessions/${sid}/judge-results`),
   confirmJudgeExposure: (sid: string, body: { display_sha256: string; status: "facts_only" | "available" | "unavailable" }) =>
     request<{ confirmed_at: string }>("POST", `/sessions/${sid}/judge-exposure`, body),
+  /**
+   * The automatic Judge wait of a -judge-ab-v7 session (contract 2.28.0). Owner only (else 404).
+   * `{status: "waiting", deadline_at, progress_percent}` while the server's Judge JOB runs, `{status: "done"}` after
+   * (always done once revealed). The same for arms A and B. 409 wrong_protocol for any other
+   * session, 409 review_required (`details.locked_by`) until the Chapter reviews are saved,
+   * 503 retry_later on a concurrent write (send it again). `GET /metrics` answers 409
+   * judge_preparing while it waits. `signal` aborts a poll (e.g. when the screen unmounts).
+   */
+  judgePreparation: (sid: string, signal?: AbortSignal) =>
+    request<import("./judge-results").JudgePreparation>("POST", `/sessions/${sid}/judge-preparation`, {}, getToken(), signal),
   getBaseline: (sid: string) => request<import("./review").BaselineState>("GET", `/sessions/${sid}/baseline`),
   freezeBaseline: (sid: string, body: { client_id: string; seq: number; doc: unknown; doc_sha256: string; intent: string }) =>
     request<import("./review").Baseline>("POST", `/sessions/${sid}/baseline`, body),

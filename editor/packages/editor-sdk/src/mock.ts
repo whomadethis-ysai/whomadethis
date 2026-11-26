@@ -8,7 +8,7 @@
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
 import { canonicalBytes, sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
+import { JUDGE_RESULTS_UI_VERSION, judgeProgressPercent } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
@@ -16,7 +16,7 @@ import { RESULTS_LOCK, baselineMissing, creationAllowed, protocolOf, reviewMode,
 import { CUSTOM_EVENT_TYPE, EVENT_TYPES, REASON_OTHER_MAX_CHARS, REASON_TAGS, trimReasonOther } from "./types";
 import { chapterManifest } from "./chapter-analysis";
 import type { ChapterManifest } from "./chapter-analysis";
-import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
+import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesJudgeWait, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
 import { DISPLAY_KINDS, DISPLAY_SUMMARY_MAX_BYTES, ONBOARDING_VARIANTS } from "./types";
@@ -126,6 +126,19 @@ interface MockSession {
   /** Stored survey answers (server SURVEY#PRE / SURVEY#POST `survey` JSON). */
   pre?: Record<string, unknown>;
   post?: Record<string, unknown>;
+  /** -judge-ab-v7 only (contract 2.28.0): the Judge JOB written at the Chapter freeze (server JW#…/JOB). */
+  judgeJob?: MockJudgeJob;
+}
+
+/** Server app/judge_job.py JOB, reduced to what the participant API reads. */
+interface MockJudgeJob {
+  state: "queued" | "running" | "published" | "closed";
+  deadlineAt: string;
+  endReason?: string;
+  /** The JOB's frozen Chapter count (N of progress_percent). */
+  chapters: number;
+  /** Chapter ids with a validated evaluation: the server's units with a CALL status "succeeded". */
+  validated: Set<string>;
 }
 
 const sessions = new Map<string, MockSession>();
@@ -142,6 +155,51 @@ export function resetMockParticipant(): void {
   consents.clear();
   onboardings.clear();
 }
+
+// JUDGE_DEADLINE_SEC of the server (default 300 s): a v7 JOB's deadline is its freeze time + this.
+let judgeDeadlineSec = 300;
+
+/** Test hook: the mock's JUDGE_DEADLINE_SEC for JOBs frozen from now on (0 = the wait ends at once). */
+export function setMockJudgeDeadlineSec(seconds: number): void {
+  if (!Number.isFinite(seconds) || seconds < 0) throw new Error("deadline seconds must be >= 0");
+  judgeDeadlineSec = seconds;
+}
+
+/**
+ * Test hook, a stand-in for the worker (there is none in the mock): end a waiting v7 JOB as
+ * published (the server's worker publish) or closed (cancel / no success). The first end wins,
+ * like the server. A published JOB does not add Judge results to the mock (B stays unavailable).
+ */
+export function endMockJudgeJob(sid: string, state: "published" | "closed", endReason = state === "published" ? "complete" : "no_success"): void {
+  const job = sessions.get(sid)?.judgeJob;
+  if (!job) throw new Error("no Judge JOB for this mock session");
+  if (job.state === "queued" || job.state === "running") Object.assign(job, { state, endReason });
+}
+
+/**
+ * Test hook, a stand-in for the worker's validated CALL (status "succeeded"): count `chapterId` as a
+ * Chapter with at least one validated evaluation, which raises the waiting progress_percent.
+ */
+export function markMockJudgeChapterValidated(sid: string, chapterId: string): void {
+  const s = sessions.get(sid);
+  const job = s?.judgeJob;
+  if (!job) throw new Error("no Judge JOB for this mock session");
+  if (!s.chapterManifest?.chapters.some((c) => c.chapter_id === chapterId)) throw new Error("not a frozen Chapter of this session");
+  job.validated.add(chapterId);
+}
+
+/** Same rule as server app/judge_job.py settle_job: past the deadline, a queued/running JOB closes. */
+function settleMockJudgeJob(s: MockSession): "not_enqueued" | "waiting" | "done" {
+  const job = s.judgeJob;
+  if (!job) return "not_enqueued";
+  if ((job.state === "queued" || job.state === "running") && new Date().toISOString() >= job.deadlineAt) {
+    // The mock has no worker queue (JUDGE_ENQUEUE_ENABLED off): the server's reason is worker_disabled.
+    Object.assign(job, { state: "closed", endReason: "worker_disabled" });
+  }
+  return job.state === "queued" || job.state === "running" ? "waiting" : "done";
+}
+
+const isJudgeWaitSession = (s: MockSession) => !!s.judgeArm && usesJudgeWait(s.resultsUiVersion);
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -519,8 +577,12 @@ function mockJudgeResults(session: MockSession) {
 function route(method: string, path: string, body: Record<string, unknown>, environment: "local" | "pilot" | "study", studyVariants: readonly string[]): unknown {
   const pilotAllowed = environment === "local" || (environment === "pilot" && !!process.env.NEXT_PUBLIC_PREVIEW);
   const judgeBuild = process.env.NEXT_PUBLIC_JUDGE_DISCLOSURE === "1";
-  // Same split as the server's _judge_session_allowed: the v6 A/B also in the study, the ordinal UI not.
+  // Same split as the server's _judge_session_allowed: the v6 A/B also in the study, the ordinal UI not,
+  // and the v7 wait (contract 2.28.0) only in local (never the pilot, preview or not). The study also
+  // needs the server's worker queue (JUDGE_ENQUEUE_ENABLED, off by default), which the mock does not
+  // model, so the mock keeps the study at the server default: refused.
   const judgeV6Enabled = judgeBuild && (pilotAllowed || environment === "study");
+  const judgeV7Enabled = judgeBuild && environment === "local";
   const judgeOrdinalEnabled = judgeBuild && pilotAllowed;
   const invalidRule = (rule: string) => new MockError(400, "invalid_request", {rule});
   const [pathname, query] = path.split("?", 2);
@@ -565,7 +627,7 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       throw invalidRule("chapter_rubric");
     if ((consent === true) !== (version === JUDGE_RESULTS_UI_VERSION || usesBarDotsJudge(version)))
       throw invalidRule("judge_consent");
-    if (consent && (!(usesBarDotsJudge(version) ? judgeV6Enabled : judgeOrdinalEnabled) || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
+    if (consent && (!(usesJudgeWait(version) ? judgeV7Enabled : usesBarDotsJudge(version) ? judgeV6Enabled : judgeOrdinalEnabled) || body.variant !== "junhyun-review" || seed?.protocol !== "keyword-chapter-v2"))
       throw invalidRule("judge_disabled");
     if (version == null && seed?.protocol === "keyword-chapter-v2") throw new MockError(400, "invalid_request");
     const scope = usesBarDotsJudge(version) ? "pilot-ab" : String(version);
@@ -614,6 +676,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
 
   // Server order for /display: the body and summary rules (400) before the session (404, 409).
   const display = method === "POST" && parts.length === 3 && parts[2] === "display" ? displayBody(body) : null;
+  // POST /judge-preparation takes {} (server: extra fields are 400 before the session is read).
+  if (method === "POST" && parts.length === 3 && parts[2] === "judge-preparation" && Object.keys(body).length) throw new MockError(400, "invalid_request");
   const s = get(parts[1]);
   const action = parts.slice(2).join("/");
   const st = s.state;
@@ -621,6 +685,16 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
   switch (`${method} ${action}`) {
     case "GET judge-results":
       return mockJudgeResults(s);
+    case "POST judge-preparation": {
+      // Server app/judge_disclosure.py judge_preparation: protocol, status and gate, then settle.
+      if (!isJudgeWaitSession(s)) throw new MockError(409, "wrong_protocol");
+      if (st.status === "revealed" || st.status === "post_done") return { status: "done" };
+      const locked_by = st.status === "pre_done" ? resultsLockedBy(s, false) : ["chapter_review"];
+      if (locked_by.length) throw new MockError(409, "review_required", { locked_by });
+      if (settleMockJudgeJob(s) !== "waiting") return { status: "done" };
+      const job = s.judgeJob!;
+      return { status: "waiting", deadline_at: job.deadlineAt, progress_percent: judgeProgressPercent(job.validated.size, job.chapters) };
+    }
     case "POST judge-exposure": {
       if (Object.keys(body).length !== 2 || typeof body.display_sha256 !== "string" ||
         !/^[0-9a-f]{64}$/.test(body.display_sha256) ||
@@ -685,6 +759,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
         || coverage.ai_requests_expected!==chapterReqs.length || coverage.ai_requests_accounted!==chapterReqs.length)throw new MockError(400,"incomplete_coverage");
       if(s.chapterManifest && (sha256Json(s.chapterManifest)!==sha256Json(body.manifest)
         || (s.chapterEvidenceSchema??"chapter-evidence-v1")!==evidenceSchema || s.chapterEvidenceHash!==body.evidence_sha256 || sha256Json(s.chapterCoverage)!==sha256Json(coverage)))throw new MockError(409,"manifest_conflict");
+      // -judge-ab-v7 (contract 2.28.0): the JOB comes with the first freeze only, like the server's transaction.
+      if(!s.chapterManifest && isJudgeWaitSession(s))s.judgeJob={state:"queued",deadlineAt:new Date(Date.now()+judgeDeadlineSec*1000).toISOString(),chapters:expected.chapters.length,validated:new Set()};
       s.chapterManifest=expected;s.chapterEvidenceHash=body.evidence_sha256;s.chapterEvidenceSchema=evidenceSchema as import("./chapter-analysis").ChapterEvidenceSchema;s.chapterCoverage=coverage;
       return {rubric_version:storedChapterRubric(s.resultsUiVersion, s.rubricVersion),manifest:expected,manifest_sha256:sha256Json(expected),evidence_sha256:s.chapterEvidenceHash,evidence_schema:s.chapterEvidenceSchema,
         evidence_verified:false,responses:s.chapterResponses,complete:chaptersRated(s),revealed:false,
@@ -916,6 +992,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
         const locked_by = resultsLockedBy(s, true);
         if (locked_by.length) throw new MockError(409, "review_required", { locked_by });
       }
+      // -judge-ab-v7 at pre_done: wait for the JOB (server judge_job.require_judge_ready, contract 2.28.0).
+      if (st.status === "pre_done" && isJudgeWaitSession(s) && settleMockJudgeJob(s) === "waiting") throw new MockError(409, "judge_preparing");
       if (!s.metrics) {
         s.metrics = computeMetrics(s.finalDoc, s.events, writingReqs(s).map((r) => r.status));
         st.metrics_first_served_at = now();

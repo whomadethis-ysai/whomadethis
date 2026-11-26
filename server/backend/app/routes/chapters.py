@@ -22,6 +22,7 @@ from app.chapter_study import (
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.hashing import json_sha256, str_sha256
+from app.judge_job import freeze_items
 from app.protocols import protocol_of, validate_chapter_document
 from app.routes.ai import close_expired
 from app.rubric import FourLevelRatings, Ownership, RatingValue, Reason
@@ -31,8 +32,10 @@ from app.store import (
     get_item,
     is_cancelled,
     is_conflict,
+    iso,
     key,
     meta_sk,
+    now_dt,
     now_iso,
     opt_s,
     query_prefix,
@@ -334,6 +337,19 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
         if old["receipt"]["S"] != payload:
             raise ApiError(409, "manifest_conflict", "chapter manifest is immutable")
         return chapter_state(member_id, sid, meta)
+    frozen_at = now_dt()
+    # -judge-ab-v7 consenters (contract 2.28.0): the Judge JOB (and its queue pointer) is
+    # written in the same transaction, so it exists exactly when the manifest does. A retry of
+    # an already frozen manifest returns above and never writes a second JOB.
+    job_items = freeze_items(
+        member_id,
+        sid,
+        meta,
+        manifest_sha256=digest,
+        evidence_sha256=body.evidence_sha256,
+        chapters=len(manifest["chapters"]),
+        frozen_at=frozen_at,
+    )
     try:
         get_client().transact_write_items(
             TransactItems=[
@@ -363,11 +379,12 @@ def freeze_chapters(sid: str, body: FreezeRequest, member_id: str = Depends(curr
                             "receipt": s(payload),
                             # Outside the receipt, so receipt comparison stays as before.
                             "segmentation_checked": s(POLICY),
-                            "created_at": s(now_iso()),
+                            "created_at": s(iso(frozen_at)),
                         },
                         "ConditionExpression": "attribute_not_exists(SK)",
                     }
                 },
+                *job_items,
             ]
         )
     except Exception as exc:

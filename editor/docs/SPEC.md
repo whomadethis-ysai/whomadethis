@@ -210,6 +210,7 @@ api                                                   // 저수준 클라이언�
                                                       //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13).
                                                       //   2.24.0: submitIndependentPost, surveyComparison(GET survey/comparison), markSurveyComparison(POST survey/comparison-view), judgeConsentStatus(GET /sessions/judge-consent)(server 5.6, 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
                                                       //   2.26.0: getParticipantConsent(consentVersion?)(GET /participant/consent[?consent_version=]), putParticipantConsent(PUT /participant/consent), putParticipantOnboarding(PUT /participant/onboarding): 참가자 동의·글쓰기 방식 선택(동의 버전마다 기록, server 5.15). mock도 같은 규칙·오류 코드(REQUIRED_CONSENT_VERSION 강제·STUDY_TEST_MEMBERS와 본 연구의 승인 동의문 검사만 서버). 승인된 동의문 표 `APPROVED_CONSENTS`(버전 → `contract/consent/<버전>.txt`의 SHA-256, 서버 `app/consent_version.py`와 같은 값, `test/consent.test.ts`. 첫 줄이 `CONSENT_DRAFT_MARKER`("초안 — 승인 전 문구")인 자리표시 파일은 넣지 않아 지금은 비어 있음)와 `isApprovedConsentHash`. 화면은 그 파일의 글을 그대로 보여 주고 `sha256Text(글)`을 보냄
+                                                      //   2.28.0: judgePreparation(sid, signal?)(POST /sessions/{sid}/judge-preparation, `{status:"waiting",deadline_at,progress_percent}` 또는 `{status:"done"}`, server 5.13. progress_percent는 judgeProgressPercent와 같은 식, done이면 화면이 100). request()의 선택 인자 signal. mock도 같은 규칙(setMockJudgeDeadlineSec·endMockJudgeJob·markMockJudgeChapterValidated는 테스트용. 계약 표 `wait_v7_progress`가 서버와 mock에서 같은 값 25를 확인)
                                                       //   2.27.0: recordDisplay(sid, { kind, results_ui_version, summary?, summary_sha256?, build_git_sha?, variant_tree_sha256?, sdk_tree_sha256? })(POST /sessions/{sid}/display, server 5.16, 응답에 repeat·differs). createSession은 빌드 정보 build_git_sha·variant_tree_sha256(있을 때만)도 보냄
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
 ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
@@ -251,6 +252,7 @@ replay(events, schema, start?, startSeq?), editorSchema(), baseExtensions(), INI
 buildChapterReplay(events, initialDoc, requests, manifest), verifiedReplayCandidates(events, requests)   // 글뭉치 누적 재생: 표시용 계산, 기록하지 않음(server 5.6)
 judgeScoreDifference(a, b)                            // Judge 결과 화면용 점수 차(judge-results.ts, server 5.13)
 INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, usesIndependentSurveys(v), usesServerComputedChange(v), usesPilotChapterUI(v)   // chapter-review.ts: Chapter v6(와 철회한 v4·v5) UI 버전 판단(2.24.0, server 5.6)
+INDEPENDENT_JUDGE_UI_VERSION_V7, usesJudgeWait(v), JudgePreparation, judgeProgressPercent(C, N)   // chapter-review.ts·judge-results.ts: Judge 자동 실행 대기 `-judge-ab-v7`(2.28.0). judgeProgressPercent는 서버 progress_percent와 같은 정수 식(#83 D05). 분석 코호트는 judgeMeasurementScope의 `#independent-post-v7-wait`(judge-results.ts)
 INVERSE_OWNERSHIP_RUBRIC, chapterRubricVersion(ui), storedChapterRubric(ui, rubric)   // 새 세션의 루브릭, 저장된 META로 정하는 세션 루브릭(없으면 예전 세션은 v1). 분석용 소유감 강도 chapterOwnershipStrength는 inverse-v2에만 6 − 원점수(src/chapter-review.ts, index에서 내보내지 않음, tools 전용)
 Prov, Influence (mark 정의), sha256Text, sha256Json, eventContentHash
 
@@ -284,7 +286,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.27.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.28.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. 계약 2.27.0부터 변형 `build` 스크립트로 빌드한 사이트는 `build_git_sha`(빌드 커밋)와 `variant_tree_sha256`(변형 폴더 해시)도 보냅니다(server 5.16). `sdk_version`은 그대로 상수입니다.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -572,7 +574,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.0 버전
 
-- 계약 버전은 **2.27.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.28.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -725,6 +727,8 @@ buttons:
 | 409 | `ai_busy` | 이 세션에 진행 중인 다른 제안이 있음, `details.active_suggestion_id` |
 | 409 | `baseline_required` | 사람 초안을 먼저 확정해야 하는 세션(`baseline-v1`: `review_enabled`이고 키워드 시드가 없음)에서 확정 전의 AI 요청·제출 (server 5.7, 5.10) |
 | 409 | `review_required` | 결과 공개 전 평가 단계가 끝나지 않음(`details.locked_by`), 또는 결과 공개 전의 Judge 결과 요청 (server 5.13) |
+| 409 | `wrong_protocol` | 세션 프로토콜에 없는 요청: Chapter 세션이 아닌데 `/chapters`·글뭉치 평가, `-judge-ab-v7`이 아닌데 `POST /sessions/{sid}/judge-preparation` (server 5.6, 5.13, 계약 2.28.0) |
+| 409 | `judge_preparing` | `-judge-ab-v7` 세션의 Judge 준비(JOB)가 아직 끝나지 않아 `GET /metrics`(결과 공개)를 미룸. details 없음, A/B 같음 (계약 2.28.0, server 5.13) |
 | 409 | `doc_corrupt` | 저장된 최종 문서가 없거나 해시가 맞지 않아 그 문서로 계산하지 않음(예: review 버튼의 `{{text_chars}}`·`{{form}}`, server 5.7.3) |
 | 409 | `judge_exposure_required` | Judge 공개 동의 세션에서 처음 본 결과 화면의 영수증 없이 POST (server 5.13) |
 | 409 | `judge_result_invalid` | 게시된 Judge 결과가 고정된 증거와 맞지 않거나, 영수증이 보여 준 화면과 다름 (server 5.13) |

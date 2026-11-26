@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.deps import current_member, load_session_meta
 from app.errors import ApiError
 from app.judge_disclosure import exposure_required
+from app.judge_job import require_judge_ready
 from app.metrics import compute_metrics
 from app.protocols import seed_of
 from app.reveal import require_results_open
@@ -234,6 +235,8 @@ def get_metrics(sid: str, member_id: str = Depends(current_member)):
     meta = load_session_meta(member_id, sid)
     status = _require_status(meta, "pre_done", "revealed", "post_done")
     require_results_open(member_id, sid, meta)
+    # -judge-ab-v7 at pre_done: 409 judge_preparing until its JOB ends (contract 2.28.0).
+    require_judge_ready(member_id, sid, meta)
     stored = get_item(member_id, metrics_sk(sid))
     if stored is None:
         metrics = build_metrics(member_id, sid, meta)

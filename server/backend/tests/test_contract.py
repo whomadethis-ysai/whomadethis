@@ -13,7 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from app.chapter_study import INDEPENDENT_POST_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC
+from app.chapter_study import (
+    INDEPENDENT_JUDGE_UI_VERSION_V7,
+    INDEPENDENT_POST_UI_VERSION,
+    INVERSE_OWNERSHIP_RUBRIC,
+)
 from app.hashing import json_sha256
 from app.protocols import COPYRIGHT_VARIANTS
 from tests.helpers import Session, doc_of, prov, resolution, session_body
@@ -258,6 +262,28 @@ def build(scenario: str, client) -> dict:
                     },
                 )
                 assert post.status_code == 200, post.text
+    elif scenario.startswith("wait_v7_"):
+        # -judge-ab-v7 (contract 2.28.0); test_contract_case turned the Judge switch on and set
+        # JUDGE_DEADLINE_SEC (0 for wait_v7_done). Keep in step with contract.test.ts.
+        s, manifest = chapter_setup(
+            client,
+            seed={**CHAPTER_SEED, "protocol": "keyword-chapter-v2"},
+            pre_claim="yes",
+            judge_consent=True,
+            ui_version=INDEPENDENT_JUDGE_UI_VERSION_V7,
+            rubric_version=INVERSE_OWNERSHIP_RUBRIC,
+        )
+        final_doc = _chapter_final_doc(manifest)
+        frozen = client.post(f"{s.url}/chapters", json=freeze_body(manifest))
+        assert frozen.status_code == 200, frozen.text
+        if scenario != "wait_v7_frozen":
+            for chapter in manifest["chapters"]:
+                answer = rating(chapter["chapter_id"], frozen.json()["manifest_sha256"])
+                answer["rubric_version"] = INVERSE_OWNERSHIP_RUBRIC
+                review = client.post(f"{s.url}/chapter-reviews", json=answer)
+                assert review.status_code == 200, review.text
+        if scenario == "wait_v7_progress":
+            _validate_first_chapter(s.sid, manifest)
     elif scenario.endswith("_chapter_v2"):
         seed = {**CHAPTER_SEED, "protocol": "keyword-chapter-v2", "study_role": "free"}
         if scenario == "submitted_chapter_v2":
@@ -304,6 +330,41 @@ def build(scenario: str, client) -> dict:
         "$final_doc_sha256": json_sha256(final_doc),
         **extra,
     }
+
+
+def _validate_first_chapter(sid: str, manifest: dict) -> None:
+    """Stand-in for the worker's validated CALL of the first Chapter (mock:
+    markMockJudgeChapterValidated): the CALL item in "succeeded" and the unit in the JOB's
+    validated_units, as call_finish_items writes them in one transaction."""
+    from app.auth import _static_map, token_hash
+    from app.judge_job import VALIDATED_STATUS, call_item_key, job_item_key
+    from app.store import get_client, table
+    from app.store import s as ddb_s
+
+    member = _static_map()[token_hash("dev-member1")]
+    unit = f"U:{'e' * 64}:{manifest['chapters'][0]['chapter_id']}"
+    get_client().transact_write_items(
+        TransactItems=[
+            {
+                "Update": {
+                    "TableName": table(),
+                    "Key": job_item_key(member, sid),
+                    "UpdateExpression": "ADD validated_units :unit",
+                    "ExpressionAttributeValues": {":unit": {"SS": [unit]}},
+                }
+            },
+            {
+                "Put": {
+                    "TableName": table(),
+                    "Item": {
+                        **call_item_key(member, sid, unit, "nova", 1, 1),
+                        "status": ddb_s(VALIDATED_STATUS),
+                        "round": ddb_s("initial"),
+                    },
+                }
+            },
+        ]
+    )
 
 
 def _chapter_final_doc(manifest: dict) -> dict:
@@ -372,6 +433,13 @@ def test_contract_case(client, case, monkeypatch):
         monkeypatch.setattr("app.auth._static_map", lambda: {token_hash("dev-member1"): fresh})
         if case.get("caller_is_test_member"):
             monkeypatch.setattr(get_settings(), "study_test_members", [fresh])
+    if scenario.startswith("wait_v7_"):
+        from app.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+        monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", False)
+        deadline = 0 if scenario == "wait_v7_done" else 300
+        monkeypatch.setattr(get_settings(), "judge_deadline_sec", deadline)
     if scenario.startswith("judge_"):
         from app.config import get_settings
         from app.judge_disclosure import SLOT_UI_VERSION
