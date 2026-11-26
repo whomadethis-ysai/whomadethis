@@ -25,6 +25,7 @@ export const ERROR_MESSAGES_KO: Readonly<Record<string, string>> = Object.freeze
   payload_too_large: "보내려는 내용이 너무 커서 처리하지 못했어요.",
   channel_mismatch: "다른 버전의 화면에서 시작한 글이에요. 그 화면에서 이어 써 주세요.",
   invalid_request: "요청 내용을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요.",
+  consent_required: "연구 참여 동의와 글쓰기 방식 선택을 먼저 마쳐 주세요.",
 });
 
 /** An ApiError whose code is not in the table (and not in `overrides`). */

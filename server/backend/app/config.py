@@ -4,12 +4,18 @@ from pathlib import Path
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.consent_version import (
+    DEFAULT_STUDY_TEST_MEMBERS,
+    check_required_consent_version,
+    check_study_consent_version,
+    check_study_test_members,
+)
 from app.model_catalog import BY_ID, parse_choices
 from app.research_viewers import check_viewers
 from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.25.0"
+CONTRACT_VERSION = "2.26.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -50,6 +56,14 @@ class Settings(BaseSettings):
     # Variants that may start sessions in the study (POST /sessions, contract 2.25.0): a JSON
     # list of variant names. Default [] -> nobody can start one. Ignored outside APP_ENV=study.
     study_variants: list[str] = []
+    # Consent version a participant must have agreed to (PUT /participant/consent) before
+    # POST /sessions in the study (contract 2.26.0). Default "" -> not enforced. Ignored outside
+    # APP_ENV=study.
+    required_consent_version: str = ""
+    # The study's test accounts (JSON list of member ids, contract 2.26.0): their sessions skip
+    # the consent, onboarding and onboarding-variant checks (STUDY_VARIANTS still applies) and get
+    # META is_test=true. Ignored outside APP_ENV=study.
+    study_test_members: list[str] = list(DEFAULT_STUDY_TEST_MEMBERS)
     git_sha: str = "local"
 
     @field_validator("bedrock_model_choices")
@@ -67,6 +81,23 @@ class Settings(BaseSettings):
     @classmethod
     def check_study_variant_names(cls, v: list[str]) -> list[str]:
         return check_study_variants(v)
+
+    @field_validator("required_consent_version")
+    @classmethod
+    def check_required_consent(cls, v: str) -> str:
+        return check_required_consent_version(v)
+
+    @field_validator("study_test_members")
+    @classmethod
+    def check_test_members(cls, v: list[str]) -> list[str]:
+        return check_study_test_members(v)
+
+    @model_validator(mode="after")
+    def study_consent_is_approved(self) -> Settings:
+        # The study asks only for a consent text in APPROVED_CONSENTS (app/consent_version.py).
+        if self.app_env == "study":
+            check_study_consent_version(self.required_consent_version)
+        return self
 
     @model_validator(mode="after")
     def model_choices_pilot_only(self) -> Settings:
@@ -93,6 +124,19 @@ class Settings(BaseSettings):
     def study_variant_allowed(self, variant: str) -> bool:
         """POST /sessions: in the study only the listed variants start sessions."""
         return self.app_env != "study" or variant in self.study_variants
+
+    @property
+    def enforced_consent_version(self) -> str:
+        """POST /sessions: the consent version required in the study, "" when not enforced."""
+        return self.required_consent_version if self.app_env == "study" else ""
+
+    @property
+    def is_study(self) -> bool:
+        return self.app_env == "study"
+
+    def is_study_test_member(self, member_id: str) -> bool:
+        """The study's test accounts (STUDY_TEST_MEMBERS); always False outside the study."""
+        return self.app_env == "study" and member_id in self.study_test_members
 
     @property
     def reopen_allowed(self) -> bool:

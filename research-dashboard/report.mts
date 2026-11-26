@@ -317,7 +317,9 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       && (!val(filters,"model") || s.judge?.rq2.chapters.some(ch => ch.calls.some(c => c.model_key === val(filters,"model"))));
   });
   const strata = distinct(selected.filter(s => s.stratum).map(s => s.stratum));
+  // Test accounts' sessions (META is_test) form their own cohorts and are never the default one.
   const chosen = strata.includes(val(filters,"stratum")) ? val(filters,"stratum") :
+    selected.find(s => s.ready && !s.isTest)?.stratum ?? selected.find(s => s.stratum && !s.isTest)?.stratum ??
     selected.find(s => s.ready)?.stratum ?? strata[0] ?? "";
   const cohort = selected.filter(s => s.stratum === chosen);
   const ready = cohort.filter(s => s.integrity === "AVAILABLE" && s.ready);
@@ -430,10 +432,11 @@ export function makeReport(dataset: Dataset, filters = new URLSearchParams()) {
       judgeReceiptInvalid:cohort.filter(s=>s.judgeReceiptError).length,
       judgeEnrollmentInvalid:cohort.filter(s=>s.judgeEnrollmentError).length, repeated:ready.length - participantCount(ready),
       duplicates:selected.filter(s => /중복/.test(s.reason)).length,
+      test:selected.filter(s => s.isTest).length,
       chapters:ready.flatMap(s => s.chapters).filter(ch => !val(filters,"chapter") || ch.id === val(filters,"chapter")).length,
     },
     sessions: selected.map(s => ({key:sid(s),participant:s.member,session:s.sid,experiment:s.experiment,variant:s.variant,protocol:s.protocol,role:s.role,arm:s.arm,
       analysisVersion:s.analysisVersion,rubricVersion:s.rubricVersion,taskVersion:s.taskVersion,
-      date:s.date,ui:s.ui,channel:s.channel,currentAnalysis:s.copyright?.analysis.schema??null,mode:s.mode,progress:s.progress,disclosure:s.disclosure,publication:s.publication,integrity:s.integrity,reason:s.reason,ready:s.ready,judgeError:s.judgeError, judgeReceiptError:s.judgeReceiptError, judgeEnrollmentError:s.judgeEnrollmentError, audit:s.audit})),
+      date:s.date,ui:s.ui,channel:s.channel,currentAnalysis:s.copyright?.analysis.schema??null,mode:s.mode,progress:s.progress,disclosure:s.disclosure,publication:s.publication,integrity:s.integrity,reason:s.reason,ready:s.ready,test:s.isTest,judgeError:s.judgeError, judgeReceiptError:s.judgeReceiptError, judgeEnrollmentError:s.judgeEnrollmentError, audit:s.audit})),
   };
 }

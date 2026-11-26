@@ -9,7 +9,17 @@ from fastapi.responses import JSONResponse
 from app import channel
 from app.config import CONTRACT_VERSION, get_settings
 from app.errors import ApiError, api_error_handler, error_body, validation_error_handler
-from app.routes import ai, chapters, events, models, research, review, sessions, surveys
+from app.routes import (
+    ai,
+    chapters,
+    events,
+    models,
+    participant,
+    research,
+    review,
+    sessions,
+    surveys,
+)
 from app.store import is_conflict
 
 MAX_BODY = 1024 * 1024
@@ -82,7 +92,7 @@ async def origin_verify(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_allow_origins,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Contract-Version"],
     expose_headers=["X-Contract-Version"],
 )
@@ -123,5 +133,6 @@ for module in (
     models,
     judge_disclosure,
     research,
+    participant,
 ):
     app.include_router(module.router, prefix="/api/v1")

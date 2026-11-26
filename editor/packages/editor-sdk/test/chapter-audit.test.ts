@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -114,7 +115,7 @@ describe("verify-sessions with protocol audits", () => {
     }
     const results = Object.fromEntries(readdirSync(output).map((f) =>
       [f.slice(0, -5), JSON.parse(readFileSync(join(output, f), "utf8"))]));
-    return { code, stdout, results };
+    return { code, stdout, results, input };
   }
 
   it("writes protocol_audit per session on a mixed export and keeps the replay fields", () => {
@@ -126,7 +127,7 @@ describe("verify-sessions with protocol audits", () => {
     expect(code).toBe(0);
     expect(Object.keys(results).sort()).toEqual(["adoption", "ch1", "ch2", "plain", "pre"]);
     for (const r of Object.values(results)) {
-      expect(Object.keys(r)).toEqual(["session_id", "member_id", "status", "first_mismatch_seq", "checked_snapshots", "reason", "protocol_audit"]);
+      expect(Object.keys(r)).toEqual(["session_id", "member_id", "status", "first_mismatch_seq", "checked_snapshots", "reason", "protocol_audit", "provenance"]);
       expect(r.status).toBe("verified");
     }
     expect(results.plain.protocol_audit).toBeNull();
@@ -135,6 +136,22 @@ describe("verify-sessions with protocol audits", () => {
     expect(results.ch2.protocol_audit).toMatchObject({ protocol: "keyword-chapter-v2", status: "verified" });
     expect(results.pre.protocol_audit.status).toBe("skipped");
     expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1");
+  });
+  it("carries provenance: the manifest anchor, the exported session state and the verifier", () => {
+    const { results, input, stdout } = run([{ sid: "good" }, { sid: "broken", breakReplay: true }, { sid: "pre", schema: null, status: "pre_done" }]);
+    const anchor = createHash("sha256").update(readFileSync(join(input, "manifest.json"))).digest("hex");
+    expect(stdout).toContain(`export manifest sha256 ${anchor}`);
+    for (const sid of ["good", "broken", "pre"]) {
+      const meta = JSON.parse(readFileSync(join(input, "member1", sid, "meta.json"), "utf8"));
+      expect(results[sid].provenance).toMatchObject({
+        export_manifest_sha256: anchor,
+        session: { status: meta.status, final_seq: meta.final_seq, last_seq: meta.final_seq, final_doc_sha256: meta.final_doc_sha256 },
+        verifier: { tool: "verify-sessions", version: 2 },
+      });
+      expect(results[sid].provenance.verifier.git_sha).toMatch(/^[0-9a-f]{40}$/);
+      expect(typeof results[sid].provenance.verifier.git_dirty).toBe("boolean");
+    }
+    expect(results.pre.provenance.session.status).toBe("pre_done");
   });
   it("does not throw and gives null everywhere with no Chapter session", () => {
     const { code, results } = run([{ sid: "plain", protocol: null }]);
@@ -151,6 +168,28 @@ describe("verify-sessions with protocol audits", () => {
     expect(results.dup).toMatchObject({ status: "verified", protocol_audit: { status: "failed", reason: "duplicate ratings" } });
     expect(results.good.protocol_audit.status).toBe("verified");
     expect(stdout).toContain("verified 2, failed 1; protocol audit verified 1, failed 2, skipped 0");
+  });
+  it("a manifest mismatch or a crash exits 3 (not 1) and writes no result", () => {
+    const tampered = root([{ sid: "good" }]);
+    const metaPath = join(tampered, "member1", "good", "meta.json");
+    writeFileSync(metaPath, readFileSync(metaPath, "utf8").replace("}", ', "x": 1}'));
+    const crashed = root([{ sid: "good" }]);
+    writeFileSync(join(crashed, "member1", "good", "events.jsonl"), "not json\n");
+    const manifest = JSON.parse(readFileSync(join(crashed, "manifest.json"), "utf8"));
+    manifest.files["member1/good/events.jsonl"] = createHash("sha256").update("not json\n").digest("hex");
+    writeFileSync(join(crashed, "manifest.json"), JSON.stringify(manifest));
+    for (const input of [tampered, crashed]) {
+      const output = mkdtempSync(join(tmpdir(), "verify-results-"));
+      let code = 0;
+      try {
+        execFileSync(join(editor, "node_modules", ".bin", "tsx"),
+          ["scripts/verify-sessions.mts", "--input", input, "--output", output], { cwd: editor, stdio: "ignore" });
+      } catch (e) {
+        code = (e as { status: number }).status;
+      }
+      expect(code).toBe(3);
+      expect(readdirSync(output)).toEqual([]);
+    }
   });
   it("an audit failure alone also exits 1", () => {
     const { code, results } = run([{ sid: "dup", ratings: "duplicate" }]);

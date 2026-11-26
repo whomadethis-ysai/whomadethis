@@ -11,6 +11,8 @@ Item layout (based on server SPEC 6.1):
   PK M#<member>  SK S#<sid>#SNAP#<seq:08d>  snapshot reference (file in DATA_LOCAL_DIR)
   PK M#<member>  SK S#<sid>#SURVEY#PRE|POST
   PK M#<member>  SK S#<sid>#METRICS
+  PK M#<member>  SK CONSENT#<consent_version>     participant consent (one per version)
+  PK M#<member>  SK ONBOARDING#<consent_version>  chosen writing method (first write wins)
   PK RATE#<member> SK MIN#<yyyyMMddHHmm> | DAY#<yyyyMMdd>  AI rate counters
 
 Events are stored as a JSON string so they come back byte-for-byte for replay
@@ -78,6 +80,14 @@ def survey_sk(sid: str, kind: str) -> str:
 
 def metrics_sk(sid: str) -> str:
     return f"S#{sid}#METRICS"
+
+
+def consent_sk(consent_version: str) -> str:
+    return f"CONSENT#{consent_version}"
+
+
+def onboarding_sk(consent_version: str) -> str:
+    return f"ONBOARDING#{consent_version}"
 
 
 def key(member_id: str, sk: str) -> dict:

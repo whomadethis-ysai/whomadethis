@@ -32,20 +32,25 @@ export function Header({
   topic,
   memberId,
   onLogout,
+  navClassName,
+  accountClassName,
   children,
 }: {
   topic?: string;
   memberId?: string | null;
   onLogout?: () => void;
+  navClassName?: string;
+  accountClassName?: string;
   children?: React.ReactNode;
 }) {
   return (
     <div className="mt-top">
       <TopNav
+        className={navClassName}
         label="CoWrite"
         heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}
         endContent={
-          <HStack gap={3} align="center">
+          <HStack className={accountClassName} gap={3} align="center">
             {children}
             {memberId && (
               <Text type="supporting" color="secondary">
