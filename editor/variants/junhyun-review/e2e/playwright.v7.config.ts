@@ -24,6 +24,7 @@ function port(variable: string, fallback: number) {
 }
 export default defineConfig({
   testDir: __dirname,
+  outputDir: resolve(variant, ".next-v7-live/playwright-results"),
   testMatch: /judge-v7-live\.spec\.ts$/,
   timeout: 240_000,
   workers: 1,
