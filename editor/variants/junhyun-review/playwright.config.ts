@@ -14,7 +14,7 @@ export default defineConfig({
   use: { channel: "chrome", headless: true, locale: "ko-KR", screenshot: "only-on-failure", trace: "retain-on-failure" },
   projects: [
     { name: "mock", testMatch: /(?:mock|chapter-pilot|judge-preparation)\.spec\.ts/, use: { baseURL: `http://localhost:3001/v/${VARIANT}/` } },
-    { name: "live", testMatch: /(?:live|chapter-pilot)\.spec\.ts/, use: { baseURL: `http://localhost:3000/v/${VARIANT}/` } },
+    { name: "live", testMatch: /(?:^|[/\\])(?:live|chapter-pilot)\.spec\.ts$/, use: { baseURL: `http://localhost:3000/v/${VARIANT}/` } },
   ],
   // E2E_ONLY=mock (pnpm e2e <variant> --mock): start only the mock server, so port 3000 stays free.
   webServer: [
