@@ -781,3 +781,110 @@ def test_real_wire_timeout_preserves_unknown_billing(frozen, tmp_path):
     assert unknown[0]["tries_used"] == 1
     assert all(record["attempt_id"] != second["attempt_id"] for record in records)
     assert _projection_slot(result, first)["status"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "same_write",
+        "several_replies",
+        "record_first",
+        "stop_first",
+        "no_reply",
+        "before_invoke",
+        "retry_stop",
+        "retry_later",
+        "budget",
+    ],
+)
+def test_stop_preserves_only_unsettled_invocation_ids(frozen, tmp_path, case):
+    start, _ = _start(tmp_path, *frozen)
+    stop = {"op": "stop", "reason": "deadline"}
+    with subprocess.Popen(
+        ["node", str(BUNDLE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as child:
+        messages = queue.Queue()
+
+        def read():
+            for line in child.stdout:
+                messages.put(json.loads(line))
+
+        threading.Thread(target=read, daemon=True).start()
+
+        def send(*frames):
+            child.stdin.write(b"".join((json.dumps(frame) + "\n").encode() for frame in frames))
+            child.stdin.flush()
+
+        try:
+            if case == "before_invoke":
+                send(start, stop)
+                cases = []
+            else:
+                send(start)
+                calls = [messages.get(timeout=5) for _ in range(4)]
+                assert all(call["op"] == "invoke" for call in calls)
+                first = calls[0]
+                cases = [(call, "unknown_billing", 0, call["attempt_id"]) for call in calls]
+                if case in ("same_write", "several_replies"):
+                    count = 1 if case == "same_write" else 3
+                    send(*(_reply(call, True) for call in calls[:count]), stop)
+                elif case == "record_first":
+                    send(_reply(first, True))
+                    record = messages.get(timeout=5)
+                    assert record["op"] == "record" and record["id"] == first["id"]
+                    assert record["record"]["attempt_id"] == first["attempt_id"]
+                    next_call = messages.get(timeout=5)
+                    assert next_call["op"] == "invoke"
+                    cases[0] = (first, "succeeded", 1, first["attempt_id"])
+                    cases.append((next_call, "unknown_billing", 0, next_call["attempt_id"]))
+                    send(stop)
+                elif case == "stop_first":
+                    send(stop, _reply(first, True))
+                elif case == "no_reply":
+                    send(stop)
+                elif case in ("retry_later", "budget"):
+                    send({"op": "reply", "id": first["id"], "ok": False, "reason": case}, stop)
+                    cases[0] = (first, "missing", 0, None)
+                else:
+                    assert case == "retry_stop"
+                    send(
+                        {
+                            "op": "reply",
+                            "id": first["id"],
+                            "ok": False,
+                            "reason": "transport_error",
+                            "detail": "timeout",
+                        }
+                    )
+                    record = messages.get(timeout=5)
+                    assert record["op"] == "record" and record["record"]["status"] == "timeout"
+                    assert record["record"]["attempt_id"] == first["attempt_id"]
+                    second = messages.get(timeout=5)
+                    assert second["op"] == "invoke" and second["slot"] == first["slot"]
+                    assert second["try"] == 2
+                    cases[0] = (second, "unknown_billing", 1, second["attempt_id"])
+                    send(_reply(second, True), stop)
+
+            result = messages.get(timeout=5)
+            assert result["op"] == "result"
+            slots = {(s["unit_id"], s["model_key"], s["repeat_index"]): s for s in result["slots"]}
+            for call, status, tries, attempt_id in cases:
+                slot = slots.pop(
+                    tuple(call["slot"][key] for key in ("unit_id", "model_key", "repeat_index"))
+                )
+                assert (slot["status"], slot["tries_used"], slot["attempt_id"]) == (
+                    status,
+                    tries,
+                    attempt_id,
+                )
+            assert all(
+                (s["status"], s["tries_used"], s["attempt_id"]) == ("missing", 0, None)
+                for s in slots.values()
+            )
+            assert bool(result["participant_import"]) == (case == "record_first")
+            assert child.wait(timeout=5) == 0, child.stderr.read().decode()
+            assert messages.empty()
+            assert child.stderr.read() == b""
+        finally:
+            if child.poll() is None:
+                child.kill()

@@ -189,13 +189,14 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
     for (let conflict = 0; ; conflict++) {
       port.signal.throwIfAborted();
       reply = await port.invoke(invocation);
-      if (port.signal.aborted && reply) port.signal.throwIfAborted();
+      if (port.signal.aborted) break;
       if (!reply || reply.ok || reply.reason !== "retry_later") break;
       if (conflict === 2) { slot.stopped = true; return; }
       await delay(1_500, undefined, {signal:port.signal});
     }
-    if (!reply) {
-      // No wire receipt means the shell must reconcile the CALL. We cannot authorize another try.
+    if (!reply || (port.signal.aborted && (reply.ok || reply.reason === "transport_error"))) {
+      // The invocation may have been billed, but no terminal record will be emitted.
+      // Keep its ID for the shell to reconcile without incrementing confirmed tries.
       slot.status = "unknown_billing";
       slot.lastId = request.attempt_id;
       slot.last = undefined;
@@ -203,6 +204,8 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
       slot.ended = false;
       return;
     }
+    // Explicit pre-call denials do not supersede the last recorded attempt.
+    if (port.signal.aborted) return;
     if (!reply.ok && reply.reason !== "transport_error") {
       if ((STOP_REASONS as readonly string[]).includes(reply.reason)) port.stop();
       // Budget denial precedes CALL Put, so it cannot replace the latest recorded attempt.

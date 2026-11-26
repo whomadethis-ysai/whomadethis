@@ -166,17 +166,22 @@ WAIT와 사람 응답 기록이 바뀌면 Export 해시는 바뀔 수 있고 동
 셸은 매 호출 전에 fencing, 마감 여유, CALL 중복, CONTROL 및 세션·일 비용 상한을 검사한다.
 리허설 전 잠정값은 0.5 vCPU/1 GB, 동시 세션 1개, 동결 뒤 300초 마감, 마감 80초 전
 신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 0.60, 하루 USD 15 상한과
-월 USD 50 경보를 사용한다. 셸은 `call_late_request`로 늦은 응답을 처리한다.
+월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_request`로 대사한다.
 자동 게시 전 기존 수동 게시 검증을 공용 함수로 추출하고 350 KB 검사까지 적용한 뒤
 `publish_transaction`으로 한 번 쓴다. 수동 게시기는 Worker JOB 세션을 거절한다.
 import SHA는 Node `sha256Json`과 Python `app.hashing.jcs_bytes`의 RFC 8785 규칙을
 따르며 마지막 줄바꿈이 없다. 수동 CLI 파일 바이트 해시 규칙은 그대로다.
 
-셸에서 자식을 다시 실행할 때마다 새 lease를 claim한다. stop 직후 들어온 성공 응답은
-셸이 늦은 응답으로 보존·대사한다. 셸 통합에서는 임시 Export 위치와 강제 종료 후 정리,
-늦은 쓰기·재게시 방지까지 검증한다. #90 탈퇴 도구는 기존 참가자 항목과 Blob 버전을 다룬다.
-Worker 확장에서는 먼저 lease를 무효화하고 `JW#<member>#<sid>`의 JOB/CALL/ATTEMPT,
-큐 포인터, 임시 Export/Packet, 원응답, 부분·늦은 import 및 해당 S3 객체 버전을 정리한다.
+셸에서 자식을 다시 실행할 때마다 새 lease를 claim한다. stop과 같은 청크에서 수신하여
+검증을 끝내지 못한 성공·전송 오류 응답은 요약에 시도 ID와 `unknown_billing`을 남긴다.
+취소 전에 명시적으로 거절된 호출은 이전 확정 시도에 영향을 주지 않는다. lease가 유효한
+상태에서 stop 이후 들어온 응답의 검증·비용 대사는 셸 통합에서 정한다.
+
+#96의 `withdraw_member` v3은 `JW#<member>#<sid>`의 JOB·ATTEMPT·CALL,
+`JUDGEQ#study` 큐 포인터와 `blobs/judge/<member>/<sid>/` 원문 객체의 모든 버전과 삭제
+마커까지 지운다. 잡고 있거나 잡을 수 있는 JOB이 있으면 종료 코드 2로 멈춘다. 워커를
+중단하거나 CONTROL을 일시 정지한 뒤 `--judge-stopped`로 확인한다(서버 SPEC 6.4).
+임시 Export 및 Packet 정리와 탈퇴 후 늦은 쓰기·재게시 차단은 운영 셸 통합에서 검증한다.
 
 DynamoDB Local에서 검사할 때 번들을 먼저 빌드하고, `server/backend`에서
 `uv run pytest tests/test_judge_worker_ipc.py tests/test_export.py tests/test_judge_job.py`를
