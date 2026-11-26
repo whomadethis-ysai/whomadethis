@@ -35,3 +35,10 @@
 # editor/variants/junhyun-review에서 실행
 V1_WAIT_CAPTURE=/absolute/output E2E_ONLY=mock pnpm exec playwright test judge-preparation.spec.ts --project=mock
 ```
+
+## 최종 리뷰 검증
+
+- 같은 Chrome 경로에서 v7의 명시적 조회 간격은 1,003ms, 1,003ms였다. 격리 작업 트리에서 호출부의 `pollMs`만 생략해 컴포넌트 기본값을 검증했을 때는 3,003ms, 3,003ms였다. 1,200ms 이상 걸린 합성 응답에도 최대 동시 요청은 1건이었다.
+- 개발용 JS 청크 응답을 보류한 동안 준비 상태, metrics, Judge 결과, EXPOSURE 요청은 각각 0건이었다. 청크를 풀자 기존 Progress Bar가 이어졌다. 브라우저 시계를 제어한 테스트에서 `done`의 100% 표시 후 499ms까지 공식 요청은 없었고, 500ms에 전환을 허용했다.
+- 전후 production 정적 산출물은 각각 JS 청크 22개다. 이전 빌드에서는 한 청크에 진행률 문구, `progress_percent`, 대기 복원 키, 개발 응답 오류가 있었다. 수정 후 정적·동적 청크에서 해당 표식과 개발 테스트 훅을 찾지 못했다. 테스트 플래그를 넣어 다시 빌드해도, 정적 Chrome의 기존 v6 동의 세션은 준비 조회 없이 기존 Judge 결과·EXPOSURE·POST로 이어졌다.
+- #92 결합 빌드의 `progress_percent`와 `judge-preparation`은 승인된 SDK 계약에서 나온다. 같은 산출물에 개발용 UI 문구·저장 키·테스트 훅은 없었다.
