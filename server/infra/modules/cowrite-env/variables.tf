@@ -155,9 +155,15 @@ variable "waf_api_rate_limit" {
 }
 
 variable "alarm_topic_name" {
-  description = "SNS topic in us-east-1 that receives WAF alarms (account/alerts.tf). Empty = alarms without notifications."
+  description = "Name of the SNS topics that receive alarms (account/alerts.tf): the us-east-1 one for WAF alarms, and the one in var.region for service alarms. Empty = alarms without notifications."
   type        = string
   default     = "cowrite-alerts"
+}
+
+variable "enable_service_alarms" {
+  description = "Service alarms (alarms.tf): API 5xx, no healthy API task, AI request failures (log metric filter). About 0.4-0.7 USD a month. Needs the alarm_topic_name topic in var.region (apply account/ first)."
+  type        = bool
+  default     = false
 }
 
 variable "enable_preview_deploy" {

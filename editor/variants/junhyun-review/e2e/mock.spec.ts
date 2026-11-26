@@ -64,8 +64,12 @@ test("mock: Tab gives candidates, ↓ + Enter inserts one as AI text, then the r
   );
   expect(colors[0]).toBe(colors[1]);
 
+  const displays: string[] = [];
+  page.on("console", message => { if (message.text().startsWith("[cowrite mock] display")) displays.push(message.text()); });
   const pct = await finishResearchFlow(page);
   expect(pct).toMatch(/%/);
+  // The server's display records (contract 2.27.0): the results once, then POST opened.
+  await expect.poll(() => displays.length).toBe(2);
 });
 
 test("mock: typing closes the list, Shift+Tab reopens it, Esc closes it, Esc then Tab leaves the editor", async ({
@@ -334,6 +338,13 @@ test.describe("mock compatibility across reloads", () => {
       test.setTimeout(120_000);
       const console = watchBrowserErrors(page);
       await installCompatMock(page, sdkMock);
+      // Server display records (contract 2.27.0): every POST /display answer, in order.
+      const displays: {kind: string; shown_at: string; differs: boolean; summary: Record<string, unknown> | null}[] = [];
+      page.on("response", response => {
+        if (response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/display")) {
+          void response.json().then(body => displays.push(body));
+        }
+      });
       await login(page); await startWriting(page); await write(page, TEXT.repeat(3)); await waitSaved(page);
       await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
       await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("70");
@@ -389,6 +400,13 @@ test.describe("mock compatibility across reloads", () => {
       expect(await sdkMock.request("GET", endpoint + "post", undefined)).not.toHaveProperty("changed");
       expect(await sdkMock.request("GET", endpoint + "comparison", undefined)).toMatchObject({difference_pp:postPct-70});
       expect(await sdkMock.request("GET", endpoint + "pre", undefined)).toMatchObject({self_pct:70,reason:"사전 응답 원문",author_claim:"yes"});
+      // Results once (with the shown numbers), POST opened on each of the three loads but kept at
+      // the first server time, then the comparison.
+      await expect.poll(() => displays.map(d => d.kind)).toEqual(["results_shown", "post_opened", "post_opened", "post_opened", "comparison_shown"]);
+      expect(displays[0].summary).toMatchObject({review:"chapter", verification:"unverified"});
+      const opened = displays.filter(d => d.kind === "post_opened");
+      expect(new Set(opened.map(d => d.shown_at)).size).toBe(1);
+      expect(opened.every(d => !d.differs && d.summary === null)).toBe(true);
       expect(console.errors).toEqual([]);
     });
   }
@@ -516,3 +534,30 @@ test("Chapter writing retains the paper, tools and submit bar at all review widt
   }
   expect(errors).toEqual([]);
 });
+
+for (const code of ["consent_required", "variant_not_allowed"] as const) {
+  test(`study onboarding recovery from Chapter Topic: ${code}`, async ({page}) => {
+    const backend = await startCompatMock();
+    try {
+      await installCompatMock(page, backend);
+      await page.route("**/__e2e/api/v1/sessions", async route => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fulfill({status:403,json:{error:{code, details:{
+          rule:code === "consent_required" ? "onboarding_missing" : "onboarding_variant_mismatch",
+        }}}});
+      });
+      await page.goto("http://localhost:3003/v/junhyun-review/");
+      await page.getByLabel(SCREEN.tokenLabel).fill("synthetic-onboarding");
+      await page.getByRole("button",{name:SCREEN.loginButton}).click();
+      await page.getByLabel(SCREEN.topicLabel).fill("합성 Topic");
+      await page.getByLabel(SCREEN.keywordsLabel).fill("바다");
+      await page.getByLabel(SCREEN.intentLabel).fill("합성 연구 흐름");
+      await page.getByRole("button",{name:SCREEN.startButton}).click();
+      await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"}))
+        .toHaveAttribute("href","/v/rubric-copyright/onboarding/");
+      await expect(editor(page)).toHaveCount(0);
+    } finally {
+      await backend.close();
+    }
+  });
+}

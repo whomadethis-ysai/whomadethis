@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { INDEPENDENT_JUDGE_UI_VERSION } from "../src/chapter-review";
 import { chapterManifest } from "../src/chapter-analysis";
 import { sha256Json, sha256Text } from "../src/hash";
 import { JUDGE_RESULTS_UI_VERSION } from "../src/judge-results";
@@ -32,6 +33,9 @@ interface Case {
   environment?: "study";
   /** STUDY_VARIANTS for an environment "study" case (default []). */
   study_variants?: string[];
+  /** Server only (no mock setting): REQUIRED_CONSENT_VERSION and STUDY_TEST_MEMBERS = [caller]. */
+  required_consent_version?: string;
+  caller_is_test_member?: boolean;
   targets: ("mock" | "server")[];
   reason?: string;
   request: { method: string; path: string; body?: Json; headers?: Record<string, string> };
@@ -121,16 +125,46 @@ const REASON_PRE = { self_pct: 60, reason: "", registration_guess: "partial", ai
 const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", disliked: "", ai_pct: 45, coauthor: 3,
   reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
 
+/** test_contract.py DISPLAYED: the first results_shown record of scenario revealed_displayed (contract 2.27.0). */
+const DISPLAY = { kind: "results_shown", results_ui_version: "contract-display-v1", summary: { range_min: 10, range_max: 30 } };
+
+/** test_contract.py CONSENT / CONSENT_V2 / ONBOARDING / ONBOARDING_COPYRIGHT. */
+const CONSENT = { consent_version: "study-consent-v1", consent_text_sha256: "a".repeat(64), agreed: true };
+const CONSENT_V2 = { ...CONSENT, consent_version: "study-consent-v2", consent_text_sha256: "b".repeat(64) };
+/** cases.json $approved_consent_sha256 (test_contract.py APPROVED_CONSENT_SHA256); the mock does not check it. */
+const APPROVED_CONSENT_SHA256 = "e".repeat(64);
+const ONBOARDING = { consent_version: "study-consent-v1", display_order: ["rubric-copyright", JR], chosen_variant: JR };
+const ONBOARDING_COPYRIGHT = { ...ONBOARDING, display_order: [JR, "rubric-copyright"], chosen_variant: "rubric-copyright" };
+const PARTICIPANT = ["participant_consented", "participant_onboarded", "participant_reconsented", "participant_chose_copyright"];
+/** Scenarios without a session: their cases call paths without $sid (test_contract.py NO_SESSION). */
+const NO_SESSION = ["none", ...PARTICIPANT];
+
 /** Scenario state as placeholder values. Keep in step with test_contract.py build(). */
-async function build(scenario: string): Promise<Record<string, unknown>> {
+async function build(scenario: string, environment?: "study"): Promise<Record<string, unknown>> {
+  return buildScenario(scenario, undefined, undefined, environment);
+}
+
+async function buildScenario(scenario: string, judgeVersion = JUDGE_RESULTS_UI_VERSION, reason = "판단", environment?: "study"): Promise<Record<string, unknown>> {
   if (scenario === "none") return {};
+  if (PARTICIPANT.includes(scenario)) {
+    // The study stores only the approved text (server check; the mock takes either, same scenario).
+    const consent = environment === "study" ? { ...CONSENT, consent_text_sha256: APPROVED_CONSENT_SHA256 } : CONSENT;
+    await ok("PUT", "/participant/consent", consent);
+    if (scenario !== "participant_consented") {
+      await ok("PUT", "/participant/onboarding", scenario === "participant_chose_copyright" ? ONBOARDING_COPYRIGHT : ONBOARDING);
+    }
+    if (scenario === "participant_reconsented") await ok("PUT", "/participant/consent", CONSENT_V2);
+    return {};
+  }
   let finalDoc: unknown = textDoc("가".repeat(150));
   let extra: Record<string, unknown> = {};
   let s: S;
-  if (["writing", "submitted", "revealed"].includes(scenario)) {
+  if (["writing", "submitted", "revealed", "revealed_displayed"].includes(scenario)) {
     s = await start({});
     if (scenario !== "writing") await submit(s, finalDoc);
-    if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+    if (scenario.startsWith("revealed")) { await pre(s); await ok("GET", `${s.url}/metrics`); }
+    // Contract 2.27.0: the first results_shown record (keep in step with test_contract.py DISPLAYED).
+    if (scenario === "revealed_displayed") await ok("POST", `${s.url}/display`, DISPLAY);
   } else if (scenario === "pre_done_reasons" || scenario === "post_done_reasons") {
     s = await start({});
     await submit(s, finalDoc);
@@ -162,10 +196,10 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
     await pre(s);
   } else if (scenario.startsWith("judge_") || scenario.endsWith("_chapter_v2") || scenario.startsWith("independent_")) {
     const judge = scenario.startsWith("judge_");
-    const independent = scenario.startsWith("independent_");
+    const independent = scenario.startsWith("independent_") || (judge && judgeVersion === INDEPENDENT_JUDGE_UI_VERSION);
     const rubric = independent ? "chapter-contribution-ownership-inverse-v2" : "chapter-contribution-v1";
     s = await start({ variant: JR, review_enabled: true, submit_min_chars: 400, submit_max_chars: 700,
-      results_ui_version: judge ? JUDGE_RESULTS_UI_VERSION : independent ? "junhyun-review-pilot-chapter-v6" : "results-test-v1",
+      results_ui_version: judge ? judgeVersion : independent ? "junhyun-review-pilot-chapter-v6" : "results-test-v1",
       ...(independent ? { rubric_version: rubric } : {}),
       ...(judge ? { judge_disclosure_consent: true } : {}), keyword_seed: { ...SEED, protocol: "keyword-chapter-v2", study_role: "free" } });
     finalDoc = textDoc(CHAPTER_TEXT);
@@ -182,7 +216,7 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
       for (const { chapter_id } of manifest.chapters) {
         await ok("POST", `${s.url}/chapter-reviews`, { chapter_id, manifest_sha256: values.$manifest_sha256,
           rubric_version: rubric, ratings: { content: "3", structure: "3", expression: "3", word: "3" },
-          ownership: 3, reason: "판단" });
+          ownership: 3, reason });
       }
       if (judge || independent || scenario === "revealed_chapter_v2") await ok("GET", `${s.url}/metrics`);
       if (scenario === "independent_post_done") await ok("POST", `${s.url}/survey/post`, {
@@ -191,7 +225,14 @@ async function build(scenario: string): Promise<Record<string, unknown>> {
       if (judge) {
         const view = await ok("GET", `${s.url}/judge-results`);
         extra.$judge_digest = view.display_sha256;
-        if (scenario === "judge_acknowledged") {
+        if (scenario === "judge_published" || scenario === "judge_frozen_unavailable") {
+          const { seedMockJudgePublication } = await import("../src/mock");
+          seedMockJudgePublication(s.sid, "complete");
+          const available = await ok("GET", `${s.url}/judge-results`);
+          expect(available.status).toBe("available");
+          extra.$judge_available_digest = available.display_sha256;
+        }
+        if (scenario === "judge_acknowledged" || scenario === "judge_frozen_unavailable") {
           await ok("POST", `${s.url}/judge-exposure`, { display_sha256: view.display_sha256, status: view.status });
         }
       }
@@ -238,6 +279,9 @@ describe("contract table (mock)", () => {
     if (judge) {
       vi.resetModules();
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+      if (c.scenario === "judge_published" || c.scenario === "judge_frozen_unavailable") {
+        vi.stubEnv("COWRITE_COMPAT_MOCK_ARM", "B");
+      }
       vi.spyOn(Math, "random").mockReturnValue(c.scenario === "judge_facts_only" ? 0.25 : 0.75);
     } else {
       vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "0");
@@ -251,14 +295,74 @@ describe("contract table (mock)", () => {
   });
 
   async function check(c: Case) {
-    const values = await build(c.scenario);
+    // The server starts every case with an empty table; the mock keeps its participant in memory.
+    (await import("../src/mock")).resetMockParticipant();
+    const values = { ...(await build(c.scenario, c.environment)), $approved_consent_sha256: APPROVED_CONSENT_SHA256 };
     const path = c.request.path.replace("$sid", String(values.$sid));
     const r = await call(c.request.method, path, c.request.body === undefined ? undefined : resolve(c.request.body, values), c.environment, c.study_variants);
     expect({ status: r.status, code: r.code }).toEqual({ status: c.expect.status, code: c.expect.code });
-    if (c.expect.body_subset) expect(r.body).toMatchObject(c.expect.body_subset);
+    if (c.expect.body_subset) expect(r.body).toMatchObject(resolve(c.expect.body_subset, values) as object);
     for (const field of c.expect.body_absent ?? []) expect(r.body).not.toHaveProperty(field);
     if (c.expect.details_subset) expect(r.details).toMatchObject(c.expect.details_subset);
   }
+});
+
+describe("Mock Judge publication and first exposure", () => {
+  async function fixture(arm: "A" | "B") {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_JUDGE_DISCLOSURE", "1");
+    vi.stubEnv("COWRITE_COMPAT_MOCK_ARM", arm);
+    vi.spyOn(Math, "random").mockReturnValue(arm === "A" ? 0.25 : 0.75);
+    return (await import("../src/mock")).seedMockJudgePublication;
+  }
+
+  it.each([
+    [JUDGE_RESULTS_UI_VERSION, "ordinal-v2"],
+    [INDEPENDENT_JUDGE_UI_VERSION, "bar-dots-v1"],
+  ])("checks late publication, hashes and retry for %s", async (version, presentation) => {
+    try {
+      const publish = await fixture("B");
+      const { $sid } = await buildScenario("judge_unavailable", version);
+      const path = `/sessions/${$sid}`;
+      const unavailable = await ok("GET", `${path}/judge-results`);
+      const { $judge_digest: otherHash } = await buildScenario("judge_unavailable", version, "다른 사람 평가");
+      expect(otherHash).not.toBe(unavailable.display_sha256);
+      publish(String($sid), "complete");
+      const available = await ok("GET", `${path}/judge-results`);
+      expect(available).toMatchObject({ status: "available", presentation });
+      const acknowledge = (status: unknown, display_sha256: unknown) =>
+        call("POST", `${path}/judge-exposure`, { status, display_sha256 });
+      for (const hash of ["0".repeat(64), otherHash, available.display_sha256]) {
+        expect(await acknowledge("unavailable", hash)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      }
+      const receipt = await acknowledge(unavailable.status, unavailable.display_sha256);
+      expect(receipt).toMatchObject({ status: 200, body: { confirmed_at: expect.any(String) } });
+      expect(await acknowledge(available.status, available.display_sha256)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      expect(await acknowledge(unavailable.status, unavailable.display_sha256)).toEqual(receipt);
+      expect(await ok("GET", `${path}/judge-results`)).toEqual(unavailable);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("retains review, consent and A-arm restrictions on unavailable acknowledgements", async () => {
+    try {
+      await fixture("A");
+      const { $sid: writing } = await build("judge_writing");
+      const { $sid: unconsented } = await build("revealed_chapter_v2");
+      const { $sid: factsOnly, $judge_digest: factsHash } = await build("judge_facts_only");
+      const acknowledge = (sid: unknown) => call("POST", `/sessions/${sid}/judge-exposure`, {
+        status: "unavailable", display_sha256: factsHash,
+      });
+      expect(await acknowledge(writing)).toMatchObject({ status: 409, code: "review_required" });
+      expect(await acknowledge(unconsented)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+      expect(await acknowledge(factsOnly)).toMatchObject({ status: 409, code: "judge_result_invalid" });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 describe("contract table is well formed", () => {
@@ -278,7 +382,7 @@ describe("contract table is well formed", () => {
         expect(s, c.id).toMatch(/^\$[a-z_0-9]+(:\d+)?$/);
         expect(known.has(s.split(":")[0]), `${c.id}: ${s}`).toBe(true);
       }
-      if (c.scenario !== "none") expect(c.request.path, c.id).toContain("$sid");
+      if (!NO_SESSION.includes(c.scenario)) expect(c.request.path, c.id).toContain("$sid");
     }
   });
   it("declares a case for every scenario and runs every applicable mock case", () => {

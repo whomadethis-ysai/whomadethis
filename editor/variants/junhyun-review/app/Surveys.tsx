@@ -6,7 +6,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { ApiError, PercentField, api, survey, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
+import { ApiError, PercentField, api, survey, useRecordDisplay, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CardPage, Header, PageTitle, Loading } from "./ui";
 import { FieldState } from "./FieldState";
@@ -177,7 +177,12 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
   );
 }
 
+/** post_opened and comparison_shown carry no summary; the SDK reads the session's results UI version (contract 2.27.0). */
+const NO_SUMMARY = {};
+
 export function PostSurvey(props: SurveyProps) {
+  // The server's record of the first time POST was opened (the button's markOnce stays as it was).
+  useRecordDisplay(props.sessionId, "post_opened", NO_SUMMARY);
   const {mode,error,retry} = useSurveyMode(props.sessionId);
   if (!mode) return <SurveyLoad memberId={props.memberId} failed={error} retry={retry} />;
   return <PostSurveyForm {...props} claimEnabled={mode.claim} independent={mode.independent} computedChange={mode.computedChange} />;
@@ -320,6 +325,9 @@ export function SurveyComparison({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (answer) void recordView();
   }, [answer, recordView]);
+  // Also the server display record of the first time the comparison was shown (contract 2.27.0);
+  // survey_comparison_first_viewed_at above stays as it is.
+  useRecordDisplay(sessionId, "comparison_shown", answer ? NO_SUMMARY : null);
   const before = answer?.pre;
   const after = answer?.post;
   const delta = answer?.difference_pp;

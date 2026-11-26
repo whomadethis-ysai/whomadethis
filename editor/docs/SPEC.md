@@ -27,7 +27,7 @@
 
 ## 1. 목적과 범위
 
-인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경(`APP_ENV=study`, 사이트 `study.whomadethis.dev`)을 씁니다(server SPEC 1장, 4장). 본 연구는 `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 변형만 운영하고, 서버 설정 `STUDY_VARIANTS`가 그 밖의 변형으로 세션을 만들지 못하게 막습니다(계약 2.25.0, server 5.6).
+인간-AI 공동 글쓰기에서 작성·수정 이력과 자기 기여도 평가를 비교하는 연구용 에디터의 **1단계(파일럿)** 프론트엔드입니다. 2단계(본 연구)는 참여자가 최종 에디터를 쓰는 단계로, AWS에서 파일럿과 분리된 별도 환경(`APP_ENV=study`, 사이트 `study.whomadethis.dev`)을 씁니다(server SPEC 1장, 4장). 본 연구는 `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 변형만 운영하고, 서버 설정 `STUDY_VARIANTS`가 그 밖의 변형으로 세션을 만들지 못하게 막습니다(계약 2.25.0, server 5.6). 참가자는 동의한 뒤 두 방식 중 하나를 고르고(서버 기록, 계약 2.26.0, server 5.15), 서버 설정 `REQUIRED_CONSENT_VERSION`을 넣으면 그 버전의 승인된 동의문(`contract/consent/<버전>.txt`)에 동의하고 방식을 고르기 전에는 세션을 만들 수 없고, 고른 방식의 변형으로만 시작합니다(테스트 계정 `STUDY_TEST_MEMBERS`는 예외이고 세션에 `is_test`가 붙음). 이 진입 화면은 아직 없습니다(`docs/proposals/PARTICIPANT_ONBOARDING_RFC.md`).
 
 - 팀장이 공통 SDK(`packages/editor-sdk`)와 기본 틀(`variants/_template`)을 만듭니다.
 - 팀원(비개발자 포함)은 `_template`을 복사해 자기 변형을 만들고 Claude Code나 Codex로 바이브 코딩합니다.
@@ -139,6 +139,7 @@ editor/
 | `NEXT_PUBLIC_VARIANT` | 빌드·개발 (자동) | 변형 이름 = 폴더 이름. `next.config.ts`가 `basename(process.cwd())`로 넣음(8.1) |
 | `NEXT_PUBLIC_BUTTONS` | 빌드·개발 (자동) | 변형 `buttons.yaml`의 공개 필드 JSON(프롬프트 제외). `next.config.ts`가 SDK `publicButtonsJson()`으로 넣음. mock 모드가 씀 |
 | `NEXT_PUBLIC_SDK_TREE_SHA256` | 빌드 (자동) | 변형 `build` 스크립트가 `scripts/sdk-hash.mjs`로 넣음. 개발 서버에서는 없고 SDK가 `"dev"`를 보냄 |
+| `NEXT_PUBLIC_BUILD_GIT_SHA`, `NEXT_PUBLIC_VARIANT_TREE_SHA256` | 빌드 (자동, 계약 2.27.0) | 변형 `build` 스크립트가 `scripts/build-info.mjs`로 넣음: 빌드한 git 커밋(소문자 hex 40자), 변형 폴더의 추적 파일 해시(`sdk-hash.mjs`와 같은 방식). SDK가 세션 생성 때 `build_git_sha`·`variant_tree_sha256`으로 보내 META `client_build_git_sha`·`variant_tree_sha256`에 남음(server 5.16). 개발 서버·직접 돌린 `next build`에서는 없고 SDK가 보내지 않음 |
 | `NEXT_DIST_DIR` | 로컬 개발 (자동) | mock 개발 서버의 빌드 폴더 `.next-mock`(일반 서버와 동시 실행) |
 
 **배포 값 (배포 단계)** — 팀장이 Terraform으로 만든 인프라의 값을 GitHub Actions 변수(Variables)로 넣습니다. 팀원에게 AWS 자격 증명은 주지 않습니다.
@@ -198,6 +199,7 @@ INSTRUCTION_REFUSAL, isInstructionRefusal(text)        // instruction 버튼의 
 getCurrentSessionId() / setCurrentSessionId(sid | null)  // localStorage cowrite:current_sid:<변형>
 cleanupOldQueues(keepSid): void
 markOnce(key: string): string                         // sessionStorage에 처음 시각만 기록 (cowrite:shown:<sid>, cowrite:post_opened:<sid>)
+recordDisplay(sid, kind, { resultsUiVersion?, summary? }) / useRecordDisplay(sid, kind, input | null)  // 2.27.0: 화면이 처음 그려진 뒤 서버에 표시 기록(POST /sessions/{sid}/display, server 5.16). kind는 results_shown(summary = 화면이 보여 준 값, 8 KB 이하)·post_opened·comparison_shown. 서버가 종류마다 처음 기록을 서버 시각으로 유지. 같은 요약은 한 페이지에서 한 번, 보여 준 값이 바뀌면(다시 불러오기 뒤) 다시 보냄(서버가 옆에 남김). 요청마다 화면을 그린 빌드(build_git_sha·variant_tree_sha256·sdk_tree_sha256)도 보냄. 네트워크 오류·5xx는 다시 시도. 실패해도 화면을 막지 않음. markOnce 값은 예전처럼 POST에 붙음
 survey.submitPre(sid, { selfPct, reason, authorClaim?, registrationGuess?, ownership?, aiPct?, coauthor?, reasonTags?, reasonOther? })   // authorClaim: "yes"|"no"|"unsure", `keyword-chapter-v2` 세션만, 그 세션에서는 필수(없거나 다른 세션에 보내면 400, server 5.13). 선택 항목(2.15.0): "full"|"partial"|"none", 1–5 정수. 2.21.0: aiPct 0–100, coauthor 1–5, reasonTags(REASON_TAGS 코드 1–7개, 있으면 reason은 빈칸 가능), reasonOther(reasonTags에 "other"가 있을 때만, trimReasonOther 뒤 1–200자). 보낸 것만 전송 (server 5.13)
 survey.getMetrics(sid): Promise<Metrics>              // 서버 계산 (7.6), verification 포함
 survey.submitPost(sid, { changed, newPct, reason, liked, disliked, authorClaim?, registrationGuess?, ownership?, soloDifference?, selfQuadrant?, aiPct?, coauthor?, reasonTags?, reasonOther? })  // results_shown_at·post_opened_at은 SDK가 markOnce 값으로 자동으로 붙임. authorClaim은 submitPre와 같은 규칙. selfQuadrant(2.16.0): SelfQuadrant 네 칸 중 하나
@@ -207,6 +209,8 @@ survey.getPre(sid): Promise<StoredPreSurvey>          // 저장된 PRE 설문(2.
 api                                                   // 저수준 클라이언트: me, createSession, getSession, getDoc(sid, fromStart?), getButtons, lease,
                                                       //   postEvents, postSnapshot, requestAI, listAI(GET /sessions/{sid}/ai), submit, surveyPre, getSurveyPre, metrics, surveyPost, getSurveyPost, getJudgeResults, confirmJudgeExposure(server 5.13).
                                                       //   2.24.0: submitIndependentPost, surveyComparison(GET survey/comparison), markSurveyComparison(POST survey/comparison-view), judgeConsentStatus(GET /sessions/judge-consent)(server 5.6, 5.13). getSession(sid, { includeResultsUiVersion })는 저장된 `results_ui_version`도 받음(server 5.0)
+                                                      //   2.26.0: getParticipantConsent(consentVersion?)(GET /participant/consent[?consent_version=]), putParticipantConsent(PUT /participant/consent), putParticipantOnboarding(PUT /participant/onboarding): 참가자 동의·글쓰기 방식 선택(동의 버전마다 기록, server 5.15). mock도 같은 규칙·오류 코드(REQUIRED_CONSENT_VERSION 강제·STUDY_TEST_MEMBERS와 본 연구의 승인 동의문 검사만 서버). 승인된 동의문 표 `APPROVED_CONSENTS`(버전 → `contract/consent/<버전>.txt`의 SHA-256, 서버 `app/consent_version.py`와 같은 값, `test/consent.test.ts`. 첫 줄이 `CONSENT_DRAFT_MARKER`("초안 — 승인 전 문구")인 자리표시 파일은 넣지 않음. 지금은 `study-consent-v1`)와 `isApprovedConsentHash`. 화면은 그 파일의 글을 그대로 보여 주고 `sha256Text(글)`을 보냄
+                                                      //   2.27.0: recordDisplay(sid, { kind, results_ui_version, summary?, summary_sha256?, build_git_sha?, variant_tree_sha256?, sdk_tree_sha256? })(POST /sessions/{sid}/display, server 5.16, 응답에 repeat·differs). createSession은 빌드 정보 build_git_sha·variant_tree_sha256(있을 때만)도 보냄
 getToken(), onUnauthorized(listener)                  // 401을 받으면 알림 (useResearchFlow가 로그인 화면으로)
 ApiError, NetworkError, CONTRACT_VERSION, SDK_VERSION, MOCK_MODE
 
@@ -280,8 +284,8 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.25.0`) 헤더를 붙입니다.
-- 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. **아직 없음:** `sdk_version`에 빌드 git SHA를 붙이는 것.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.27.0`) 헤더를 붙입니다.
+- 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. 계약 2.27.0부터 변형 `build` 스크립트로 빌드한 사이트는 `build_git_sha`(빌드 커밋)와 `variant_tree_sha256`(변형 폴더 해시)도 보냅니다(server 5.16). `sdk_version`은 그대로 상수입니다.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
 
@@ -478,7 +482,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 - seq 누락, step 적용 실패, 해시 불일치는 모두 `failed`이며 조용히 넘어가지 않습니다. 결과 반영: `server/backend`에서 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`(server SPEC 5.11).
 - `pnpm copyright-sheet --input <export 폴더> --output <결과 폴더>`(`scripts/copyright-sheet.mts`, tsx): 저작권 변형(`COPYRIGHT_VARIANTS`) 세션의 코더 시트. 제출된 세션마다 재생해 최종 문서 해시가 `final_doc_sha256`과 같을 때만 `copyrightAnalysis`를 돌리고(다르면 빼고 종료 코드 1), UTF-8(BOM) CSV 두 개를 씁니다.
   - `copyright-sheet.csv`: README 줄, 머리줄, 문장마다 한 줄(임시 분류, 연결된 AI 요청 글, 비어 있는 `coder1_code`·`coder2_code`(K1–K7), 맨 끝 `provisional_detail`: AI를 고침의 이유 `typed`·`polished`·`deleted`, 다듬기가 내 원래 글 없이 새로 쓴 문장이면 `ai_new_in_polish`).
-  - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸).
+  - `copyright-sessions.csv`: 세션마다 한 줄. 개수·잠정 범위·K4 힌트(거절 답 수 `k4_refusals`·`k4_refusal_inserts` 포함)·프롬프트 수, AI 단독 초안과 겹침 점수, 단독 초안의 형식 분류(`solo_form`·`solo_pov`·`solo_form_probe`), PRE·POST 설문 항목과 잠정 네 칸, POST에서 고른 칸(`self_quadrant`)과 계산한 칸이 같은지(`quadrant_match`), 연구 버전, 단독 초안 요청의 인용 빼기 감사(`solo_instructions_*`), 맨 끝에 계약 2.21.0 열 `variant`, PRE·POST `ai_pct`·`coauthor`·`reason_tags`(공백으로 이음)·`reason_other`, `pct_sum_pre`·`pct_sum_post`(내 기여도 + AI 기여도. 없는 항목은 빈칸), 그 뒤 계약 2.26.0 열 `is_test`(`true`/`false`: 본 연구 테스트 계정의 세션. 행은 그대로 두므로 분석에서 `true` 행을 걸러 냄, server SPEC 5.15).
 
 ### 5.10 입력 가드
 
@@ -568,7 +572,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.0 버전
 
-- 계약 버전은 **2.25.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.27.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -578,7 +582,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.1 식별자와 공통 규칙
 
-- `member_id`: `member1`~`member4`, `lead`
+- `member_id`: 팀원·팀장 계정 `member1`–`member4`, `lead`, 본 연구 참가자 `user1`–`user10`(팀장이 토큰 발급, server 6.4)
 - `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `junhyun-review`, `rubric-copyright`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 본 연구(`study`)에서는 서버 설정 `STUDY_VARIANTS`에 있는 변형만 세션을 만들 수 있습니다(그 밖 `403 variant_not_allowed`, 계약 2.25.0, server 5.6). 쓰지 않는 변형은 `editor/archive/variants/<variant>/`로 옮겨 보관하고(빌드·검사·배포하지 않음), 그 이름은 세션 기록에 남아 있으므로 다시 쓰지 않습니다. 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
 - `topic`: 앞뒤 공백을 뺀 1~100자(세션 생성 시 필수)
 - `session_id`, `event_id`, `request_id`(= `suggestion_id`), `client_id`: UUID v4
@@ -700,15 +704,17 @@ buttons:
 
 | HTTP | code | 의미 |
 |---|---|---|
-| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6) |
+| 400 | `invalid_request` | 형식·해시·seq 연속성·`base_seq` 범위 오류, 제출 글자 수 범위 밖. 요청 형식 검증 실패는 `details.errors`. Chapter 세션 생성 규칙 위반은 `details.rule`(`retired_chapter_ui`·`chapter_ui_environment`·`chapter_rubric`·`judge_consent`·`judge_disabled`, 계약 2.24.0, server 5.6). 본 연구(`study`)에서 승인되지 않은 동의문의 동의는 `details.rule`(`consent_not_approved`: 승인 표에 없는 버전, `consent_text_mismatch`: 그 버전의 승인된 해시와 다름)과 `details.consent_version` (계약 2.26.0, server 5.15) |
 | 400 | `contract_mismatch` | 계약 major 버전 불일치 |
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
-| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, `details.variant` (계약 2.25.0, server 5.6) |
+| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, 또는 그 변형을 고르는 온보딩, `details.variant` (계약 2.25.0, 온보딩은 2.26.0, server 5.6·5.15). 본 연구에서 온보딩으로 고른 방식과 다른 변형의 세션 생성도 이 코드이고 `details.rule: onboarding_variant_mismatch`, `details.variant`·`details.chosen_variant`·`details.consent_version` (계약 2.26.0, server 5.15) |
+| 403 | `consent_required` | 본 연구(`study`)에서 `REQUIRED_CONSENT_VERSION`의 승인된 동의와 그 버전의 온보딩을 마치지 않고 세션 생성, `details.consent_version`·`details.rule`(`consent_missing`: 그 버전의 동의 기록 없음, `consent_text_mismatch`: 기록의 해시가 승인된 해시와 다름, `onboarding_missing`: 그 버전의 방식 선택 없음). `STUDY_TEST_MEMBERS` 계정은 검사하지 않음 (계약 2.26.0, server 5.15) |
 | 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
-| 409 | `conflict` | 상태 전이 위반 |
+| 409 | `conflict` | 상태 전이 위반. 같은 동의 버전에 다른 동의문 해시(`details.consent_version`), 이미 고른 것과 다른 온보딩 선택(`details.display_order`·`details.chosen_variant`에 저장된 값) (계약 2.26.0, server 5.15) |
+| 409 | `consent_required` | 동의 기록이 없는 버전의 온보딩, `details.consent_version` (계약 2.26.0, server 5.15) |
 | 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
 | 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |
@@ -890,6 +896,7 @@ writing ──submit──> submitted ──PRE──> pre_done ──GET metric
 | `post_opened_at`(클라이언트, 선택) | POST 화면을 **처음** 연 시각, POST 본문으로 전달 |
 | `post_submitted_at` | POST 저장 |
 | `survey_comparison_first_viewed_at` | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 뒤 `POST /sessions/{sid}/survey/comparison-view`(계약 2.24.0, 재시도해도 처음 값, server 5.13) |
+| 화면 표시 `shown_at`(서버, `S#<sid>#DISPLAY#<kind>`) | 결과 화면이 값을 처음 그린 뒤(`results_shown`, 보여 준 값 `summary`와 함께), POST 화면을 처음 연 뒤(`post_opened`), Chapter v6 비교를 처음 그린 뒤(`comparison_shown`) `POST /sessions/{sid}/display`(계약 2.27.0, 종류마다 처음 기록 유지, 보여 준 값이 바뀌면 다시 보내 옆에 남김, server 5.16). 분석의 노출 기준은 `results_shown`의 `shown_at`, 없으면 `metrics_first_served_at`(server 5.13) |
 
 ## 8. 변형 규칙, 배포, 보안
 

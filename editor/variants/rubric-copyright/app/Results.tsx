@@ -13,22 +13,28 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import {
+  COPYRIGHT_ANALYSIS_VERSION,
   ProvenanceLegend,
   ProvenanceText,
   VerificationBadge,
   api,
   editorSchema,
   markOnce,
+  rangePercent,
+  registrationByRange,
   replay,
+  selfVsRange,
   survey,
+  useRecordDisplay,
+  type DisplayInput,
   type Metrics,
   type Stage,
 } from "@whomade/editor-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { variantHooks } from "./hooks";
 import ExpectationCompare, { type PreState } from "./Compare";
-import { CopyrightDetails, VerdictSummary, loadCopyrightAnalysis, type AnalysisState } from "./Copyright";
-import SoloComparison from "./Solo";
+import { CopyrightDetails, VerdictSummary, loadCopyrightAnalysis, verdictOf, type AnalysisState } from "./Copyright";
+import SoloComparison, { type SoloStatus } from "./Solo";
 import { isPreviewVersion, usesEarlierRules, useSessionVersionState, type SessionVersion } from "./results-version";
 import { ColumnPage, Header, Loading, StepProgress } from "./ui";
 
@@ -79,6 +85,79 @@ function FoldTitle({ children }: { children: string }) {
     </Text>
   );
 }
+
+/**
+ * What the results screen showed, for the server display record (contract 2.27.0,
+ * `results_shown`): codes and numbers only, never the text. ① range and verdict, ② the PRE
+ * comparison (or its error state), ③ which state the AI solo draft was in (its text and the words
+ * only mine has are kept in the record already: final document and solo answer), ④ the K4 numbers
+ * (client-side analysis, recomputed per view), ⑤ the record table. Every value is derived from the
+ * same inputs the screen renders, so the same screen state gives the same summary (and hash).
+ * The variant's own metrics (hooks.ts computeMetrics) are not here: rubric-copyright has none.
+ */
+function shownSummary(
+  m: Metrics,
+  analysis: AnalysisState,
+  pre: PreState,
+  preShown: "done" | "loading" | "error" | "not_shown",
+  solo: SoloStatus,
+  provNote: string | null,
+  resultsUiVersion: string | undefined,
+): Record<string, unknown> {
+  const a = analysis.status === "done" ? analysis.a : null;
+  const range = a?.range ?? null;
+  const p = preShown === "done" && pre.status === "done" ? pre.pre : null;
+  const s = m.ai_suggestions;
+  return {
+    results_ui_version: resultsUiVersion ?? null,
+    analysis_version: COPYRIGHT_ANALYSIS_VERSION,
+    // ① and ④
+    analysis: analysis.status,
+    range_min_pct: range ? rangePercent(range.min_ratio) : null,
+    range_max_pct: range ? rangePercent(range.max_ratio) : null,
+    verdict: range ? verdictOf(range) : null,
+    registration_by_range: a ? registrationByRange(range) : null,
+    sentence_counts: a ? { total: a.total, ...a.counts } : null,
+    k4: a
+      ? { offered: a.k4.offered, inserted: a.k4.inserted, strict_subset: a.k4.strict_subset, order_changed: a.k4.order_changed, k4_candidate: a.k4.k4_candidate }
+      : null,
+    replay_error: a ? a.replay_error !== null : null,
+    // ②: "error" also when the session version could not be read (② then shows its error banner).
+    pre_shown: preShown,
+    pre_self_pct: p?.self_pct ?? null,
+    pre_registration_guess: p?.registration_guess ?? null,
+    self_vs_range: p ? selfVsRange(p.self_pct, range) : null,
+    // ③
+    solo,
+    // ④ text-source part and ⑤ table (SDK metrics as rendered)
+    human_pct: m.text_source.human_pct,
+    metrics_formula_version: m.formula_version,
+    verification: m.verification,
+    prov_note: provNote === PROV_NOTE_NEW ? "new" : provNote === PROV_NOTE_OLD ? "old" : null,
+    residual_human_chars: m.residual.human_chars,
+    residual_ai_chars: m.residual.ai_chars,
+    ai_requested: s.requested,
+    ai_accepted: s.accepted,
+    ai_rejected: s.rejected,
+    accept_rate_pct_shown: s.accept_rate === null ? null : Math.round(s.accept_rate * 100),
+    direct_inserted_chars: m.direct_edit.inserted_chars,
+    direct_deleted_chars: m.direct_edit.deleted_chars,
+    undo_chars: m.history.undo_chars,
+    redo_chars: m.history.redo_chars,
+    ai_chars_edited: m.post_ai_edit.ai_chars_edited,
+    human_chars_after_ai: m.post_ai_edit.human_chars_after_ai,
+    by_stage_ai_chars: Object.fromEntries((Object.keys(STAGE_LABEL) as Stage[]).map((k) => [k, m.by_stage.ai_chars[k] ?? 0])),
+    panel_responses: m.by_stage.panel_responses,
+    outline_copies: m.by_stage.outline_copies,
+  };
+}
+
+/**
+ * The first display record waits until every part has loaded or failed, but at most this long after
+ * the metrics are shown, so a hung request does not delay the server's exposure time (contract
+ * 2.27.0). Later states (a part that loads afterwards, the values after a retry) are sent again.
+ */
+const DISPLAY_SETTLE_MS = 10000;
 
 export default function Results({ sessionId, onReassess }: { sessionId: string; onReassess: () => void }) {
   const [m, setM] = useState<Metrics | null>(null);
@@ -143,6 +222,40 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
     if (m) markOnce(`cowrite:shown:${sessionId}`);
   }, [m, sessionId]);
 
+  // The server's record of what the results screen showed (contract 2.27.0): first once the
+  // metrics, the analysis, the session version, (results v9) PRE and ③ have each loaded or failed,
+  // or DISPLAY_SETTLE_MS after the metrics appear (with the parts still loading); then again
+  // whenever the settled values change (e.g. after 다시 불러오기; the loading state in between is
+  // not sent). The server keeps the first record and counts and keeps the later ones beside it.
+  const [solo, setSolo] = useState<SoloStatus>("loading");
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!m) return;
+    const timer = setTimeout(() => setWaited(true), DISPLAY_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [m]);
+  // ② is rendered when the version could not be read (its error banner) or for results v9.
+  const preState: "done" | "loading" | "error" | "not_shown" =
+    versionState.status === "error" ? "error" : showPre ? pre.status : "not_shown";
+  const settled =
+    m !== null &&
+    analysis.status !== "loading" &&
+    versionState.status !== "loading" &&
+    preState !== "loading" &&
+    solo !== "loading";
+  const [everSettled, setEverSettled] = useState(false);
+  useEffect(() => {
+    if (settled) setEverSettled(true);
+  }, [settled]);
+  const display = useMemo<DisplayInput | null>(
+    () =>
+      m && (settled || (waited && !everSettled))
+        ? { resultsUiVersion: info?.raw, summary: shownSummary(m, analysis, pre, preState, solo, provNote, info?.raw) }
+        : null,
+    [settled, waited, everSettled, m, analysis, pre, preState, solo, provNote, info?.raw],
+  );
+  useRecordDisplay(sessionId, "results_shown", display);
+
   if (error) {
     return (
       <>
@@ -204,7 +317,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
           />
         )}
 
-        <SoloComparison sessionId={sessionId} />
+        <SoloComparison sessionId={sessionId} onStatus={setSolo} />
 
         <Card padding={6} elevation="low">
           <section aria-labelledby="why-title">

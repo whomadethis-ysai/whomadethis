@@ -6,9 +6,9 @@
  * local backend. Data is lost on refresh.
  */
 import { INSTRUCTION_REFUSAL, splitAnswerParts } from "./answer-parts";
-import { sha256Json, sha256Text } from "./hash";
+import { canonicalBytes, sha256Json, sha256Text } from "./hash";
 import { computeMetrics } from "./metrics";
-import { JUDGE_RESULTS_UI_VERSION } from "./judge-results";
+import { JUDGE_RESULTS_UI_VERSION, type JudgeResults, type JudgeScoreView } from "./judge-results";
 import { INITIAL_DOC } from "./schema";
 import { TEXT_REVISION, isChangeAssessment, type Baseline, type ReviewResponse } from "./review";
 import { adoptionTargets, validAdoption, validKeywordSeed, type KeywordSeed, type AdoptionResponse } from "./adoption";
@@ -19,7 +19,9 @@ import type { ChapterManifest } from "./chapter-analysis";
 import { chapterComplete, storedChapterRubric, hasProcessingChapterRequests, INVERSE_OWNERSHIP_RUBRIC, LEGACY_CHAPTER_RUBRIC, AB_JUDGE_UI_VERSION, DEFAULTED_POST_UI_VERSION, MAIN_JUDGE_UI_VERSION, MAIN_REPLAY_UI_VERSION, usesBarDotsJudge, usesIndependentSurveys, usesServerComputedChange, usesPilotChapterUI, type ChapterResponse } from "./chapter-review";
 import { validRubricAnswer } from "./rubric";
 import { aiRecordFromExportRow } from "./ai-record";
-import type { Button, CowriteEvent, ModelList, ResultsLock, SessionState, Stage } from "./types";
+import { DISPLAY_KINDS, DISPLAY_SUMMARY_MAX_BYTES, ONBOARDING_VARIANTS } from "./types";
+import type { DisplayKind, DisplayRecord } from "./types";
+import type { Button, ConsentRecord, CowriteEvent, ModelList, OnboardingRecord, ResultsLock, SessionState, Stage } from "./types";
 
 type DocNode = { type?: string; text?: string; content?: DocNode[] };
 /** Characters in text nodes (same count as the server's submit check). */
@@ -99,6 +101,8 @@ interface MockReq {
 interface MockSession {
   reviewEnabled: boolean;
   judgeArm?: "A" | "B";
+  mockJudgePublication?: "complete" | "partial";
+  mockFirstJudgeDisplay?: Exclude<JudgeResults, { arm: null }>;
   judgeExposure?: { display_sha256: string; status: string; confirmed_at: string };
   resultsUiVersion?: string;
   rubricVersion?: string;
@@ -119,6 +123,8 @@ interface MockSession {
   reqs: Map<string, MockReq>;
   finalDoc: unknown;
   metrics: unknown;
+  /** First display record per kind (server SK S#<sid>#DISPLAY#<kind>, contract 2.27.0). */
+  displays: Map<DisplayKind, DisplayRecord>;
   /** Stored survey answers (server SURVEY#PRE / SURVEY#POST `survey` JSON). */
   pre?: Record<string, unknown>;
   post?: Record<string, unknown>;
@@ -127,6 +133,17 @@ interface MockSession {
 const sessions = new Map<string, MockSession>();
 // Mock logs in as one participant. This assignment lasts as long as its in-memory sessions.
 const judgeArms = new Map<string, "A" | "B">();
+
+// The mock participant's consent records and first onboarding choices, both by consent_version
+// (server PK M#<member>, SK CONSENT#<version> / ONBOARDING#<version>; contract 2.26.0). Lost on refresh.
+const consents = new Map<string, ConsentRecord>();
+const onboardings = new Map<string, OnboardingRecord>();
+
+/** Forget the mock participant's consent and onboarding (tests: one fresh member per case, like the server). */
+export function resetMockParticipant(): void {
+  consents.clear();
+  onboardings.clear();
+}
 
 /** Same rules as server/backend/app/mock_ai.py. */
 function mockAnswer(stage: Stage, selection: string, topic: string): string {
@@ -184,6 +201,89 @@ function validStudyVersions(body: Record<string, unknown>): boolean {
   const text = body.task_text;
   if (text != null && (typeof text !== "string" || Array.from(text).length > 500 || !text.trim())) return false;
   return (text == null) === (body.task_version == null);
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+/** A version id like the other study versions: the server's pattern, at most 64 characters. */
+const versionId = (v: unknown): v is string => typeof v === "string" && v.length <= 64 && VERSION_RE.test(v);
+/** Same as the server's CLIENT_TIME_PATTERN: an ISO 8601 date-time with seconds and an offset. */
+const CLIENT_TIME_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+/** Optional client time: absent/null, or an ISO 8601 time of at most 64 characters (no free text). */
+const clientTime = (v: unknown) => v == null || (typeof v === "string" && v.length <= 64 && CLIENT_TIME_RE.test(v));
+/** Unknown fields are refused like the server's extra="forbid" request models. */
+const onlyKeys = (body: Record<string, unknown>, keys: readonly string[]) => Object.keys(body).every((k) => keys.includes(k));
+
+/** PUT /participant/consent (contract 2.26.0): validate, then store once per consent_version. */
+function putConsent(body: Record<string, unknown>): ConsentRecord {
+  if (!onlyKeys(body, ["consent_version", "consent_text_sha256", "agreed"]) || !versionId(body.consent_version) ||
+    typeof body.consent_text_sha256 !== "string" || !SHA256_RE.test(body.consent_text_sha256) || body.agreed !== true) {
+    throw new MockError(400, "invalid_request");
+  }
+  const old = consents.get(body.consent_version);
+  if (old) {
+    if (old.consent_text_sha256 !== body.consent_text_sha256) throw new MockError(409, "conflict", { consent_version: old.consent_version });
+    return old;
+  }
+  const record: ConsentRecord = { consent_version: body.consent_version, consent_text_sha256: body.consent_text_sha256, agreed_at: now() };
+  consents.set(record.consent_version, record);
+  return record;
+}
+
+/**
+ * PUT /participant/onboarding (contract 2.26.0), in the server's order: the body shape (display_order
+ * is exactly the ONBOARDING_VARIANTS pair in some order, 400), then in the study 403
+ * variant_not_allowed for the first shown method not in STUDY_VARIANTS, then the consent of that
+ * version (409 consent_required). One record per consent_version, first write wins (a different
+ * order or choice for the same version: 409 conflict with the stored order and choice).
+ */
+function putOnboarding(body: Record<string, unknown>, environment: "local" | "pilot" | "study", studyVariants: readonly string[]): OnboardingRecord {
+  const order = body.display_order;
+  if (!onlyKeys(body, ["consent_version", "display_order", "chosen_variant", "shown_at", "chosen_at"]) ||
+    !versionId(body.consent_version) || !Array.isArray(order) || order.length !== 2 ||
+    !order.every((v) => typeof v === "string") || [...order].sort().join("\n") !== [...ONBOARDING_VARIANTS].sort().join("\n") ||
+    typeof body.chosen_variant !== "string" || !order.includes(body.chosen_variant) ||
+    !clientTime(body.shown_at) || !clientTime(body.chosen_at)) {
+    throw new MockError(400, "invalid_request");
+  }
+  const displayOrder = order as string[];
+  if (environment === "study") {
+    const unlisted = displayOrder.find((v) => !studyVariants.includes(v));
+    if (unlisted !== undefined) throw new MockError(403, "variant_not_allowed", { variant: unlisted });
+  }
+  if (!consents.has(body.consent_version)) throw new MockError(409, "consent_required", { consent_version: body.consent_version });
+  const stored = onboardings.get(body.consent_version);
+  if (stored) {
+    const same = stored.chosen_variant === body.chosen_variant && stored.display_order.join("\n") === displayOrder.join("\n");
+    if (!same) throw new MockError(409, "conflict", { display_order: [...stored.display_order], chosen_variant: stored.chosen_variant });
+    return stored;
+  }
+  const record: OnboardingRecord = {
+    consent_version: body.consent_version,
+    display_order: [...displayOrder],
+    chosen_variant: body.chosen_variant,
+    shown_at: (body.shown_at as string | null | undefined) ?? null,
+    chosen_at: (body.chosen_at as string | null | undefined) ?? null,
+    received_at: now(),
+  };
+  onboardings.set(record.consent_version, record);
+  return record;
+}
+
+/**
+ * GET /participant/consent[?consent_version=]: that version's consent (or, without the parameter,
+ * the latest stored one, insertion order) and the onboarding of the same consent version.
+ */
+function participantState(query: string | undefined) {
+  const params = new URLSearchParams(query ?? "");
+  let consent: ConsentRecord | null;
+  if (params.has("consent_version")) {
+    const version = params.get("consent_version");
+    if (!versionId(version)) throw new MockError(400, "invalid_request");
+    consent = consents.get(version) ?? null;
+  } else {
+    consent = [...consents.values()].at(-1) ?? null;
+  }
+  return { consent, onboarding: consent ? onboardings.get(consent.consent_version) ?? null : null };
 }
 
 /** Same as server mock_ai.mock_instruction_rewrite. */
@@ -401,13 +501,35 @@ function requireVersionedAuthorClaim(s: MockSession, claim: unknown) {
   }
 }
 
-function mockJudgeResults(session: MockSession) {
+/** Isolated E2E fixture. There is no HTTP publication path in the SDK Mock. */
+export function seedMockJudgePublication(sessionId: string, outcome: "complete" | "partial") {
+  const env: Record<string, string | undefined> = process.env;
+  if (env.COWRITE_COMPAT_MOCK_ARM === undefined) throw Error("isolated Mock worker required");
+  const session = get(sessionId);
+  if (!session.judgeArm || !session.chapterManifest || !chaptersRated(session)) {
+    throw Error("only a consented Chapter fixture with completed human ratings can publish");
+  }
+  session.mockJudgePublication = outcome;
+}
+
+function mockJudgeResults(session: MockSession, acknowledgeUnavailable = false): JudgeResults {
   if (!session.judgeArm) return { arm: null };
   if (!["revealed", "post_done"].includes(session.state.status) ||
       resultsLockedBy(session, false).length || !session.metrics || !session.chapterManifest) {
     throw new MockError(409, "review_required");
   }
-  const shown = { arm: session.judgeArm, status: session.judgeArm === "A" ? "facts_only" : "unavailable" };
+  if (session.mockFirstJudgeDisplay && !acknowledgeUnavailable) return session.mockFirstJudgeDisplay;
+  let shown: Omit<Extract<JudgeResults, {status: "available"}>, "display_sha256"> |
+    {arm: "A"; status: "facts_only"} | {arm: "B"; status: "unavailable"};
+  if (session.judgeArm === "A") shown = {arm: "A", status: "facts_only"};
+  else if (acknowledgeUnavailable || !session.mockJudgePublication) shown = {arm: "B", status: "unavailable"};
+  else {
+    const score: JudgeScoreView = {status: "succeeded", ratings: {content: "3", structure: "3", expression: "3", word: "3"}};
+    const remaining: JudgeScoreView = session.mockJudgePublication === "partial" ? {status: "failed", ratings: null} : score;
+    shown = {arm: "B", status: "available",
+      presentation: usesBarDotsJudge(session.resultsUiVersion) ? "bar-dots-v1" : "ordinal-v2", is_demo: true,
+      chapters: session.chapterResponses.map(({chapter_id}) => ({chapter_id, calls: [score, remaining, remaining, remaining]}))};
+  }
   const factsHash = sha256Json({
     metrics: session.metrics,
     manifest_sha256: sha256Json(session.chapterManifest),
@@ -432,6 +554,10 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
   if (method === "GET" && path === "/models") return MOCK_MODELS;
   if (method === "GET" && path === "/sessions/judge-consent") return { enabled: judgeV6Enabled, chapter_v6: true }; // v6 starts in every environment since 2.25.0 (the study too)
 
+  if (method === "GET" && path === "/participant/consent") return participantState(query);
+  if (method === "PUT" && path === "/participant/consent") return putConsent(body);
+  if (method === "PUT" && path === "/participant/onboarding") return putOnboarding(body, environment, studyVariants);
+
   if (method === "POST" && path === "/sessions") {
     // Request shape first (server: pydantic CreateSessionRequest, checked before the handler runs).
     if (typeof body.variant !== "string") throw new MockError(400, "invalid_request");
@@ -445,6 +571,9 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
     const consent = body.judge_disclosure_consent;
     if (consent !== undefined && typeof consent !== "boolean") throw new MockError(400, "invalid_request");
+    // Client build info (contract 2.27.0): optional, exact formats when sent.
+    if (body.build_git_sha != null && (typeof body.build_git_sha !== "string" || !/^[0-9a-f]{40}$/.test(body.build_git_sha))) throw new MockError(400, "invalid_request");
+    if (body.variant_tree_sha256 != null && (typeof body.variant_tree_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(body.variant_tree_sha256))) throw new MockError(400, "invalid_request");
     // STUDY_VARIANTS (contract 2.25.0): the study starts only the listed variants, before every creation rule.
     if (environment === "study" && !studyVariants.includes(body.variant)) throw new MockError(403, "variant_not_allowed", { variant: body.variant });
     if (body.keyword_seed != null && body.review_enabled !== true) throw new MockError(400, "invalid_request");
@@ -502,10 +631,13 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       reqs: new Map(),
       finalDoc: null,
       metrics: null,
+      displays: new Map(),
     });
     return { session_id: sid, status: "writing", last_seq: 0, buttons_sha256: "mock" };
   }
 
+  // Server order for /display: the body and summary rules (400) before the session (404, 409).
+  const display = method === "POST" && parts.length === 3 && parts[2] === "display" ? displayBody(body) : null;
   const s = get(parts[1]);
   const action = parts.slice(2).join("/");
   const st = s.state;
@@ -519,15 +651,22 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
         typeof body.status !== "string" || !["facts_only", "available", "unavailable"].includes(body.status)) {
         throw new MockError(400, "invalid_request");
       }
-      const shown = mockJudgeResults(s);
+      // Match the server: a late publication does not change the unavailable view's digest.
+      const shown = mockJudgeResults(s, body.status === "unavailable");
       if (!shown.arm || shown.status !== body.status || shown.display_sha256 !== body.display_sha256) {
         throw new MockError(409, "judge_result_invalid");
       }
-      if (!s.judgeExposure) {
-        requireStatus(s, "revealed");
-        s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at: now() };
+      if (s.judgeExposure) {
+        if (s.judgeExposure.status !== shown.status || s.judgeExposure.display_sha256 !== shown.display_sha256) {
+          throw new MockError(409, "judge_result_invalid");
+        }
+        return { confirmed_at: s.judgeExposure.confirmed_at };
       }
-      return { confirmed_at: s.judgeExposure.confirmed_at };
+      requireStatus(s, "revealed");
+      const confirmed_at = now();
+      s.mockFirstJudgeDisplay = shown;
+      s.judgeExposure = { status: shown.status, display_sha256: shown.display_sha256, confirmed_at };
+      return { confirmed_at };
     }
     case "GET baseline":
       return { enabled: reviewMode(s) !== "none", baseline: s.baseline, ...(s.seed ? {seed: s.seed} : {}),
@@ -843,6 +982,8 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
       requireStatus(s, "post_done");
       if (!s.post) throw new MockError(404, "not_found");
       return structuredClone(s.post);
+    case "POST display":
+      return recordDisplay(s, display!);
     case "GET survey/comparison":
     case "POST survey/comparison-view": {
       if (!usesIndependentSurveys(s.resultsUiVersion)) throw new MockError(404, "not_found");
@@ -862,6 +1003,84 @@ function route(method: string, path: string, body: Record<string, unknown>, envi
     }
   }
   throw new MockError(404, "not_found");
+}
+
+/** Statuses in which each display may be recorded (server display.DISPLAY_STATUSES, contract 2.27.0). */
+const DISPLAY_STATUSES: Record<DisplayKind, readonly string[]> = {
+  results_shown: ["revealed", "post_done"],
+  post_opened: ["revealed", "post_done"],
+  comparison_shown: ["post_done"],
+};
+const DISPLAY_FIELDS = new Set(["kind", "results_ui_version", "summary", "summary_sha256", "build_git_sha", "variant_tree_sha256", "sdk_tree_sha256"]);
+
+interface DisplayBody {
+  kind: DisplayKind;
+  version: string;
+  summary: Record<string, unknown> | null;
+  summarySha: string | null;
+}
+
+/** A number the server's RFC 8785 canonicalization refuses: an integer beyond ±(2^53 − 1). */
+function hasUnsafeInteger(value: unknown): boolean {
+  if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.some(hasUnsafeInteger);
+  if (value && typeof value === "object") return Object.values(value).some(hasUnsafeInteger);
+  return false;
+}
+
+/**
+ * Server display.DisplayRequest and display._summary (contract 2.27.0), checked before the session
+ * is read: shape (400 invalid_request), then the summary rules (400 with details.rule, in the
+ * server's order and with its details).
+ */
+function displayBody(body: Record<string, unknown>): DisplayBody {
+  const { kind, results_ui_version: version, summary, summary_sha256: clientSha } = body;
+  const optional = (v: unknown, re: RegExp) => v == null || (typeof v === "string" && re.test(v));
+  if (Object.keys(body).some((k) => !DISPLAY_FIELDS.has(k)) ||
+      typeof kind !== "string" || !DISPLAY_KINDS.includes(kind as DisplayKind) ||
+      typeof version !== "string" || version.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(version) ||
+      (summary != null && (typeof summary !== "object" || Array.isArray(summary))) ||
+      !optional(clientSha, /^[0-9a-f]{64}$/) ||
+      !optional(body.build_git_sha, /^[0-9a-f]{40}$/) ||
+      !optional(body.variant_tree_sha256, /^[0-9a-f]{64}$/) ||
+      !optional(body.sdk_tree_sha256, /^.{1,100}$/su)) throw new MockError(400, "invalid_request");
+  const rule = (name: string, details: Record<string, unknown> = {}) => new MockError(400, "invalid_request", { rule: name, ...details });
+  if (summary == null) {
+    if (clientSha != null) throw rule("summary_sha256_without_summary");
+    return { kind: kind as DisplayKind, version, summary: null, summarySha: null };
+  }
+  if (kind !== "results_shown") throw rule("summary_not_allowed", { kind });
+  if (hasUnsafeInteger(summary)) throw rule("summary_not_canonical");
+  const bytes = canonicalBytes(summary);
+  if (bytes > DISPLAY_SUMMARY_MAX_BYTES) throw rule("summary_too_large", { max_bytes: DISPLAY_SUMMARY_MAX_BYTES, bytes });
+  const summarySha = sha256Json(summary);
+  if (clientSha != null && clientSha !== summarySha) throw rule("summary_sha256_mismatch", { summary_sha256: summarySha });
+  return { kind: kind as DisplayKind, version, summary: summary as Record<string, unknown>, summarySha };
+}
+
+/**
+ * Server POST /sessions/{sid}/display after the body checks: status (409 conflict with
+ * details.status and details.kind), then first write wins per kind. A repeat returns the stored
+ * first record with `repeat: true`; `differs` says whether its summary or results UI version
+ * differs (nothing is overwritten; the mock keeps no repeat bookkeeping, which only the export reads).
+ */
+function recordDisplay(s: MockSession, body: DisplayBody): DisplayRecord & { repeat: boolean; differs: boolean } {
+  const { kind, version, summary, summarySha } = body;
+  if (!DISPLAY_STATUSES[kind].includes(s.state.status)) throw new MockError(409, "conflict", { status: s.state.status, kind });
+  const stored = s.displays.get(kind);
+  if (stored) {
+    return { ...structuredClone(stored), repeat: true, differs: stored.summary_sha256 !== summarySha || stored.results_ui_version !== version };
+  }
+  const record: DisplayRecord = {
+    kind,
+    shown_at: now(),
+    results_ui_version: version,
+    summary: summary == null ? null : structuredClone(summary),
+    summary_sha256: summarySha,
+  };
+  s.displays.set(record.kind, record);
+  console.log("[cowrite mock] display", record);
+  return { ...structuredClone(record), repeat: false, differs: false };
 }
 
 /** Server ai._request_review: a review button after PRE (pre_done or revealed), topic only. */

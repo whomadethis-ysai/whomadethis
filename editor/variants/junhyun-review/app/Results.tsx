@@ -25,11 +25,13 @@ import {
   protocolOf,
   replay,
   survey,
+  useRecordDisplay,
   useRevealGate,
+  type DisplayInput,
   type Metrics,
   type Stage,
 } from "@whomade/editor-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { ColumnPage, Header, Loading } from "./ui";
 
@@ -122,6 +124,40 @@ function ResultsOverview({ metrics, rate }: { metrics: Metrics; rate: string | n
       </VStack>
     </section>
   );
+}
+
+/**
+ * The numbers the official results showed (KPI cards and the summary table) and the Judge view
+ * state, for the server display record (contract 2.27.0, `results_shown`). Codes and numbers only.
+ */
+function shownSummary(m: Metrics, rate: string | null, review: "chapter" | "adoption" | "baseline",
+  judgeActive: boolean, judge: JudgeDisplay | null, judgeFailure: JudgeFailure | null): Record<string, unknown> {
+  const s = m.ai_suggestions;
+  return {
+    metrics_formula_version: m.formula_version,
+    verification: m.verification,
+    human_pct: m.text_source.human_pct,
+    residual_human_chars: m.residual.human_chars,
+    residual_ai_chars: m.residual.ai_chars,
+    ai_requested: s.requested,
+    ai_accepted: s.accepted,
+    ai_rejected: s.rejected,
+    ai_dismissed: s.dismissed,
+    accept_rate_shown: rate,
+    direct_inserted_chars: m.direct_edit.inserted_chars,
+    direct_deleted_chars: m.direct_edit.deleted_chars,
+    undo_chars: m.history.undo_chars,
+    redo_chars: m.history.redo_chars,
+    ai_chars_edited: m.post_ai_edit.ai_chars_edited,
+    human_chars_after_ai: m.post_ai_edit.human_chars_after_ai,
+    by_stage_ai_chars: (Object.keys(STAGE_LABEL) as Stage[]).reduce<Record<string, number>>((o, k) => ({ ...o, [k]: m.by_stage.ai_chars[k] ?? 0 }), {}),
+    panel_responses: m.by_stage.panel_responses,
+    outline_copies: m.by_stage.outline_copies,
+    review,
+    judge: !judgeActive ? null : judge
+      ? { arm: judge.arm, status: judge.status, display_sha256: judge.display_sha256 }
+      : { failure: judgeFailure },
+  };
 }
 
 type JudgeDisplay = Exclude<JudgeResults, { arm: null }>;
@@ -247,6 +283,16 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   useEffect(() => {
     if (m) markOnce(`cowrite:shown:${sessionId}`);
   }, [m, sessionId]);
+
+  // The server's record of the first time these results were shown (contract 2.27.0): with the
+  // metrics loaded and, in a Judge session, once the Judge view is shown or has failed.
+  const review = chapter ? "chapter" : seeded ? "adoption" : "baseline";
+  const display = useMemo<DisplayInput | null>(() => {
+    if (!m || (judgeActive && !judge && !judgeFailure)) return null;
+    const rate = hasNumber(m.ai_suggestions.accept_rate) ? `${Math.round(m.ai_suggestions.accept_rate * 100)}%` : null;
+    return { summary: shownSummary(m, rate, review, judgeActive, judge, judgeFailure) };
+  }, [m, judgeActive, judge, judgeFailure, review]);
+  useRecordDisplay(sessionId, "results_shown", display);
 
   if (error) {
     return (
@@ -378,7 +424,15 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   );
 }
 
-export default function Results(props: {memberId: string | null; sessionId:string; onReassess:()=>void}) {
+type PreparationModule = typeof import("./JudgePreparation");
+
+type ResultsProps = {memberId: string | null; sessionId: string; onReassess: () => void};
+
+export default function Results(props: ResultsProps) {
+  return <SessionResults key={props.sessionId} {...props}/>;
+}
+
+function SessionResults(props: ResultsProps) {
   // The server says which review still locks the results (SDK useRevealGate, results_locked_by).
   const gate = useRevealGate(props.sessionId);
   // Which review this session has: shown before results even once every rating is saved,
@@ -389,6 +443,43 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
+  const judgeActive = kind === "chapter" && current?.judgeActive === true;
+  const waitingKey = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST === "1"
+    ? `cowrite:test-judge-wait:${props.sessionId}` : undefined;
+  const [resumedWait] = useState(() => {
+    try { return waitingKey !== undefined && sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
+  });
+  const [preparation, setPreparation] = useState<{
+    View: PreparationModule["JudgePreparation"];
+    adapter: NonNullable<ReturnType<PreparationModule["judgePreparationTestAdapter"]>>;
+  } | null>();
+  const loadPreparation = waitingKey !== undefined && judgeActive && !gate.revealed && preparation === undefined;
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST !== "1" || !loadPreparation) return;
+    let live = true;
+    void import("./JudgePreparation").then(({ JudgePreparation, judgePreparationTestAdapter }) => {
+      if (!live) return;
+      const adapter = judgePreparationTestAdapter();
+      setPreparation(adapter ? { View: JudgePreparation, adapter } : null);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [loadPreparation, attempt]);
+  const clearWaitHint = useCallback(() => {
+    if (!waitingKey) return;
+    try { sessionStorage.removeItem(waitingKey); } catch { /* Temporary hint only. */ }
+  }, [waitingKey]);
+  const waitCleanup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    clearTimeout(waitCleanup.current);
+    // A page reload retains the tab hint. A client-side exit clears it;
+    // Strict Mode's immediate remount cancels the deferred cleanup.
+    return () => { waitCleanup.current = setTimeout(clearWaitHint, 0); };
+  }, [clearWaitHint]);
+  useEffect(() => { if (gate.revealed) clearWaitHint(); }, [clearWaitHint, gate.revealed]);
+  const finishWait = useCallback(() => {
+    setOpened(true);
+    clearWaitHint();
+  }, [clearWaitHint]);
   useEffect(() => {
     let live=true;
     setFailed(false);
@@ -408,13 +499,25 @@ export default function Results(props: {memberId: string | null; sessionId:strin
   if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
   const reveal = async () => {
     const next = await gate.refresh();
-    if (next.state === "open") setOpened(true);
+    if (next.state === "open") {
+      if (waitingKey && judgeActive && !next.revealed && preparation !== null) {
+        try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ }
+      }
+      setOpened(true);
+    }
     return next.state === "open";
   };
   const lock = gate.lockedBy[0];
-  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened ? kind : null;
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !(resumedWait && (loadPreparation || preparation)) ? kind : null;
   if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
   if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={kind === "chapter" && current?.judgeActive === true}/>;
+  if (loadPreparation) return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (preparation && !gate.revealed) {
+    const { View, adapter } = preparation;
+    return <View adapter={adapter} memberId={props.memberId} sessionId={props.sessionId} onTerminal={finishWait} pollMs={1000}>
+      <OfficialResults {...props} seeded chapter judgeActive/>
+    </View>;
+  }
+  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}/>;
 }

@@ -1,0 +1,2 @@
+# Consent texts are hashed byte for byte (server and SDK APPROVED_CONSENTS): keep LF everywhere.
+contract/consent/*.txt text eol=lf

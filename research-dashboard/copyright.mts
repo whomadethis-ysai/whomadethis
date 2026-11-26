@@ -9,6 +9,7 @@ import type { CowriteEvent } from "../editor/packages/editor-sdk/src/types.ts";
 export function copyrightSession(
   member: string, session: string, meta: Record<string, unknown>, doc: unknown, final: string,
   events: readonly CowriteEvent[], requests: readonly Record<string, unknown>[], surveys: CopyrightSheetSession["surveys"],
+  display?: CopyrightSheetSession["display"],
 ) {
   const records = requests.map(aiRecordFromExportRow);
   const audits = <T,>(audit: (row: Record<string, unknown>) => T | null) => Object.fromEntries(
@@ -20,7 +21,7 @@ export function copyrightSession(
   const analysis = copyrightAnalysis(doc, events, records);
   if (analysis.replay_error) throw Error("공식 저작권 분석 Replay 실패");
   const sheet = {
-    member, session, meta, records, analysis, surveys,
+    member, session, meta, records, analysis, surveys, display,
     instructionGuards: requests.flatMap(row => typeof row.instruction_guard === "string" ? [row.instruction_guard] : []),
     formProbes: audits(formProbeFromExportRow), soloInstructions: audits(soloInstructionsFromExportRow),
   };

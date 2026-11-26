@@ -1,6 +1,6 @@
 import { ApiError, api, getToken, setToken } from "./api";
 import { schemaVersion } from "./schema";
-import type { Button, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
+import type { Button, OnboardingVariant, ReasonTag, RegistrationGuess, SelfQuadrant, Suggestion } from "./types";
 
 export const SDK_VERSION = "0.1.0";
 
@@ -17,6 +17,14 @@ export interface StudyVersions {
 }
 /** Tree hash of packages/editor-sdk, injected at build time later; "dev" locally. */
 export const SDK_TREE_SHA256 = process.env.NEXT_PUBLIC_SDK_TREE_SHA256 ?? "dev";
+
+/**
+ * Client build info (contract 2.27.0), set only by the variant's `build` script
+ * (scripts/build-info.mjs): the git commit the site was built from and the sha256 over the
+ * variant folder's files. "" in dev servers and plain `next build`; then nothing is sent.
+ */
+export const BUILD_GIT_SHA = process.env.NEXT_PUBLIC_BUILD_GIT_SHA ?? "";
+export const VARIANT_TREE_SHA256 = process.env.NEXT_PUBLIC_VARIANT_TREE_SHA256 ?? "";
 
 /** This build's variant (folder name, set in the variant's next.config.ts). */
 export const VARIANT = process.env.NEXT_PUBLIC_VARIANT ?? "";
@@ -73,6 +81,8 @@ export async function createSession(opts: { variant: string; topic: string; revi
     sdk_version: SDK_VERSION,
     sdk_tree_sha256: SDK_TREE_SHA256,
     schema_version: schemaVersion(),
+    ...(BUILD_GIT_SHA ? { build_git_sha: BUILD_GIT_SHA } : {}),
+    ...(VARIANT_TREE_SHA256 ? { variant_tree_sha256: VARIANT_TREE_SHA256 } : {}),
   });
   setCurrentSessionId(created.session_id);
   return { sessionId: created.session_id };
@@ -289,4 +299,22 @@ export async function reviewAI(
     }
     throw e;
   }
+}
+/** Recovery for study session creation. The server remains the authority on access. */
+export function studyOnboardingRecovery(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  if (error.code === "consent_required") return "연구 참여 안내를 확인하고 글쓰기 방식을 선택해 주세요.";
+  if (error.code === "variant_not_allowed" && error.details.rule === "onboarding_variant_mismatch") {
+    return "처음 선택한 글쓰기 방식으로만 참여할 수 있어요. 연구 참여 안내에서 확인해 주세요.";
+  }
+  return null;
+}
+
+/** Same-origin routes. A preview build only guarantees its own variant is deployed. */
+export function studyOnboardingPath(destination?: OnboardingVariant, current = VARIANT, preview = PREVIEW): string | null {
+  const target = destination ?? "rubric-copyright";
+  if (target !== "rubric-copyright" && target !== "junhyun-review") return null;
+  if (preview && (target !== current || !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(preview))) return null;
+  const base = preview ? `/p/${target}/${preview}` : `/v/${target}`;
+  return destination ? `${base}/` : `${base}/onboarding/`;
 }

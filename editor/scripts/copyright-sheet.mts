@@ -20,7 +20,10 @@
  *                                    server quote-strip-v1, empty for drafts asked before it) and the
  *                                    contract 2.21.0 columns: variant, ai_pct / coauthor / reason_tags
  *                                    (space-separated) / reason_other PRE and POST, pct_sum_pre/post
- *                                    (self share + AI share; empty where the survey lacks them)
+ *                                    (self share + AI share; empty where the survey lacks them),
+ *                                    is_test (contract 2.26.0) and, last, server_results_shown_at /
+ *                                    server_post_opened_at (display.json, server time) and
+ *                                    exposure_uncertain (contract 2.27.0, SDK src/exposure.ts)
  * Both are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
  * does not reproduce its final document is left out and reported (exit code 1).
  */
@@ -37,6 +40,7 @@ import {
   type SoloFormProbe,
   type SoloInstructionsAudit,
 } from "../packages/editor-sdk/src/copyright-analysis";
+import { displayRecordsFromExport } from "../packages/editor-sdk/src/exposure";
 import { sha256Json } from "../packages/editor-sdk/src/hash";
 import { isCopyrightVariant } from "../packages/editor-sdk/src/protocols";
 import { replay } from "../packages/editor-sdk/src/replay";
@@ -96,8 +100,10 @@ for (const { member, sid, dir } of sessionDirs(input)) {
     if (audit) soloInstructions[String(row.SK).split("#")[3]] = audit;
   }
   const surveys = JSON.parse(read("surveys.json") ?? "{}") ?? {};
+  // Server display records (contract 2.27.0); older exports have no display.json.
+  const display = displayRecordsFromExport(JSON.parse(read("display.json") ?? "null"));
   const analysis = copyrightAnalysis(doc, events, records);
-  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions });
+  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions, display });
   console.log(`ok       ${relative(input, dir)}  (${analysis.total} sentences)`);
 }
 

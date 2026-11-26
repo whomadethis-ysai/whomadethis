@@ -158,6 +158,9 @@ const RESEARCH_FORBID = [
 for (const variant of appsOnly ? [] : readdirSync(variantsDir)) {
   const dir = join(variantsDir, variant);
   if (!statSync(dir).isDirectory()) continue;
+  // CI restores editor/variants/*/.next/cache from older keys, which can bring back an empty
+  // folder of an archived variant (7.6). A folder with nothing but .next is not a variant.
+  if (!existsSync(join(dir, "package.json")) && readdirSync(dir).every((name) => name === ".next")) continue;
   if (only && variant !== only) continue;
   const rel = (p) => relative(root, p);
   let appCode = "";
