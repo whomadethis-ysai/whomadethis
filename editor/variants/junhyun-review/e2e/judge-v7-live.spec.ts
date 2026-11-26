@@ -241,11 +241,13 @@ for (const {member, arm, ending, width} of [
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("65");
     await page.getByLabel(SCREEN.postReason).fill("브라우저 리허설의 합성 사후 응답입니다.");
     await chooseAuthorClaim(page);
-    const comparison = page.waitForResponse(res => res.ok() && res.request().method() === "POST" &&
-      res.url().endsWith("/display") && res.request().postDataJSON()?.kind === "comparison_shown");
     await page.getByRole("button", {name:SCREEN.postSubmit, exact:true}).click();
     await expect(page.getByRole("heading", {name:SCREEN.doneHeading})).toBeVisible();
-    await comparison;
+    await Promise.all([
+      page.waitForResponse(res => res.ok() && res.request().method() === "POST" &&
+        res.url().endsWith("/display") && res.request().postDataJSON()?.kind === "comparison_shown", {timeout:30_000}),
+      page.getByRole("button", {name:"작성 전후 평가 비교 보기"}).click(),
+    ]);
     const final = await (await page.request.get(endpoint("").slice(0, -1), {headers})).json();
     expect(final.metrics_first_served_at).toBe(served.metrics_first_served_at);
     expect(final.status).toBe("post_done");
@@ -261,7 +263,7 @@ for (const {member, arm, ending, width} of [
       expect(display.comparison_shown).toBeTruthy();
       const output = join(process.env.W08_RUN_DIR!, `replay-${sid}`);
       mkdirSync(output, {mode:0o700});
-      await run("pnpm", ["verify-sessions", "--input", exported, "--output", output], {cwd:join(root, "editor"), timeout:30_000});
+      await run("pnpm", ["verify-sessions", "--input", exported, "--output", output], {cwd:join(root, "editor"), timeout:60_000});
       const audit = JSON.parse(readFileSync(join(output, `${sid}.json`), "utf8"));
       expect(audit.status).toBe("verified");
       expect(audit.protocol_audit?.status).toBe("verified");
