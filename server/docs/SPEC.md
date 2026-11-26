@@ -43,7 +43,7 @@
 6. 자기평가 설문(PRE/POST) 저장
 7. 본 연구 참가자의 동의와 글쓰기 방식 선택 기록(5.15, 계약 2.26.0)
 
-**범위 밖(본 연구 준비에서 따로 설계):** 정식 IRB 동의서(본 연구는 비공식 연구, 6.4), 정식 설문, 보상 배분, 관리자 페이지, 실험 조건 배정, 동의 철회 도구, ECS Gateway.
+**범위 밖(본 연구 준비에서 따로 설계):** 정식 IRB 동의서(본 연구는 비공식 연구, 6.4), 정식 설문, 보상 배분, 관리자 페이지, 실험 조건 배정, ECS Gateway.
 
 ## 2. 저장소 구조
 
@@ -71,13 +71,14 @@ server/
     │   ├── protocols.py         # 키워드 프로토콜·제출 글자 수 정책 표 (5.6, 7.1)
     │   ├── chapter_study.py     # Chapter v2 역할 배정·연구 META (5.6)
     │   ├── judge_disclosure.py  # Judge 공개 배정·결과·영수증 (5.13)
+    │   ├── judge_job.py         # Judge 자동 실행 JOB·대기·진행률 (5.13, 6.1, 계약 2.28.0)
     │   ├── form_probe.py        # review 버튼 {{form}} 분류 호출 form-probe-v1 (5.7.3)
     │   ├── solo_instructions.py # 단독 초안 {{instructions}} 인용 빼기 quote-strip-v1 (5.7.3)
     │   ├── research_viewers.py  # RESEARCH_VIEWERS 목록 검사 (5.14. 의존성이 없어 배포 스크립트 render_taskdef.py도 씀)
     │   ├── study_variants.py    # STUDY_VARIANTS 목록 검사 (5.6, 계약 2.25.0. 의존성이 없어 render_taskdef.py도 씀)
     │   ├── consent_version.py   # 동의 버전 형식·승인된 동의문 표 APPROVED_CONSENTS·REQUIRED_CONSENT_VERSION·STUDY_TEST_MEMBERS 검사 (5.15, 계약 2.26.0. 의존성이 없어 render_taskdef.py도 씀)
-    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST, 저장된 PRE·POST 읽기), research(공유용 연구 대시보드 스냅샷 읽기, 5.14), participant(참가자 동의·온보딩, 5.15)
-    ├── scripts/                 # create_table, show_session, export, reconcile, publish_judge·judge_converse(5.13) (`uv run python -m scripts.<이름>`)
+    │   └── routes/              # sessions(me·세션·doc·buttons·lease·snapshots·submit), events, ai(요청·한도·기록 조회), surveys(PRE·metrics·POST, 저장된 PRE·POST 읽기), research(공유용 연구 대시보드 스냅샷 읽기, 5.14), participant(참가자 동의·온보딩, 5.15), display(서버가 기록하는 화면 표시, 5.16), chapters(Chapter 리뷰), review(기준선·작성 후 이벤트 리뷰), models(파일럿 모델 선택 목록)
+    ├── scripts/                 # create_table, show_session, export(+export_protocols), reconcile, verify_apply(5.11), usage_report, issue_tokens(배포 환경 토큰 발급), withdraw_member(참가자 탈퇴·삭제, 6.4), publish_judge·judge_converse(5.13), render_taskdef(pilot·study 태스크 정의), smoke(배포 환경 점검) (`uv run python -m scripts.<이름>`)
     └── tests/                   # pytest (DynamoDB Local 사용, 테스트용 테이블을 만들고 지움), fixtures/buttons.yaml
 ```
 
@@ -337,6 +338,8 @@ function handler(event) {
 | `AI_RATE_PER_MIN` / `AI_RATE_PER_DAY` | `10` / `200` | ✅ | 팀원당 AI 요청 한도(4.10) |
 | `BEDROCK_MAX_CONCURRENCY` | `4` | ✅ | 태스크당 동시 Bedrock 호출 |
 | `JUDGE_DISCLOSURE_ENABLED` | `false` | ✅ | Chapter Judge 공개 동의·게시 허용(5.13). 기본 false. 로컬·파일럿 미리보기, 본 연구(`study`, Chapter v6 A/B만, 계약 2.25.0)에서 의미(일반 파일럿 /v의 Chapter v6는 아래 값도 필요) |
+| `JUDGE_DEADLINE_SEC` | `300` | ✅ | Judge 자동 실행 JOB의 마감(글뭉치 확정 뒤 초, 계약 2.28.0, 5.13·6.1). 1–3600이 아니면 서버가 시작하지 않음. 유료 측정 전까지 임시값 |
+| `JUDGE_ENQUEUE_ENABLED` | `false` | ✅ | JOB을 워커 큐(`JUDGEQ#study`, 6.1)에 넣는지(계약 2.28.0). 꺼져 있어도 JOB은 쓰고(`worker_expected: false`) 대기는 마감에 A/B 같게 끝남. 본 연구는 이 값이 켜져 있어야 `-judge-ab-v7` 세션을 받음(그 밖 `400 invalid_request`, `details.rule: judge_disabled`) |
 | `JUDGE_STANDARD_PILOT_ENABLED` | `false` | ✅ | 일반 파일럿 /v의 Chapter v6 Judge 공개 동의 허용(계약 2.24.0, 5.13). `JUDGE_DISCLOSURE_ENABLED`도 켜져 있어야 의미. 기본 false이고, 켜려면 팀장의 별도 연구 결정이 필요. 로컬·미리보기·본 연구 정책은 이 값과 무관 |
 | `STUDY_VARIANTS` | `["junhyun-review","rubric-copyright"]` | ✅ | 본 연구(`study`)에서 세션을 만들 수 있는 변형의 JSON 목록(계약 2.25.0, 5.6). 기본 `[]`(아무도 시작 못 함). 변형 이름 형식(7.1)이 아니거나 겹치면 서버가 시작하지 않음. `study`가 아니면 읽지 않음 |
 | `REQUIRED_CONSENT_VERSION` | `study-consent-v1` | ✅ | 본 연구(`study`)에서 `POST /sessions` 전에 참가자가 동의하고 방식을 골라 두어야 하는 동의 버전(계약 2.26.0, 5.15). 기본 `""`(강제 안 함). 비어 있지 않은데 버전 ID 형식(소문자·숫자를 하이픈으로 이은 1–64자)이 아니면 서버가 시작하지 않고, `study`에서는 승인된 동의문 표 `APPROVED_CONSENTS`(`app/consent_version.py`)에 없는 버전(자리표시 파일의 버전 포함)이어도 시작하지 않음(`render_taskdef`도 거절). `study`가 아니면 읽지 않음 |
@@ -751,10 +754,16 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | 세션 | `replay_status = verified` | 초기 문서에서 이벤트를 재생한 결과가 모든 스냅샷·최종 문서 해시와 일치 |
 | 세션 | `replay_status = failed` | 재생 실패 또는 해시 불일치. `integrity_flags`에 `replay_failed` 추가 |
 
-- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`, `event_times.jsonl`(이벤트마다 한 줄 `{"received_at","seq"}`, seq 순. 서버가 이벤트를 받은 시각이고 없으면 `null`. `events.jsonl`은 바이트까지 그대로, 계약 2.27.0), Judge 동의 세션은 `judge_disclosure.json`(RESULT·EXPOSURE, `-judge-ab-v7`은 대기 기록 `WAIT`도), `-judge-ab-v7` 세션은 `judge_worker.json`(`{"job","attempts","calls"}`, `raw_response` 속성은 뺌, 계약 2.28.0). `display.json`(5.16의 화면 표시 기록을 종류별로 `{"<kind>":{"kind","shown_at","results_ui_version","summary","summary_sha256","server_git_sha","build_git_sha","variant_tree_sha256","sdk_tree_sha256","repeat_count","repeats","differs_count","differing_summary_sha256s","differing_summaries","differing_results_ui_versions"}}`, 없으면 `{}`, 계약 2.27.0). 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다.
+- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`, `event_times.jsonl`(이벤트마다 한 줄 `{"received_at","seq"}`, seq 순. 서버가 이벤트를 받은 시각이고 없으면 `null`. `events.jsonl`은 바이트까지 그대로, 계약 2.27.0), Judge 동의 세션은 `judge_disclosure.json`(RESULT·EXPOSURE, `-judge-ab-v7`은 대기 기록 `WAIT`도), `-judge-ab-v7` 세션은 `judge_worker.json`(`{"job","attempts","calls"}`, `raw_response` 속성은 뺌, 계약 2.28.0). `display.json`(5.16의 화면 표시 기록을 종류별로 `{"<kind>":{"kind","shown_at","results_ui_version","summary","summary_sha256","server_git_sha","build_git_sha","variant_tree_sha256","sdk_tree_sha256","repeat_count","repeats","differs_count","differing_summary_sha256s","differing_summaries","differing_results_ui_versions"}}`, 없으면 `{}`, 계약 2.27.0). 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다. scan은 한 시점이 아니므로(세션의 EV 항목이 META보다 먼저 읽힘) 저장된 이벤트가 정확히 1..`last_seq`가 아닌 세션은 세션 하나를 한 번 더 읽습니다(`_consistent`, 최대 3번). META가 그대로인데 남는 간격은 실제 간격이라 그대로 내보내고(재현 검증이 `failed`로 잡음), 계속 바뀌는 제출 세션은 빼고 `skipped <member>/<sid>`로 보고합니다(`export(out, skipped)`가 목록을 돌려줌. `writing` 세션은 마지막 읽기 그대로).
 - ProseMirror step 재생은 같은 스키마를 가진 SDK에서만 정확하므로, 검증 도구는 `editor/`의 `pnpm verify-sessions`(Node)입니다(editor SPEC 5.9).
 - 검증 항목: seq 연속성, 각 step 적용 성공, 스냅샷 seq마다 문서 해시 일치, 최종 문서 해시 일치, `ai_accept`마다 적용된 텍스트의 해시 = `applied_sha256`, `x_postprocess`가 없는 수락은 `applied_sha256 = proposed_sha256`. **continue 수락은 `proposed_sha256`(후보 묶음 해시) 대신 고른 후보의 해시(`candidate_sha256`)와 비교합니다.**
-- 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots}`를 읽어 META `replay_status`와 `replay_checked`(결과 JSON)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다. 배포 단계에서는 결과 파일을 데이터 버킷 `verification/<member>/<sid>.json`에도 남깁니다.
+- 결과의 출처(`provenance`, verify-sessions 결과 형식 버전 2, editor 5.9): export `manifest.json`의 sha256(앵커), 검증한 `meta.json`의 세션 상태(`status`·`final_seq`·`last_seq`·`final_doc_sha256`), 검증 도구(`tool: "verify-sessions"`·`version: 2`·`sdk_version`·`git_sha`·`git_dirty`(커밋 안 된 editor 변경 여부. 참이면 apply가 경고)). verify-sessions는 검사가 모두 끝나면 종료 코드 0, 재현이나 프로토콜 검사가 실패하면 1(결과는 모두 씀), 사용법 오류 2, manifest 불일치나 예상 못 한 오류로 멈추면 3(결과가 빠졌을 수 있어 기록하지 않음)입니다.
+- 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). **기본은 dry run**(무엇이 바뀔지만 보여 줌)이고 `--yes`일 때만 씁니다. `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots, provenance}`를 읽어 META `replay_status`, `replay_checked`(결과 JSON. 예전 모양 그대로라 `protocol_audit`·`provenance`는 뺌), `replay_provenance`(`provenance`의 정렬 JSON 문자열)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다.
+  - `provenance`가 없거나 형식이 틀린 결과(앵커·해시가 sha256이 아님, seq가 정수가 아님, 검증 도구가 verify-sessions 버전 2가 아님)는 `invalid`로 건너뜁니다. 한 폴더의 결과는 한 export(앵커 하나)에서 나와야 하고, 아니면 아무것도 하지 않고 멈춥니다(종료 코드 2). `--export <export 폴더>`를 주면(`verify_apply`는 항상) 앵커를 그 폴더의 `manifest.json` sha256과도 비교하고, 다르면 같은 방식으로 멈춥니다.
+  - 세션이 검증한 상태 그대로(`provenance.session`의 네 필드)이고 `replay_status`가 `unverified`이거나 없을 때만(`--overwrite`면 읽은 값 그대로일 때만), 둘을 한 DynamoDB 조건식으로 묶어 씁니다(조건부 쓰기). 그사이 다시 열리거나 다시 제출되거나 기록된 세션은 `stale`로 건너뛰고 덮어쓰지 않습니다. 이미 다른 `verified`/`failed`가 있으면 `--overwrite` 없이는 건너뛰고(`conflict`), 덮어써도 `replay_failed` 플래그는 남습니다.
+  - 종료 코드: `--yes`에서 `stale`·`not_found`·`invalid`가 하나라도 있으면 1, 그 밖은 0(`--overwrite` 없는 `conflict`는 정책이라 0).
+  - 한 번에 돌리기: `uv run python -m scripts.verify_apply --env local|pilot|study [--yes] [--overwrite]`가 임시 폴더에 export → `pnpm verify-sessions`(Node 하위 프로세스) → apply(기본 dry run)를 잇고, 끝에(오류·Ctrl+C·SIGTERM·SIGHUP에도) 임시 폴더를 지웁니다. verify-sessions가 0·1 밖으로 끝나거나 결과 수가 제출 세션 수와 다르면 아무것도 쓰지 않습니다. `local`은 빈 `DDB_ENDPOINT_URL`이나 `cowrite-pilot`·`cowrite-study` 테이블을 거절하고, `pilot`·`study`는 데이터 버킷(`--data-bucket` 또는 `DATA_BUCKET`)이 필요합니다. export에서 빠진 세션이 있거나 `--yes`에서 기록하지 못한 결과가 있으면 종료 코드 1입니다.
+  - 배포 단계에서는 결과 파일을 데이터 버킷 `verification/<member>/<sid>.json`에도 남깁니다.
 - **분석 기본 포함 기준: `replay_status = verified`이고 `integrity_flags`가 비어 있는 세션.** `client_recovery`만 있는 세션은 따로 표시해 포함 여부를 분석 단계에서 정합니다. 나머지는 제외합니다.
 
 ### 5.12 지표 계산
@@ -879,7 +888,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
     - 값을 켠 동안 `STUDY_VARIANTS`에서 참가자가 이미 고른 방식을 빼지 않습니다. 빼면 그 참가자는 고른 변형이 목록 검사(`403 variant_not_allowed`, `details.rule` 없음)에서, 다른 변형이 방식 일치 검사(`onboarding_variant_mismatch`)에서 막히고, 같은 버전에서는 다시 고를 수 없습니다. 방식을 바꿔야 하면 새 동의 버전을 만들어 다시 동의·선택받습니다.
   - 본 연구 테스트 계정: `STUDY_TEST_MEMBERS`(4.7, 기본 `lead`·`member1`–`member4`)에 있는 계정은 위 1–4를 건너뜁니다(`STUDY_VARIANTS`는 그대로 적용). 동의·온보딩 기록이 있으면 위와 같이 META에 복사합니다. `study`에서 이 계정이 만든 모든 세션의 META에는 `is_test: true`(Boolean)가 붙어 export `meta.json`에 나갑니다. 세션을 지우거나 숨기지 않고 표시만 합니다: 코더 시트 `copyright-sessions.csv`는 행을 그대로 두고 맨 끝 열 `is_test`(`true`/`false`)에 표시하므로 분석에서 `true` 행을 걸러 내고, 연구 대시보드는 `테스트 계정` 비교 코호트로 따로 두고 기본으로 고르지 않습니다. `study`가 아니면 META를 바꾸지 않습니다(파일럿 기록은 그대로). `is_test`는 이 변경(2.26.0) 뒤에 만든 세션에만 붙으므로, 그 전에 테스트 계정이 본 연구에서 만든 세션은 참가자 코호트에 섞입니다. 분석은 `member_id`(`lead`·`member*`)로도 거르거나, 팀장이 그 세션 META에 `is_test`를 한 번 채웁니다. 참가자 ID(`user<숫자>`)는 이 목록에 넣을 수 없습니다(서버가 시작하지 않고 `render_taskdef`도 거절).
 - **export(5.11):** 동의·온보딩 기록이 있는 참가자마다 `<폴더>/<member_id>/participant.json` `{"member_id","consent":[동의 기록, agreed_at 순],"onboarding":[온보딩 기록]}`을 쓰고 `manifest.json`에 넣습니다. 세션 폴더의 파일은 그대로이고, 세션 폴더만 읽는 `pnpm verify-sessions`와 연구 대시보드(`meta.json`이 있는 `<member>/<sid>/`만 봄)는 이 파일을 건너뜁니다.
-- **철회:** 동의 철회(기록·세션 삭제) 도구는 아직 없습니다(6.4).
+- **철회:** 동의 철회(기록·세션 삭제)는 팀장이 `scripts.withdraw_member`로 합니다(6.4).
 - **mock:** SDK mock(`src/mock.ts`)은 같은 규칙과 오류 코드를 메모리로 따릅니다(동의·온보딩 모두 버전별 기록, 검사 순서, 본 연구 변형 목록 검사는 `mockRequest`의 `environment`·`studyVariants` 인자로). mock에는 `REQUIRED_CONSENT_VERSION`·`STUDY_TEST_MEMBERS` 설정이 없고 승인된 동의문 표도 검사하지 않아, 본 연구의 승인 동의문 검사, `POST /sessions`의 동의·온보딩·방식 일치 강제와 테스트 계정 예외는 서버에만 있습니다(`contract/cases.json`의 서버 전용 줄). 본 연구 밖에서 고른 방식과 다른 변형의 세션이 만들어지는 것은 mock도 같습니다.
 
 ### 5.16 코드 버전과 서버가 기록하는 화면 표시 (계약 2.27.0)
@@ -907,7 +916,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음). 계약 2.27.0부터 `server_git_sha`(로컬은 `""`), 보냈을 때만 `client_build_git_sha`·`variant_tree_sha256`(5.16) |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON, `protocol_audit`·`provenance` 제외), `replay_provenance`(결과의 `provenance` 정렬 JSON 문자열, 5.11), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음). 계약 2.27.0부터 `server_git_sha`(로컬은 `""`), 보냈을 때만 `client_build_git_sha`·`variant_tree_sha256`(5.16) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `server_git_sha`(계약 2.27.0, 5.16), `buttons_sha256`, `client_id`, `candidates`, `instruction`·`instruction_sha256`·`instruction_guard`·`request_document`), review 버튼의 요청이면 `phase`와 5.7.3의 감사 기록(`instructions_*`·`form_probe_*`) |
@@ -922,10 +931,11 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | `M#<member_id>` | `ONBOARDING#<consent_version>` | 글쓰기 방식 선택(5.15): `consent_version`, `display_order`(목록), `chosen_variant`, `shown_at`·`chosen_at`(클라이언트 시각, 보냈을 때만), `received_at`(서버 시각). 처음 기록 유지 |
 | `M#<member_id>` | `JUDGE-ASSIGNMENT#<범위>` | Judge 공개 배정 `arm`(A/B), `at`(5.13) |
 | `M#<member_id>` | `S#<sid>#JUDGE#WAIT` | `-judge-ab-v7`의 대기 기록(계약 2.28.0): `wait_started_at`·`first_status`(`waiting`/`done`)·`deadline_at`(처음 값 유지), `wait_ended_at`·`end_status`(`ready`/`closed`)·`close_reason`(처음 한 번만). prep이 쓰고, prep으로 시작한 대기는 `GET /metrics` 관문 통과 때 끝도 씀 |
-| `JW#<member_id>#<sid>` | `JOB` / `ATTEMPT#<4자리 n>` / `CALL#<unit_id>#<model>#<rep>#<try>` | Judge 자동 실행 JOB(계약 2.28.0, `app/judge_job.py`): `state`(`queued`·`running`·`published`·`closed`), `deadline_at`, `worker_expected`, `attempts`·`handoffs`·`lease_*`, `run_id`·`job_key`, 끝나면 `ended_at`·`end_reason`. `validated_units`(SS): `succeeded` CALL이 있는 unit, 진행률 C. 동결 트랜잭션에서 v7 동의 세션마다 하나. ATTEMPT·CALL은 워커용(아직 쓰는 코드 없음). CALL: `unit_id`·`model_key`·`repeat_index`·`try`(1–2, 최초 포함)·`round`(`initial`/`extra`, 유효 평가 0건 글뭉치의 추가 라운드는 try 2의 `extra`)·`status`(`started` → `succeeded`·`failed`·`timeout`·`invalid_response`·`unknown_billing`, lease 잃은 뒤면 `late_after_lease_loss`, 끝난 CALL은 다시 바뀌지 않음). `succeeded`만 검증된 평가로 `progress_percent`에 셈. 이전 epoch에 `started`로 남은 CALL은 버려진 시도로 추가 라운드 판정에서 끝난 것으로 봄 |
-| `JUDGEQ#study` | `<deadline_at>#<sid>` | 워커 큐 포인터. `JUDGE_ENQUEUE_ENABLED`일 때만 JOB과 함께 쓰고 JOB이 끝나는 트랜잭션에서 지움. export·reconcile·사용량 보고는 건너뜀 |
+| `JW#<member_id>#<sid>` | `JOB` / `ATTEMPT#<4자리 n>` / `CALL#<unit_id>#<model>#<rep>#<try>` | Judge 자동 실행 JOB(계약 2.28.0, `app/judge_job.py`): `state`(`queued`·`running`·`published`·`closed`), `deadline_at`, `worker_expected`, `attempts`·`handoffs`·`lease_*`, `run_id`·`job_key`, 끝나면 `ended_at`·`end_reason`. `validated_units`(SS): `succeeded` CALL이 있는 unit, 진행률 C. 동결 트랜잭션에서 v7 동의 세션마다 하나. ATTEMPT·CALL은 워커용(아직 쓰는 코드 없음). CALL: `unit_id`·`model_key`·`repeat_index`·`try`(1–2, 최초 포함)·`round`(`initial`/`extra`, 유효 평가 0건 글뭉치의 추가 라운드는 try 2의 `extra`)·`status`(`started` → `succeeded`·`failed`·`timeout`·`invalid_response`·`unknown_billing`, lease 잃은 뒤면 `late_after_lease_loss`, 끝난 CALL은 다시 바뀌지 않음). `succeeded`만 검증된 평가로 `progress_percent`에 셈. 이전 epoch에 `started`로 남은 CALL은 버려진 시도로 추가 라운드 판정에서 끝난 것으로 봄. CALL의 blob 참조는 `*_s3_key` 이름이고 그 세션의 `blobs/judge/<member>/<sid>/`(`call_blob_prefix`) 아래여야 함(아니면 CALL 끝 쓰기가 `ValueError`로 거절, 6.2). 탈퇴 도구(`scripts.withdraw_member`, 6.4)가 세션과 함께 지움(CALL·ATTEMPT 먼저, JOB 마지막) |
+| `JUDGEQ#study` | `<deadline_at>#<sid>` | 워커 큐 포인터. `JUDGE_ENQUEUE_ENABLED`일 때만 JOB과 함께 쓰고 JOB이 끝나는 트랜잭션에서 지움. export·reconcile·사용량 보고는 건너뜀. 탈퇴 도구(6.4)가 `member`가 그 참가자인 포인터를 함께 지움(파티션 하나를 Query, META 다음·blob보다 먼저. `JUDGECTL#study` CONTROL 항목은 PK가 달라 건드리지 않음) |
 | `M#<member_id>` | `S#<sid>#JUDGE#RESULT` / `#EXPOSURE` | 게시된 Judge 결과(`projection`, `projection_sha256`, `run_id`, `published_at`, `source_sha256`) / 처음 본 화면의 영수증(`display_sha256`, `status`, `arm`, `confirmed_at`) |
 | `RATE#<member_id>` | `MIN#<yyyyMMddHHmm>` / `DAY#<yyyyMMdd>` | `count`, `expires_at` |
+| `WITHDRAWAL#<member_id>` | `RUN#<시각>` | 참가자 탈퇴 기록(`scripts.withdraw_member`, 6.4): `member_id`, `scope`(`member`/`sessions`), `session_ids`, `judge_session_ids`(`JW#` 파티션을 Query한 세션: `M#`에서 찾은 것과 `--session`으로 지정한 것, 회원 전체면 이전 탈퇴 기록의 `session_ids`·`judge_session_ids`와 이 참가자의 큐 포인터가 가리키는 것까지. 다시 실행할 때 META나 포인터가 먼저 지워진 세션도 찾음), `status`(`started` → `complete`/`incomplete`), `started_at`·`finished_at`, `tool_version`(`withdraw-member-v3`), `table`, `blob_store`, `planned`·`deleted`·`remaining`(개수 JSON. Judge는 `planned.judge`의 `jobs`·`attempts`·`calls`·`queue_pointers`·`blob_versions`, `deleted`의 `judge_items`·`judge_queue_pointers`·`judge_blob_objects`). 글·주제·프롬프트 없음. `M#` 밖이라 export·reconcile·사용량 보고에 섞이지 않음 |
 
 `integrity_flags` 값:
 
@@ -962,6 +972,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 | `snapshots/<member>/<sid>/<seq>-<sha12>.json` | 문서 스냅샷(주기·최종) |
 | `blobs/events/<member>/<sid>/<seq>-<sha12>.json` | 64 KB 초과 이벤트 payload(예전 로컬 기록의 `events/...` 키는 저장된 키 그대로 읽음) |
 | `blobs/ai/<member>/<sid>/<suggestion_id>-req.json` / `-res-<attempt>.json` / `-form-probe.json` | 64 KB 초과 AI 원문. 내용은 `{"rendered_prompt": ...}`, `{"raw": ...}` 또는 `{"form_probe_raw": ...}`(5.7.3) |
+| `blobs/judge/<member>/<sid>/...` | Judge 워커가 CALL 원본 응답을 blob으로 둘 때(CALL `*_s3_key`, `app/judge_job.py` `CALL_BLOB_ROOT`·`call_blob_prefix`. 워커는 아직 없어 쓰는 코드 없음). 탈퇴 도구(6.4)가 지움 |
 | `verification/<member>/<sid>.json` | 재현 검증 결과 (배포 단계) |
 | `research/dashboard/snapshot.json` | 공유용 연구 대시보드 집계 스냅샷(`research-dashboard-share-v1`, 5.14). 팀장이 자기 자격 증명으로 올리고 서버는 읽기만 함 |
 
@@ -978,9 +989,9 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 - `reconcile.py`(팀장 수동 실행, `uv run python -m scripts.reconcile`, 기본은 보고만):
   1. 만료된 `processing` AI 요청 보고(`--apply`면 5.7 만료 정리로 확정)
   2. 24시간 넘은 `writing` 세션 보고
-  3. 어떤 항목도 참조하지 않는 blob 파일 보고. 참조로 보는 속성: `s3_key`와 `_s3_key`로 끝나는 모든 속성(스냅샷, 이벤트 payload, 최종 문서, 큰 AI 원문)
-  4. `--apply-verification <폴더>`: 재현 검증 결과 기록(5.11)
-- (아직 없음) "참조는 있는데 blob이 없거나 해시가 다름" 검사, `--apply`로 `incomplete` 플래그 붙이기.
+  3. 어떤 항목도 참조하지 않는 blob 파일과, 참조는 있는데 저장소에 없는 blob 보고. 참조로 보는 속성: `s3_key`와 `_s3_key`로 끝나는 모든 속성(스냅샷, 이벤트 payload, 최종 문서, 큰 AI 원문). `DATA_BUCKET`이 있으면 그 버킷을 나열합니다(`s3:ListBucket`). 키 목록과, 접두사 밖 참조의 존재 확인만 하고(내용은 읽지 않음) `verification/`은 보지 않으며, 찾은 것이 있어도 종료 코드는 0
+  4. `--apply-verification <폴더>`: 재현 검증 결과 기록(5.11, 기본 dry run, `--yes`일 때만 씀)
+- (아직 없음) blob 해시 비교("참조는 있는데 해시가 다름") 검사, `--apply`로 `incomplete` 플래그 붙이기.
 
 ### 6.4 보존과 개인정보
 
@@ -989,7 +1000,11 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
   - **참가자 코드:** 참가자 ID는 `user1`–`user10`이고, 팀장이 참가자마다 토큰을 발급합니다(`scripts.issue_tokens`, 토큰 해시만 SSM). 코드와 실제 사람의 대응표는 팀장이 저장소 밖에 둡니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없고, 동의문과 안내로 글·AI 요청에 개인 정보를 쓰지 않도록 알립니다.
   - **동의:** 참가자·동의 버전마다 서버에 기록합니다(5.15. 동의문 해시와 서버 시각, 동의하지 않으면 기록 없음). 국외 처리 동의는 따로 받지 않고 동의문에서 아래 AI 처리 위치를 알립니다.
   - **AI 처리 위치:** 본 연구의 글쓰기 AI 요청과 제출한 글의 글 형식 분류·AI 단독 초안은 AWS Bedrock `us-east-1`(미국 동부)의 DeepSeek V3.2(`deepseek.v3.2`, 온디맨드, 4.8)가, 기계평가에 동의한 세션의 평가는 DeepSeek V3.2와 Nova 2 Lite(`global.` 프로필, 처리 리전이 정해지지 않음)가 처리합니다. 기록(DynamoDB·S3)은 서울 리전(`ap-northeast-2`)에 저장합니다. 동의문에는 이를 "AWS의 국외 클라우드"로 개괄적으로만 적습니다. 처리 범위(무엇을 국외로 보내는지)가 바뀌면 동의문을 새 버전으로 고치고 `REQUIRED_CONSENT_VERSION`을 바꿉니다.
-  - **철회:** 참가자 기록(동의·온보딩·세션)을 지우는 도구는 아직 없습니다(TODO).
+  - **철회:** 동의서대로 참가자가 참여 코드를 알려 주면 팀장이 `uv run python -m scripts.withdraw_member --member <userN>`(`server/backend/`에서)으로 지웁니다. 기본은 보고만(종류별 개수, blob 키·버전·삭제 마커 수와 크기)이고 `--apply`일 때 지웁니다(`--yes`가 없으면 참가자 ID를 입력해 확인, `--session <sid>`이면 그 세션만이고 참가자 단위 항목은 남김). `lead`·`memberN`은 `--allow-team` 없이는 거절합니다.
+    - 대상(키로 찾음, 스캔 없음): `M#<member>` 아래 전부(세션 항목, `CHAPTER-ASSIGNMENT#`·`JUDGE-ASSIGNMENT#`, `CONSENT#`·`ONBOARDING#`, 모르는 종류도 지우고 보고)와 `RATE#<member>`, Judge 자동 실행 항목 `JW#<member>#<sid>` 전부(JOB·ATTEMPT·CALL. CALL에는 모델 원문이 들어갈 수 있음, 6.1. 세션마다 Query: `M#`에서 찾은 세션과 `--session`으로 지정한 세션(`M#` 항목이 없어도), `--session`이 없으면 이전 탈퇴 기록의 `session_ids`·`judge_session_ids`와 이 참가자의 큐 포인터가 가리키는 세션까지)와 큐 포인터 `JUDGEQ#study`의 `<deadline_at>#<sid>`(그 파티션 하나를 Query해 `member`가 이 참가자인 것. `JUDGECTL#study` CONTROL 항목은 지우지 않음), blob은 `snapshots/`·`blobs/events/`·`blobs/ai/`·`events/`(예전 로컬 키)·`blobs/judge/`(Judge 원본 응답)·`verification/`의 `<member>/` 아래와 항목이 참조하는 키(`s3_key`, `*_s3_key`, `*_doc_key`. `JW#` 항목의 참조는 그 세션의 `blobs/judge/<member>/<sid>/` 아래만 지우고, 밖이면 멈춤)를 **모든 버전·삭제 마커까지**(버킷이 버전 관리라 현재 객체만 지우면 남음). 공유 배정 커서 `CHAPTER-BLOCK#...`과 집계 스냅샷 `research/`는 건드리지 않습니다.
+    - 순서: 탈퇴 기록(`WITHDRAWAL#<member>`, 6.1, `started`) → 접두사 밖 참조 blob(`--delete-outside-refs`일 때만) → 세션 META(중간에 멈춰도 export·usage_report·reconcile이 반쯤 지운 세션을 세션으로 보지 않음) → Judge 큐 포인터(워커가 JOB을 다시 잡지 않게) → 접두사 아래 blob(Judge 원본 응답 포함) → `JW#` 항목(CALL·ATTEMPT 먼저, 세션마다 JOB 마지막) → 나머지 항목(세션 항목, 참가자 단위 항목, 한도 카운터) → 탈퇴 기록 마감(`complete`/`incomplete` + Judge 개수를 포함한 남은 개수). 실패하면 같은 명령을 다시 실행하면 남은 것을 키로 찾아 이어 지웁니다(META나 포인터가 먼저 지워진 세션의 `JW#`는 탈퇴 기록의 `session_ids`·`judge_session_ids`로 찾음).
+    - `--apply`가 아무것도 지우지 않고 멈추는 경우(종료 코드 2): 쓰는 중인 세션이 있음(SSM 토큰 맵에서 해시를 빼고 서버 캐시 5분 뒤 `--token-revoked`), 워커가 잡고 있거나 잡을 수 있는 Judge JOB이 있음(lease가 남은 `running`은 deadline이 지났어도, 또는 `worker_expected`이고 deadline 전인 열린 JOB(`queued`·`running`이고 lease 만료). 워커를 멈추거나 `JUDGECTL#study` CONTROL로 일시 정지한 뒤 `--judge-stopped`. 보고만 할 때도 주의를 보여 줌), 참조 blob이 접두사 밖(`--delete-outside-refs`), 다른 참가자·다른 세션의 접두사이거나 `..` 같은 키, `JW#` 항목의 참조가 그 세션의 `blobs/judge/<member>/<sid>/` 밖(항상 멈춤), 참조 blob을 저장소에서 찾지 못함(`DATA_BUCKET` 확인, 맞으면 `--allow-missing-blobs`. 이 참가자의 이전 실행이 끝나지 않았으면(`incomplete`·`started` 탈퇴 기록) blob이 이미 지워졌을 수 있어 멈추지 않음). 실제 테이블인데 `DATA_BUCKET`이 없으면 `--apply`와 상관없이 보고 전에 종료 코드 2로 멈춥니다. `--scan-check`는 테이블 키 전체를 스캔해 다른 곳에 남은 항목을 찾습니다(예상 비용·`--max-cost`는 usage_report와 같고 넘으면 `--accept-cost`). 키로 찾지 못한 `JW#<member>#<sid>`(그 세션을 `M#`·탈퇴 기록·큐 포인터 어디에서도 가리키지 않음)는 sid와 함께 "`--session <sid>`로 다시 실행하면 지웁니다"라고 알립니다.
+    - PITR 백업, 팀장 PC의 export, 오프라인 Judge 실행기 파일은 도구가 지우지 못해 실행 끝에 안내합니다.
 - 파일럿의 AI(Nova 2 Lite `global` 추론 프로필)는 처리 리전이 서울로 고정되지 않습니다. 모델 공급자 쪽 데이터 사용 정책은 모델을 바꿀 때 팀장이 확인합니다.
 - 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 테이블에 삭제 보호가 켜져 있으므로 `envs/pilot`에서 `table_deletion_protection = false`로 먼저 apply한 뒤 destroy합니다. 버킷과 ECR 저장소는 비어 있지 않으면 지워지지 않으므로, export 보관을 확인한 뒤 비웁니다(순서는 `infra/README.md` "파일럿 환경 지우기"). 접근은 팀장만 합니다(예외는 아래 한 가지).
 - **접근의 예외 한 가지:** 공유용 집계 스냅샷(`research/dashboard/snapshot.json`, 5.14)은 `RESEARCH_VIEWERS`에 넣은 계정이 API로 읽을 수 있습니다. 집계 수치와 검증 상태만 담고 세션별 행·글·설문 이유 원문·가명·`member_id`·`session_id`는 담지 않으며, 기본은 아무도 볼 수 없습니다. 테이블, 데이터 버킷의 다른 객체, export 폴더에 접근하는 것은 그대로 팀장뿐입니다.
@@ -1344,7 +1359,9 @@ uv run uvicorn app.main:app --port 8010               # API: http://localhost:80
 curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인
 uv run python -m scripts.export --out <폴더>          # 내보내기 (5.11)
-uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   # 6.3
+uv run python -m scripts.reconcile [--apply | --apply-verification <폴더> [--yes] [--overwrite]]   # 6.3 (검증 결과 반영은 기본 dry run, 5.11)
+uv run python -m scripts.verify_apply --env local [--yes]   # export → verify-sessions → 반영을 한 번에 (5.11)
+uv run python -m scripts.withdraw_member --member <userN> [--apply]   # 참가자 탈퇴·기록 삭제, 기본은 보고만 (6.4)
 ```
 
 - 에디터와 함께 한 번에 켜기: `cd editor && pnpm dev:all <변형>`.
@@ -1364,7 +1381,10 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | `test_flow.py` | 지표 순수 함수, 제출 → PRE → metrics → POST → export → `--apply-verification` |
 | `test_continue.py` | continue 규칙·후보·닫기/다시 열기/수락(한 배치 포함)·잘못된 해소·빈 결과 |
 | `test_hallmark.py` | 모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label` |
-| `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님 |
+| `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님·접두사별 고아 blob과 참조는 있는데 없는 blob(`verification/` 제외, `DATA_BUCKET`이면 버킷)·`--apply-verification`(기본 dry run, `provenance` 없음·약함·두 export 거절, export 뒤 바뀐 세션과 읽은 뒤 바뀐 세션은 stale, `--overwrite` 없이는 다른 상태를 두고, `--export` 앵커 비교, 없는 세션, `protocol_audit`·`provenance`는 `replay_checked` 밖, `--yes` 종료 코드) |
+| `test_verify_apply.py` | `scripts.verify_apply`(5.11): dry run → `--yes`, 임시 폴더 삭제(멈춰도), 배포 환경의 버킷 요구, `local`의 배포 테이블·빈 엔드포인트 거절, 결과가 모자라거나 manifest가 다르면 쓰지 않음, 기록 못 한 결과의 종료 코드 1. export 다시 읽기(scan이 놓친 이벤트, 실제 간격은 그대로, 계속 바뀌는 세션은 빼기) |
+| `test_withdraw_member.py` | `scripts.withdraw_member`(6.4): 보고만, 전부 삭제와 탈퇴 기록, `--session` 범위, Judge `JW#` 항목·`JUDGEQ#study` 포인터·`blobs/judge/` 원본 응답(다른 참가자 것과 `JUDGECTL#study` CONTROL은 남김, 탈퇴 기록의 Judge 개수), 워커가 잡을 수 있는 JOB과 `--judge-stopped`(lease 남은 running, deadline 전 풀린 JOB, 워커 없이 닫힌 JOB은 필요 없음), 세션 접두사 밖 Judge 참조, 이전 탈퇴 기록·포인터로만 찾는 세션의 재실행, `--scan-check`의 키로 못 찾은 `JW#` 안내, 팀 계정·이상한 ID 거절, 입력 확인, 중단 뒤 재실행, 접두사 밖·다른 참가자 참조, 키 형식, 없는 참조 blob, `DATA_BUCKET` 없는 실제 테이블, 쓰는 중 세션과 `--token-revoked`, `--scan-check` 비용, 버전 관리 버킷의 모든 버전·삭제 마커 |
+| `test_judge_job.py` | Judge 자동 실행(5.13, 계약 2.28.0): v7 생성 규칙(본 연구는 `JUDGE_ENQUEUE_ENABLED` 필요, 파일럿 거절), 동결 때 JOB 하나·큐 포인터, `judge-preparation` 대기·done·`GET /metrics` 관문, A/B 같은 바이트, 마감·게시 경합, 워커 lease·인계, 진행률 식, CALL 기록(blob 참조는 세션 접두사 아래 `*_s3_key`만), export `judge_worker.json`(원문 제외) |
 | `test_review_phase.py` | review 버튼·`{{text_chars}}`·`{{instructions}}`·인용 빼기(`quote-strip-v1`)·POST `solo_difference`·연구 버전 |
 | `test_research.py` | 공유용 연구 대시보드 스냅샷(5.14): 허용 목록(기본은 아무도 없음, 저장소를 읽기 전에 거절)·바이트 그대로·없음 404(`AccessDenied` 포함)·8 MiB 상한(읽지 않음)·저장소 오류 503·쓰지 않음·`RESEARCH_VIEWERS` 형식과 배포 렌더 |
 | `test_form_probe.py` | `{{form}}` 분류(`form-probe-v1`) |
@@ -1454,7 +1474,7 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 | **P2** AWS 연동 | SSM 토큰, S3 저장, Bedrock Converse 호출과 오류 처리, 비밀 헤더 미들웨어(배포 환경), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | I0 |
 | **P3** 배포 자동화 (`backend-deploy.yml` 있음, `infra-ci.yml`은 README 결정 1 뒤로) | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
 
-로컬 범위에서 남은 것: `incomplete` 플래그(5.3), reconcile의 "참조는 있는데 blob이 없거나 해시가 다름" 검사(6.3), 9장에 `(아직 없음)`으로 표시한 테스트.
+로컬 범위에서 남은 것: `incomplete` 플래그(5.3), reconcile의 blob 해시 비교("참조는 있는데 해시가 다름") 검사(6.3), 9장에 `(아직 없음)`으로 표시한 테스트.
 
 ## 11. TODO (팀장이 채울 값)
 
@@ -1469,4 +1489,4 @@ uv run python -m scripts.reconcile [--apply | --apply-verification <폴더>]   #
 - [ ] 공유용 연구 대시보드(5.14): 인프라 apply(태스크 역할 `research/*` 읽기), 스냅샷과 화면 틀 올리기, GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`에 볼 계정 넣기(기본은 아무도 없음)
 - [x] 이벤트 payload 키를 `blobs/events/...`로 통일(6.2)
 - [ ] 파일럿 단계 종료 후 데이터 보존·삭제 결정(6.4)
-- [ ] 본 연구 환경에 참여자를 받기 전: 온보딩 화면(5.15)을 올리고 `REQUIRED_CONSENT_VERSION` 설정, 참가자 토큰 `user1`–`user10` 발급(대응표는 저장소 밖), 동의 철회 도구와 보존 기간(6.4), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)
+- [ ] 본 연구 환경에 참여자를 받기 전: 온보딩 화면(5.15)을 올리고 `REQUIRED_CONSENT_VERSION` 설정, 참가자 토큰 `user1`–`user10` 발급(대응표는 저장소 밖), 보존 기간(6.4. 동의 철회 도구는 `scripts.withdraw_member`로 있음), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)

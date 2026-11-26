@@ -1153,3 +1153,28 @@ def test_scoped_export_v6_v7_both_arms(client, monkeypatch, participants, tmp_pa
             assert jw[-1]["ExclusiveStartKey"]["SK"]["S"] == "JOB"
             worker = json.loads((tmp_path / sid / member / sid / "judge_worker.json").read_text())
             assert len(worker["attempts"]) == 1 and len(worker["calls"]) == 2
+
+
+def test_a_call_blob_reference_is_an_s3_key_under_the_session_prefix():
+    """scripts.withdraw_member finds a CALL's blob by a *_s3_key name and deletes only under
+    call_blob_prefix, so a CALL end never writes any other reference."""
+    member, sid, t0 = "user1", "sid-1", datetime(2026, 1, 1, tzinfo=UTC)
+    own = judge_job.call_blob_prefix(member, sid)
+    w = {"me": "w1", "epoch": 1, "now": t0}
+
+    def end(fields: dict) -> None:
+        call_finish_items(member, sid, "u1", "nova", 1, 1, status="failed", fields=fields, **w)
+        call_late_request(member, sid, "u1", "nova", 1, 1, epoch=1, now=t0, fields=fields)
+
+    end({"raw_response_s3_key": s(f"{own}u1.json"), "error_kind": s("x")})
+    for bad in (
+        {"raw_answer_key": s(f"{own}u1.json")},  # not a *_s3_key name
+        {"raw_response_s3_key": s(f"blobs/judge/{member}/other-sid/u1.json")},
+        {"raw_response_s3_key": s(f"blobs/judge/{member}0/{sid}/u1.json")},  # user10
+        {"raw_response_s3_key": s(f"snapshots/{member}/{sid}/u1.json")},
+        {"raw_response_s3_key": s(f"{own}../x.json")},
+        {"raw_response_s3_key": s(own)},
+        {"raw_response_s3_key": {"N": "1"}},
+    ):
+        with pytest.raises(ValueError, match="blob reference"):
+            end(bad)

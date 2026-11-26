@@ -15,6 +15,11 @@ Items (one module owns the layout; issue #83 design, 2nd edition, section 1.1):
                                                          script, worker)
   PK M#<member>         SK S#<sid>#JUDGE#WAIT            the participant's wait record (API only;
                                                          export judge_disclosure.json "WAIT")
+  blob blobs/judge/<member>/<sid>/...                    a CALL's raw model answer, when the worker
+                                                         keeps it as a blob (CALL `*_s3_key`;
+                                                         call_blob_prefix). scripts.withdraw_member
+                                                         deletes a JW# item's blob only under it
+                                                         (a CALL end refuses any other `*_key`)
 
 JOB/CALL/ATTEMPT live outside M# so the worker role never needs Update or Delete on participant
 partitions. Every time is app.store.iso() (UTC, ms, fixed width) and compared as a string.
@@ -79,6 +84,9 @@ JOB_SK = "JOB"
 QUEUE_PK = "JUDGEQ#study"
 CONTROL_PK = "JUDGECTL#study"
 CONTROL_SK = "CONTROL"
+# Blob root of the worker's raw answers (under blobs/ like the AI texts, so the task role's
+# blobs/* grant covers it). The worker is not built yet; this fixes where it must write.
+CALL_BLOB_ROOT = "blobs/judge/"
 OPEN_STATES = ("queued", "running")
 # JOB end_reason values (design 1.1). The API writes only deadline / worker_disabled.
 END_REASONS = (
@@ -153,6 +161,11 @@ def call_item_key(
         "PK": s(job_pk(member_id, sid)),
         "SK": s(f"CALL#{unit_id}#{model_key}#{repeat_index}#{try_}"),
     }
+
+
+def call_blob_prefix(member_id: str, sid: str) -> str:
+    """Every blob a JW#<member>#<sid> item refers to lives under this prefix."""
+    return f"{CALL_BLOB_ROOT}{member_id}/{sid}/"
 
 
 def control_item_key() -> dict:
@@ -794,6 +807,20 @@ def _call_end_update(
     extra = dict(fields or {})
     if CALL_FIXED_FIELDS & extra.keys():
         raise ValueError("fields cannot overwrite the CALL key, identity, status, round or try")
+    # A blob reference is `*_s3_key` under the session's call_blob_prefix: scripts.withdraw_member
+    # finds references by that name and deletes only under that prefix.
+    own = call_blob_prefix(member_id, sid)
+    for name, value in extra.items():
+        if not name.endswith("_key"):
+            continue
+        ref = value.get("S", "")
+        if (
+            not name.endswith("_s3_key")
+            or not ref.startswith(own)
+            or ref == own
+            or ".." in ref.split("/")
+        ):
+            raise ValueError(f"a CALL blob reference is a *_s3_key under {own}: {name}")
     names = {"#status": "status"}
     values: dict[str, Any] = {
         ":status": s(status),
