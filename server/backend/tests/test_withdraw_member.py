@@ -119,6 +119,7 @@ def test_report_only_lists_every_kind_and_writes_nothing(participant, sess, caps
     assert wm.query_pk(pk(member)) == before
     assert _blob_keys(member) == blob_before
     assert _tombstones(member) == []
+    wm.main(["--member", member, *GO])  # leave the shared table clean
 
 
 def test_apply_deletes_everything_of_the_member_and_leaves_a_tombstone(participant, sess, capsys):
@@ -590,6 +591,8 @@ def test_versioned_bucket_session_scope_removes_the_verification_file_versions(
     assert f"verification/{member}/{b.sid}.json" in left
     assert f"verification/{member}/{a.sid}.json.bak" in left  # exact key only
     assert any(f"/{b.sid}/" in k for k in left)
+    # Leave the shared table clean: b's items refer to blobs that only the fake bucket holds.
+    assert wm.main(["--member", member, *GO]) == 0
 
 
 def test_s3_partial_delete_errors_stop_and_a_rerun_continues(participant, monkeypatch, capsys):
@@ -614,3 +617,420 @@ def test_s3_partial_delete_errors_stop_and_a_rerun_continues(participant, monkey
     fake.delete_objects = real
     assert wm.main(["--member", member, *GO]) == 0
     assert fake.versions == {} and wm.query_pk(pk(member)) == []
+
+
+# ---------------------------------------------------------------- automatic Judge (2.28.0)
+
+
+def _v7_meta() -> dict:
+    """The META fields judge_job.is_wait_session reads (a -judge-ab-v7 session with consent)."""
+    from app.chapter_study import INDEPENDENT_JUDGE_UI_VERSION_V7 as V7
+    from app.judge_disclosure import DISCLOSURE_BY_UI
+
+    return {
+        "results_ui_version": s(V7),
+        "judge_disclosure_version": s(DISCLOSURE_BY_UI[V7]),
+        "judge_consent_at": s("2026-01-01T00:00:00.000Z"),
+        "judge_arm": s("A"),
+        "final_doc_sha256": s("f" * 64),
+    }
+
+
+def _judge_job(member: str, sid: str, frozen_at, monkeypatch, *, enqueue: bool = True) -> None:
+    """The JOB (and with enqueue its queue pointer) as POST /chapters writes them."""
+    from app.config import get_settings
+    from app.judge_job import freeze_items
+
+    monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", enqueue)
+    monkeypatch.setattr(get_settings(), "judge_deadline_sec", 300)
+    tx = freeze_items(
+        member,
+        sid,
+        _v7_meta(),
+        manifest_sha256="a" * 64,
+        evidence_sha256="b" * 64,
+        chapters=2,
+        frozen_at=frozen_at,
+    )
+    assert len(tx) == (2 if enqueue else 1)
+    get_client().transact_write_items(TransactItems=tx)
+
+
+def _judge_worked(member: str, sid: str, monkeypatch, raw_ref: str | None = None) -> str:
+    """A JOB a worker claimed, called twice (one validated CALL with a raw-answer blob, one
+    failed) and whose lease has expired since: no worker holds it now. Returns the blob key."""
+    from datetime import timedelta
+
+    from app.judge_job import (
+        attempt_item_key,
+        call_blob_prefix,
+        call_finish_items,
+        call_start_items,
+        claim_request,
+    )
+    from app.store import iso, now_dt
+
+    frozen = now_dt() - timedelta(seconds=1000)
+    _judge_job(member, sid, frozen, monkeypatch)
+    at = frozen + timedelta(seconds=10)
+    db = get_client()
+    db.update_item(
+        **claim_request(member, sid, "first", me="task/p", now=at, authorization_id="auth")
+    )
+    db.put_item(
+        TableName=table(),
+        Item={**attempt_item_key(member, sid, 1), "lease_owner": s("task/p"), "at": s(iso(at))},
+    )
+    blob_key = f"{call_blob_prefix(member, sid)}u1-nova-1-1.json"
+    blobs.put_json(blob_key, {"raw": "model answer"})
+    for model, status in (("nova", "succeeded"), ("deepseek", "failed")):
+        db.transact_write_items(
+            TransactItems=call_start_items(
+                member,
+                sid,
+                "u1",
+                model,
+                1,
+                1,
+                "initial",
+                me="task/p",
+                epoch=1,
+                now=at,
+                attempt_id="att-1",
+                independent_call_id=f"call-{model}",
+                packet_sha256="c" * 64,
+                reserved_usd="0.01",
+            )
+        )
+        fields = {"raw_response_sha256": s("d" * 64)}
+        if status == "succeeded":
+            fields |= {"judgment": s("{}"), "raw_response_s3_key": s(blob_key)}
+        db.transact_write_items(
+            TransactItems=call_finish_items(
+                member,
+                sid,
+                "u1",
+                model,
+                1,
+                1,
+                me="task/p",
+                epoch=1,
+                now=at,
+                status=status,
+                fields=fields,
+            )
+        )
+    if raw_ref is not None:
+        # judge_job refuses such a reference; an item written some other way may still carry one.
+        from app.judge_job import call_item_key
+
+        db.update_item(
+            TableName=table(),
+            Key=call_item_key(member, sid, "u1", "nova", 1, 1),
+            UpdateExpression="SET raw_response_s3_key = :r",
+            ExpressionAttributeValues={":r": s(raw_ref)},
+        )
+    return blob_key
+
+
+def _jw(member: str, sid: str) -> list[dict]:
+    from app.judge_job import job_pk
+
+    return wm.query_pk(job_pk(member, sid))
+
+
+def _queue(sid: str) -> list[dict]:
+    from app.judge_job import QUEUE_PK
+
+    return [q for q in wm.query_pk(QUEUE_PK) if q["SK"]["S"].endswith(f"#{sid}")]
+
+
+def test_judge_items_queue_pointer_and_raw_blob_are_reported_and_deleted(
+    participant, monkeypatch, capsys
+):
+    member, http = participant
+    a, b = Session.create(http), Session.create(http)
+    blob_a = _judge_worked(member, a.sid, monkeypatch)
+    blob_b = _judge_worked(member, b.sid, monkeypatch)
+    # A pointer naming a's sid but another member is not this member's.
+    [mine] = _queue(a.sid)
+    stranger = {"PK": mine["PK"], "SK": s(mine["SK"]["S"].replace("Z#", "1Z#")), "member": s("x")}
+    get_client().put_item(TableName=table(), Item=stranger)
+
+    assert wm.main(["--member", member]) == 0
+    out = capsys.readouterr().out
+    for kind in ("JW#JOB: 2", "JW#ATTEMPT: 2", "JW#CALL: 4", "JUDGEQ: 2", "blobs/judge/: 2"):
+        assert f"  {kind}" in out, kind
+    assert "Judge 자동 실행: JOB 2개, ATTEMPT 2개, CALL 4개, 큐 포인터 2개, " in out
+    assert "원본 응답 blob 버전 2개" in out
+    assert "model answer" not in out
+    assert "Judge 워커" not in out  # the leases expired: no worker holds them
+
+    # --session: only a's JW# items, pointer and blob go.
+    assert wm.main(["--member", member, "--session", a.sid, *GO]) == 0
+    assert _jw(member, a.sid) == [] and not blobs.exists(blob_a)
+    assert [q["member"]["S"] for q in _queue(a.sid)] == ["x"]
+    assert len(_jw(member, b.sid)) == 4 and len(_queue(b.sid)) == 1 and blobs.exists(blob_b)
+    [tomb] = _tombstones(member)
+    assert json.loads(tomb["planned"]["S"])["judge"] == {
+        "attempts": 1,
+        "blob_versions": 1,
+        "calls": 2,
+        "jobs": 1,
+        "queue_pointers": 1,
+    }
+
+    assert wm.main(["--member", member, *GO]) == 0
+    assert _jw(member, b.sid) == [] and _queue(b.sid) == [] and not blobs.exists(blob_b)
+    assert not (blobs.root() / "blobs" / "judge" / member).exists()
+    tomb = max(_tombstones(member), key=lambda t: t["SK"]["S"])
+    assert tomb["status"]["S"] == "complete"
+    planned = json.loads(tomb["planned"]["S"])
+    assert planned["items"]["JW#CALL"] == 2 and planned["judge"]["queue_pointers"] == 1
+    assert json.loads(tomb["remaining"]["S"])["judge"] == {
+        "attempts": 0,
+        "blob_versions": 0,
+        "calls": 0,
+        "jobs": 0,
+        "queue_pointers": 0,
+    }
+    get_client().delete_item(TableName=table(), Key=_key_of(stranger))
+
+
+def _key_of(item: dict) -> dict:
+    return {"PK": item["PK"], "SK": item["SK"]}
+
+
+def test_a_job_a_worker_may_hold_stops_apply_until_judge_stopped(participant, monkeypatch, capsys):
+    from app.judge_job import claim_request
+    from app.store import now_dt
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_job(member, sess.sid, now_dt(), monkeypatch)  # queued for a worker, before deadline
+
+    assert wm.main(["--member", member]) == 0
+    assert "주의: Judge 워커가 잡고 있거나 곧 잡을 수 있는 JOB 1개" in capsys.readouterr().out
+    assert wm.main(["--member", member, *GO]) == 2
+    out = capsys.readouterr().out
+    assert "--judge-stopped" in out and "CONTROL" in out
+    get_client().update_item(  # a worker takes it: running with a live lease
+        **claim_request(member, sess.sid, "first", me="t/p", now=now_dt(), authorization_id="x")
+    )
+    assert wm.main(["--member", member, *GO]) == 2
+    assert "--judge-stopped" in capsys.readouterr().out
+    assert len(_jw(member, sess.sid)) == 1 and _queue(sess.sid) and _tombstones(member) == []
+
+    assert wm.main(["--member", member, *GO, "--judge-stopped"]) == 0
+    assert _jw(member, sess.sid) == [] and _queue(sess.sid) == []
+    assert wm.query_pk(pk(member)) == []
+
+
+def test_a_job_closed_without_a_worker_does_not_need_judge_stopped(participant, monkeypatch):
+    from app.store import now_dt
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_job(member, sess.sid, now_dt(), monkeypatch, enqueue=False)  # worker_disabled path
+    assert wm.main(["--member", member, *GO]) == 0
+    assert _jw(member, sess.sid) == []
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "blobs/judge/{m}/OTHER/u1.json",  # another session's raw-answer prefix
+        "snapshots/{m}/{sid}/0-x.json",  # the member's own prefix, but not the Judge's
+        "legacy/{m}-raw.json",  # "outside": never deleted for a JW# item
+        "blobs/judge/{m}/{sid}/../../x.json",
+    ],
+)
+def test_a_judge_reference_outside_its_session_prefix_stops_apply(
+    participant, monkeypatch, ref, capsys
+):
+    member, http = participant
+    sess = Session.create(http)
+    bad = ref.format(m=member, sid=sess.sid)
+    _judge_worked(member, sess.sid, monkeypatch, raw_ref=bad)
+
+    assert wm.main(["--member", member]) == 0
+    assert "지우지 않는 참조 blob: 1개" in capsys.readouterr().out
+    flags = ["--delete-outside-refs", "--allow-missing-blobs", "--judge-stopped"]
+    assert wm.main(["--member", member, *GO, *flags]) == 2
+    assert "다른 참가자" in capsys.readouterr().out
+    assert len(_jw(member, sess.sid)) == 4 and _tombstones(member) == []
+    for item in _jw(member, sess.sid):  # clean up by hand
+        get_client().delete_item(TableName=table(), Key=_key_of(item))
+    wm.main(["--member", member, *GO])
+
+
+def test_a_rerun_finds_judge_items_of_sessions_named_by_an_earlier_tombstone(
+    participant, monkeypatch, capsys
+):
+    from app.judge_job import QUEUE_PK
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_worked(member, sess.sid, monkeypatch)
+    real = wm.delete_items
+
+    def fail_on_judge(items):
+        if any(i["PK"]["S"].startswith("JW#") for i in items):
+            raise RuntimeError("network down")
+        return real(items)
+
+    monkeypatch.setattr(wm, "delete_items", fail_on_judge)
+    assert wm.main(["--member", member, *GO]) == 1
+    assert "중단: RuntimeError: network down" in capsys.readouterr().out
+    monkeypatch.setattr(wm, "delete_items", real)
+    assert _queue(sess.sid) == []  # the pointer went before the blobs
+    # As if the M# items had gone too (e.g. deleted by hand): only the tombstone names the sid.
+    real(wm.query_pk(pk(member)))
+    assert len(_jw(member, sess.sid)) == 4
+
+    assert wm.main(["--member", member]) == 0
+    assert "  JW#CALL: 2" in capsys.readouterr().out
+    assert wm.main(["--member", member, *GO]) == 0
+    assert _jw(member, sess.sid) == []
+    assert not [q for q in wm.query_pk(QUEUE_PK) if q.get("member", {}).get("S") == member]
+
+
+def test_versioned_bucket_loses_every_raw_answer_version_of_the_member_only(
+    participant, monkeypatch
+):
+    member, http = participant
+    fake = _versioned(monkeypatch)
+    sess = Session.create(http)
+    raw = _judge_worked(member, sess.sid, monkeypatch)
+    fake.put_object("data-bucket", raw, b"{}", "application/json")  # an older version
+    fake.delete_objects("data-bucket", {"Objects": [{"Key": raw}]})  # and a marker on top
+    fake.put_object("data-bucket", raw, b"{}", "application/json")
+    neighbour = f"blobs/judge/{member}0/{sess.sid}/u1-nova-1-1.json"  # user10 next to user1
+    fake.put_object("data-bucket", neighbour, b"{}", "application/json")
+
+    plan = wm.discover(member, None)
+    assert wm.summary(plan)["judge"]["blob_versions"] == 3
+    assert len([v for v in plan.blob_versions if v.key == raw]) == 4  # 3 versions + 1 marker
+    assert wm.main(["--member", member, *GO]) == 0
+    assert set(fake.versions) == {neighbour}
+
+
+def test_the_control_item_stays_and_the_tombstone_counts_the_judge_deletes(
+    participant, monkeypatch, capsys
+):
+    from app.judge_job import control_item_key
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_worked(member, sess.sid, monkeypatch)
+    control = {**control_item_key(), "paused": {"BOOL": False}, "member": s(member)}
+    get_client().put_item(TableName=table(), Item=control)
+
+    assert wm.main(["--member", member, *GO]) == 0
+    out = capsys.readouterr().out
+    assert (
+        "그중 Judge 자동 실행: JW# 항목 4개, 큐 포인터 1개, 원본 응답 blob 버전·삭제 마커 1개"
+        in out
+    )
+    assert get_client().get_item(TableName=table(), Key=control_item_key())["Item"] == control
+    [tomb] = _tombstones(member)
+    deleted = json.loads(tomb["deleted"]["S"])
+    assert (
+        deleted["judge_items"],
+        deleted["judge_queue_pointers"],
+        deleted["judge_blob_objects"],
+    ) == (4, 1, 1)
+    with pytest.raises(RuntimeError, match="CONTROL"):
+        wm.delete_items([control])
+    get_client().delete_item(TableName=table(), Key=control_item_key())
+
+
+def test_a_released_job_before_its_deadline_still_needs_judge_stopped(participant, monkeypatch):
+    from app.judge_job import claim_request, release_request
+    from app.store import now_dt
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_job(member, sess.sid, now_dt(), monkeypatch)
+    db = get_client()
+    db.update_item(
+        **claim_request(member, sess.sid, "first", me="t/p", now=now_dt(), authorization_id="x")
+    )
+    db.update_item(**release_request(member, sess.sid, me="t/p", epoch=1, now=now_dt()))
+    plan = wm.discover(member, None)
+    assert plan.judge_active(wm.now_iso()) == [sess.sid]  # another worker may claim it (b)
+    assert wm.main(["--member", member, *GO]) == 2
+    assert wm.main(["--member", member, *GO, "--judge-stopped"]) == 0
+    assert _jw(member, sess.sid) == [] and _queue(sess.sid) == []
+
+
+def test_a_queue_pointer_names_a_session_no_other_record_names(participant, monkeypatch, capsys):
+    from datetime import timedelta
+
+    from app.store import now_dt
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_job(member, sess.sid, now_dt() - timedelta(seconds=1000), monkeypatch)
+    wm.delete_items(wm.query_pk(pk(member)))  # M# gone by hand, no tombstone
+    assert wm.discover(member, None).session_ids == []
+
+    assert wm.main(["--member", member]) == 0
+    assert "  JW#JOB: 1" in capsys.readouterr().out
+    # --session does not widen to other sessions' pointers.
+    assert wm.discover(member, ["other-sid"]).judge_queue == []
+    assert wm.main(["--member", member, *GO]) == 0
+    assert _jw(member, sess.sid) == [] and _queue(sess.sid) == []
+
+
+def test_a_pointer_only_session_is_found_again_after_a_failed_run(participant, monkeypatch):
+    """The pointer goes before the JW# items: the tombstone keeps the session for a re-run."""
+    from datetime import timedelta
+
+    from app.judge_job import job_pk
+    from app.store import now_dt
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_job(member, sess.sid, now_dt() - timedelta(seconds=1000), monkeypatch)
+    wm.delete_items(wm.query_pk(pk(member)))  # M# gone by hand, no tombstone
+    real = wm.delete_items
+
+    def fail_on_jw(items):
+        if any(i["PK"]["S"].startswith(job_pk(member, "")) for i in items):
+            raise RuntimeError("boom")
+        return real(items)
+
+    monkeypatch.setattr(wm, "delete_items", fail_on_jw)
+    assert wm.main(["--member", member, *GO]) == 1
+    assert _queue(sess.sid) == [] and len(_jw(member, sess.sid)) == 1
+    [tomb] = _tombstones(member)
+    assert tomb["status"]["S"] == "incomplete"
+    assert [v["S"] for v in tomb["judge_session_ids"]["L"]] == [sess.sid]
+
+    monkeypatch.setattr(wm, "delete_items", real)
+    assert wm.main(["--member", member, *GO]) == 0
+    assert _jw(member, sess.sid) == []
+
+
+def test_scan_check_names_a_judge_partition_not_found_by_key(participant, monkeypatch, capsys):
+    import scripts.usage_report as ur
+    from app.judge_job import job_pk
+
+    member, http = participant
+    sess = Session.create(http)
+    _judge_worked(member, sess.sid, monkeypatch)  # found by key: not listed
+    orphan = {"PK": s(job_pk(member, "orphan-sid")), "SK": s("JOB")}
+    get_client().put_item(TableName=table(), Item=orphan)
+    desc = {"TableSizeBytes": 4096, "BillingModeSummary": {"BillingMode": "PAY_PER_REQUEST"}}
+    monkeypatch.setattr(ur, "describe", lambda: desc)
+
+    assert wm.main(["--member", member, "--scan-check"]) == 0
+    out = capsys.readouterr().out
+    assert "그 밖에 키에 이 참가자가 나오는 항목: 1개" in out
+    assert f"  JW#{member}#orphan-sid JOB\n" in out
+    assert "--session orphan-sid로 다시 실행하면 지웁니다." in out
+
+    assert wm.main(["--member", member, "--session", "orphan-sid", *GO]) == 0
+    assert _jw(member, "orphan-sid") == []
+    assert wm.main(["--member", member, *GO]) == 0
