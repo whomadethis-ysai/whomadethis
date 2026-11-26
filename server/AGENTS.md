@@ -38,6 +38,7 @@ uv run python -m scripts.reconcile --apply-verification <폴더> [--export <expo
 uv run python -m scripts.reconcile --apply-verification <폴더> --yes [--overwrite]   # 실제 기록. 세션이 검증한 상태 그대로이고 replay_status가 unverified(또는 없음)일 때만 조건부로 씀(다르면 "stale, skipped"). 이미 다른 verified/failed가 있으면 --overwrite 없이는 건너뜀. provenance의 앵커·해시는 sha256, seq는 정수, verifier는 verify-sessions 버전 2여야 함. stale·not found·invalid가 하나라도 있으면 종료 코드 1
 uv run python -m scripts.verify_apply --env local [--yes]                      # export → pnpm verify-sessions → apply(기본 dry run)을 한 번에. 임시 폴더는 끝에(오류·Ctrl+C·SIGTERM·SIGHUP에도) 지움. 개수 요약(검증·실패·쓸 것·이미 기록·stale). verify-sessions가 0·1 밖으로 끝나거나 결과 수가 제출 세션 수와 다르면 아무것도 쓰지 않음. local은 빈 DDB_ENDPOINT_URL이나 cowrite-pilot/study 테이블을 거절. export에서 빠진 세션이나(--yes) 기록 못 한 결과가 있으면 종료 코드 1
 uv run python -m scripts.reconcile --check-chapters             # 보고만: 확정된 Chapter manifest를 서버 나누기(app/chapter_segment.py)로 다시 계산해 다른 세션을 보여 줌(있으면 종료 코드 1, 아무것도 고치지 않음)
+uv run python -m scripts.withdraw_member --member <userN> [--session <sid> ...]   # 참가자 탈퇴·기록 삭제. 기본은 보고만(항목 종류별 개수, blob 키·버전·삭제 마커 수와 크기). --apply는 지움(--yes가 없으면 참가자 ID를 입력해 확인). lead·memberN은 --allow-team 없이는 거절. M#<member>·RATE#<member>를 키로 찾고(스캔 없음), blob은 snapshots/·blobs/events/·blobs/ai/·events/·verification/의 <member>/ 아래와 참조 키를 모든 버전까지. WITHDRAWAL#<member> 탈퇴 기록(글 없음, 테이블·blob 저장소 이름 포함)을 남김. 중간에 실패하면 같은 명령을 다시 실행. --apply가 멈추는 경우(종료 코드 2, 아무것도 지우지 않음): 쓰는 중인 세션이 있음(SSM 토큰 맵에서 해시를 빼고 5분 뒤 --token-revoked), 참조 blob이 접두사 밖(--delete-outside-refs), 다른 참가자·세션 접두사이거나 키 형식이 이상함(항상 멈춤), 참조 blob을 찾지 못함(DATA_BUCKET 확인, 맞으면 --allow-missing-blobs), 실제 테이블인데 DATA_BUCKET 없음. --scan-check는 키 전체 스캔(예상 비용·--max-cost는 usage_report와 같고, 기준을 넘으면 --accept-cost. --yes는 입력 확인만 건너뜀)
 curl -H "Authorization: Bearer dev-member1" localhost:8010/api/v1/me   # → {"member_id":"member1"}
 
 # server/backend/ 에서: 컨테이너 이미지 (ECS용은 linux/amd64)
@@ -58,6 +59,8 @@ DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<terraform output env의 t
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= DATA_BUCKET=<위와 같은 버킷> \
   uv run python -m scripts.reconcile   # 보고만: 버킷 목록과 테이블 참조 비교(s3:ListBucket 필요. 팀장 자격 증명으로, 태스크 역할에는 없음). --apply는 쓰지 않음
 DDB_TABLE=cowrite-pilot DDB_ENDPOINT_URL= uv run python -m scripts.usage_report [--days 7] [--by day] [--json]   # 사용량 표 (읽기만, 글 내용은 읽지 않음)
+DDB_TABLE=cowrite-study DDB_ENDPOINT_URL= DATA_BUCKET=<study 데이터 버킷> \
+  uv run python -m scripts.withdraw_member --member <userN>   # 탈퇴 요청: 먼저 보고만 보고, 토큰을 막은 뒤 --apply (s3:ListBucketVersions·DeleteObjectVersion 필요, 팀장 자격 증명). APP_ENV는 붙이지 않음(study는 BEDROCK_MODEL_ID까지 요구하고, 도구는 쓰지 않음)
 # 이어서 editor/에서 pnpm verify-sessions --input <폴더> --output <결과 폴더> (제출된 세션만 검증)
 ```
 
