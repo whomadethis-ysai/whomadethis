@@ -1111,3 +1111,45 @@ def test_export_marks_extra_round_calls(client, monkeypatch, participants, tmp_p
         (2, "extra", "succeeded"),
     ]
     assert len(_call_items(member, sid)) == 2
+
+
+def test_scoped_export_v6_v7_both_arms(client, monkeypatch, participants, tmp_path):
+    from tests.test_export import assert_scoped_export
+
+    targets = []
+    for i, arm in enumerate(("A", "B")):
+        member = participants[i]
+        browser = client if i == 0 else _client("dev-member2")
+        for version in (INDEPENDENT_JUDGE_UI_VERSION, V7):
+            session, manifest = v7_session(browser, monkeypatch, arm, ui=version)
+            frozen = freeze(browser, session, manifest)
+            review_all(browser, session, manifest, frozen)
+            if version == V7:
+                assert browser.post(f"{session.url}/judge-preparation", json={}).status_code == 200
+                db = get_client()
+                db.put_item(
+                    TableName=table(),
+                    Item={**attempt_item_key(member, session.sid, 1), "outcome": s("released")},
+                )
+                for repeat, status in ((1, "succeeded"), (2, "failed")):
+                    db.put_item(
+                        TableName=table(),
+                        Item={
+                            **call_item_key(member, session.sid, "synthetic", "nova", repeat, 1),
+                            "status": s(status),
+                            "raw_response": s("excluded synthetic body"),
+                        },
+                    )
+            targets.append((member, session.sid, version == V7))
+    whole = tmp_path / "whole"
+    files = export(whole)
+    for member, sid, v7 in targets:
+        queries, _ = assert_scoped_export(whole, files, tmp_path / sid, member, sid, monkeypatch)
+        jw = [q for q in queries if q["ExpressionAttributeValues"][":pk"]["S"].startswith("JW#")]
+        # DynamoDB Local returns LastEvaluatedKey when a page reaches Limit,
+        # even after the fourth (last) item. A third Query proves exhaustion.
+        assert len(jw) == (3 if v7 else 0)
+        if v7:
+            assert jw[-1]["ExclusiveStartKey"]["SK"]["S"] == "JOB"
+            worker = json.loads((tmp_path / sid / member / sid / "judge_worker.json").read_text())
+            assert len(worker["attempts"]) == 1 and len(worker["calls"]) == 2

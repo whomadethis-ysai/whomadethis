@@ -253,3 +253,87 @@ def test_protocol_file_sets_keep_todays_quirks(protocol_sessions, tmp_path):
         path = base / protocol_sessions[name].sid / "adoption_reviews.json"
         rows = json.loads(path.read_text())
         assert rows and all(json.loads(r["response"]) for r in rows), name
+
+
+def assert_scoped_export(whole, whole_files, out, member, sid, monkeypatch):
+    from scripts.export import export_session
+
+    client = get_client()
+    query, read_blob = client.query, blobs.get_json
+    queries, reads = [], []
+    base = f"{member}/{sid}/"
+
+    def scoped_query(**kwargs):
+        values = kwargs["ExpressionAttributeValues"]
+        assert kwargs["ConsistentRead"] is True
+        assert values[":pk"]["S"] in (f"M#{member}", f"JW#{member}#{sid}")
+        if values[":pk"]["S"] == f"M#{member}":
+            assert values[":p"]["S"] == f"S#{sid}#"
+        queries.append(kwargs)
+        return query(**kwargs, Limit=2)
+
+    def scoped_blob(blob_key):
+        assert any(
+            blob_key.startswith(root + "/" + base)
+            for root in ("snapshots", "blobs/events", "events", "blobs/ai")
+        )
+        reads.append(blob_key)
+        return read_blob(blob_key)
+
+    with monkeypatch.context() as guard:
+        guard.setattr(client, "query", scoped_query)
+        guard.setattr(client, "scan", lambda **_: pytest.fail("scoped export scanned the table"))
+        guard.setattr(blobs, "get_json", scoped_blob)
+        files = export_session(out, member, sid)
+    assert files == {name: digest for name, digest in whole_files.items() if name.startswith(base)}
+    assert set(files) | {"manifest.json"} == {
+        p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()
+    }
+    assert json.loads((out / "manifest.json").read_text())["files"] == files
+    for rel in files:
+        assert (out / rel).read_bytes() == (whole / rel).read_bytes(), rel
+    assert any("ExclusiveStartKey" in q for q in queries)
+    return queries, reads
+
+
+def test_scoped_exports_match_full_export(protocol_sessions, tmp_path, monkeypatch):
+    plain = protocol_sessions["plain"]
+    _put_big_res(plain.sid)
+    whole = tmp_path / "whole"
+    whole_files = export(whole)
+    for name, session in protocol_sessions.items():
+        queries, reads = assert_scoped_export(
+            whole, whole_files, tmp_path / name, "member1", session.sid, monkeypatch
+        )
+        assert all(q["ExpressionAttributeValues"][":pk"]["S"] == "M#member1" for q in queries)
+        if name == "plain":
+            assert any(read.startswith("blobs/ai/") for read in reads)
+
+
+def test_scoped_export_rejects_missing_or_unsafe_data_without_publishing(sess, tmp_path):
+    from scripts.export import export_session
+
+    out = tmp_path / "output"
+    with pytest.raises(ValueError, match="META not found"):
+        export_session(out, "member1", str(uuid.uuid4()))
+    with pytest.raises(ValueError, match="identifier"):
+        export_session(out, "../member1", sess.sid)
+    with pytest.raises(ValueError):
+        export_session(out, "member1", f"{sess.sid}/other")
+    assert not out.exists()
+    out.mkdir()
+    keep = out / "old"
+    keep.write_text("keep")
+    with pytest.raises(ValueError, match="new or empty"):
+        export_session(out, "member1", sess.sid)
+    assert keep.read_text() == "keep"
+
+
+def test_scoped_export_missing_blob_leaves_destination_empty(sess, broken_res, tmp_path):
+    from scripts.export import export_session
+
+    name = blobs.ai_text_key("member1", sess.sid, broken_res, "res-1")
+    (blobs.root() / name).unlink()
+    with pytest.raises(FileNotFoundError):
+        export_session(tmp_path, "member1", sess.sid)
+    assert not list(tmp_path.iterdir())
