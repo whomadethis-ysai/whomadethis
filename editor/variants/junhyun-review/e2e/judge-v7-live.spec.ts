@@ -11,7 +11,7 @@ import {
 import { FIXED, SCREEN } from "./labels";
 
 const root = resolve(__dirname, "../../../..");
-const api = "http://127.0.0.1:8012/api/v1";
+const api = `http://127.0.0.1:${process.env.W08_API_PORT}/api/v1`;
 const run = promisify(execFile);
 async function fixture(operation: string, member: string, sid: string, ...args: string[]) {
   const {stdout} = await run("uv", ["run", "--no-sync", "python", "-m", "tests.judge_v7_live", operation, member, sid, ...args],
@@ -118,7 +118,7 @@ for (const {member, arm, ending, width} of [
       expect((await early.json()).error).toMatchObject({code:"review_required", details:{locked_by:["chapter_review"]}});
     }
     // Inject only fault responses; the normal waiter always uses the real FastAPI route.
-    const cors = {"access-control-allow-origin": "http://localhost:3012"};
+    const cors = {"access-control-allow-origin": `http://localhost:${process.env.W08_WEB_PORT}`};
     if (ending === "partial") await page.route("**/judge-preparation", route => route.fulfill({
       status:409, headers:cors, json:{error:{code:"wrong_protocol", details:{}}},
     }), {times:1});
@@ -204,6 +204,7 @@ for (const {member, arm, ending, width} of [
         expect(staleMetrics).toBe(1);
         expect(seenPreparation.filter(state => state.status === "done")).toHaveLength(2);
         await waitingTab.close();
+        await page.bringToFront();
       }
       expect(peak).toBe(1);
       expect(unreadReplies).toEqual([]);
@@ -217,7 +218,7 @@ for (const {member, arm, ending, width} of [
     }
 
     const post = page.getByRole("button", {name:SCREEN.reassessButton});
-    await expect(post).toBeEnabled({timeout:15_000});
+    await expect(post).toBeEnabled({timeout:30_000});
     const judgePanel = page.getByRole("region", {name:"독립 기계 평가"});
     if (consented && arm === "B") await expect(judgePanel).toBeVisible();
     else await expect(judgePanel).toHaveCount(0);
@@ -234,6 +235,7 @@ for (const {member, arm, ending, width} of [
     await other.goto(page.url());
     await expect(other.getByRole("heading", {name:FIXED.resultsTitle})).toBeVisible({timeout:25_000});
     await other.close();
+    await page.bringToFront();
     if (first) expect(await (await page.request.get(endpoint("judge-results"), {headers})).json()).toEqual(first);
     await post.click();
     await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("65");

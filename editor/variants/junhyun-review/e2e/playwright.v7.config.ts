@@ -14,19 +14,27 @@ if (!process.env.W08_RUN_ID) {
 }
 
 const variant = resolve(__dirname, "..");
+const api = `http://127.0.0.1:${port("W08_API_PORT", 8012)}/api/v1`;
+const web = `http://localhost:${port("W08_WEB_PORT", 3012)}`;
+function port(variable: string, fallback: number) {
+  const value = Number(process.env[variable] ?? fallback);
+  if (!Number.isInteger(value) || value < 1024 || value > 65_535) throw new Error(`Invalid ${variable}`);
+  process.env[variable] = String(value);
+  return value;
+}
 export default defineConfig({
   testDir: __dirname,
   testMatch: /judge-v7-live\.spec\.ts$/,
   timeout: 240_000,
   workers: 1,
   reporter: "list",
-  use: {channel: "chrome", headless: true, locale: "ko-KR", baseURL: "http://localhost:3012/v/junhyun-review/"},
+  use: {channel: "chrome", headless: true, locale: "ko-KR", baseURL: `${web}/v/junhyun-review/`},
   webServer: [
     {command: "uv run --no-sync python -m tests.judge_v7_live serve", cwd: resolve(variant, "../../../server/backend"),
-      url: "http://127.0.0.1:8012/api/v1/health", timeout: 120_000,
+      url: `${api}/health`, timeout: 120_000,
       gracefulShutdown: {signal: "SIGTERM", timeout: 10_000}},
-    {command: "pnpm exec next dev --port 3012", cwd: variant, url: "http://localhost:3012/v/junhyun-review/", timeout: 120_000,
-      env: {NEXT_PUBLIC_AI_MODE: "live", NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8012/api/v1",
+    {command: `pnpm exec next dev --port ${process.env.W08_WEB_PORT}`, cwd: variant, url: `${web}/v/junhyun-review/`, timeout: 120_000,
+      env: {NEXT_PUBLIC_AI_MODE: "live", NEXT_PUBLIC_API_BASE: api,
         NEXT_PUBLIC_JUDGE_DISCLOSURE: "1", NEXT_PUBLIC_JUDGE_PREPARATION_TEST: "0", NEXT_DIST_DIR: ".next-v7-live"}},
   ],
 });

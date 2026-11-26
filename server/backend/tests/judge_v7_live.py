@@ -36,7 +36,9 @@ def configure():
         JUDGE_DISCLOSURE_ENABLED="true",
         JUDGE_ENQUEUE_ENABLED="true",
         JUDGE_DEADLINE_SEC="300",
-        CORS_ALLOW_ORIGINS='["http://localhost:3012"]',
+        CORS_ALLOW_ORIGINS=json.dumps(
+            [f"http://localhost:{int(os.environ.get('W08_WEB_PORT', 3012))}"]
+        ),
     )
 
 
@@ -76,7 +78,12 @@ def run_command(command, args):
                 Item={**key(member, assignment), "arm": s(arm), "at": s(now_iso())},
             )
         try:
-            uvicorn.run("app.main:app", host="127.0.0.1", port=8012, access_log=False)
+            uvicorn.run(
+                "app.main:app",
+                host="127.0.0.1",
+                port=int(os.environ.get("W08_API_PORT", 8012)),
+                access_log=False,
+            )
         finally:
             db.delete_table(TableName=table())
         return
