@@ -125,6 +125,9 @@ const REASON_PRE = { self_pct: 60, reason: "", registration_guess: "partial", ai
 const REASON_POST = { changed: true, new_pct: 55, reason: "", liked: "", disliked: "", ai_pct: 45, coauthor: 3,
   reason_tags: ["other"], reason_other: " 다시 보니\u3000\x1c" };
 
+/** test_contract.py DISPLAYED: the first results_shown record of scenario revealed_displayed (contract 2.27.0). */
+const DISPLAY = { kind: "results_shown", results_ui_version: "contract-display-v1", summary: { range_min: 10, range_max: 30 } };
+
 /** test_contract.py CONSENT / CONSENT_V2 / ONBOARDING / ONBOARDING_COPYRIGHT. */
 const CONSENT = { consent_version: "study-consent-v1", consent_text_sha256: "a".repeat(64), agreed: true };
 const CONSENT_V2 = { ...CONSENT, consent_version: "study-consent-v2", consent_text_sha256: "b".repeat(64) };
@@ -156,10 +159,12 @@ async function buildScenario(scenario: string, judgeVersion = JUDGE_RESULTS_UI_V
   let finalDoc: unknown = textDoc("가".repeat(150));
   let extra: Record<string, unknown> = {};
   let s: S;
-  if (["writing", "submitted", "revealed"].includes(scenario)) {
+  if (["writing", "submitted", "revealed", "revealed_displayed"].includes(scenario)) {
     s = await start({});
     if (scenario !== "writing") await submit(s, finalDoc);
-    if (scenario === "revealed") { await pre(s); await ok("GET", `${s.url}/metrics`); }
+    if (scenario.startsWith("revealed")) { await pre(s); await ok("GET", `${s.url}/metrics`); }
+    // Contract 2.27.0: the first results_shown record (keep in step with test_contract.py DISPLAYED).
+    if (scenario === "revealed_displayed") await ok("POST", `${s.url}/display`, DISPLAY);
   } else if (scenario === "pre_done_reasons" || scenario === "post_done_reasons") {
     s = await start({});
     await submit(s, finalDoc);

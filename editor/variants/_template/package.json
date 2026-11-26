@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "NEXT_PUBLIC_SDK_TREE_SHA256=$(node ../../scripts/sdk-hash.mjs) next build",
+    "build": "NEXT_PUBLIC_SDK_TREE_SHA256=$(node ../../scripts/sdk-hash.mjs) NEXT_PUBLIC_BUILD_GIT_SHA=$(node ../../scripts/build-info.mjs --git-sha) NEXT_PUBLIC_VARIANT_TREE_SHA256=$(node ../../scripts/build-info.mjs --variant-tree) next build",
     "typecheck": "tsc --noEmit",
     "dev:mock": "NEXT_PUBLIC_AI_MODE=mock NEXT_DIST_DIR=.next-mock next dev --port 3001",
     "e2e": "playwright test"

@@ -15,7 +15,7 @@ from app.research_viewers import check_viewers
 from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.26.0"
+CONTRACT_VERSION = "2.27.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     # the consent, onboarding and onboarding-variant checks (STUDY_VARIANTS still applies) and get
     # META is_test=true. Ignored outside APP_ENV=study.
     study_test_members: list[str] = list(DEFAULT_STUDY_TEST_MEMBERS)
+    # The deployed commit (render_taskdef --git-sha). Unset locally ("local").
     git_sha: str = "local"
 
     @field_validator("bedrock_model_choices")
@@ -116,6 +117,12 @@ class Settings(BaseSettings):
                 f"got {self.bedrock_model_id!r}"
             )
         return self
+
+    @property
+    def server_git_sha(self) -> str:
+        """GIT_SHA as stored in session META, AI REQ and METRICS records (contract 2.27.0): the
+        deployed commit, "" when the server runs without one (local default "local")."""
+        return "" if self.git_sha in ("", "local") else self.git_sha
 
     @property
     def is_local(self) -> bool:

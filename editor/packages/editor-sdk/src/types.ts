@@ -386,3 +386,45 @@ export interface ParticipantConsentState {
   consent: ConsentRecord | null;
   onboarding: OnboardingRecord | null;
 }
+
+/**
+ * Server-recorded screen displays (contract 2.27.0, POST /sessions/{sid}/display): the results
+ * screen first shown with its values, the POST survey first opened, the Chapter v6 comparison
+ * first shown. The server keeps the first record per session and kind with its own time.
+ */
+export const DISPLAY_KINDS = ["results_shown", "post_opened", "comparison_shown"] as const;
+export type DisplayKind = (typeof DISPLAY_KINDS)[number];
+
+/** Canonical JSON (RFC 8785) size limit of a results_shown `summary`, in UTF-8 bytes. */
+export const DISPLAY_SUMMARY_MAX_BYTES = 8192;
+
+export interface DisplayRequest {
+  kind: DisplayKind;
+  /** The session's results UI version (lowercase letters/digits with hyphens, ≤64). */
+  results_ui_version: string;
+  /** results_shown only: the values the screen actually showed (no prompts, no document text). */
+  summary?: Record<string, unknown>;
+  /** sha256 of the canonical summary; when sent, the server checks it against its own. */
+  summary_sha256?: string;
+  /**
+   * The client build that rendered the screen (same formats as POST /sessions): kept on the first
+   * record and with each repeat, since a screen reopened after a redeploy is another build.
+   */
+  build_git_sha?: string;
+  variant_tree_sha256?: string;
+  sdk_tree_sha256?: string;
+}
+
+export interface DisplayRecord {
+  kind: DisplayKind;
+  results_ui_version: string;
+  /** Server time of the first record of this kind (never the client clock). */
+  shown_at: string;
+  /** sha256 of the canonical JSON of the first summary; null when none was sent. */
+  summary_sha256: string | null;
+  summary?: Record<string, unknown> | null;
+  /** True when an earlier record of this kind was already stored (this one is returned instead). */
+  repeat?: boolean;
+  /** True on a repeat whose summary (or results UI version) differs from the stored first one, which is kept. */
+  differs?: boolean;
+}

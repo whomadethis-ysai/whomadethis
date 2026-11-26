@@ -1,8 +1,8 @@
 import { MOCK_MODE, mockRequest } from "./mock";
-import type { AiRecord, Button, ConsentRecord, ConsentRequest, CowriteEvent, Metrics, ModelList, OnboardingRecord, OnboardingRequest, ParticipantConsentState, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
+import type { AiRecord, Button, ConsentRecord, ConsentRequest, CowriteEvent, DisplayRecord, DisplayRequest, Metrics, ModelList, OnboardingRecord, OnboardingRequest, ParticipantConsentState, ReasonItems, RegistrationGuess, SelfQuadrant, SessionState, StoredPostSurvey, StoredPreSurvey, Suggestion } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8010/api/v1";
-export const CONTRACT_VERSION = "2.26.0";
+export const CONTRACT_VERSION = "2.27.0";
 const TOKEN_KEY = "cowrite:token";
 
 export class ApiError extends Error {
@@ -149,12 +149,28 @@ export const api = {
     sdk_version: string;
     sdk_tree_sha256: string;
     schema_version: string;
+    /**
+     * Client build info (contract 2.27.0), sent only by a site built with the variant's `build`
+     * script: the git commit (40 lowercase hex) and the sha256 over the variant folder's files
+     * (scripts/build-info.mjs). Stored in META as client_build_git_sha / variant_tree_sha256.
+     */
+    build_git_sha?: string;
+    variant_tree_sha256?: string;
   }) =>
     request<{ session_id: string; status: string; last_seq: number; buttons_sha256: string }>(
       "POST",
       "/sessions",
       body,
     ),
+  /**
+   * Record that a screen was shown (contract 2.27.0), with the server's time. Owner only (else
+   * 404). results_shown after the results were served (revealed, post_done), post_opened from
+   * revealed on, comparison_shown at post_done; another status is 409 conflict. `summary` (only
+   * with results_shown, ≤ 8 KB canonical JSON) holds the values the screen showed. The first
+   * record per kind is kept: a repeat returns it (first `shown_at`), with `differs: true` when
+   * its summary differs. Most screens use `recordDisplay` (src/display.ts) instead.
+   */
+  recordDisplay: (sid: string, body: DisplayRequest) => request<DisplayRecord>("POST", `/sessions/${sid}/display`, body),
   getSession: (sid: string, options?: { includeResultsUiVersion?: boolean }) =>
     request<SessionState>("GET", `/sessions/${sid}${options?.includeResultsUiVersion ? "?include_results_ui_version=true" : ""}`),
   /** Latest snapshot + later events; `fromStart` returns the initial document and every event. */

@@ -10,6 +10,7 @@ import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-stu
 import { verifyExportSession } from "../editor/scripts/verify-export-session.mts";
 import { approvedInstructions, MODEL_DEFAULTS, sealJudgment, validateJudgment } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
 import { sha256Json, sha256Text } from "../editor/packages/editor-sdk/src/hash.ts";
+import { displayRecordsFromExport } from "../editor/packages/editor-sdk/src/exposure.ts";
 import { readCoderSheet } from "./coder-input.mts";
 import { copyrightSession, coderSheets } from "./copyright.mts";
 import { isCopyrightVariant } from "../editor/packages/editor-sdk/src/protocols.ts";
@@ -102,6 +103,8 @@ function inspect(files: Map<string, string>, path: string) {
     record.hasWritingLogs = read("events.jsonl") !== null && read("ai.jsonl") !== null;
     record.metrics = json("metrics.json");
     record.surveys = json("surveys.json");
+    // Server display records (contract 2.27.0, display.json; absent in older exports).
+    const display = displayRecordsFromExport(json("display.json"));
     if (new Set(record.events.map(event => event.event_id)).size !== record.events.length) throw Error("이벤트 ID 중복");
     if (record.events.some(event => event.session_id !== sid)) throw Error("이벤트 세션 식별 불일치");
     const snaps = new Map<number, unknown>();
@@ -145,7 +148,7 @@ function inspect(files: Map<string, string>, path: string) {
       if (isCopyrightVariant(record.variant) && record.protocol === "none") {
         if (record.hasWritingLogs) {
           try {
-            record.copyright = copyrightSession(member, sid, meta, doc, record.final, record.events, record.requests, record.surveys);
+            record.copyright = copyrightSession(member, sid, meta, doc, record.final, record.events, record.requests, record.surveys, display);
             record.soloDraft = Boolean(record.copyright.analysis.solo?.text.trim());
           } catch (error) {
             record.copyrightError = error instanceof Error ? error.message : "공식 분석 불가";
@@ -256,7 +259,7 @@ function inspect(files: Map<string, string>, path: string) {
       chapters: record.chapters.some(ch => ch.answer), role: record.role !== "미기록", arm: record.arm,
       judge: record.judge?.rq2.chapters.some(ch => ch.calls.some(call => call.status !== "missing")),
       judgeExposure: record.judgeExposure,
-      exposure: record.judgeExposure || record.surveys?.post?.results_shown_at,
+      exposure: record.judgeExposure || display.results_shown || record.surveys?.post?.results_shown_at,
       uiVersion: record.ui !== "미기록", participant: member,
       studyVersions: record.analysisVersion !== "미기록" && record.rubricVersion !== "미기록",
       registration: ["full","partial","none"].includes(record.surveys?.pre?.registration_guess) &&
