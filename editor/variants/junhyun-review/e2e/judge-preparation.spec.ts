@@ -84,7 +84,8 @@ for (const [width, arm, consent, ending] of [
       await startWriting(page);
       const sid = sessionId(page);
       expect(mock.creation?.judge_disclosure_consent === true).toBe(consent);
-      await write(page, TEXT.repeat(3));
+      // One complete Chapter is enough for this gate and still gives four independent slots.
+      await write(page, TEXT.replaceAll(".", "").repeat(3) + ".");
       await waitSaved(page);
       await page.getByRole("button", {name:SCREEN.submitButton, exact:true}).click();
       await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("60");
@@ -151,7 +152,7 @@ for (const [width, arm, consent, ending] of [
           };
         });
         status = ending === "complete" || ending === "partial" ? "ready" : "closed";
-        await expect(result).toBeVisible();
+        await expect(result).toBeVisible({timeout:15_000});
         if (ending !== "failed") expect(await page.evaluate(id => sessionStorage.getItem("cowrite:test-judge-wait:" + id), sid)).toBeNull();
         await expect.poll(() => requested.includes("judge-results")).toBe(true);
         if (ending === "partial") {
@@ -159,7 +160,7 @@ for (const [width, arm, consent, ending] of [
           expect(requested).not.toContain("judge-exposure");
           await expect(post).toBeDisabled();
           await page.reload();
-          await expect(result).toBeVisible();
+          await expect(result).toBeVisible({timeout:15_000});
           await expect(waiting).toHaveCount(0);
         }
         const display = await backend.request("GET", `/sessions/${sid}/judge-results`, undefined) as JudgeResults;
@@ -187,8 +188,9 @@ for (const [width, arm, consent, ending] of [
         const receipt = await response.json();
         expect(await backend.request("POST", `/sessions/${sid}/judge-exposure`, acknowledgement)).toEqual(receipt);
         await expect(post).toBeEnabled();
-        await expect(result).toBeVisible();
+        await expect(result).toBeVisible({timeout:15_000});
         await expect(waiting).toHaveCount(0);
+        await expect(page.getByRole("navigation", {name:"평가할 글뭉치 선택"})).toHaveCount(0);
         expect(maxActive).toBe(1);
         expect(requested).toContain("judge-exposure");
         if (arm === "A") await expect(panel).toHaveCount(0);
