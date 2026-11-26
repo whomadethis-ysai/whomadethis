@@ -205,7 +205,8 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
     }
     if (!reply.ok && reply.reason !== "transport_error") {
       if ((STOP_REASONS as readonly string[]).includes(reply.reason)) port.stop();
-      else { slot.status = "failed"; slot.stopped = true; } // budget denied before CALL Put
+      // Budget denial precedes CALL Put, so it cannot replace the latest recorded attempt.
+      else slot.stopped = true;
       return;
     }
     let decoded: ProviderReply;
@@ -257,6 +258,8 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
   }) : [];
   await schedule(retry, slot => attempt(slot, "extra", 0));
 
+  // A missing wire receipt remains unknown_billing in the shell summary. With no
+  // terminal record for that attempt, the V1 publication represents it as missing.
   const records = slots.flatMap(slot => slot.last && slot.last.status === slot.status ? [slot.last] : []);
   const scope = session.units.map(unit => ({unit_id:unit.packet.unit_id, member:start.member, session:start.sid}));
   const participant_import = records.some(record => record.status === "succeeded")

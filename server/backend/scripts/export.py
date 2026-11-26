@@ -265,7 +265,10 @@ def _check_session_blobs(member: str, sid: str, by_kind: dict[str, list[dict]]) 
 
 
 def export_session(out: Path, member: str, sid: str) -> dict[str, str]:
-    """Export only the session partition slice. Publish the directory after all reads succeed."""
+    """Export one session partition slice, rejecting gaps that full research export reports.
+
+    Publish the directory only after all reads succeed.
+    """
     if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", member) is None or str(uuid.UUID(sid)) != sid:
         raise ValueError("invalid member or session identifier")
     out = out.absolute()

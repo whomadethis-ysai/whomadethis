@@ -65,10 +65,17 @@ def _now():
     return datetime.now(UTC)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def require_worker_bundle():
+    if not BUNDLE.is_file():
+        pytest.fail(
+            "Build the Worker bundle first: cd editor && "
+            "pnpm --filter @whomade/editor-sdk build:judge-worker"
+        )
+
+
 @pytest.fixture
 def frozen(client, monkeypatch, participants, tmp_path):  # noqa: F811
-    if not BUNDLE.is_file():
-        pytest.skip("run pnpm --filter @whomade/editor-sdk build:judge-worker in editor first")
     monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
     monkeypatch.setattr("app.judge_disclosure.secrets.choice", lambda _: "B")
     response = client.post("/api/v1/sessions", json=create_body())
@@ -326,12 +333,19 @@ def _drive(start, scenario, *, persist=False, epoch=1):
                     send(_reply(message, True))
                     continue
                 for request in reversed(batch):
-                    if wire_timeout and request["id"] == invokes[0]["id"]:
+                    if wire_timeout and request["try"] == 2:
                         continue
                     current = request["slot"]
                     success = (
                         scenario
-                        in ("all_success", "takeover", "stop", "seed_takeover", "wire_timeout")
+                        in (
+                            "all_success",
+                            "takeover",
+                            "stop",
+                            "seed_takeover",
+                            "wire_timeout",
+                            "retry_budget",
+                        )
                         or (
                             scenario == "one_per_unit"
                             and current["model_key"] == "nova"
@@ -370,6 +384,18 @@ def _drive(start, scenario, *, persist=False, epoch=1):
                             "reason": "transport_error",
                             "detail": "timeout",
                         }
+                    if (
+                        scenario in ("retry_budget", "wire_timeout")
+                        and current == invokes[0]["slot"]
+                    ):
+                        result = {
+                            "op": "reply",
+                            "id": request["id"],
+                            "ok": False,
+                            "reason": "transport_error" if request["try"] == 1 else "budget",
+                        }
+                        if request["try"] == 1:
+                            result["detail"] = "timeout"
                     send(result)
                     replied.add(request["id"])
                 batch.clear()
@@ -433,8 +459,6 @@ def test_scoped_export_through_node_ipc(frozen, tmp_path, case):
     ids=["malformed", "reply-before-start", "protocol", "operation", "utf8", "limit", "eof"],
 )
 def test_ipc_rejects_invalid_stream_without_emitting_results(payload):
-    if not BUNDLE.is_file():
-        pytest.skip("Worker bundle was not built")
     result = subprocess.run(["node", str(BUNDLE)], input=payload, capture_output=True, timeout=5)
     assert result.returncode == 1
     assert result.stdout == b""
@@ -708,6 +732,35 @@ def test_rehashed_export_cannot_replace_frozen_source(frozen, tmp_path, source):
         assert child.stderr.read() == b"judge worker: packet_drift\n"
 
 
+def _projection_slot(result, first):
+    key = first["slot"]
+    chapter_id = key["unit_id"].rsplit(":", 1)[1]
+    chapter = next(
+        row
+        for row in result["participant_import"][0]["projection"]["chapters"]
+        if row["chapter_id"] == chapter_id
+    )
+    return next(
+        call
+        for call in chapter["calls"]
+        if all(call[field] == key[field] for field in ("model_key", "repeat_index"))
+    )
+
+
+def test_retry_denied_by_budget_keeps_last_paid_attempt_in_summary_and_import(frozen, tmp_path):
+    start, _ = _start(tmp_path, *frozen)
+    result, invokes, records = _drive(start, "retry_budget")
+    first = invokes[0]
+    second = next(call for call in invokes if call["try"] == 2)
+    assert second["slot"] == first["slot"]
+    assert len(invokes) == 21 and len(records) == 20
+    assert all(record["attempt_id"] != second["attempt_id"] for record in records)
+    summary = next(slot for slot in result["slots"] if slot["attempt_id"] == first["attempt_id"])
+    projection = _projection_slot(result, first)
+    assert summary["status"] == projection["status"] == "timeout"
+    assert summary["tries_used"] == 1 and projection["attempt_id"] == first["attempt_id"]
+
+
 @pytest.mark.skipif(
     os.environ.get("JUDGE_TEST_REAL_IPC_TIMEOUT") != "1",
     reason="opt-in real 75-second IPC timeout",
@@ -717,11 +770,14 @@ def test_real_wire_timeout_preserves_unknown_billing(frozen, tmp_path):
     before = time.perf_counter()
     result, invokes, records = _drive(start, "wire_timeout")
     elapsed = time.perf_counter() - before
-    assert 75 <= elapsed < 85
-    assert len(invokes) == 20 and all(call["try"] == 1 for call in invokes)
-    assert len(records) == 19
+    assert 77 <= elapsed < 85
+    assert len(invokes) == 21 and len(records) == 20
     assert sum(slot["status"] == "succeeded" for slot in result["slots"]) == 19
-    first_id = invokes[0]["attempt_id"]
+    first = invokes[0]
+    second = next(call for call in invokes if call["try"] == 2)
+    assert first["slot"] == second["slot"]
     unknown = [slot for slot in result["slots"] if slot["status"] == "unknown_billing"]
-    assert len(unknown) == 1 and unknown[0]["attempt_id"] == first_id
-    assert all(record["attempt_id"] != first_id for record in records)
+    assert len(unknown) == 1 and unknown[0]["attempt_id"] == second["attempt_id"]
+    assert unknown[0]["tries_used"] == 1
+    assert all(record["attempt_id"] != second["attempt_id"] for record in records)
+    assert _projection_slot(result, first)["status"] == "missing"

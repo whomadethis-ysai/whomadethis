@@ -92,118 +92,95 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 코드 병합, 파일럿 기능 활성화, 일반 파일럿 /v의 Judge 공개(`JUDGE_STANDARD_PILOT_ENABLED`), 유료 Bedrock 실행, 11월 24일 실험 적용은 각각 별도의 팀장 결정이다. 본 연구에서 A/B 공개를 허용하는 것은 2026-11-25에 정했고, 실제로 켜는 값은 본 연구 태스크 정의의 `--judge-disclosure-enabled`다(`server/infra/README.md` "본 연구 배포"). 배포 워크플로와 서버 운영 설정은 팀장이 관리한다.
 
-## v7 Worker subprocess (contract 2.28.0)
+## v7 자동 평가 Runner (계약 2.28.0)
 
-The Python shell owns JOB, lease, fencing, CONTROL, the Bedrock call, durable audit, and
-actual publication. The Node child reads one private Export and reuses the V1 Packet,
-request, response and citation validation, sealing, and participant-import projection.
+Python 셸은 JOB, lease, fencing, CONTROL, Bedrock 호출, 감사 기록 저장과 게시를 맡는다.
+Node 자식 프로세스는 세션 하나의 비공개 Export를 읽고 기존 V1 Packet, 요청 구성,
+응답·인용 검증, 봉인 및 참가자 게시용 투영을 재사용한다.
 
-Main includes the #92 server JOB/CALL builders, participant preparation API, WAIT
-and `validated_units` progress accounting. The #84 browser wait remains a development
-adapter. The operating Python shell and its API-to-screen integration are follow-ups.
-Study accepts v7 sessions only when the server enables `JUDGE_ENQUEUE_ENABLED`;
-consult the main SPEC for version and environment rules.
+main에는 #92의 서버 JOB/CALL 빌더, 참가자 대기 상태 API, WAIT 기록,
+`validated_units` 진행률 집계가 있다. #84 대기 화면은 개발용 어댑터로 동작한다.
+운영 Python 셸 및 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
+서버에서 `JUDGE_ENQUEUE_ENABLED`가 켜져 있을 때만 허용된다. 환경별 규칙은 main SPEC을 따른다.
 
-| Rule | Manual v6 and earlier | Automatic v7 |
+| 구분 | 수동 v6 이하 | 자동 v7 |
 |---|---|---|
-| Selection | Explicit sample IDs | Every frozen Chapter in one session |
-| Invocation | Existing approved path | Python shell via JSON Lines |
-| Execution | Existing sequence | Up to 2 in flight per model, 4 total |
-| Retry | Existing manual rules | At most 2 tries per slot including the initial try, shared between technical retry and D02 |
-| Publication | Existing manual review | Python shell publishes at most once, using the fenced transaction |
-| Audit | Existing manual rules | V1 validation before publication, independent Replay audit before RQ2 analysis |
-| Spend | Existing approval | Shell approval, reservation, and CONTROL |
+| 대상 | 명시적으로 고른 표본 ID | 한 세션의 동결된 모든 글뭉치 |
+| 호출 | 기존 승인된 경로 | Python 셸과 JSON Lines IPC |
+| 동시성 | 기존 순차 실행 | 모델별 최대 2건, 전체 최대 4건 |
+| 재시도 | 기존 수동 규칙 | 최초 호출을 포함해 슬롯당 최대 2회. 기술 재시도와 D02 추가 라운드가 상한을 공유 |
+| 게시 | 기존 수동 검토 | Python 셸이 fencing을 적용한 트랜잭션으로 한 번 게시 |
+| 감사 | 기존 수동 규칙 | 게시 전 V1 검증, RQ2 분석 전 독립 Replay 감사 |
+| 비용 | 기존 승인 절차 | Python 셸의 승인, 비용 예약 및 CONTROL |
 
-Build from `editor/` with `pnpm --filter @whomade/editor-sdk build:judge-worker`.
-The bundle is `editor/dist/judge-worker-entry.mjs`; deploy that file to
-`/srv/editor/dist/judge-worker-entry.mjs` and run it with Node 22 or newer.
-One child serves one session. The fixed V1 Prompt is embedded at build time and
-still goes through the existing approved prompt and rubric hash checks.
+`editor/`에서 `pnpm --filter @whomade/editor-sdk build:judge-worker`를 실행하면
+`editor/dist/judge-worker-entry.mjs`가 생성된다. Node 22 이상으로 실행하며
+운영 배치 경로는 Python 셸 통합 때 정한다. 세션마다 자식 프로세스를 하나 사용한다.
+빌드에 포함한 V1 Prompt는 기존 승인 Prompt·Rubric 해시로 검증한다.
 
-From `server/backend`, the scoped exporter is
-`uv run python -m scripts.export --out <dir> --session <member>/<sid>`, or
-`scripts.export.export_session(out, member, sid)`. Use a fresh private directory
-(or an empty output directory). The exporter stages the output before publishing
-the directory and queries just the session and its v7 Worker partition. It
-rechecks an incomplete paged read and rejects a remaining event gap before emitting
-a manifest. The full Export retains its existing research reporting behavior for gaps. The shell
-hashes the exact root `manifest.json` bytes, hands that digest to Node, and removes
-the temporary Export after process termination on every exit path. Node keeps
-packets, request bodies and candidate results in memory and does not write files.
-DynamoDB/S3 clients, IAM, and deployment changes belong to the Python integration.
+`server/backend`에서 `uv run python -m scripts.export --out <dir> --session <member>/<sid>` 또는
+`scripts.export.export_session(out, member, sid)`를 사용한다. 출력은 새 비공개 폴더나 빈 폴더다.
+대상 세션과 해당 v7 Worker 파티션만 Query한다. 이벤트가 빠진 읽기는 같은 범위에서 다시 시도한다.
+결손이 남으면 단일 Export는 manifest 작성 전에 거절한다. 전체 Export의 연구용 결손 보고 동작은 그대로다.
+셸이 루트 `manifest.json` 원문 바이트의 해시를 Node에 전달하고 종료 경로마다 임시 Export를 정리한다.
+Node는 Packet, 요청 본문 및 후보 결과를 메모리에 둔다. DynamoDB·S3 접근과 IAM은 셸 통합에서 맡는다.
 
-### JSON Lines handoff
+### JSON Lines 인계
 
-See `tools/judge-worker-protocol.ts` and
-`contract/judge-worker/` at the repository root. UTF-8, LF, one object per line,
-at most 1,000,000 bytes per object. Standard output is IPC only. Bound child
-stderr capture to 4 KiB and keep request/response bodies out of diagnostic logs.
+메시지 타입은 `tools/judge-worker-protocol.ts`, 공유 시나리오는 저장소 루트
+`contract/judge-worker/`에 있다. 한 줄에 UTF-8 JSON 객체 하나를 LF로 구분하며,
+객체당 최대 1,000,000바이트다. stdout은 IPC 전용이다. 셸은 stderr를 4 KiB로 제한하고
+요청이나 응답 본문을 진단에 남기지 않는다.
 
-| Direction | Operation | Shell and child agreement |
+| 방향 | 메시지 | 계약 |
 |---|---|---|
-| Shell → Node | `start` | Protocol `judge-worker-ipc-v1`, scoped Export path and manifest SHA, member, SID, stable JOB run ID, V1 settings, prices, mode, prior records and used tries. The used-try key is `unit_id#model_key#repeat_index`. |
-| Node → Shell | `invoke` | Correlation `id`, slot, `try`, `round`, stable attempt and independent call IDs, Packet SHA, existing Converse request and decimal-string `reserve_usd` for `call_start_items`. |
-| Shell → Node | `reply` | Same `id`. Success carries the Converse receipt. Rejections use the reason mapping below. |
-| Node → Shell | `record` | Same `id` and V1 validation, outcome, usage, cost and hashes; raw provider response remains with the shell. |
-| Shell → Node | `stop` | Deadline, lease loss, pause, or cancellation. The child stops dispatching and emits one partial result for an orderly stop. |
-| Node → Shell | `result` | One participant-import array, canonical import SHA-256, and every SlotSummary. Empty import means zero publishable successes. |
+| 셸 → Node | `start` | 프로토콜 `judge-worker-ipc-v1`, 단일 Export 경로·manifest SHA, member·SID, 고정 JOB run ID, V1 설정·요금표·모드, 기존 기록 및 사용한 try. 슬롯 키는 `unit_id#model_key#repeat_index`. |
+| Node → 셸 | `invoke` | 상관 ID, 슬롯, `try`, `round`, 고정 attempt·independent-call ID, Packet SHA, 기존 Converse 요청, `call_start_items`용 십진 문자열 `reserve_usd`. |
+| 셸 → Node | `reply` | 같은 상관 ID. 성공 시 Converse 영수증, 거절 시 아래 사유. |
+| Node → 셸 | `record` | 같은 상관 ID와 V1 검증·결과·사용량·비용·해시. 원본 응답은 셸에서 보존. |
+| 셸 → Node | `stop` | 마감, lease 상실, 일시 중지 또는 취소. Node가 추가 호출을 멈추고 당시 검증된 결과로 부분 결과를 반환. |
+| Node → 셸 | `result` | 참가자 게시용 import 배열, 정규화한 import SHA-256, 모든 SlotSummary. 게시할 유효 평가가 0건이면 배열이 비어 있음. |
 
-On a valid `record` the shell applies `call_finish_items` with the active fence.
-It processes records in output order before evaluating additional-round eligibility
-or accepting `result`. If persistence fails, decline new calls and do not publish
-that result. The protocol has no record ACK. The shell owns durability and must
-retain the prior records and a consistent scoped CALL snapshot for takeover. The
-child verifies slot/attempt identity, Packet and request hashes, and reseals the
-matched persisted judgment before accepting a prior success. Changes to WAIT or
-human responses may change the Export hash without changing the frozen Packet.
+셸은 활성 fencing 아래 `call_finish_items`로 `record`를 순서대로 저장한 뒤 추가 호출을
+승인하거나 `result`를 처리한다. 저장에 실패하면 새 호출과 게시를 중단한다.
+`record` ACK는 없다. 인계 시 셸이 일관된 CALL 스냅샷과 이전 레코드를 제공한다.
+Node는 슬롯·시도 ID, Packet·요청 해시를 확인하고 저장된 평가를 다시 봉인해 이전 성공을 검증한다.
+WAIT와 사람 응답 기록이 바뀌면 Export 해시는 바뀔 수 있고 동결 Packet 해시는 유지된다.
 
-| Reply or event | Effect |
+| 응답 또는 상황 | 처리 |
 |---|---|
-| `retry_later` | Confirmed pre-call contention: same try and attempt ID, new IPC correlation ID, with a limited retry after 1.5 s. |
-| `budget` | Pre-call denial; no consumed try and no supplemental round for an unreached slot. |
-| `transport_error` | A durably started CALL. Only `detail` codes `throttle` / `throttled`, `timeout`, `5xx`, and `unknown_billing` may consume an approved technical retry. |
-| IPC reply timeout (75 s) | Billing and CALL state require shell reconciliation. Node marks the invocation uncertain and does not authorize another try. |
-| `lease_lost`, `deadline`, `paused`, `cancel` | Stop dispatch and seal only previously validated results. A result after cancellation is a handoff, not authorization to publish. |
-| Invalid IPC or stdin EOF before result | Stop, exit nonzero, and do not emit a successful partial result. |
+| `retry_later` | 호출 시작 전 경합. IPC 상관 ID를 새로 발급하고 약 1.5초 뒤 제한적으로 같은 try와 attempt ID를 다시 요청한다. |
+| `budget` | CALL 생성 전 거절. 이미 확정된 시도의 상태와 ID를 요약과 import에 유지한다. 이력이 없으면 결측이며 새 try를 소비하지 않는다. |
+| `transport_error` | 영속 CALL이 시작됐을 때 사용한다. `throttle` / `throttled`, `timeout`, `5xx`, `unknown_billing` 코드만 승인된 기술 재시도 후보다. |
+| IPC 무응답 75초 | 요약은 무응답 시도의 ID와 `unknown_billing`을 남긴다. 확정된 try 수와 이전 감사 레코드는 유지한다. 게시용 V1 import에는 해당 슬롯을 `missing`으로 표현한다. 셸이 CALL·청구를 대사하며 Node는 그 시도를 재호출하지 않는다. |
+| `lease_lost`, `deadline`, `paused`, `cancel` | 호출을 중단하고 당시 검증된 결과만 봉인한다. 취소 뒤의 부분 결과는 셸의 인계 자료다. |
+| 잘못된 IPC, 결과 전 stdin EOF | 비정상 종료하며 성공한 부분 결과를 보내지 않는다. |
 
-The initial round completes all four slots per Chapter, including permitted
-technical retries. If there are zero validated evaluations and all four slots
-have ended, D02 can grant one extra round for slots with one consumed try,
-including invalid format or citation results. The shell takes eligibility from
-`extra_round_slots` before starting the round and recomputes it after takeover.
-An abandoned prior-epoch CALL consumes its try. Late or invalid results never
-increment `validated_units`. The new lease never treats a previously confirmed
-success as a new invocation. The remaining slots of an extra-round eligibility
-snapshot are serviced independently; confirm the snapshot semantics with the
-shell owner before deployment.
+최초 라운드는 글뭉치마다 네 슬롯과 허용된 기술 재시도를 끝낸다. 유효 평가가
+0건일 때만 D02 추가 라운드를 허용한다. 이전 시도가 한 번인 슬롯은 형식·인용 검증
+실패를 포함해 추가 후보가 될 수 있다. 셸은 첫 추가 호출 전에 `extra_round_slots`의
+적격 목록을 같은 lease에서 한 번 확정하고 새 lease에서는 영속 CALL로 판정을 다시 수행한다.
+이전 epoch의 미완료 CALL은 try를 소비한다. 유효하지 않거나 늦은 결과는
+`validated_units`를 올리지 않으며 이미 확정된 성공 슬롯을 재호출하지 않는다.
 
-The shell checks fencing, deadline room, duplicate CALL identity, CONTROL and
-session/day budget before creating each CALL and contacting the provider. The
-configuration targets (subject to rehearsal) are 0.5 vCPU / 1 GB, 1 concurrent
-session, a 300 s deadline from freeze, a new-call cutoff 80 s before the deadline
-and a publish cutoff 15 s before it, with USD 0.60/session and USD 15/day caps
-and a USD 50/month alarm. The shell handles `call_late_request` and validates
-the binding and projection before the single fenced `publish_transaction` write.
-The import SHA uses the existing RFC 8785 JSON hashing, with no trailing newline
-(`sha256Json` in Node, `app.hashing.jcs_bytes` in Python); it does not replace
-the manual CLI's file-byte hash. The existing manual publisher deliberately
-rejects Worker-managed sessions. The shell integration must reuse its validation
-before constructing the RESULT item; the subprocess itself performs no publication.
+셸은 매 호출 전에 fencing, 마감 여유, CALL 중복, CONTROL 및 세션·일 비용 상한을 검사한다.
+리허설 전 잠정값은 0.5 vCPU/1 GB, 동시 세션 1개, 동결 뒤 300초 마감, 마감 80초 전
+신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 0.60, 하루 USD 15 상한과
+월 USD 50 경보를 사용한다. 셸은 `call_late_request`로 늦은 응답을 처리한다.
+자동 게시 전 기존 수동 게시 검증을 공용 함수로 추출하고 350 KB 검사까지 적용한 뒤
+`publish_transaction`으로 한 번 쓴다. 수동 게시기는 Worker JOB 세션을 거절한다.
+import SHA는 Node `sha256Json`과 Python `app.hashing.jcs_bytes`의 RFC 8785 규칙을
+따르며 마지막 줄바꿈이 없다. 수동 CLI 파일 바이트 해시 규칙은 그대로다.
 
-The #90 withdrawal tool covers participant records and their existing blob versions.
-The Worker extension must invalidate the running lease before any further state write,
-then remove the session's `JW#<member>#<sid>` JOB/CALL/ATTEMPT and queue pointer,
-temporary Export/Packet, stored responses, partial or late imports, and relevant
-S3 object versions according to the approved withdrawal policy. The shell owns
-process termination, temporary directory cleanup, and prevention of late
-publication. No deletion mechanism or production readiness API connection is
-included in this subprocess.
+셸에서 자식을 다시 실행할 때마다 새 lease를 claim한다. stop 직후 들어온 성공 응답은
+셸이 늦은 응답으로 보존·대사한다. 셸 통합에서는 임시 Export 위치와 강제 종료 후 정리,
+늦은 쓰기·재게시 방지까지 검증한다. #90 탈퇴 도구는 기존 참가자 항목과 Blob 버전을 다룬다.
+Worker 확장에서는 먼저 lease를 무효화하고 `JW#<member>#<sid>`의 JOB/CALL/ATTEMPT,
+큐 포인터, 임시 Export/Packet, 원응답, 부분·늦은 import 및 해당 S3 객체 버전을 정리한다.
 
-To exercise the bundled subprocess against DynamoDB Local, build first and run
-`uv run pytest tests/test_judge_worker_ipc.py tests/test_export.py tests/test_judge_job.py`
-from `server/backend`. The Python harness supplies synthetic Converse receipts
-and runs the same sealed result validation and transaction builders. It is not
-the operating Worker and does not assess real model performance or AWS costs.
-
-Set `JUDGE_TEST_REAL_IPC_TIMEOUT=1` and run the IPC tests with `-k real_wire_timeout`
-to exercise the real 75-second deadline on a withheld synthetic reply.
+DynamoDB Local에서 검사할 때 번들을 먼저 빌드하고, `server/backend`에서
+`uv run pytest tests/test_judge_worker_ipc.py tests/test_export.py tests/test_judge_job.py`를
+실행한다. 번들이 없으면 IPC 테스트는 빌드 명령을 안내하며 실패한다. Python 하네스는
+합성 Converse 응답과 실제 서버 트랜잭션 빌더를 사용한다. 실모델 성능과 비용은 W09에서 측정한다.
+`JUDGE_TEST_REAL_IPC_TIMEOUT=1`과 `-k real_wire_timeout`을 사용하면 두 번째 시도의
+합성 응답을 보류하고 실제 75초 무응답을 검증한다.
