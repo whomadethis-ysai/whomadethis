@@ -33,9 +33,7 @@ AWS 없이 내 컴퓨터에서 연구 흐름 전체가 돌아가게 합니다. A
 - [ ] 팀원 온보딩 리허설: `editor/variants/AGENTS.md`만 보고 준비물 확인 → 변형 만들기 → 실행 → 브랜치·PR까지 따라 해 보고, 막히는 곳을 고치기
 - [ ] 팀원 안내(`editor/variants/AGENTS.md`)에 개인정보 안내 문구를 넣을지 정하기
 - [ ] 계약 규칙 "새 이벤트 종류 추가 = minor 버전"(두 SPEC 7.0)을 이대로 확정할지 정하기
-- [ ] GitHub Actions의 Node 20 지원 종료 경고: `.github/workflows/check.yml`의 액션 버전 올리기
 - [ ] 파일럿 기록 export → 재현 검증을 배포 환경(S3)에서 한 번 돌려 보고 명령을 `server/AGENTS.md`에 적기
-- [ ] Bedrock 모델을 Claude(Haiku 5.5)로 바꾸기: Anthropic 약관 승인 대기
 
 ## 범위 밖 (정식 연구 단계)
 
