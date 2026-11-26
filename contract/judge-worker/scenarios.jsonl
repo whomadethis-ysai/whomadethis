@@ -1,0 +1,8 @@
+{"name":"all_success","calls":20,"extra":0,"succeeded":20}
+{"name":"one_per_unit","calls":20,"extra":0,"succeeded":5}
+{"name":"recover_one_unit","calls":24,"extra":4,"succeeded":17}
+{"name":"all_failed","calls":40,"extra":20,"succeeded":0}
+{"name":"budget","calls":20,"extra":0,"succeeded":0}
+{"name":"technical_retry","calls":24,"extra":3,"succeeded":17}
+{"name":"stop","calls":5,"extra":0,"succeeded":1}
+{"name":"takeover","calls":18,"extra":0,"succeeded":20}
