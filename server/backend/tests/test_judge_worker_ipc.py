@@ -622,8 +622,13 @@ def test_fast_model_can_advance_while_other_model_is_held(frozen, tmp_path):
             slow = [call for call in calls if call["slot"]["model_key"] == "nova"]
             fast = [call for call in calls if call["slot"]["model_key"] == "deepseek"]
             assert len(slow) == len(fast) == 2
-            # Leave both Nova calls unresolved.
-            send(_reply(fast[1], True))
+            # Leave both Nova calls unresolved. A pre-call refusal consumes no CALL.
+            held = fast[1]
+            send({"op": "reply", "id": held["id"], "ok": False, "reason": "retry_later"})
+            retry = pending.get(timeout=5)
+            assert retry["op"] == "invoke" and retry["id"] != held["id"]
+            assert retry["attempt_id"] == held["attempt_id"] and retry["try"] == held["try"] == 1
+            send(_reply(retry, True))
             assert pending.get(timeout=5)["op"] == "record"
             extra = pending.get(timeout=5)
             assert extra["op"] == "invoke" and extra["slot"]["model_key"] == "deepseek"
@@ -644,3 +649,23 @@ def test_fast_model_can_advance_while_other_model_is_held(frozen, tmp_path):
         finally:
             if child.poll() is None:
                 child.kill()
+
+
+def test_rehashed_export_cannot_replace_frozen_document(frozen, tmp_path):
+    start, _ = _start(tmp_path, *frozen)
+    source = Path(start["export_dir"]) / start["member"] / start["sid"] / "snapshots/1.json"
+    changed = json.loads(source.read_bytes())
+    changed["content"][0]["content"][0]["text"] += " 다른 원문"
+    rehashed = _rewrite_export(start, {"snapshots/1.json": changed})
+    assert rehashed["manifest_sha256"] != start["manifest_sha256"]
+    with subprocess.Popen(
+        ["node", str(BUNDLE)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        child.stdin.write((json.dumps(rehashed) + "\n").encode())
+        child.stdin.flush()
+        assert child.wait(timeout=5) == 1
+        assert child.stdout.read() == b""
+        assert child.stderr.read() == b"judge worker: packet_drift\n"

@@ -27,7 +27,13 @@ function loadSession(start: Start) {
   if ([...files.keys()].some(path => !path.startsWith(prefix))) throw Error("export_scope");
   const meta = JSON.parse(files.get(prefix + "meta.json") ?? "null");
   const worker = JSON.parse(files.get(prefix + "judge_worker.json") ?? "null");
-  const batches = packetsFromVerifiedFiles(files, start.manifest_sha256);
+  let batches: ReturnType<typeof packetsFromVerifiedFiles>;
+  try {
+    batches = packetsFromVerifiedFiles(files, start.manifest_sha256);
+  } catch {
+    // The export bytes were verified above, but the frozen source did not replay.
+    throw Error("packet_drift");
+  }
   const batch = batches[0];
   if (batches.length !== 1 || batch.audit.source_directory !== prefix ||
       meta?.member_id !== start.member || meta?.session_id !== start.sid ||
