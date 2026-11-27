@@ -29,9 +29,27 @@ kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Acti
   - --study-test-members: JSON list of test accounts that skip the consent and onboarding checks
     and whose sessions get META is_test=true (STUDY_TEST_MEMBERS, default
     '["lead","member1","member2","member3","member4"]').
-  These four add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED, REQUIRED_CONSENT_VERSION and
-  STUDY_TEST_MEMBERS to the container environment of the study only; they are refused with
-  --env pilot, whose task definition stays byte-identical.
+  - --judge-enqueue-enabled true|false: put frozen sessions on the Judge worker queue
+    (JUDGE_ENQUEUE_ENABLED; turn on only after the worker runs, design 8 "켜는 순서").
+  - --judge-enqueue-test-only true|false: while the queue is on, only test sessions (META
+    is_test) may start v7 and be queued (JUDGE_ENQUEUE_TEST_ONLY, server default true). Set false
+    only when v7 opens to participants (server/infra/README.md "켜는 순서").
+  - --judge-deadline-sec: seconds from the Chapter freeze to the JOB deadline (JUDGE_DEADLINE_SEC,
+    1-3600). The three are left out of the task definition unless given (server default: off,
+    test only, 300).
+  These add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED, REQUIRED_CONSENT_VERSION,
+  STUDY_TEST_MEMBERS (and the three Judge queue settings when given) to the container environment of
+  the study only; they are refused with --env pilot, whose task definition stays byte-identical.
+
+--service judge-worker (study only) renders taskdef.judge-worker.template.json instead: the Judge
+worker (python -m judge_worker), image <ecr repo url>:worker-<git sha> from the same repository,
+512 CPU / 1024 MB, stopTimeout 120, init process, no port, the module's `judge_worker` outputs
+(task role, log group). It needs, all at once (the worker refuses to start otherwise):
+  --judge-authorization-id <id>               the lead's written approval of the paid runs
+  --billable-transport explicitly-approved    COWRITE_JUDGE_BILLABLE_TRANSPORT
+  --judge-prices-file <path in the image>     verified price cards of both Judge models
+and starts paused (JUDGE_WORKER_PAUSED=true) unless --worker-paused false: resuming takes this
+and `judge_control --resume` (CONTROL). The API-only flags are refused with it.
 """
 
 from __future__ import annotations  # the deploy runner's python3 may predate `str | None`
@@ -55,6 +73,9 @@ from app.research_viewers import parse_viewers  # noqa: E402
 from app.study_variants import parse_study_variants  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.template.json"
+WORKER_TEMPLATE = Path(__file__).resolve().parents[1] / "taskdef.judge-worker.template.json"
+WORKER_TAG_PREFIX = "worker-"
+BILLABLE_FLAG = "explicitly-approved"  # same as judge_worker.config.BILLABLE_FLAG
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
 # Container variables only the study's task definition carries (added before GIT_SHA), so the
 # pilot's rendering stays what it was.
@@ -63,15 +84,19 @@ STUDY_ONLY_ENV = (
     "JUDGE_DISCLOSURE_ENABLED",
     "REQUIRED_CONSENT_VERSION",
     "STUDY_TEST_MEMBERS",
+    "JUDGE_ENQUEUE_ENABLED",
+    "JUDGE_ENQUEUE_TEST_ONLY",
+    "JUDGE_DEADLINE_SEC",
 )
 STUDY_FLAGS = (
-    "--study-variants, --judge-disclosure-enabled, --required-consent-version and "
-    "--study-test-members are study only"
+    "--study-variants, --judge-disclosure-enabled, --required-consent-version, "
+    "--study-test-members, --judge-enqueue-enabled, --judge-enqueue-test-only and "
+    "--judge-deadline-sec are study only"
 )
 
 
-def render(values: dict[str, str]) -> dict:
-    text = TEMPLATE.read_text()
+def render(values: dict[str, str], template: Path = TEMPLATE) -> dict:
+    text = template.read_text()
     missing = sorted({m for m in PLACEHOLDER.findall(text) if m not in values})
     if missing:
         raise SystemExit(f"missing values: {', '.join(missing)}")
@@ -96,10 +121,15 @@ def values_from(
     judge_disclosure_enabled: str | None = None,
     required_consent_version: str | None = None,
     study_test_members: str | None = None,
+    judge_enqueue_enabled: str | None = None,
+    judge_deadline_sec: str | None = None,
+    judge_enqueue_test_only: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
         raise SystemExit("image must be in this environment's ECR repository")
+    if image.split(":")[-1].startswith(WORKER_TAG_PREFIX):
+        raise SystemExit("worker-<sha> is the Judge worker image (--service judge-worker)")
     if model_choices.strip() and env != "pilot":
         raise SystemExit("--bedrock-model-choices is pilot only")
     study = {}
@@ -136,12 +166,31 @@ def values_from(
             "REQUIRED_CONSENT_VERSION": consent,
             "STUDY_TEST_MEMBERS": json.dumps(testers, ensure_ascii=False, separators=(",", ":")),
         }
+        # Left out unless given, so a study rendering without them stays what it was.
+        if judge_enqueue_enabled is not None:
+            if judge_enqueue_enabled not in ("true", "false"):
+                raise SystemExit("--judge-enqueue-enabled must be true or false")
+            study["JUDGE_ENQUEUE_ENABLED"] = judge_enqueue_enabled
+        if judge_enqueue_test_only is not None:
+            if judge_enqueue_test_only not in ("true", "false"):
+                raise SystemExit("--judge-enqueue-test-only must be true or false")
+            study["JUDGE_ENQUEUE_TEST_ONLY"] = judge_enqueue_test_only
+        if judge_deadline_sec is not None:
+            # Same range as the server's startup check (app/config.py check_judge_deadline).
+            if not re.fullmatch(r"[1-9][0-9]{0,3}", judge_deadline_sec) or not (
+                1 <= int(judge_deadline_sec) <= 3600
+            ):
+                raise SystemExit("--judge-deadline-sec must be 1-3600 seconds")
+            study["JUDGE_DEADLINE_SEC"] = judge_deadline_sec
     elif (
         study_variants,
         judge_disclosure_enabled,
         required_consent_version,
         study_test_members,
-    ) != (None,) * 4:
+        judge_enqueue_enabled,
+        judge_deadline_sec,
+        judge_enqueue_test_only,
+    ) != (None,) * 7:
         raise SystemExit(STUDY_FLAGS)
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
@@ -172,9 +221,86 @@ def values_from(
     }
 
 
+def worker_values_from(
+    env: str,
+    outputs: dict,
+    image: str,
+    git_sha: str,
+    model: str,
+    authorization_id: str | None,
+    billable_transport: str | None,
+    prices_file: str | None,
+    worker_paused: str = "true",
+) -> dict:
+    """Values of taskdef.judge-worker.template.json (--service judge-worker, study only)."""
+    if env != "study":
+        raise SystemExit("--service judge-worker is study only")
+    task, backend = outputs["task_settings"], outputs["github_actions_backend"]
+    worker = outputs.get("judge_worker") or {}
+    if not worker.get("task_role_arn") or not worker.get("log_group"):
+        raise SystemExit("outputs have no judge_worker block (apply judge_worker.tf first)")
+    if image != f"{task['ecr_repository_url']}:{WORKER_TAG_PREFIX}{git_sha}":
+        raise SystemExit("image must be <this environment's ECR repository>:worker-<git sha>")
+    if model not in BY_ID:
+        raise SystemExit(
+            "--env study needs --bedrock-model-id with a model of app/model_catalog.py"
+        )
+    if not (authorization_id or "").strip():
+        raise SystemExit("--judge-authorization-id is required for the Judge worker")
+    if billable_transport != BILLABLE_FLAG:
+        raise SystemExit(f"--billable-transport must be {BILLABLE_FLAG}")
+    if not (prices_file or "").startswith("/"):
+        raise SystemExit("--judge-prices-file must be an absolute path inside the image")
+    if worker_paused not in ("true", "false"):
+        raise SystemExit("--worker-paused must be true or false")
+    return {
+        "FAMILY": f"cowrite-{env}-judge-worker",
+        "APP_ENV": env,
+        "AWS_REGION": "ap-northeast-2",
+        "IMAGE": image,
+        "GIT_SHA": git_sha,
+        "BEDROCK_MODEL_ID": model,
+        "JUDGE_AUTHORIZATION_ID": authorization_id.strip(),
+        "COWRITE_JUDGE_BILLABLE_TRANSPORT": billable_transport,
+        "JUDGE_PRICES_FILE": prices_file,
+        "JUDGE_WORKER_PAUSED": worker_paused,
+        "TASK_EXEC_ROLE_ARN": backend["TASK_EXEC_ROLE_ARN"],
+        "TASK_ROLE_ARN": worker["task_role_arn"],
+        "DDB_TABLE": task["ddb_table"],
+        "DATA_BUCKET": task["data_bucket"],
+        "LOG_GROUP": worker["log_group"],
+    }
+
+
+# API-only flags and their argparse defaults: refused with --service judge-worker when changed.
+API_ONLY = {
+    "bedrock_model_choices": "",
+    "research_viewers": "[]",
+    "study_variants": None,
+    "judge_disclosure_enabled": None,
+    "required_consent_version": None,
+    "study_test_members": None,
+    "judge_enqueue_enabled": None,
+    "judge_deadline_sec": None,
+    "judge_enqueue_test_only": None,
+}
+WORKER_ONLY = {
+    "judge_authorization_id": None,
+    "billable_transport": None,
+    "judge_prices_file": None,
+    "worker_paused": None,
+}
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--env", required=True, choices=["pilot", "study"])
+    p.add_argument(
+        "--service",
+        default="api",
+        choices=["api", "judge-worker"],
+        help="api (default) or judge-worker (study only)",
+    )
     p.add_argument("--outputs", required=True, help="terraform output -json env")
     p.add_argument("--image", required=True)
     p.add_argument("--git-sha", required=True)
@@ -209,8 +335,56 @@ def main() -> None:
         help="study only: JSON list of test accounts that skip the consent and onboarding "
         "checks (default lead and member1-member4)",
     )
+    p.add_argument(
+        "--judge-enqueue-enabled",
+        default=None,
+        choices=["true", "false"],
+        help="study only: put frozen sessions on the Judge worker queue (default: left out = off)",
+    )
+    p.add_argument(
+        "--judge-enqueue-test-only",
+        default=None,
+        choices=["true", "false"],
+        help="study only: while the queue is on, only test sessions (META is_test) start v7 "
+        "and are queued (default: left out = true)",
+    )
+    p.add_argument(
+        "--judge-deadline-sec",
+        default=None,
+        help="study only: JOB deadline after the Chapter freeze, 1-3600 s (left out = 300)",
+    )
+    p.add_argument("--judge-authorization-id", default=None, help="judge-worker only")
+    p.add_argument("--billable-transport", default=None, help="judge-worker only")
+    p.add_argument("--judge-prices-file", default=None, help="judge-worker only")
+    p.add_argument(
+        "--worker-paused",
+        default=None,
+        choices=["true", "false"],
+        help="judge-worker only: JUDGE_WORKER_PAUSED (default true)",
+    )
     a = p.parse_args()
     outputs = json.loads(Path(a.outputs).read_text())
+    if a.service == "judge-worker":
+        if any(getattr(a, name) != default for name, default in API_ONLY.items()):
+            raise SystemExit("API flags are not taken with --service judge-worker")
+        values = worker_values_from(
+            a.env,
+            outputs,
+            a.image,
+            a.git_sha,
+            a.bedrock_model_id,
+            a.judge_authorization_id,
+            a.billable_transport,
+            a.judge_prices_file,
+            a.worker_paused or "true",
+        )
+        print(json.dumps(render(values, WORKER_TEMPLATE), indent=2))
+        return
+    if any(getattr(a, name) != default for name, default in WORKER_ONLY.items()):
+        raise SystemExit(
+            "--judge-authorization-id, --billable-transport, --judge-prices-file and "
+            "--worker-paused are --service judge-worker only"
+        )
     values = values_from(
         a.env,
         outputs,
@@ -223,6 +397,9 @@ def main() -> None:
         a.judge_disclosure_enabled,
         a.required_consent_version,
         a.study_test_members,
+        a.judge_enqueue_enabled,
+        a.judge_deadline_sec,
+        a.judge_enqueue_test_only,
     )
     print(json.dumps(render(values), indent=2))
 

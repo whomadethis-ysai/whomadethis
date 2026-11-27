@@ -77,7 +77,7 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 ## 파일럿·본 연구 공개 활성화와 운영 승인
 
-1. **서버부터 확인한다.** SDK와 Backend 계약은 2.28.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.29.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
 
    ```bash
    # server/backend
@@ -100,7 +100,7 @@ Node 자식 프로세스는 세션 하나의 비공개 Export를 읽고 기존 V
 
 main에는 #92의 서버 JOB/CALL 빌더, 참가자 대기 상태 API, WAIT 기록,
 `validated_units` 진행률 집계가 있다. #84 대기 화면은 개발용 어댑터로 동작한다.
-운영 Python 셸 및 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
+운영 Python 셸은 `server/backend/judge_worker/`(계약 2.29.0, `python -m judge_worker [--once]`)이고, 배포와 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
 서버에서 `JUDGE_ENQUEUE_ENABLED`가 켜져 있을 때만 허용된다. 환경별 규칙은 main SPEC을 따른다.
 
 | 구분 | 수동 v6 이하 | 자동 v7 |
@@ -165,8 +165,8 @@ WAIT와 사람 응답 기록이 바뀌면 Export 해시는 바뀔 수 있고 동
 
 셸은 매 호출 전에 fencing, 마감 여유, CALL 중복, CONTROL 및 세션·일 비용 상한을 검사한다.
 리허설 전 잠정값은 0.5 vCPU/1 GB, 동시 세션 1개, 동결 뒤 300초 마감, 마감 80초 전
-신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 0.60, 하루 USD 15 상한과
-월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_request`로 대사한다.
+신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 1.00, 하루 USD 30 상한과
+월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_items`(JOB이 열려 있을 때만, 취소 뒤에는 쓰지 않음)로 대사한다. 요금표 날짜(`configured_on`·`official_effective_date`·`verified_on`)는 `YYYY-MM-DD`만 받으며(`isPriceDate`), 셸의 `check_prices`도 같은 규칙이다.
 자동 게시 전 기존 수동 게시 검증을 공용 함수로 추출하고 350 KB 검사까지 적용한 뒤
 `publish_transaction`으로 한 번 쓴다. 수동 게시기는 Worker JOB 세션을 거절한다.
 import SHA는 Node `sha256Json`과 Python `app.hashing.jcs_bytes`의 RFC 8785 규칙을

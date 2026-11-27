@@ -61,6 +61,7 @@ editor/
 │   ├── copyright-sheet.mts      # 저작권 변형 세션의 코더 시트 (5.9, tsx로 실행)
 │   ├── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
 │   ├── export-dir.mts           # export 폴더 읽기·manifest 확인·결과 provenance·체크아웃 정보 (verify-sessions·copyright-sheet가 씀, 5.9)
+│   ├── m6-client.mts            # Judge 워커 유료 실측 M6의 API 쪽(합성 v7 세션·대기 폴링, tsx). server/backend/scripts/m6/judge-m6-run.sh가 실행 (팀장 전용)
 │   └── verify-export-session.mts # 연구 대시보드용 export 세션 검증 (9장)
 ├── packages/
 │   └── editor-sdk/              # 공통 SDK `@whomade/editor-sdk` (팀장만 수정)
@@ -292,7 +293,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.28.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.29.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. 계약 2.27.0부터 변형 `build` 스크립트로 빌드한 사이트는 `build_git_sha`(빌드 커밋)와 `variant_tree_sha256`(변형 폴더 해시)도 보냅니다(server 5.16). `sdk_version`은 그대로 상수입니다.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -582,7 +583,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.0 버전
 
-- 계약 버전은 **2.28.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.29.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).

@@ -41,7 +41,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 |---|---|
 | `backend.hcl` | state 버킷 이름(세 곳이 함께 씀). 커밋함 |
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
-| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
+| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). Bedrock만 월 50달러 예산(실제 80·100%, Judge 워커). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
 | `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts` 두 개(`us-east-1`: WAF 경보, `ap-northeast-2`: 서버 경보. 경보는 같은 리전의 주제에만 보냄), 둘 다 `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
@@ -52,6 +52,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `secrets.tf` | 비밀 헤더(`X-Origin-Verify`), 토큰 SSM 파라미터 `/cowrite/<env>/member-tokens` (4.2, 4.5) |
 | ├ `alb.tf` | 내부 ALB, 비밀 헤더가 맞을 때만 전달하고 나머지는 403 (4.5) |
 | ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
+| ├ `judge_worker.tf` | `enable_judge_worker`(study만): Judge 워커 ECS 서비스(desired 0으로 만들어짐), 태스크 역할, 로그 그룹, 인바운드 없는 보안 그룹, 경보 4개(아래 "Judge 워커") |
 | ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
 | ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
@@ -180,7 +181,7 @@ terraform apply -target=module.env.aws_ecr_repository.api        # ECR만
 
 REPO=$(terraform output -raw ecr_repository_url)
 aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
-docker build --platform linux/amd64 -t "$REPO:bootstrap" ../../../backend
+docker build --platform linux/amd64 -f ../../../backend/Dockerfile --target api -t "$REPO:bootstrap" ../../../..
 docker push "$REPO:bootstrap"
 ```
 
@@ -297,6 +298,22 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 | `cowrite-<env>-waf-blocked` | 차단 요청이 1시간 동안 50건 이상(block 모드에서 의미 있음. 정상 사용이 막히는지도 확인) |
 
   `aws-common`은 경보가 없습니다(본문 크기 규칙이 정상 이벤트 배치를 계속 셈). count 모드의 관리 규칙 그룹은 지표를 그룹 안 규칙 이름(`AWSManagedIPReputationList` 등)으로 남겨서 경보가 그 이름들도 함께 더합니다. 메일 구독은 처음 한 번 "Subscription Confirmation" 메일의 링크를 눌러야 동작합니다.
+
+## Judge 워커 (study, 셸 설계 초안 8절)
+
+`envs/study/main.tf`의 `enable_judge_worker = true`가 `modules/cowrite-env/judge_worker.tf`를 켭니다(모듈 기본 `false`, study 밖에서는 변수 검사로 거절).
+
+- **이미지:** `server/backend/Dockerfile --target worker`를 저장소 루트에서 빌드해 API와 같은 ECR에 `worker-<sha>` 태그로 push합니다(API는 `--target api`, 태그 `<sha>`, 이미지 내용은 예전과 같음). Node 24는 python 베이스와 같은 Debian(trixie) 이미지를 digest로 고정합니다.
+- **태스크 정의:** `render_taskdef --env study --service judge-worker`(`server/backend/taskdef.judge-worker.template.json`, 512 CPU / 1024 MB, stopTimeout 120, init 프로세스, 포트 없음). `--judge-authorization-id`, `--billable-transport explicitly-approved`, `--judge-prices-file`(이미지 안의 검증 요금표 경로)이 모두 있어야 렌더되고, 기본은 `JUDGE_WORKER_PAUSED=true`라 CONTROL과 상관없이 잡지 않습니다. 렌더에 쓰는 값은 출력 `judge_worker`(태스크 역할, 로그 그룹)입니다. 검증 요금표는 paused여도 시작 때 읽으므로(없으면 종료 2), 팀장 배포 스크립트는 그 파일(`server/backend/judge_worker/prices.verified.json`, M6 선행 조건)이 커밋에 없으면 `--worker`를 거절하고, 등록 전에 빌드한 이미지에서 렌더한 환경으로 `python -m judge_worker --check`(AWS 호출 없음)를 돌립니다.
+- **서비스:** Terraform은 desired 0으로 만들고 그 뒤로는 태스크 정의와 desired 수를 보지 않습니다(`ignore_changes`). 팀장 배포 스크립트가 리비전 등록과 desired 1을 합니다. 배포 때 옛 태스크를 먼저 멈춥니다(최소 0 %, 최대 100 %). 공개 서브넷 + 공인 IP, circuit breaker. 안정되지 않으면 스크립트가 desired 0으로 내립니다(첫 배포의 롤백 대상은 일부러 종료하는 bootstrap 리비전). ECS Exec은 켜지 않았습니다: `judge_control`은 팀장 PC에서 돌립니다.
+- **권한:** Bedrock은 Judge 두 모델만(Nova 2 Lite 전역 프로필 ARN 3개 + DeepSeek V3.2 us-east-1 1개, `scripts/judge_converse.py` `MODELS`와 같음. 다른 회사 모델 없음, `tests/test_judge_worker_deploy.py`가 검사). S3는 `snapshots/*`·`blobs/*` 읽기와 `blobs/judge/*` 쓰기만, `s3:DeleteObject` 없음(결정 9). DynamoDB는 API와 같은 항목 단위 권한(Scan 없음)과 시계 확인용 `ListTables`.
+- **경보(`enable_service_alarms`):** 로그 지표 필터 4개 → 서울 `cowrite-alerts`. `judge-worker-heartbeat`(5분 동안 `worker_heartbeat` 없음, 지표 없음도 울림: 첫 배포 전 desired 0인 동안에도 울림. heartbeat는 큐 주기와 세션 tick 모두에서 최대 1분에 한 번이라 긴 세션 중에도 이어지고, 세션 안에서 멈추면 끊김), `judge-worker-job_closed`(`deadline`·`job_failed`), `judge-worker-budget_daily`(`budget_refused` daily), `judge-worker-alarm`(`alarm` 이벤트). 경보 지표 4개·사용자 지정 지표 4개가 늘어남.
+- **켜는 순서:** (1) 워커를 paused(`JUDGE_WORKER_PAUSED=true`)로 배포해 시작만 확인 → (2) `judge_control --pause`로 CONTROL을 멈춘 뒤 `--worker-paused false` 리비전 배포(CONTROL 항목이 없으면 멈춘 것으로 보지 않으므로 먼저 씀) → (3) API에 `--judge-enqueue-enabled true`, test-only 관문은 켠 채(`--judge-enqueue-test-only`를 빼거나 `true`, 서버 기본 `JUDGE_ENQUEUE_TEST_ONLY=true`) → (4) 합성 세션 유료 실측 M6(별도 승인, `server/backend/scripts/m6/judge-m6-run.sh`가 큐 확인 → resume → 측정 → pause) → (5) 결과 확인 뒤 `judge_control --resume` → API를 `--judge-enqueue-test-only false`로 다시 배포(참가자 v7 열기) → 변형 v7 배포 → v6 철회. 워커보다 enqueue를 먼저 켜지 않고, test-only 관문은 M6가 끝나기 전에 끄지 않습니다.
+  - enqueue가 꺼져 있으면 v7 세션이 `400 judge_disabled`라 실측을 할 수 없고, `JUDGE_WORKER_PAUSED=true` 워커는 CONTROL과 상관없이 잡지 않으므로 (2)–(3)이 실측보다 먼저입니다.
+  - **test-only 관문(#99 검토):** `JUDGE_ENQUEUE_ENABLED=true`이고 `JUDGE_ENQUEUE_TEST_ONLY=true`인 동안 v7 세션을 만들 수 있는 것은 `STUDY_TEST_MEMBERS` 계정(META `is_test`)뿐이고, 다른 계정은 v7 요청이 `400 judge_disabled`입니다. 동결 때도 `is_test`가 아닌 세션의 JOB은 큐에 넣지 않습니다(`worker_expected=false`, deadline에 `worker_disabled`). 참가자 화면이 아직 v6여도 신규 등록과 큐를 모두 테스트 범위로 묶어 두는 것입니다.
+  - M6 스크립트는 resume 전에 두 번(세션을 만들기 전과 resume 바로 전) 큐의 모든 포인터를 보고 `is_test`가 아닌 세션이 하나라도 있으면 묻지 않고 멈춥니다(`m6_stats.py --check-queue`). 만든 세션이 `is_test`가 아니어도 멈춥니다.
+  - **실패·중단 시 원복:** 스크립트가 CONTROL을 다시 pause하고(실패하면 한 번 더) `judge_control --show`로 `paused=yes`를 확인한 뒤 `rollback.txt`를 씁니다. 팀장은 CONTROL을 paused로 둔 채 API를 `--judge-enqueue-enabled false`로 다시 배포합니다(`--judge-enqueue-test-only`는 true 그대로). 이미 큐에 있는 합성 세션의 JOB은 deadline에 닫히고, 합성 세션은 `cleanup.txt`로 지웁니다.
+- **Emulator 리허설:** `.emulator/run.sh`(팀장 PC 전용)로 apply·destroy를 확인합니다. 실제 AWS plan·apply는 팀장이 합니다.
 
 ## 서버 경보 (study)
 

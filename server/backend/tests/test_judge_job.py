@@ -176,6 +176,7 @@ def test_v7_shares_the_v6_assignment_key_and_surveys():
 def test_v7_starts_in_local_and_study_with_consent(client, monkeypatch, participants, env):
     if env == "study":
         monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
+        monkeypatch.setattr(get_settings(), "judge_enqueue_test_only", False)
         monkeypatch.setattr(get_settings(), "app_env", "study")
         monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
         monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
@@ -211,6 +212,73 @@ def test_v7_needs_the_worker_queue_in_the_study(client, monkeypatch, participant
     assert refused.json()["error"]["details"]["rule"] == "judge_disabled"
     kept = client.post("/api/v1/sessions", json=create_body(INDEPENDENT_JUDGE_UI_VERSION))
     assert kept.status_code == 200, kept.text
+
+
+def test_v7_is_test_only_while_the_study_queue_is_test_only(client, monkeypatch, participants):
+    """#99 review P1 (M6 isolation): with JUDGE_ENQUEUE_ENABLED=true and the default
+    JUDGE_ENQUEUE_TEST_ONLY=true, only the study's test accounts (META is_test) may start v7;
+    a participant gets 400 judge_disabled (v6 unaffected). With test-only off, both may."""
+    monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
+    monkeypatch.setattr(get_settings(), "app_env", "study")
+    monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
+    monkeypatch.setattr(get_settings(), "origin_verify_header", "isolated-test-origin")
+    monkeypatch.setattr(get_settings(), "study_test_members", [])
+    client.headers["x-origin-verify"] = "isolated-test-origin"
+    assert get_settings().judge_enqueue_test_only is True  # the default
+    refused = client.post("/api/v1/sessions", json=create_body())
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["error"]["details"]["rule"] == "judge_disabled"
+    kept = client.post("/api/v1/sessions", json=create_body(INDEPENDENT_JUDGE_UI_VERSION))
+    assert kept.status_code == 200, kept.text
+    monkeypatch.setattr(get_settings(), "study_test_members", [participants[0]])
+    tester = client.post("/api/v1/sessions", json=create_body())
+    assert tester.status_code == 200, tester.text
+    meta = get_item(participants[0], meta_sk(tester.json()["session_id"]))
+    assert meta["is_test"] == {"BOOL": True} and opt_s(meta, "results_ui_version") == V7
+    monkeypatch.setattr(get_settings(), "study_test_members", [])
+    monkeypatch.setattr(get_settings(), "judge_enqueue_test_only", False)
+    opened = client.post("/api/v1/sessions", json=create_body())
+    assert opened.status_code == 200, opened.text
+
+
+@pytest.mark.parametrize("is_test", [False, True], ids=["participant", "test"])
+def test_a_study_freeze_queues_only_test_sessions_while_test_only(
+    client, monkeypatch, participants, is_test
+):
+    """The freeze side of the same gate: a v7 META without is_test (started before the switch
+    went back on) gets worker_expected=false and no pointer, so the worker never takes it."""
+    session, _manifest = v7_session(client, monkeypatch)
+    meta = get_item(participants[0], meta_sk(session.sid))
+    if is_test:
+        meta["is_test"] = {"BOOL": True}
+    monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
+    monkeypatch.setattr(get_settings(), "app_env", "study")
+    items = judge_job.freeze_items(
+        participants[0],
+        session.sid,
+        meta,
+        manifest_sha256="a" * 64,
+        evidence_sha256="b" * 64,
+        chapters=2,
+        frozen_at=datetime.now(UTC),
+    )
+    job = items[0]["Put"]["Item"]
+    assert job["worker_expected"] == {"BOOL": is_test}
+    pointers = [
+        i for i in items if i.get("Put", {}).get("Item", {}).get("PK") == s(judge_job.QUEUE_PK)
+    ]
+    assert len(pointers) == (1 if is_test else 0)
+    monkeypatch.setattr(get_settings(), "judge_enqueue_test_only", False)
+    opened = judge_job.freeze_items(
+        participants[0],
+        session.sid,
+        meta,
+        manifest_sha256="a" * 64,
+        evidence_sha256="b" * 64,
+        chapters=2,
+        frozen_at=datetime.now(UTC),
+    )
+    assert opened[0]["Put"]["Item"]["worker_expected"] == {"BOOL": True}
 
 
 def test_v7_is_refused_in_the_pilot_even_in_preview(client, monkeypatch, participants):

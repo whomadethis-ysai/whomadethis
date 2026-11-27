@@ -1,0 +1,18 @@
+# Build context of server/backend/Dockerfile (targets api and worker), built from the repository
+# root. Only what the stages copy goes in: no tokens, local data, node_modules or build output.
+*
+!server/backend/pyproject.toml
+!server/backend/uv.lock
+!server/backend/.python-version
+!server/backend/app/
+!server/backend/scripts/
+!server/backend/judge_worker/
+!editor/package.json
+!editor/pnpm-lock.yaml
+!editor/pnpm-workspace.yaml
+!editor/packages/editor-sdk/
+!editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md
+**/__pycache__
+**/node_modules
+**/.venv
+**/*.pyc

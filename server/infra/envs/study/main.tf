@@ -82,7 +82,7 @@ module "env" {
   site_domain   = "study.whomadethis.dev"
   dns_zone_name = "whomadethis.dev"
 
-  # First task definition only; after that GitHub Actions deploys new images (SPEC 3.2).
+  # First task definition only; after that the lead's local deploy script deploys new images.
   # Tag in this environment's ECR repository (the module adds the URL, so no account ID here).
   # Push the image with this tag before the full apply (README, "처음 만들기").
   bootstrap_image_tag = "bootstrap"
@@ -105,6 +105,11 @@ module "env" {
   # not offered in Seoul through bedrock-runtime). Participants' AI requests are processed in the
   # US; this is stated in the consent form. BEDROCK_MODEL_ID must be the same ID (deepseek.v3.2).
   bedrock_model_arns = ["arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2"]
+
+  # Judge worker (modules/cowrite-env/judge_worker.tf, shell design draft 8). Its own task role
+  # may call only the two Judge models (Nova 2 Lite global profile, DeepSeek V3.2); the API's
+  # bedrock_model_arns above stay as they are. The service starts at desired_count 0.
+  enable_judge_worker = true
 }
 
 # Separate so it is readable right after the ECR-only first step (README).

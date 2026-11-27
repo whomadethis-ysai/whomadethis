@@ -31,14 +31,22 @@ export function usdFromPico(n: bigint): string {
   const s = n.toString().padStart(13, "0"); return `${s.slice(0, -12)}.${s.slice(-12)}`.replace(/\.?0+$/, "") || "0";
 }
 export function sumUsd(values: readonly string[]): string {return usdFromPico(values.reduce((n, s) => n + decimal(s, 12), 0n));}
+/** A calendar date YYYY-MM-DD (the shell's judge_worker/config.py check_prices uses the same rule). */
+export function isPriceDate(value: unknown): boolean {
+  if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
 export function validatePriceCards(prices: readonly PriceCard[]): void {
   const seen = new Set<string>();
   for (const p of prices) {
     decimal(p.input_usd_per_million, 6); decimal(p.output_usd_per_million, 6);
     const id = `${p.model_id}/${p.region}`;
-    if (seen.has(id) || !p.version || !p.region || !p.source || !p.source_url || !p.configured_on
+    if (seen.has(id) || !p.version || !p.region || !p.source || !p.source_url || !isPriceDate(p.configured_on)
       || !["provisional", "verified"].includes(p.status)
-      || (p.status === "verified" && (!p.verified_on || !p.official_effective_date))) throw Error("invalid or ambiguous price metadata");
+      || (p.status === "verified" && (!p.verified_on || !p.official_effective_date))
+      || (p.verified_on !== null && !isPriceDate(p.verified_on))
+      || (p.official_effective_date !== null && !isPriceDate(p.official_effective_date))) throw Error("invalid or ambiguous price metadata");
     seen.add(id);
   }
 }

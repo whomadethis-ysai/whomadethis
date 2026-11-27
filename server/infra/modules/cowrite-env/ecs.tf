@@ -1,5 +1,6 @@
 # ECR, logs, ECS cluster, bootstrap task definition and the API service (server SPEC 3.2, 4.2, 4.10).
-# Terraform owns the service; GitHub Actions owns task definition revisions after the first one.
+# Terraform owns the service; the lead's local deploy scripts own task definition revisions after
+# the first one (scripts/render_taskdef.py; GitHub Actions is no longer used).
 
 resource "aws_ecr_repository" "api" {
   name                 = "${local.name}-api"
