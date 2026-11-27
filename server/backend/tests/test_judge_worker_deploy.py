@@ -285,6 +285,10 @@ def test_dockerfile_targets_and_context():
     # Node 24 pinned by digest, same Debian release as python:3.14-slim (trixie).
     node = re.search(r"^ARG NODE_IMAGE=(\S+)$", text, re.MULTILINE).group(1)
     assert re.fullmatch(r"node:24-trixie-slim@sha256:[0-9a-f]{64}", node)
+    # python base pinned by digest too, and used by the backend stage.
+    py = re.search(r"^ARG PYTHON_IMAGE=(\S+)$", text, re.MULTILINE).group(1)
+    assert re.fullmatch(r"python:3\.14-slim@sha256:[0-9a-f]{64}", py)
+    assert stages[0] == ("${PYTHON_IMAGE}", "backend")
     assert "backend-deploy.yml" not in text and "merged to main" not in text
     worker = text[text.index("AS worker") : text.index("AS api")]
     assert "USER app" in worker and "EXPOSE" not in worker

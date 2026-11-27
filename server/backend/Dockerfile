@@ -10,10 +10,11 @@
 # (scripts/render_taskdef.py); GitHub Actions is no longer used.
 
 # Node 24 (editor engines >=24), the same Debian release (trixie) as python:3.14-slim so its node
-# binary runs there. Pinned by digest; bump both together.
+# binary runs there. Both bases are pinned by digest (multi-arch index); bump them together.
+ARG PYTHON_IMAGE=python:3.14-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 ARG NODE_IMAGE=node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
 
-FROM python:3.14-slim AS backend
+FROM ${PYTHON_IMAGE} AS backend
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.0 /uv /usr/local/bin/uv
 
