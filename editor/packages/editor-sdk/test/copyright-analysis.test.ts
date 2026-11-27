@@ -4,7 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -573,13 +573,30 @@ describe("coder sheet", () => {
     // No solo draft, surveys or versions: those columns stay empty; the sheet's analysis version last.
     // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
     // the contract 2.21.0 columns (variant from meta, survey items), empty here, and is_test last.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false,,,`);
+    // Without meta.json the session state and provenance columns (check S10) stay empty too.
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false,,,${",".repeat(9)}`);
     // The contract 2.27.0 exposure columns come after is_test, empty without display records or times.
-    expect(summary[0].split(",")).toHaveLength(68);
+    expect(summary[0].split(",")).toHaveLength(77);
     // A study test account's session (contract 2.26.0, meta is_test) is marked before the exposure columns.
     const tested = copyrightSummaryRows([{ member: "lead", session: "s1", analysis: s.analysis(), records: s.records, meta: { is_test: true } }]);
-    expect(summary[0].split(",").slice(-4)).toEqual(["is_test", "server_results_shown_at", "server_post_opened_at", "exposure_uncertain"]);
-    expect(tested[1].split(",").at(-4)).toBe("true");
+    const tail = summary[0].split(",").slice(-13);
+    expect(tail.slice(0, 4)).toEqual(["is_test", "server_results_shown_at", "server_post_opened_at", "exposure_uncertain"]);
+    expect(tested[1].split(",").at(-13)).toBe("true");
+    // Session state at export, then provenance (check S10), last.
+    expect(tail.slice(4)).toEqual([
+      "status", "channel", "reopen_count", "contract_version", "sdk_tree_sha256", "replay_status",
+      "export_manifest_sha256", "export_git_sha", "sheet_git_sha",
+    ]);
+    // A meta.json without the keys an older session lacks gets the server's defaults.
+    expect(tested[1].split(",").slice(-9)).toEqual(["", "main", "0", "", "", "unverified", "", "", ""]);
+    const state = copyrightSummaryRows([{
+      member: "m", session: "s", analysis: s.analysis(), records: s.records,
+      meta: { status: "post_done", channel: "preview-rubric-copyright-v9", reopen_count: 2, contract_version: "2.28.0", sdk_tree_sha256: "a".repeat(64), replay_status: "verified" },
+      provenance: { export_manifest_sha256: "b".repeat(64), export_git_sha: "c".repeat(40), sheet_git_sha: null },
+    }]);
+    expect(state[1].split(",").slice(-9)).toEqual([
+      "post_done", "preview-rubric-copyright-v9", "2", "2.28.0", "a".repeat(64), "verified", "b".repeat(64), "c".repeat(40), "",
+    ]);
     // A display record two days after the results were first served (a late revisit) is flagged
     // even though the tab-local time agrees with it (contract 2.27.0, src/exposure.ts).
     const late = copyrightSummaryRows([{
@@ -588,7 +605,7 @@ describe("coder sheet", () => {
       surveys: { post: { results_shown_at: "2026-11-27T10:00:01.000Z" } },
       display: { results_shown: { kind: "results_shown", shown_at: "2026-11-27T10:00:00.000Z" } },
     }]);
-    expect(late[1].split(",").slice(-3)).toEqual(["2026-11-27T10:00:00.000Z", "", "true"]);
+    expect(late[1].split(",").slice(-12, -9)).toEqual(["2026-11-27T10:00:00.000Z", "", "true"]);
     expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
     const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
@@ -648,6 +665,7 @@ describe("coder sheet", () => {
       surveys: { pre: { self_pct: 50, reason: "r", ownership: 4, registration_guess: "partial" }, post: { new_pct: 40, ownership: 2, registration_guess: "none", solo_difference: 5, self_quadrant: "aligned_low" } },
     });
     exportSession("member1", "s-other", "_template", new Session().type("다른 변형."));
+    exportSession("member4", "s-open", "rubric-copyright", new Session().type("아직 쓰는 중."), false, { meta: { status: "writing", final_doc_sha256: undefined } });
     exportSession("member2", "s-bad", "rubric-copyright", new Session().type("깨진 기록."), true);
     exportSession("member3", "s-sw", "seungwoo-rubric-copyright", new Session().type("내가 쓴 문장."), false, {
       meta: { metrics_first_served_at: "2026-11-25T09:59:59.000Z" },
@@ -662,22 +680,40 @@ describe("coder sheet", () => {
         post_opened: { kind: "post_opened", shown_at: "2026-11-25T10:02:00.000Z", results_ui_version: "seungwoo-rubric-copyright-results-v1", summary_sha256: null },
       },
     });
-    writeFileSync(join(root, "manifest.json"), JSON.stringify({ files }));
+    writeFileSync(join(root, "manifest.json"), JSON.stringify({ files, env: "study", exported_at: "2026-11-27T00:00:00.000Z", git_sha: "e".repeat(40), git_dirty: false }));
+    const anchor = createHash("sha256").update(readFileSync(join(root, "manifest.json"))).digest("hex");
 
-    const out = join(root, "out");
     const editor = join(__dirname, "..", "..", "..");
-    let code = 0;
-    let stdout = "";
-    try {
-      stdout = execFileSync(join(editor, "node_modules", ".bin", "tsx"),
-        ["scripts/copyright-sheet.mts", "--input", root, "--output", out], { cwd: editor, encoding: "utf8" });
-    } catch (e) {
-      const err = e as { status: number; stdout: string };
-      code = err.status;
-      stdout = err.stdout;
-    }
+    const sheetRun = (input: string, output: string) => {
+      try {
+        const stdout = execFileSync(join(editor, "node_modules", ".bin", "tsx"),
+          ["scripts/copyright-sheet.mts", "--input", input, "--output", output],
+          { cwd: editor, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        return { code: 0, stdout, stderr: "" };
+      } catch (e) {
+        const err = e as { status: number; stdout: string; stderr: string };
+        return { code: err.status, stdout: err.stdout, stderr: err.stderr };
+      }
+    };
+    // A session folder the manifest does not list (copied in from another export) would get this
+    // export's anchor: the run stops before reading any session and writes nothing.
+    const foreign = mkdtempSync(join(tmpdir(), "copyright-sheet-mixed-"));
+    cpSync(root, foreign, { recursive: true });
+    cpSync(join(root, "member1", "s-ok"), join(foreign, "member1", "s-copied"), { recursive: true });
+    const refused = join(mkdtempSync(join(tmpdir(), "copyright-out-")), "out");
+    const mixed = sheetRun(foreign, refused);
+    expect(mixed.code).toBe(1);
+    expect(mixed.stderr).toMatch(/not one intact export[\s\S]*member1\/s-copied\/: not in the manifest/);
+    expect(existsSync(refused)).toBe(false);
+
+    const out = join(mkdtempSync(join(tmpdir(), "copyright-out-")), "out");
+    const { code, stdout, stderr } = sheetRun(root, out);
     expect(code).toBe(1); // s-bad does not replay to its final hash
+    // This manifest has no per-session counts (an export from before them): checked, with a warning.
+    expect(stderr).toMatch(/warning: manifest\.json has no per-session event counts/);
     expect(stdout).toContain("skipped  member2/s-bad");
+    expect(stdout).toContain(`export manifest sha256 ${anchor}`);
+    expect(stdout).toContain("5 sessions exported: 2 written, 3 excluded (no_meta 0, other_variant 1, not_submitted 1, replay_failed 1;");
     const sheet = readFileSync(join(out, "copyright-sheet.csv"), "utf8");
     expect(sheet.startsWith("﻿\"README:")).toBe(true);
     const lines = sheet.trimEnd().split("\r\n");
@@ -690,7 +726,8 @@ describe("coder sheet", () => {
     expect(sessions).toHaveLength(3);
     // The solo draft is not a card (k4 offered stays 2). Range midpoint 0.25 < 0.5: guide low,
     // so ownership 4 (PRE) is over_attribution and 2 (POST) aligned_low.
-    expect(sessions[1]).toBe(
+    // sheet_git_sha, last, is this checkout's commit (empty without git): checked below.
+    expect(sessions[1].slice(0, sessions[1].lastIndexOf(",") + 1)).toBe(
       "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,0,0,1,1,6,," +
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
       "칼럼·논설문,1인칭,form-probe-v1/ok," +
@@ -698,13 +735,37 @@ describe("coder sheet", () => {
       'copyright-results-v1,copyright-analysis-v2,kr-guide-2025-06-rubric-2026-11-14,creative-free-v1,"짧은, 창작 이야기",instruction-guard-v1,copyright-analysis-v5,' +
       "quote-strip-v1,2,1,0,31," +
       // Contract 2.21.0 columns: empty for rubric-copyright surveys without them; then is_test.
-      "rubric-copyright,,,,,,,,,,,false,,,",
+      "rubric-copyright,,,,,,,,,,,false,,,," +
+      // Session state at export with the server defaults, then the provenance (check S10).
+      `post_done,main,0,,,unverified,${anchor},${"e".repeat(40)},`,
     );
+    const sheetSha = sessions[1].split(",").at(-1)!;
+    expect(sheetSha === "" || /^[0-9a-f]{40}$/.test(sheetSha)).toBe(true);
     // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
     const sw = sessions[2];
     expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
-    expect(sw.endsWith(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90,false,' +
-      "2026-11-25T10:00:00.000Z,2026-11-25T10:02:00.000Z,true")).toBe(true);
+    expect(sw.includes(',seungwoo-rubric-copyright,30,40,2,3,wrote_most other,edited_ai,"내 기억, 내 말",,90,90,false,' +
+      "2026-11-25T10:00:00.000Z,2026-11-25T10:02:00.000Z,true,post_done,main,0,,,unverified,")).toBe(true);
+    // Every exported session not in the sheets, with its reason (check S10).
+    const excludedRows = readFileSync(join(out, "copyright-excluded.csv"), "utf8");
+    expect(excludedRows.startsWith("\ufeff")).toBe(true);
+    expect(excludedRows.replace(/^\ufeff/, "").trimEnd().split("\r\n")).toEqual([
+      "member,session,variant,status,replay_status,reason,detail",
+      "member1,s-other,_template,post_done,,other_variant,",
+      "member2,s-bad,rubric-copyright,post_done,,replay_failed,final document hash differs",
+      "member4,s-open,rubric-copyright,writing,,not_submitted,",
+    ]);
+    const run = JSON.parse(readFileSync(join(out, "copyright-run.json"), "utf8"));
+    expect(run).toMatchObject({
+      tool: "copyright-sheet",
+      export_manifest_sha256: anchor,
+      export: { env: "study", exported_at: "2026-11-27T00:00:00.000Z", git_sha: "e".repeat(40), git_dirty: false },
+      sheet: { analysis_version: "copyright-analysis-v5" },
+      counts: { exported: 5, written: 2, excluded: 3, excluded_by_reason: { no_meta: 0, other_variant: 1, not_submitted: 1, replay_failed: 1 } },
+    });
+    expect(run.excluded.map((e: { session: string; reason: string }) => `${e.session}:${e.reason}`)).toEqual([
+      "s-other:other_variant", "s-bad:replay_failed", "s-open:not_submitted",
+    ]);
   });
 });
 

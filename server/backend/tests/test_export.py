@@ -1,12 +1,14 @@
 """export: AI texts over 64 KB come back from the blob store into ai.jsonl (SPEC 5.11, 6.2)."""
 
 import json
+import re
 import uuid
 
 import pytest
 
 from app import blobs
 from app.store import ai_res_sk, get_client, key, n, s, table
+from scripts import export as export_mod
 from scripts.export import export
 from tests.helpers import Session, doc_of, prov, resolution, session_body
 
@@ -57,6 +59,7 @@ def test_a_changed_ai_blob_stops_the_export(sess, broken_res, tmp_path):
     blobs.put_json(blob_key, {"raw": BIG + "!"})
     with pytest.raises(RuntimeError, match="does not match its hash"):
         export(tmp_path / "out")
+    assert not (tmp_path / "out").exists()  # staged beside --out, never half written
 
 
 def test_a_missing_ai_blob_stops_the_export(sess, broken_res, tmp_path):
@@ -367,3 +370,51 @@ def test_scoped_export_rechecks_an_incomplete_read(sess, tmp_path, monkeypatch, 
             export_mod.export_session(out, member, sess.sid)
         assert not out.exists()
     assert len(reads) == 2
+
+
+# --- One export, one manifest (check S8): where/when, per-session event counts, empty --out ---
+
+
+def test_manifest_records_origin_and_session_event_counts(sess, tmp_path):
+    sess.send(payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    out = tmp_path / "export"
+    files = export(out)
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["files"] == files
+    assert manifest["table"] == table()  # cowrite-<env> -> <env> (tests: cowrite-test-<id>)
+    assert manifest["env"] == table().removeprefix("cowrite-") != table()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", manifest["exported_at"])
+    assert manifest["git_sha"] is None or re.fullmatch(r"[0-9a-f]{40}", manifest["git_sha"])
+    assert manifest["git_dirty"] in (None, True, False)
+    # Every exported session folder, and only those, with the lines of its events.jsonl.
+    folders = {str(p.parent.relative_to(out)) for p in out.glob("*/*/meta.json")}
+    assert set(manifest["sessions"]) == folders
+    for base, entry in manifest["sessions"].items():
+        lines = (out / base / "events.jsonl").read_text().splitlines()
+        assert entry == {"event_count": len(lines)}, base
+    assert manifest["sessions"][f"member1/{sess.sid}"]["event_count"] == sess.last_seq >= 1
+
+    scoped = tmp_path / "scoped"
+    export_mod.export_session(scoped, "member1", sess.sid)
+    one = json.loads((scoped / "manifest.json").read_text())
+    assert one["sessions"] == {f"member1/{sess.sid}": manifest["sessions"][f"member1/{sess.sid}"]}
+    assert one["env"] == manifest["env"] and one["exported_at"] >= manifest["exported_at"]
+
+
+def test_full_export_refuses_a_nonempty_out(sess, tmp_path, capsys):
+    out = tmp_path / "export"
+    out.mkdir()
+    (out / "old").write_text("keep")
+    with pytest.raises(ValueError, match="new or empty"):
+        export(out)
+    with pytest.raises(SystemExit) as stopped:
+        export_mod.main(["--out", str(out)])
+    assert stopped.value.code == 2 and "new or empty" in capsys.readouterr().err
+    assert [p.name for p in out.iterdir()] == ["old"]
+    # A file in place of the folder is refused too; an existing empty folder is filled.
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(ValueError, match="new or empty"):
+        export(tmp_path / "file")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert export(empty) and (empty / "manifest.json").exists()

@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import { chapterEvidence, type ChapterEvidenceSchema } from "../src/chapter-analysis";
-import { eventContentHash, sha256Json } from "../src/hash";
+import { eventContentHash, sha256Json, sha256Text } from "../src/hash";
 import { INITIAL_DOC, editorSchema } from "../src/schema";
 import type { AiRecord, CowriteEvent } from "../src/types";
 
@@ -30,6 +30,8 @@ export interface FixtureSession {
   inconsistentClaim?: boolean;
   /** The stored final document hash differs: the replay fails. */
   breakReplay?: boolean;
+  /** The AI request has no RES row: the AI audit fails (check S9), the replay still verifies. */
+  dropAiResponse?: boolean;
 }
 
 const SENTENCES = ["가".repeat(135) + ". ", "나".repeat(135) + ". ", "다".repeat(135) + "."];
@@ -57,18 +59,27 @@ export function writeSession(root: string, s: FixtureSession): void {
     doc = step.apply(doc).doc!;
     pos += text.length;
   }
+  // One continue set, closed without choosing (dismissed), as the server stores it (AI audit, check S9).
+  const candidates = ["라라라.", "마마마."].map((text) => ({ text, sha256: sha256Text(text) }));
+  const setSha = sha256Text(candidates.map((c) => c.text).join("\n"));
+  const answer = {
+    suggestion_id: "req-1", button_id: "continue", stage: "sentence", output: "continue", original: "",
+    proposed: candidates[0].text, candidates, proposed_sha256: setSha, base_seq: 3,
+  };
   const rejectBase = {
     event_id: `${s.sid}-e4`, session_id: s.sid, seq: 4, ts: "2026-01-01T00:00:00Z",
-    type: "ai_reject" as const, payload: { suggestion_id: "req-1" },
+    type: "ai_reject" as const, payload: { suggestion_id: "req-1", base_seq: 3, proposed_sha256: setSha },
   };
   events.push({ ...rejectBase, content_sha256: eventContentHash(rejectBase) });
   const finalSeq = events.length;
   const finalDoc = doc.toJSON();
   const reqRow = {
     SK: `S#${s.sid}#AI#req-1#REQ`, button_id: "continue", stage: "sentence", output: "continue",
-    status: "rejected", base_seq: 3, started_at: "2026-01-01T00:00:00Z", resolved_seq: 4,
+    status: "dismissed", base_seq: 3, started_at: "2026-01-01T00:00:00Z", resolved_seq: 4, attempt: 1,
     selection: JSON.stringify({ from: 1, to: 1, text: "" }), model_id: "mock",
+    proposed_sha256: setSha, response: JSON.stringify(answer),
   };
+  const resRow = { SK: `S#${s.sid}#AI#req-1#RES#1`, raw: "[]", model_id: "mock", latency_ms: 0, created_at: "2026-01-01T00:00:01Z" };
   const status = s.status ?? "post_done";
   const protocol = s.protocol === undefined ? "keyword-chapter-v1" : s.protocol;
   const meta: Record<string, unknown> = {
@@ -84,7 +95,7 @@ export function writeSession(root: string, s: FixtureSession): void {
   }
   writeJson(join(dir, "meta.json"), meta);
   writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e) + "\n").join(""));
-  writeFileSync(join(dir, "ai.jsonl"), JSON.stringify(reqRow) + "\n");
+  writeFileSync(join(dir, "ai.jsonl"), JSON.stringify(reqRow) + "\n" + (s.dropAiResponse ? "" : JSON.stringify(resRow) + "\n"));
   writeJson(join(dir, "snapshots", `${finalSeq}.json`), finalDoc);
   if (protocol === "keyword-chapter-v2") {
     writeJson(join(dir, "surveys.json"), {
@@ -137,7 +148,8 @@ function aiRecord(row: Record<string, unknown>): AiRecord {
     button_id: row.button_id as string, stage: row.stage as AiRecord["stage"],
     output: row.output as AiRecord["output"], status: row.status as string,
     base_seq: Number(row.base_seq), started_at: row.started_at as string,
-    resolved_seq: Number(row.resolved_seq), context: selection.text, suggestion: null,
+    resolved_seq: Number(row.resolved_seq), context: selection.text,
+    suggestion: row.response ? JSON.parse(row.response as string) : null,
   };
 }
 
@@ -154,7 +166,12 @@ export function writeManifest(root: string): void {
     }
   };
   walk(root);
-  writeJson(join(root, "manifest.json"), { files: Object.fromEntries(Object.entries(files).sort()) });
+  // Per-session event counts (export.py "sessions"): the lines of each events.jsonl.
+  const sessions = Object.fromEntries(Object.keys(files).sort()
+    .filter((path) => path.split("/").length === 3 && path.endsWith("/events.jsonl"))
+    .map((path) => [path.slice(0, -"/events.jsonl".length),
+      { event_count: readFileSync(join(root, path), "utf8").split("\n").filter(Boolean).length }]));
+  writeJson(join(root, "manifest.json"), { files: Object.fromEntries(Object.entries(files).sort()), sessions });
 }
 
 export function writeExport(root: string, sessions: FixtureSession[]): string {

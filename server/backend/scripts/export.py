@@ -1,7 +1,7 @@
 """Export every session for analysis and replay verification (SPEC 5.11).
 
 Usage:
-  uv run python -m scripts.export --out <dir>
+  uv run python -m scripts.export --out <new-or-empty-dir>
   uv run python -m scripts.export --out <new-or-empty-dir> --session <member>/<sid>
 
 Writes <dir>/<member>/<sid>/{meta.json, events.jsonl, snapshots/<seq>.json, ai.jsonl,
@@ -21,7 +21,17 @@ of the results/POST screens keyed by kind ({} when none; app/routes/display.expo
 A -judge-ab-v7 Judge session (contract 2.28.0) also gets judge_worker.json: {"job", "attempts",
 "calls"} from its JW#<member>#<sid> partition (hashes and S3 keys, never a raw model answer), and
 its judge_disclosure.json carries the participant's wait record under "WAIT".
-<dir>/manifest.json contains the sha256 of every exported file.
+<dir>/manifest.json contains the sha256 of every exported file ("files"), the event count of
+every exported session ("sessions": {"<member>/<sid>": {"event_count"}}, the lines of its
+events.jsonl), and where and when the export was made: "exported_at" (UTC, when the reads
+started), "env" (cowrite-<env> table -> <env>, otherwise the table name), "table", and
+"git_sha"/"git_dirty" of the exporting checkout (null when git is unavailable). Readers that only
+use "files" are unaffected. `pnpm verify-sessions` (editor) refuses an export whose folder holds a
+file or folder the manifest does not list, or whose session event counts differ.
+
+--out must be new or empty (both paths): the export is written to a temporary folder beside it
+and moved into place only when every read succeeded, so a folder never mixes two exports or
+holds half of one.
 
 The table scan is paged, not one snapshot: a session's EV items sort before its META, so a
 session can gain events and be submitted between the page with its events and the page with its
@@ -37,12 +47,14 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import uuid
 from pathlib import Path
 
 from app import blobs
+from app.config import REPO_ROOT
 from app.judge_job import job_pk
 from app.routes.display import export_record
 from app.routes.participant import consent_record, onboarding_record
@@ -52,6 +64,7 @@ from app.store import (
     item_json,
     load_ai_item,
     load_event,
+    now_iso,
     opt_s,
     query_prefix,
     table,
@@ -139,12 +152,58 @@ def _writer(out: Path, files: dict[str, str]) -> Write:
     return write
 
 
-def _write_manifest(out: Path, files: dict[str, str]) -> None:
-    manifest = {"files": dict(sorted(files.items()))}
+def _git(*args: str) -> str | None:
+    try:
+        done = subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True, text=True)
+    except OSError:
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def export_origin(exported_at: str) -> dict:
+    """Where and when an export was made (manifest.json, module docstring)."""
+    name = table()
+    sha = _git("rev-parse", "HEAD")
+    status = None if sha is None else _git("status", "--porcelain", "--", "server/backend")
+    return {
+        "exported_at": exported_at,
+        "env": name.removeprefix("cowrite-") if name.startswith("cowrite-") else name,
+        "table": name,
+        "git_sha": sha,
+        "git_dirty": None if status is None else status != "",
+    }
+
+
+def _write_manifest(
+    out: Path, files: dict[str, str], sessions: dict[str, dict], origin: dict
+) -> None:
+    manifest = {
+        **origin,
+        "files": dict(sorted(files.items())),
+        "sessions": dict(sorted(sessions.items())),
+    }
     (out / "manifest.json").write_text(dump(manifest) + "\n", encoding="utf-8")
 
 
-def _export_one(member: str, sid: str, by_kind: dict[str, list[dict]], write: Write) -> None:
+def _check_destination(out: Path) -> Path:
+    out = out.absolute()
+    if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
+        raise ValueError(f"export destination must be new or empty: {out}")
+    return out
+
+
+def _publish(out: Path, build) -> None:
+    """Run build(staged folder) in a temporary folder beside `out`, then move it to `out`."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".session-export-", dir=out.parent) as temp:
+        staged = Path(temp) / "export"
+        staged.mkdir(mode=0o700)
+        build(staged)
+        staged.rename(out)  # refuses to replace a destination that became nonempty
+
+
+def _export_one(member: str, sid: str, by_kind: dict[str, list[dict]], write: Write) -> int:
+    """Write one session folder; returns its event count (manifest "sessions")."""
     base = f"{member}/{sid}"
     meta = item_json(by_kind["META"][0])
     meta.update(member_id=member, session_id=sid)
@@ -179,11 +238,15 @@ def _export_one(member: str, sid: str, by_kind: dict[str, list[dict]], write: Wr
 
     displays = {i["kind"]["S"]: export_record(i) for i in by_kind.get("DISPLAY", [])}
     write(f"{base}/display.json", dump(displays) + "\n")
+    return len(events)
 
 
 def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
     """Write the export; returns {relative path: sha256}. Sessions left out because they kept
-    changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>"."""
+    changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>".
+    `out` must be new or empty (ValueError otherwise); nothing is left there on an error."""
+    out = _check_destination(out)
+    origin = export_origin(now_iso())
     sessions: dict[tuple[str, str], list[dict]] = {}
     participants: dict[str, list[dict]] = {}
     worker: dict[tuple[str, str], list[dict]] = {}
@@ -200,7 +263,17 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
         sessions.setdefault((pk[2:], sk.split("#")[1]), []).append(item)
 
     files: dict[str, str] = {}
+
+    def build(staged: Path) -> None:
+        _export_all(staged, sessions, participants, worker, files, origin, skipped)
+
+    _publish(out, build)
+    return files
+
+
+def _export_all(out, sessions, participants, worker, files, origin, skipped) -> None:
     write = _writer(out, files)
+    counts: dict[str, dict] = {}
     for (member, sid), items in sorted(sessions.items()):
         base = f"{member}/{sid}"
         by_kind = _by_kind(items)
@@ -213,13 +286,12 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
                 skipped.append(base)
             continue
         by_kind[WORKER_ITEMS] = worker.get((member, sid), [])
-        _export_one(member, sid, by_kind, write)
+        counts[base] = {"event_count": _export_one(member, sid, by_kind, write)}
 
     for member, items in sorted(participants.items()):
         write(f"{member}/participant.json", dump(participant_file(member, items)) + "\n")
 
-    _write_manifest(out, files)
-    return files
+    _write_manifest(out, files, counts, origin)
 
 
 def _worker_items(member: str, sid: str) -> list[dict]:
@@ -271,9 +343,8 @@ def export_session(out: Path, member: str, sid: str) -> dict[str, str]:
     """
     if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", member) is None or str(uuid.UUID(sid)) != sid:
         raise ValueError("invalid member or session identifier")
-    out = out.absolute()
-    if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
-        raise ValueError("single-session export destination must be new or empty")
+    out = _check_destination(out)
+    origin = export_origin(now_iso())
 
     by_kind = _by_kind(query_prefix(member, f"S#{sid}#"))
     if not by_kind.get("META"):
@@ -292,14 +363,13 @@ def export_session(out: Path, member: str, sid: str) -> dict[str, str]:
     if is_judge_wait_meta(meta):
         by_kind[WORKER_ITEMS] = _worker_items(member, sid)
 
-    out.parent.mkdir(parents=True, exist_ok=True)
     files: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix=".session-export-", dir=out.parent) as temp:
-        staged = Path(temp) / "export"
-        staged.mkdir(mode=0o700)
-        _export_one(member, sid, by_kind, _writer(staged, files))
-        _write_manifest(staged, files)
-        staged.rename(out)  # refuses to replace a destination that became nonempty
+
+    def build(staged: Path) -> None:
+        count = _export_one(member, sid, by_kind, _writer(staged, files))
+        _write_manifest(staged, files, {f"{member}/{sid}": {"event_count": count}}, origin)
+
+    _publish(out, build)
     return files
 
 
@@ -308,15 +378,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--session", metavar="MEMBER/SID")
     args = parser.parse_args(argv)
-    if args.session is None:
-        args.out.mkdir(parents=True, exist_ok=True)
-        files = export(args.out)
-    else:
-        try:
+    try:
+        if args.session is None:
+            files = export(args.out)
+        else:
             member, sid = args.session.split("/")
             files = export_session(args.out, member, sid)
-        except ValueError as error:
-            parser.error(str(error))
+    except ValueError as error:
+        parser.error(str(error))
     print(f"exported {len(files)} files to {args.out}")
     return 0
 
