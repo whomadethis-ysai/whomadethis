@@ -143,8 +143,8 @@ PROGRESS_CAP = 99  # 100 only with "done" (the client shows it)
 CLAIM_MARGIN_SEC = 85
 STOP_MARGIN_SEC = 22
 # Spend rules (design section 5). Decimal only, never float. The daily cap is in UTC days.
-SESSION_BUDGET_USD = Decimal("0.60")
-DAILY_CAP_USD = Decimal("15")
+SESSION_BUDGET_USD = Decimal("1.00")
+DAILY_CAP_USD = Decimal("30")
 # ATTEMPT#<epoch> `outcome` (attempt_end_request): how one lease ended.
 ATTEMPT_OUTCOMES = (
     "published",

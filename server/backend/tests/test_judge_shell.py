@@ -307,7 +307,7 @@ def test_control_reserve_boundaries_pause_and_cap(control):
         with pytest.raises(ValueError):
             bad()
     assert control_day(datetime(2026, 11, 27, 23, 59, tzinfo=UTC)) == "20261127"
-    assert usd("0.60") == judge_job.SESSION_BUDGET_USD
+    assert usd("1.00") == judge_job.SESSION_BUDGET_USD
 
 
 def test_paid_call_start_commits_with_its_reservation_or_not_at_all(worker_job, control):
@@ -701,7 +701,7 @@ def test_cli_still_refuses_a_worker_managed_session(worker_job):
 def test_judge_control_pause_resume_cap_and_show(control, capsys):
     assert judge_control.main(["--show"]) == 0
     out = capsys.readouterr().out
-    assert "paused=no" in out and "적용=15" in out
+    assert "paused=no" in out and "적용=30" in out
     assert judge_control.main(["--pause"]) == 0
     assert _control()["paused"] == {"BOOL": True}
     assert judge_control.main(["--daily-cap", "4.50"]) == 0

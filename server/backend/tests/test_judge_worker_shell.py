@@ -1282,7 +1282,7 @@ def test_config_refuses_a_constant_that_drifts():
     with pytest.raises(ConfigError, match="JUDGE_STOP_MARGIN_SEC"):
         worker_config.load({"JUDGE_STOP_MARGIN_SEC": "30"})
     with pytest.raises(ConfigError, match="JUDGE_DAILY_CAP_USD"):
-        worker_config.load({"JUDGE_DAILY_CAP_USD": "16"})
+        worker_config.load({"JUDGE_DAILY_CAP_USD": "31"})
 
 
 # --- DynamoDB outcome map (Stubber) ---------------------------------------------------------------

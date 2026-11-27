@@ -326,7 +326,7 @@ if __name__ == "__main__":
                     "deadline_seconds": 300,
                     "last_start_before_deadline_seconds": 80,
                     "last_publish_before_deadline_seconds": 15,
-                    "provisional_caps_usd": {"session": "0.60", "day": "15", "monthly_alert": "50"},
+                    "provisional_caps_usd": {"session": "1.00", "day": "30", "monthly_alert": "50"},
                     "requires": [
                         "team approval and approval ID",
                         "verified price card and region",
