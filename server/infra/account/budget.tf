@@ -43,3 +43,31 @@ resource "aws_budgets_budget" "monthly" {
     subscriber_email_addresses = var.budget_alert_emails
   }
 }
+
+# Bedrock only (both environments, every model): the Judge worker's paid calls and the API's AI
+# requests (shell design draft 8). Alerts at 80 % and 100 % of actual cost. Check in Cost Explorer
+# after the first paid run that DeepSeek V3.2 is billed under the service name "Amazon Bedrock"
+# (decision 18); if it is not, this budget does not see it.
+resource "aws_budgets_budget" "bedrock" {
+  name         = "cowrite-bedrock-monthly"
+  budget_type  = "COST"
+  limit_amount = "50"
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  cost_filter {
+    name   = "Service"
+    values = ["Amazon Bedrock"]
+  }
+
+  dynamic "notification" {
+    for_each = [80, 100]
+    content {
+      comparison_operator        = "GREATER_THAN"
+      threshold                  = notification.value
+      threshold_type             = "PERCENTAGE"
+      notification_type          = "ACTUAL"
+      subscriber_email_addresses = var.budget_alert_emails
+    }
+  }
+}

@@ -15,7 +15,7 @@ from app.research_viewers import check_viewers
 from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.28.0"
+CONTRACT_VERSION = "2.29.0"
 BACKEND_VERSION = "0.2.0"
 
 

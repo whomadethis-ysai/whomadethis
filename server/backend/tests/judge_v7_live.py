@@ -43,7 +43,7 @@ def configure():
 
 
 def run_command(command, args):
-    from app.judge_disclosure import AB_DISCLOSURE_VERSION, result_sk
+    from app.judge_disclosure import AB_DISCLOSURE_VERSION
     from app.judge_job import (
         call_finish_items,
         call_start_items,
@@ -58,7 +58,6 @@ def run_command(command, args):
         create_table_if_missing,
         get_client,
         get_item,
-        iso,
         key,
         meta_sk,
         now_iso,
@@ -110,54 +109,56 @@ def run_command(command, args):
         return
 
     if command == "runner":
-        # Available in the isolated tree that includes #95.
-        from pytest import raises
+        # The real worker entry point (shell draft section 9 item 9): python -m judge_worker
+        # --once with the local fake transport and the Node bundle in mock mode. It claims the
+        # queued JOB, runs one lease and publishes through validate_entry, build_result_item and
+        # publish_transaction. No provider or cloud access.
+        import subprocess
+        import time
 
-        from scripts.publish_judge import publish
-        from tests.test_judge_worker_ipc import _drive, _start
+        from app.judge_job import list_calls
 
-        now = datetime.now(UTC)
-        job = db.update_item(
-            **claim_request(
-                member, sid, "first", me=ACTOR, now=now, authorization_id="synthetic", lease_sec=120
-            )
-        )["Attributes"]
-        start, export_ms = _start(Path(os.environ["W08_RUN_DIR"]), member, sid)
-        result, invokes, records = _drive(start, "all_success", persist=True)
-        assert len(invokes) == len(records) == 20
-        entry = result["participant_import"][0]
-        # The existing checker validates the entry and refuses a manual publish on v7.
-        with raises(ValueError, match="worker-managed session"):
-            publish(entry, result["import_sha256"])
-        projection = entry["projection"]
-        digest = entry["projection_sha256"]
-        now = datetime.now(UTC)
-        db.transact_write_items(
-            TransactItems=publish_transaction(
-                job,
-                me=ACTOR,
-                epoch=1,
-                now=now,
-                result_item={
-                    **key(member, result_sk(sid)),
-                    "projection": s(json.dumps(projection, ensure_ascii=False)),
-                    "projection_sha256": s(digest),
-                    "published_at": s(iso(now)),
-                    "run_id": s(job["run_id"]["S"]),
-                    "source_sha256": s(result["import_sha256"]),
-                },
-                result_sha256=digest,
-                end_reason="complete",
-            )
+        if job["state"]["S"] != "queued":
+            raise ValueError("The runner rehearsal needs a queued v7 JOB")
+        env = {
+            **os.environ,
+            "JUDGE_TRANSPORT": "fake",
+            "JUDGE_WORKER_ID": ACTOR,
+            "JUDGE_WORK_ROOT": str(Path(os.environ["W08_RUN_DIR"]) / "judge-work"),
+        }
+        begun = time.perf_counter()
+        worker = subprocess.run(
+            [sys.executable, "-m", "judge_worker", "--once"],
+            cwd=Path(__file__).resolve().parents[1],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=150,
         )
+        if worker.returncode != 0:
+            raise RuntimeError(f"judge_worker exited {worker.returncode}: {worker.stderr[-400:]}")
+        job = get_job(member, sid)
+        if job is None or job["state"]["S"] != "published":
+            raise RuntimeError("The worker did not publish this session")
+        calls = list_calls(member, sid)
+        events = [json.loads(line)["event"] for line in worker.stdout.splitlines() if line]
         print(
-            json.dumps({"invokes": len(invokes), "records": len(records), "export_ms": export_ms})
+            json.dumps(
+                {
+                    "worker": "python -m judge_worker --once",
+                    "invokes": len(calls),
+                    "records": sum("call_record" in call for call in calls),
+                    "end_reason": job["end_reason"]["S"],
+                    "claimed": events.count("claimed"),
+                    "worker_ms": round((time.perf_counter() - begun) * 1000),
+                }
+            )
         )
         return
 
     from app.hashing import json_sha256
     from app.routes.chapters import chapter_state
-    from scripts.publish_judge import approved_hashes
+    from scripts.publish_judge import approved_hashes, build_result_item
 
     now = datetime.now(UTC)
     if job["state"]["S"] == "queued":
@@ -288,15 +289,14 @@ def run_command(command, args):
         count = int(options[0])
         for _unit, call, candidate in judgments[:count]:
             call.update(candidate)
-        digest = json_sha256(projection)
-        result = {
-            **key(member, result_sk(sid)),
-            "projection": s(json.dumps(projection, ensure_ascii=False)),
-            "projection_sha256": s(digest),
-            "published_at": s(iso(now)),
-            "run_id": s(job["run_id"]["S"]),
-            "source_sha256": s("a" * 64),
-        }
+        # The same RESULT builder the worker uses (scripts.publish_judge.build_result_item);
+        # this synthetic projection is not a validated Runner import.
+        result, result_sha = build_result_item(
+            {"member": member, "session": sid, "projection": projection},
+            "a" * 64,
+            run_id=job["run_id"]["S"],
+            now=now,
+        )
         db.transact_write_items(
             TransactItems=publish_transaction(
                 job,
@@ -304,7 +304,7 @@ def run_command(command, args):
                 epoch=1,
                 now=now,
                 result_item=result,
-                result_sha256=digest,
+                result_sha256=result_sha,
                 end_reason="complete" if count == len(judgments) else "partial",
             )
         )

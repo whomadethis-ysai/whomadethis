@@ -1,8 +1,19 @@
-# API container (server SPEC 3.1, 3.2): python:3.14-slim, port 8000, non-root.
-# Build from server/backend:  docker build --platform linux/amd64 -t cowrite-api .
+# Server images (server SPEC 3.1, 3.2): one Dockerfile, two targets, built from the REPOSITORY ROOT
+# (the worker needs editor/ too; the root .dockerignore lets in only what the stages copy).
+#   api:    python:3.14-slim, port 8000, non-root. ECR tag <sha>.
+#   worker: the study's Judge worker (python -m judge_worker + the Node Runner bundle), no port,
+#           non-root. Same ECR repository, tag worker-<sha>.
+#   docker build --platform linux/amd64 -f server/backend/Dockerfile --target api -t cowrite-api .
+#   docker build --platform linux/amd64 -f server/backend/Dockerfile --target worker -t cowrite-judge-worker .
 # Settings come from environment variables (SPEC 4.7); nothing secret is baked in.
-# Deploy: a change under server/backend/ merged to main runs backend-deploy.yml (image :<sha>).
-FROM python:3.14-slim
+# Deploy: the lead's local deploy scripts build, push and render the task definitions
+# (scripts/render_taskdef.py); GitHub Actions is no longer used.
+
+# Node 24 (editor engines >=24), the same Debian release (trixie) as python:3.14-slim so its node
+# binary runs there. Pinned by digest; bump both together.
+ARG NODE_IMAGE=node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
+
+FROM python:3.14-slim AS backend
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.0 /uv /usr/local/bin/uv
 
@@ -15,10 +26,48 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Dependencies first, so code changes reuse this layer.
-COPY pyproject.toml uv.lock .python-version ./
+COPY server/backend/pyproject.toml server/backend/uv.lock server/backend/.python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY app ./app
+COPY server/backend/app ./app
+
+# --- Judge Runner bundle (editor/dist/judge-worker-entry.mjs; the prompt is built in) ---------
+FROM ${NODE_IMAGE} AS judge-bundle
+WORKDIR /src/editor
+RUN corepack enable
+COPY editor/package.json editor/pnpm-lock.yaml editor/pnpm-workspace.yaml ./
+COPY editor/packages/editor-sdk/package.json ./packages/editor-sdk/
+RUN pnpm install --frozen-lockfile --filter @whomade/editor-sdk
+COPY editor/packages/editor-sdk ./packages/editor-sdk
+COPY editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md ./scripts/experiments/issue15/
+RUN pnpm --filter @whomade/editor-sdk build:judge-worker && test -s dist/judge-worker-entry.mjs
+
+# --- worker: python -m judge_worker (study only; APP_ENV=local for the fake transport) ----------
+FROM backend AS worker
+
+COPY --from=judge-bundle /usr/local/bin/node /usr/local/bin/node
+COPY server/backend/scripts ./scripts
+# The verified price cards (JUDGE_PRICES_FILE, judge_worker/prices.verified.json) come in with this
+# folder once they exist (M6 precondition). Without them the billable worker refuses to start even
+# when paused: the deploy script runs `python -m judge_worker --check` in this image first.
+COPY server/backend/judge_worker ./judge_worker
+COPY --from=judge-bundle /src/editor/dist/judge-worker-entry.mjs /srv/editor/dist/judge-worker-entry.mjs
+# scripts.publish_judge.approved_hashes() checks the approved Judge instructions at this path.
+COPY editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md /srv/editor/scripts/experiments/issue15/
+
+RUN useradd --system --uid 10001 --no-create-home app
+USER app
+# `python -m scripts.judge_control ...` through a local `docker exec` uses the project's venv.
+# ECS Exec is not enabled on the study service (no enable_execute_command, no ssmmessages:*):
+# on study the lead runs judge_control (--show/--pause/--resume) from the lead's PC.
+ENV PATH=/srv/server/backend/.venv/bin:$PATH
+
+# No port: the worker only calls out (DynamoDB, S3, Bedrock). SIGTERM -> graceful stop (the task
+# definition gives stopTimeout 120 and initProcessEnabled so the signal reaches python).
+CMD ["/srv/server/backend/.venv/bin/python", "-m", "judge_worker"]
+
+# --- api (last, so a build without --target is the API) ---------------------------------------
+FROM backend AS api
 
 RUN useradd --system --uid 10001 --no-create-home app
 USER app

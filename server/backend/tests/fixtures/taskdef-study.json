@@ -1,0 +1,120 @@
+{
+  "family": "cowrite-study-api",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:exec",
+  "taskRoleArn": "arn:task",
+  "runtimePlatform": {
+    "operatingSystemFamily": "LINUX",
+    "cpuArchitecture": "X86_64"
+  },
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "123.dkr.ecr.ap-northeast-2.amazonaws.com/cowrite-pilot-api:abc123",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "APP_ENV",
+          "value": "study"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-northeast-2"
+        },
+        {
+          "name": "DDB_TABLE",
+          "value": "cowrite-pilot"
+        },
+        {
+          "name": "DDB_ENDPOINT_URL",
+          "value": ""
+        },
+        {
+          "name": "DATA_BUCKET",
+          "value": "d"
+        },
+        {
+          "name": "CONFIG_BUCKET",
+          "value": "c"
+        },
+        {
+          "name": "TOKENS_PARAM_NAME",
+          "value": "/cowrite/pilot/member-tokens"
+        },
+        {
+          "name": "BEDROCK_MODEL_ID",
+          "value": "deepseek.v3.2"
+        },
+        {
+          "name": "BEDROCK_MODEL_CHOICES",
+          "value": ""
+        },
+        {
+          "name": "BEDROCK_MAX_CONCURRENCY",
+          "value": "4"
+        },
+        {
+          "name": "LLM_TIMEOUT_SEC",
+          "value": "25"
+        },
+        {
+          "name": "AI_RATE_PER_MIN",
+          "value": "10"
+        },
+        {
+          "name": "AI_RATE_PER_DAY",
+          "value": "200"
+        },
+        {
+          "name": "RESEARCH_VIEWERS",
+          "value": "[]"
+        },
+        {
+          "name": "STUDY_VARIANTS",
+          "value": "[\"junhyun-review\",\"rubric-copyright\"]"
+        },
+        {
+          "name": "JUDGE_DISCLOSURE_ENABLED",
+          "value": "true"
+        },
+        {
+          "name": "REQUIRED_CONSENT_VERSION",
+          "value": "study-consent-v1"
+        },
+        {
+          "name": "STUDY_TEST_MEMBERS",
+          "value": "[\"lead\",\"member1\",\"member2\",\"member3\",\"member4\"]"
+        },
+        {
+          "name": "GIT_SHA",
+          "value": "abc123"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "ORIGIN_VERIFY_HEADER",
+          "valueFrom": "arn:secret"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/cowrite-pilot-api",
+          "awslogs-region": "ap-northeast-2",
+          "awslogs-stream-prefix": "api"
+        }
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from app.config import REPO_ROOT, get_settings
@@ -11,10 +12,12 @@ from app.hashing import json_sha256, str_sha256
 from app.judge_disclosure import active_disclosure, result_sk
 from app.judge_job import get_job
 from app.routes.chapters import chapter_state
-from app.store import get_client, get_item, key, meta_sk, now_iso, opt_s, s, table
+from app.store import get_client, get_item, iso, key, meta_sk, now_dt, opt_s, s, table
 
 DIMS = {"content", "structure", "expression", "word"}
 RATINGS = {"1", "2", "3", "4", "5", "uncertain", "not_applicable"}
+# DynamoDB items are at most 400 KB; the RESULT keeps room for its other attributes.
+RESULT_MAX_BYTES = 350_000
 MODELS = {
     "nova": ("global.amazon.nova-2-lite-v1:0", "ap-northeast-2"),
     "deepseek": ("deepseek.v3.2", "us-east-1"),
@@ -32,7 +35,11 @@ def approved_hashes():
     return str_sha256(system), str_sha256(rubric)
 
 
-def publish(entry: dict, source_sha256: str):
+def validate_entry(entry: dict, source_sha256: str) -> None:
+    """Every check of one participant-import entry against the approved instructions, the
+    environment and the frozen session (ValueError on the first failure). It does not look at
+    the Judge JOB: the CLI refuses a worker-managed session after this, and the worker (which
+    owns that JOB) calls it before build_result_item (contract 2.29.0)."""
     if not re.fullmatch("[0-9a-f]{64}", source_sha256):
         raise ValueError("trusted source file digest is required")
     member, sid, projection = entry["member"], entry["session"], entry["projection"]
@@ -106,30 +113,51 @@ def publish(entry: dict, source_sha256: str):
             successful += 1
     if not successful:
         raise ValueError("at least one successful Judge slot is required")
+
+
+def build_result_item(
+    entry: dict, source_sha256: str, *, run_id: str, now: datetime
+) -> tuple[dict, str]:
+    """(the S#<sid>#JUDGE#RESULT item, result_sha256) of an entry validate_entry accepted.
+    `run_id` must be the projection's own run ID (the worker passes JOB.run_id after checking
+    them equal). The stored projection is at most RESULT_MAX_BYTES of UTF-8 JSON, else
+    ValueError. result_sha256 is the SHA-256 of those stored bytes: the same entry gives the
+    same value on a retry, so the worker can recognise its own earlier publish."""
+    member, sid, projection = entry["member"], entry["session"], entry["projection"]
+    if run_id != projection.get("run_id"):
+        raise ValueError("Judge run ID differs from the projection")
+    data = json.dumps(projection, ensure_ascii=False).encode()
+    if len(data) > RESULT_MAX_BYTES:
+        raise ValueError("Judge projection exceeds storage limit")
+    item = {
+        **key(member, result_sk(sid)),
+        "projection": s(data.decode()),
+        "projection_sha256": s(json_sha256(projection)),
+        "run_id": s(run_id),
+        "published_at": s(iso(now)),
+        "source_sha256": s(source_sha256),
+    }
+    return item, hashlib.sha256(data).hexdigest()
+
+
+def publish(entry: dict, source_sha256: str):
+    """The manual (v6 and earlier) publish: validate, refuse a worker-managed session, put the
+    RESULT once (the same projection again is a no-op)."""
+    validate_entry(entry, source_sha256)
+    member, sid = entry["member"], entry["session"]
     # -judge-ab-v7 sessions (contract 2.28.0) are published only by the worker, in the same
     # transaction that ends their JOB (app/judge_job.py publish_transaction).
     if get_job(member, sid) is not None:
         raise ValueError("worker-managed session")
-    encoded = json.dumps(projection, ensure_ascii=False)
-    if len(encoded.encode()) > 350_000:
-        raise ValueError("Judge projection exceeds storage limit")
+    item, _result_sha256 = build_result_item(
+        entry, source_sha256, run_id=entry["projection"]["run_id"], now=now_dt()
+    )
+    digest = item["projection_sha256"]["S"]
     db = get_client()
-    sk = result_sk(sid)
     try:
-        db.put_item(
-            TableName=table(),
-            Item={
-                **key(member, sk),
-                "projection": s(encoded),
-                "projection_sha256": s(digest),
-                "run_id": s(run_id),
-                "published_at": s(now_iso()),
-                "source_sha256": s(source_sha256),
-            },
-            ConditionExpression="attribute_not_exists(SK)",
-        )
+        db.put_item(TableName=table(), Item=item, ConditionExpression="attribute_not_exists(SK)")
     except db.exceptions.ConditionalCheckFailedException:
-        old = get_item(member, sk)
+        old = get_item(member, result_sk(sid))
         if not old or opt_s(old, "projection_sha256") != digest:
             raise ValueError("a different Judge projection is already frozen") from None
 
