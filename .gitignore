@@ -60,3 +60,6 @@ next-env.d.ts
 /editor/scripts/experiments/issue15/data/
 /editor/scripts/experiments/issue15/role_sim/data/
 /editor/scripts/experiments/issue15/judge_sim/out/
+
+# Bundled Node Judge Worker
+/editor/dist/judge-worker-entry.mjs

@@ -124,6 +124,43 @@ export function estimateManifestJudgeCost(manifest: ChapterManifest, usage: Usag
   return {manifest_chapters: manifest.chapters.length, assumptions: usage, costs: aggregateCosts(rows), hypothetical: true};
 }
 
+export function judgeRequest(call: CallPlan, packet: BlindPacket, system: string, settings: InferenceSettings, attemptId: string): ProviderRequest {
+  return {independent_call_id: call.independent_call_id, attempt_id: attemptId,
+    model: {...call.model}, system, packet_json: encode(packet), settings: {...settings}};
+}
+
+export function finishJudgeAttempt(
+  plan: RunPlan, call: CallPlan, packet: BlindPacket, request: ProviderRequest, reply: ProviderReply,
+  mode: JudgeProvider["mode"], retry: number, requested: string, responded: string,
+  prices: readonly PriceCard[], late = false,
+): AttemptRecord {
+  const attemptId = request.attempt_id;
+  const requestHash = sha256Text(encode(request));
+  const checked = reply.text === null ? {parsed: null, judgment: null, validation: {
+    json: "fail" as const, schema: "not_checked" as const, citations: "not_checked" as const,
+    semantic_relevance: "not_verified" as const, errors: ["no_response_text"],
+  }} : validateJudgment(reply.text, packet);
+  const error = reply.error ?? (checked.judgment ? null : {type: "invalid_response", message: checked.validation.errors.join(","), retryable: false});
+  return {event: late ? "late_response" : "attempt_finished", runner_version: "chapter-judge-runner-v1",
+    run_id: call.run_id, unit_id: call.unit_id, chapter_id: call.chapter_id, document_id: call.document_id, packet_sha256: call.packet_sha256,
+    model_key: call.model.key, model_id: call.model.model_id, provider: mode === "mock" ? "scripted-mock" : call.model.provider,
+    target_provider: call.model.provider, actual_model_id: null, region: call.model.region, execution_mode: mode,
+    independent_call_id: call.independent_call_id, attempt_id: attemptId, repeat_index: call.repeat_index, retry_index: retry,
+    prompt_version: plan.prompt_version, prompt_sha256: plan.prompt_sha256, prompt_source_sha256: plan.prompt_source_sha256,
+    rubric_version: plan.rubric_version, rubric_sha256: plan.rubric_sha256, settings: {...plan.settings}, request_sha256: requestHash,
+    requested_at: requested, responded_at: responded, raw_response: reply.raw_response,
+    raw_response_sha256: sha256Text(encode(reply.raw_response)), parsed_response: checked.parsed, validation: checked.validation,
+    expected_response_schema: "chapter-judge-rating-v1",
+    judgment: !late && !error && checked.judgment ? sealJudgment(checked.judgment, packet,
+      `${mode}:${call.model.model_id}:${call.model.region}`, call.repeat_index) : null,
+    uncertainty: !late && !error && checked.judgment ? Object.fromEntries(DIMENSIONS.map(d => [d, {
+      state: checked.judgment!.ratings[d] === "uncertain" ? "uncertain" : checked.judgment!.ratings[d] === "not_applicable" ? "not_applicable" : "rated_without_numeric_confidence",
+      explanation: checked.judgment!.rationale[d].explanation,
+    }])) : null,
+    usage: reply.usage, provider_metadata: reply.metadata, cost: estimateCost(call.model, reply.usage, prices), error,
+    status: late ? "late_not_accepted" : error?.type === "timeout" ? "timeout" : error?.type === "invalid_response" ? "invalid_response" : error ? "failed" : "succeeded"};
+}
+
 export async function runJudges(input: readonly JudgeUnit[], options: RunOptions & {
   provider: JudgeProvider; now?: () => string; on_record?: (record: AuditRecord) => void;
 }) {
@@ -144,38 +181,14 @@ export async function runJudges(input: readonly JudgeUnit[], options: RunOptions
     let last: AttemptRecord | null = null;
     for (let retry = 0; retry <= retryLimit; retry++) {
       const attemptId = `${call.independent_call_id}:${retry + 1}`;
-      const request: ProviderRequest = {independent_call_id: call.independent_call_id, attempt_id: attemptId,
-        model: {...call.model}, system: instructions.system, packet_json: encode(packet), settings: {...plan.settings}};
+      const request = judgeRequest(call, packet, instructions.system, plan.settings, attemptId);
       const requested = now(), requestHash = sha256Text(encode(request));
       emit({event: "attempt_started", call: structuredClone(call), attempt_id: attemptId, retry_index: retry,
         requested_at: requested, request_sha256: requestHash, prompt_sha256: plan.prompt_sha256, rubric_sha256: plan.rubric_sha256, settings: {...plan.settings}});
       const controller = new AbortController();
       let timedOut = false;
-      const finish = (reply: ProviderReply, late: boolean): AttemptRecord => {
-        const checked = reply.text === null ? {parsed: null, judgment: null, validation: {
-          json: "fail" as const, schema: "not_checked" as const, citations: "not_checked" as const,
-          semantic_relevance: "not_verified" as const, errors: ["no_response_text"],
-        }} : validateJudgment(reply.text, packet);
-        const error = reply.error ?? (checked.judgment ? null : {type: "invalid_response", message: checked.validation.errors.join(","), retryable: false});
-        return {event: late ? "late_response" : "attempt_finished", runner_version: "chapter-judge-runner-v1",
-          run_id: call.run_id, unit_id: call.unit_id, chapter_id: call.chapter_id, document_id: call.document_id, packet_sha256: call.packet_sha256,
-          model_key: call.model.key, model_id: call.model.model_id, provider: options.provider.mode === "mock" ? "scripted-mock" : call.model.provider,
-          target_provider: call.model.provider, actual_model_id: null, region: call.model.region, execution_mode: options.provider.mode,
-          independent_call_id: call.independent_call_id, attempt_id: attemptId, repeat_index: call.repeat_index, retry_index: retry,
-          prompt_version: plan.prompt_version, prompt_sha256: plan.prompt_sha256, prompt_source_sha256: plan.prompt_source_sha256,
-          rubric_version: plan.rubric_version, rubric_sha256: plan.rubric_sha256, settings: {...plan.settings}, request_sha256: requestHash,
-          requested_at: requested, responded_at: now(), raw_response: reply.raw_response,
-          raw_response_sha256: sha256Text(encode(reply.raw_response)), parsed_response: checked.parsed, validation: checked.validation,
-          expected_response_schema: "chapter-judge-rating-v1",
-          judgment: !late && !error && checked.judgment ? sealJudgment(checked.judgment, packet,
-            `${options.provider.mode}:${call.model.model_id}:${call.model.region}`, call.repeat_index) : null,
-          uncertainty: !late && !error && checked.judgment ? Object.fromEntries(DIMENSIONS.map(d => [d, {
-            state: checked.judgment!.ratings[d] === "uncertain" ? "uncertain" : checked.judgment!.ratings[d] === "not_applicable" ? "not_applicable" : "rated_without_numeric_confidence",
-            explanation: checked.judgment!.rationale[d].explanation,
-          }])) : null,
-          usage: reply.usage, provider_metadata: reply.metadata, cost: estimateCost(call.model, reply.usage, prices), error,
-          status: late ? "late_not_accepted" : error?.type === "timeout" ? "timeout" : error?.type === "invalid_response" ? "invalid_response" : error ? "failed" : "succeeded"};
-      };
+      const finish = (reply: ProviderReply, late: boolean) => finishJudgeAttempt(
+        plan, call, packet, request, reply, options.provider.mode, retry, requested, now(), prices, late);
       const failure = (e: unknown): ProviderReply => ({raw_response: {error: e instanceof Error ? e.message : String(e)}, text: null,
         usage: structuredClone(UNKNOWN_USAGE), metadata: {}, error: {type: "provider_exception", message: e instanceof Error ? e.message : String(e), retryable: false}});
       let timer: ReturnType<typeof setTimeout> | undefined;

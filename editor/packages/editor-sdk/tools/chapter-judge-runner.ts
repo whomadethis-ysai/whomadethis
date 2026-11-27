@@ -4,15 +4,14 @@ import {join, resolve, relative, sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {privateOutputPath} from "./private-output";
 import {randomUUID, createHash} from "node:crypto";
-import canonicalize from "canonicalize";
 import {packetsFromExport} from "./chapter-packet-export";
 import {packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import {approvedInstructions, type JudgeModel, type InferenceSettings} from "../src/offline/judge-contract";
-import {estimateCost, sumUsd, PROVISIONAL_PRICES, type PriceCard} from "../src/offline/judge-cost";
-import {bedrockConverseRequest, BedrockJudgeProvider, MockJudgeProvider, MOCK_USAGE} from "../src/offline/judge-providers";
+import {sumUsd, PROVISIONAL_PRICES, type PriceCard} from "../src/offline/judge-cost";
+import {reserveJudgeRequest, BedrockJudgeProvider, MockJudgeProvider, MOCK_USAGE} from "../src/offline/judge-providers";
 import {pythonBedrockTransport} from "./judge-bedrock";
 import {judgePublication} from "./judge-publication";
-import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type AuditRecord, type JudgeUnit, type RunPlan, type ProviderRequest} from "../src/offline/judge-runner";
+import {estimateJudgePlan, estimateManifestJudgeCost, judgeRequest, planJudges, runJudges, summarizeJudgeCosts, type AuditRecord, type JudgeUnit, type RunPlan} from "../src/offline/judge-runner";
 
 /** 32-A verifies the export; reread source bytes against the SAME trusted manifest before handing off. */
 export function verifiedJudgeExport(root: string, manifestHash: string, selectedIds: readonly string[]) {
@@ -62,16 +61,8 @@ export function budgetJudgeCalls(plan: RunPlan, units: readonly JudgeUnit[], sou
   const calls = plan.calls.map(call => {
     const packet = packets.get(call.unit_id);
     if (!packet) throw Error("missing planned Judge packet");
-    const packet_json = canonicalize(packet);
-    if (packet_json === undefined) throw Error("invalid planned Judge packet");
-    const request: ProviderRequest = {independent_call_id: call.independent_call_id,
-      attempt_id: `${call.independent_call_id}:1`, model: call.model, system: instructions.system,
-      packet_json, settings: plan.settings};
-    const payloadBytes = Buffer.byteLength(JSON.stringify(bedrockConverseRequest(request).body), "utf8");
-    const inputTokens = payloadBytes + 256;
-    const cost = estimateCost(call.model, {...MOCK_USAGE, input_tokens:inputTokens,
-      output_tokens:plan.settings.max_tokens}, prices);
-    return {call_id:call.independent_call_id, payload_bytes:payloadBytes, input_token_reserve:inputTokens, cost};
+    const request = judgeRequest(call, packet, instructions.system, plan.settings, `${call.independent_call_id}:1`);
+    return {call_id:call.independent_call_id, ...reserveJudgeRequest(request, prices)};
   });
   const priced = calls.every(row => !row.cost.provisional && row.cost.estimated_usd !== null);
   return {calls, reserved_usd:priced ? sumUsd(calls.map(row=>row.cost.estimated_usd!)) : null};

@@ -77,7 +77,7 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 ## 파일럿·본 연구 공개 활성화와 운영 승인
 
-1. **서버부터 확인한다.** SDK와 Backend 계약은 2.26.0이다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.28.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
 
    ```bash
    # server/backend
@@ -91,3 +91,101 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 4. **게시 전 대상과 파일을 대조한다.** 담당자는 승인된 Backend와 같은 `APP_ENV`, `DDB_TABLE`, `DDB_ENDPOINT_URL`, `JUDGE_DISCLOSURE_ENABLED`(본 연구는 `BEDROCK_MODEL_ID`도) 설정과 해당 테이블에 필요한 권한을 확인한다. 게시는 로컬·파일럿·본 연구에서만 된다. 로컬 Mock 투영은 로컬에만 게시할 수 있다. `uv run python -m scripts.publish_judge --help`에서 확인한 인자는 `source`와 신뢰된 `sha256`이다. 위 게시 명령으로 원본 Import SHA를 검사하면 게시기가 저장 세션의 동의, 동결된 Manifest·Evidence·최종 문서 지문, 성공 슬롯을 확인한 뒤 `RESULT`를 조건부로 한 번 쓴다. 같은 투영의 재시도는 최초 게시 정보를 유지한다. 오류가 나면 실행 ID·Import SHA·대상 세션을 읽기 전용 Export로 확인한다. 일부 세션이 먼저 게시됐을 수 있고, 다른 투영으로 덮어쓰거나 기존 `RESULT`를 자동 철회하는 기능은 없다. 참가자가 먼저 확인한 `unavailable` 영수증도 이후 게시로 바뀌지 않는다.
 
 코드 병합, 파일럿 기능 활성화, 일반 파일럿 /v의 Judge 공개(`JUDGE_STANDARD_PILOT_ENABLED`), 유료 Bedrock 실행, 11월 24일 실험 적용은 각각 별도의 팀장 결정이다. 본 연구에서 A/B 공개를 허용하는 것은 2026-11-25에 정했고, 실제로 켜는 값은 본 연구 태스크 정의의 `--judge-disclosure-enabled`다(`server/infra/README.md` "본 연구 배포"). 배포 워크플로와 서버 운영 설정은 팀장이 관리한다.
+
+## v7 자동 평가 Runner (계약 2.28.0)
+
+Python 셸은 JOB, lease, fencing, CONTROL, Bedrock 호출, 감사 기록 저장과 게시를 맡는다.
+Node 자식 프로세스는 세션 하나의 비공개 Export를 읽고 기존 V1 Packet, 요청 구성,
+응답·인용 검증, 봉인 및 참가자 게시용 투영을 재사용한다.
+
+main에는 #92의 서버 JOB/CALL 빌더, 참가자 대기 상태 API, WAIT 기록,
+`validated_units` 진행률 집계가 있다. #84 대기 화면은 개발용 어댑터로 동작한다.
+운영 Python 셸 및 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
+서버에서 `JUDGE_ENQUEUE_ENABLED`가 켜져 있을 때만 허용된다. 환경별 규칙은 main SPEC을 따른다.
+
+| 구분 | 수동 v6 이하 | 자동 v7 |
+|---|---|---|
+| 대상 | 명시적으로 고른 표본 ID | 한 세션의 동결된 모든 글뭉치 |
+| 호출 | 기존 승인된 경로 | Python 셸과 JSON Lines IPC |
+| 동시성 | 기존 순차 실행 | 모델별 최대 2건, 전체 최대 4건 |
+| 재시도 | 기존 수동 규칙 | 최초 호출을 포함해 슬롯당 최대 2회. 기술 재시도와 D02 추가 라운드가 상한을 공유 |
+| 게시 | 기존 수동 검토 | Python 셸이 fencing을 적용한 트랜잭션으로 한 번 게시 |
+| 감사 | 기존 수동 규칙 | 게시 전 V1 검증, RQ2 분석 전 독립 Replay 감사 |
+| 비용 | 기존 승인 절차 | Python 셸의 승인, 비용 예약 및 CONTROL |
+
+`editor/`에서 `pnpm --filter @whomade/editor-sdk build:judge-worker`를 실행하면
+`editor/dist/judge-worker-entry.mjs`가 생성된다. Node 22 이상으로 실행하며
+운영 배치 경로는 Python 셸 통합 때 정한다. 세션마다 자식 프로세스를 하나 사용한다.
+빌드에 포함한 V1 Prompt는 기존 승인 Prompt·Rubric 해시로 검증한다.
+
+`server/backend`에서 `uv run python -m scripts.export --out <dir> --session <member>/<sid>` 또는
+`scripts.export.export_session(out, member, sid)`를 사용한다. 출력은 새 비공개 폴더나 빈 폴더다.
+대상 세션과 해당 v7 Worker 파티션만 Query한다. 이벤트가 빠진 읽기는 같은 범위에서 다시 시도한다.
+결손이 남으면 단일 Export는 manifest 작성 전에 거절한다. 전체 Export의 연구용 결손 보고 동작은 그대로다.
+셸이 루트 `manifest.json` 원문 바이트의 해시를 Node에 전달하고 종료 경로마다 임시 Export를 정리한다.
+Node는 Packet, 요청 본문 및 후보 결과를 메모리에 둔다. DynamoDB·S3 접근과 IAM은 셸 통합에서 맡는다.
+
+### JSON Lines 인계
+
+메시지 타입은 `tools/judge-worker-protocol.ts`, 공유 시나리오는 저장소 루트
+`contract/judge-worker/`에 있다. 한 줄에 UTF-8 JSON 객체 하나를 LF로 구분하며,
+객체당 최대 1,000,000바이트다. stdout은 IPC 전용이다. 셸은 stderr를 4 KiB로 제한하고
+요청이나 응답 본문을 진단에 남기지 않는다.
+
+| 방향 | 메시지 | 계약 |
+|---|---|---|
+| 셸 → Node | `start` | 프로토콜 `judge-worker-ipc-v1`, 단일 Export 경로·manifest SHA, member·SID, 고정 JOB run ID, V1 설정·요금표·모드, 기존 기록 및 사용한 try. 슬롯 키는 `unit_id#model_key#repeat_index`. |
+| Node → 셸 | `invoke` | 상관 ID, 슬롯, `try`, `round`, 고정 attempt·independent-call ID, Packet SHA, 기존 Converse 요청, `call_start_items`용 십진 문자열 `reserve_usd`. |
+| 셸 → Node | `reply` | 같은 상관 ID. 성공 시 Converse 영수증, 거절 시 아래 사유. |
+| Node → 셸 | `record` | 같은 상관 ID와 V1 검증·결과·사용량·비용·해시. 원본 응답은 셸에서 보존. |
+| 셸 → Node | `stop` | 마감, lease 상실, 일시 중지 또는 취소. Node가 추가 호출을 멈추고 당시 검증된 결과로 부분 결과를 반환. |
+| Node → 셸 | `result` | 참가자 게시용 import 배열, 정규화한 import SHA-256, 모든 SlotSummary. 게시할 유효 평가가 0건이면 배열이 비어 있음. |
+
+셸은 활성 fencing 아래 `call_finish_items`로 `record`를 순서대로 저장한 뒤 추가 호출을
+승인하거나 `result`를 처리한다. 저장에 실패하면 새 호출과 게시를 중단한다.
+`record` ACK는 없다. 인계 시 셸이 일관된 CALL 스냅샷과 이전 레코드를 제공한다.
+Node는 슬롯·시도 ID, Packet·요청 해시를 확인하고 저장된 평가를 다시 봉인해 이전 성공을 검증한다.
+WAIT와 사람 응답 기록이 바뀌면 Export 해시는 바뀔 수 있고 동결 Packet 해시는 유지된다.
+
+| 응답 또는 상황 | 처리 |
+|---|---|
+| `retry_later` | 호출 시작 전 경합. IPC 상관 ID를 새로 발급하고 약 1.5초 뒤 제한적으로 같은 try와 attempt ID를 다시 요청한다. |
+| `budget` | CALL 생성 전 거절. 이미 확정된 시도의 상태와 ID를 요약과 import에 유지한다. 이력이 없으면 결측이며 새 try를 소비하지 않는다. |
+| `transport_error` | 영속 CALL이 시작됐을 때 사용한다. `throttle` / `throttled`, `timeout`, `5xx`, `unknown_billing` 코드만 승인된 기술 재시도 후보다. |
+| IPC 무응답 75초 | 요약은 무응답 시도의 ID와 `unknown_billing`을 남긴다. 확정된 try 수와 이전 감사 레코드는 유지한다. 게시용 V1 import에는 해당 슬롯을 `missing`으로 표현한다. 셸이 CALL·청구를 대사하며 Node는 그 시도를 재호출하지 않는다. |
+| `lease_lost`, `deadline`, `paused`, `cancel` | 호출을 중단하고 당시 검증된 결과만 봉인한다. 취소 뒤의 부분 결과는 셸의 인계 자료다. |
+| 잘못된 IPC, 결과 전 stdin EOF | 비정상 종료하며 성공한 부분 결과를 보내지 않는다. |
+
+최초 라운드는 글뭉치마다 네 슬롯과 허용된 기술 재시도를 끝낸다. 유효 평가가
+0건일 때만 D02 추가 라운드를 허용한다. 이전 시도가 한 번인 슬롯은 형식·인용 검증
+실패를 포함해 추가 후보가 될 수 있다. 셸은 첫 추가 호출 전에 `extra_round_slots`의
+적격 목록을 같은 lease에서 한 번 확정하고 새 lease에서는 영속 CALL로 판정을 다시 수행한다.
+이전 epoch의 미완료 CALL은 try를 소비한다. 유효하지 않거나 늦은 결과는
+`validated_units`를 올리지 않으며 이미 확정된 성공 슬롯을 재호출하지 않는다.
+
+셸은 매 호출 전에 fencing, 마감 여유, CALL 중복, CONTROL 및 세션·일 비용 상한을 검사한다.
+리허설 전 잠정값은 0.5 vCPU/1 GB, 동시 세션 1개, 동결 뒤 300초 마감, 마감 80초 전
+신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 0.60, 하루 USD 15 상한과
+월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_request`로 대사한다.
+자동 게시 전 기존 수동 게시 검증을 공용 함수로 추출하고 350 KB 검사까지 적용한 뒤
+`publish_transaction`으로 한 번 쓴다. 수동 게시기는 Worker JOB 세션을 거절한다.
+import SHA는 Node `sha256Json`과 Python `app.hashing.jcs_bytes`의 RFC 8785 규칙을
+따르며 마지막 줄바꿈이 없다. 수동 CLI 파일 바이트 해시 규칙은 그대로다.
+
+셸에서 자식을 다시 실행할 때마다 새 lease를 claim한다. stop과 같은 청크에서 수신하여
+검증을 끝내지 못한 성공·전송 오류 응답은 요약에 시도 ID와 `unknown_billing`을 남긴다.
+취소 전에 명시적으로 거절된 호출은 이전 확정 시도에 영향을 주지 않는다. lease가 유효한
+상태에서 stop 이후 들어온 응답의 검증·비용 대사는 셸 통합에서 정한다.
+
+#96의 `withdraw_member` v3은 `JW#<member>#<sid>`의 JOB·ATTEMPT·CALL,
+`JUDGEQ#study` 큐 포인터와 `blobs/judge/<member>/<sid>/` 원문 객체의 모든 버전과 삭제
+마커까지 지운다. 잡고 있거나 잡을 수 있는 JOB이 있으면 종료 코드 2로 멈춘다. 워커를
+중단하거나 CONTROL을 일시 정지한 뒤 `--judge-stopped`로 확인한다(서버 SPEC 6.4).
+임시 Export 및 Packet 정리와 탈퇴 후 늦은 쓰기·재게시 차단은 운영 셸 통합에서 검증한다.
+
+DynamoDB Local에서 검사할 때 번들을 먼저 빌드하고, `server/backend`에서
+`uv run pytest tests/test_judge_worker_ipc.py tests/test_export.py tests/test_judge_job.py`를
+실행한다. 번들이 없으면 IPC 테스트는 빌드 명령을 안내하며 실패한다. Python 하네스는
+합성 Converse 응답과 실제 서버 트랜잭션 빌더를 사용한다. 실모델 성능과 비용은 W09에서 측정한다.
+`JUDGE_TEST_REAL_IPC_TIMEOUT=1`과 `-k real_wire_timeout`을 사용하면 두 번째 시도의
+합성 응답을 보류하고 실제 75초 무응답을 검증한다.

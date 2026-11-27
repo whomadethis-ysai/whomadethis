@@ -1,9 +1,14 @@
 /** Private import artifacts are written by the verified runner, never by a participant client. */
 import { sha256Json } from "../src/hash";
-import type { runJudges, JudgeUnit } from "../src/offline/judge-runner";
+import type { JudgeUnit, RunPlan, AttemptRecord } from "../src/offline/judge-runner";
 
 export function judgePublication(
-  result: Awaited<ReturnType<typeof runJudges>>, units: readonly JudgeUnit[],
+  result: {
+    plan: RunPlan;
+    records: readonly (Pick<AttemptRecord, "event" | "attempt_id" | "status" | "execution_mode" | "judgment" |
+      "independent_call_id" | "packet_sha256" | "region" | "model_id"> | {event: "attempt_started"})[];
+    final: readonly Pick<AttemptRecord, "unit_id" | "model_key" | "repeat_index" | "attempt_id" | "status">[];
+  }, units: readonly JudgeUnit[],
   scope: readonly { unit_id: string; member: string; session: string }[], mode: "mock" | "bedrock",
 ) {
   const records = new Map(result.records.flatMap(record => record.event === "attempt_finished"
