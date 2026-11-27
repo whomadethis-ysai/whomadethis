@@ -110,9 +110,45 @@ def test_study_api_takes_the_judge_queue_flags(tmp_path, monkeypatch):
         get_settings.cache_clear()
 
 
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_study_api_takes_the_enqueue_test_only_flag(tmp_path, monkeypatch, value):
+    """JUDGE_ENQUEUE_TEST_ONLY (#99 review, M6 isolation): rendered only when given, right after
+    JUDGE_ENQUEUE_ENABLED, and read back by the server as given (default true when left out)."""
+    done = _cli(
+        tmp_path,
+        "study",
+        IMAGE,
+        *STUDY_ARGS,
+        "--judge-enqueue-enabled",
+        "true",
+        "--judge-enqueue-test-only",
+        value,
+    )
+    assert done.returncode == 0, done.stderr
+    names = [e["name"] for e in json.loads(done.stdout)["containerDefinitions"][0]["environment"]]
+    assert names[-3:] == ["JUDGE_ENQUEUE_ENABLED", "JUDGE_ENQUEUE_TEST_ONLY", "GIT_SHA"]
+    env = _env_of(json.loads(done.stdout))
+    for name, item in env.items():
+        monkeypatch.setenv(name, item)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().judge_enqueue_test_only is (value == "true")
+    finally:
+        get_settings.cache_clear()
+    monkeypatch.delenv("JUDGE_ENQUEUE_TEST_ONLY")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().judge_enqueue_test_only is True
+    finally:
+        get_settings.cache_clear()
+    pilot = _cli(tmp_path, "pilot", IMAGE, "--judge-enqueue-test-only", value)
+    assert pilot.returncode != 0 and "study only" in pilot.stderr
+
+
 @pytest.mark.parametrize(
     "extra, message",
     [
+        (("--judge-enqueue-test-only", "yes"), "invalid choice"),
         (("--judge-deadline-sec", "0"), "1-3600"),
         (("--judge-deadline-sec", "3601"), "1-3600"),
         (("--judge-deadline-sec", "5m"), "1-3600"),
@@ -182,7 +218,12 @@ def test_worker_rendering_is_what_the_worker_accepts(tmp_path, monkeypatch):
     the rendered path), i.e. the paid mode's three settings are all there."""
     prices = tmp_path / "prices.json"
     cards = [
-        {**card, "status": "verified", "verified_on": "2026-11-27"}
+        {
+            **card,
+            "status": "verified",
+            "verified_on": "2026-11-27",
+            "official_effective_date": "2026-11-25",
+        }
         for card in worker_config.MOCK_PRICES
     ]
     prices.write_text(json.dumps(cards))
@@ -212,7 +253,11 @@ def test_check_mode_refuses_a_rendering_without_a_verified_price_file(
 
     prices = tmp_path / "prices.verified.json"
     if prices_state != "missing":
-        status = {"status": "verified", "verified_on": "2026-11-27"}
+        status = {
+            "status": "verified",
+            "verified_on": "2026-11-27",
+            "official_effective_date": "2026-11-25",
+        }
         cards = [
             {**card, **(status if prices_state == "verified" else {})}
             for card in worker_config.MOCK_PRICES

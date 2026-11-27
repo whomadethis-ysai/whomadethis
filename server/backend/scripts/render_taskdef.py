@@ -31,10 +31,14 @@ kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Acti
     '["lead","member1","member2","member3","member4"]').
   - --judge-enqueue-enabled true|false: put frozen sessions on the Judge worker queue
     (JUDGE_ENQUEUE_ENABLED; turn on only after the worker runs, design 8 "켜는 순서").
+  - --judge-enqueue-test-only true|false: while the queue is on, only test sessions (META
+    is_test) may start v7 and be queued (JUDGE_ENQUEUE_TEST_ONLY, server default true). Set false
+    only when v7 opens to participants (server/infra/README.md "켜는 순서").
   - --judge-deadline-sec: seconds from the Chapter freeze to the JOB deadline (JUDGE_DEADLINE_SEC,
-    1-3600). Both are left out of the task definition unless given (server default: off, 300).
+    1-3600). The three are left out of the task definition unless given (server default: off,
+    test only, 300).
   These add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED, REQUIRED_CONSENT_VERSION,
-  STUDY_TEST_MEMBERS (and the two Judge queue settings when given) to the container environment of
+  STUDY_TEST_MEMBERS (and the three Judge queue settings when given) to the container environment of
   the study only; they are refused with --env pilot, whose task definition stays byte-identical.
 
 --service judge-worker (study only) renders taskdef.judge-worker.template.json instead: the Judge
@@ -81,11 +85,13 @@ STUDY_ONLY_ENV = (
     "REQUIRED_CONSENT_VERSION",
     "STUDY_TEST_MEMBERS",
     "JUDGE_ENQUEUE_ENABLED",
+    "JUDGE_ENQUEUE_TEST_ONLY",
     "JUDGE_DEADLINE_SEC",
 )
 STUDY_FLAGS = (
     "--study-variants, --judge-disclosure-enabled, --required-consent-version, "
-    "--study-test-members, --judge-enqueue-enabled and --judge-deadline-sec are study only"
+    "--study-test-members, --judge-enqueue-enabled, --judge-enqueue-test-only and "
+    "--judge-deadline-sec are study only"
 )
 
 
@@ -117,6 +123,7 @@ def values_from(
     study_test_members: str | None = None,
     judge_enqueue_enabled: str | None = None,
     judge_deadline_sec: str | None = None,
+    judge_enqueue_test_only: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
@@ -164,6 +171,10 @@ def values_from(
             if judge_enqueue_enabled not in ("true", "false"):
                 raise SystemExit("--judge-enqueue-enabled must be true or false")
             study["JUDGE_ENQUEUE_ENABLED"] = judge_enqueue_enabled
+        if judge_enqueue_test_only is not None:
+            if judge_enqueue_test_only not in ("true", "false"):
+                raise SystemExit("--judge-enqueue-test-only must be true or false")
+            study["JUDGE_ENQUEUE_TEST_ONLY"] = judge_enqueue_test_only
         if judge_deadline_sec is not None:
             # Same range as the server's startup check (app/config.py check_judge_deadline).
             if not re.fullmatch(r"[1-9][0-9]{0,3}", judge_deadline_sec) or not (
@@ -178,7 +189,8 @@ def values_from(
         study_test_members,
         judge_enqueue_enabled,
         judge_deadline_sec,
-    ) != (None,) * 6:
+        judge_enqueue_test_only,
+    ) != (None,) * 7:
         raise SystemExit(STUDY_FLAGS)
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
@@ -270,6 +282,7 @@ API_ONLY = {
     "study_test_members": None,
     "judge_enqueue_enabled": None,
     "judge_deadline_sec": None,
+    "judge_enqueue_test_only": None,
 }
 WORKER_ONLY = {
     "judge_authorization_id": None,
@@ -329,6 +342,13 @@ def main() -> None:
         help="study only: put frozen sessions on the Judge worker queue (default: left out = off)",
     )
     p.add_argument(
+        "--judge-enqueue-test-only",
+        default=None,
+        choices=["true", "false"],
+        help="study only: while the queue is on, only test sessions (META is_test) start v7 "
+        "and are queued (default: left out = true)",
+    )
+    p.add_argument(
         "--judge-deadline-sec",
         default=None,
         help="study only: JOB deadline after the Chapter freeze, 1-3600 s (left out = 300)",
@@ -379,6 +399,7 @@ def main() -> None:
         a.study_test_members,
         a.judge_enqueue_enabled,
         a.judge_deadline_sec,
+        a.judge_enqueue_test_only,
     )
     print(json.dumps(render(values), indent=2))
 

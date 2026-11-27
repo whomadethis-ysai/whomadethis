@@ -61,6 +61,7 @@ editor/
 │   ├── copyright-sheet.mts      # 저작권 변형 세션의 코더 시트 (5.9, tsx로 실행)
 │   ├── verify-sessions.mts      # export 데이터 재현 검증 (5.9, tsx로 실행)
 │   ├── export-dir.mts           # export 폴더 읽기·manifest 확인·결과 provenance·체크아웃 정보 (verify-sessions·copyright-sheet가 씀, 5.9)
+│   ├── m6-client.mts            # Judge 워커 유료 실측 M6의 API 쪽(합성 v7 세션·대기 폴링, tsx). server/backend/scripts/m6/judge-m6-run.sh가 실행 (팀장 전용)
 │   └── verify-export-session.mts # 연구 대시보드용 export 세션 검증 (9장)
 ├── packages/
 │   └── editor-sdk/              # 공통 SDK `@whomade/editor-sdk` (팀장만 수정)

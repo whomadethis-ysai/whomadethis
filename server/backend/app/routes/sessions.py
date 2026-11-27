@@ -156,7 +156,7 @@ def me(member_id: str = Depends(current_member)):
 CHAPTER_V6_ENVS = ("local", "pilot", "study")
 
 
-def _judge_session_allowed(version: str | None) -> bool:
+def _judge_session_allowed(version: str | None, member_id: str | None = None) -> bool:
     settings = get_settings()
     site = channel.request_channel() or channel.MAIN
     if not settings.judge_disclosure_enabled:
@@ -165,9 +165,14 @@ def _judge_session_allowed(version: str | None) -> bool:
         # The automatic Judge wait (contract 2.28.0) runs only where a worker can exist: local
         # (mock worker) and the study once its worker queue is on (JUDGE_ENQUEUE_ENABLED), so a
         # study variant never makes every participant wait out the deadline with no worker.
-        # The pilot keeps -judge-ab-v6.
+        # While JUDGE_ENQUEUE_TEST_ONLY (default) only the study's test accounts (META is_test)
+        # get it, so the M6 paid run never queues a participant session. The pilot keeps
+        # -judge-ab-v6.
         return settings.app_env == "local" or (
-            settings.app_env == "study" and settings.judge_enqueue_enabled
+            settings.app_env == "study"
+            and settings.judge_enqueue_allowed(
+                is_test=member_id is not None and settings.is_study_test_member(member_id)
+            )
         )
     if version == INDEPENDENT_JUDGE_UI_VERSION:
         # The study takes the v6 A/B disclosure on JUDGE_DISCLOSURE_ENABLED alone (contract
@@ -270,7 +275,7 @@ def create_session(body: CreateSessionRequest, member_id: str = Depends(current_
         body.variant != "junhyun-review"
         or body.keyword_seed is None
         or body.keyword_seed.protocol != "keyword-chapter-v2"
-        or not _judge_session_allowed(body.results_ui_version)
+        or not _judge_session_allowed(body.results_ui_version, member_id)
     ):
         raise ApiError(
             400,

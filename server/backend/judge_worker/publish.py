@@ -6,6 +6,11 @@
      answer is decided from the CALL item), then the ledger check: the succeeded slots of
      result.slots, list_calls and this shell's ledger are one set, and this epoch has no
      `started` CALL
+  2b. the projection and the persisted CALLs agree (#99 review P1): every `succeeded` entry of
+     participant_import is a `succeeded` CALL of the same slot whose call_record carries the same
+     attempt_id, independent_call_id, packet_sha256, model and sealed judgment (response_sha256),
+     and every `succeeded` CALL is in the projection. An empty import is allowed only when no
+     CALL succeeded. A mismatch closes job_failed with projection_call_mismatch
   3. participant_import == [] -> close_job_items(no_success) (free; the wait ends at once)
   4. one entry -> its run_id is the JOB's -> validate_entry -> build_result_item
   5. end_reason complete (all 4N slots succeeded) or partial
@@ -19,6 +24,7 @@ only before D-15.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from app.hashing import json_sha256
@@ -29,7 +35,7 @@ if TYPE_CHECKING:
     from judge_worker.session import Session
 
 
-def _succeeded_slots(session: Session, result: dict) -> tuple[set, set, set, int]:
+def _succeeded_slots(session: Session, result: dict) -> tuple[set, set, set, int, list]:
     lease = session.lease
     from_result = {
         (row.get("unit_id"), row.get("model_key"), row.get("repeat_index"))
@@ -47,7 +53,69 @@ def _succeeded_slots(session: Session, result: dict) -> tuple[set, set, set, int
         if status == "started" and int(item["attempt_epoch"]["N"]) == lease.epoch:
             started_now += 1
     from_ledger = {key[:3] for key, status in session.ledger.items() if status == VALIDATED_STATUS}
-    return from_result, from_calls, from_ledger, started_now
+    return from_result, from_calls, from_ledger, started_now, calls
+
+
+def projection_mismatch(entries: list, calls: list[dict]) -> str | None:
+    """Why the Runner's publication projection does not match the persisted CALLs, or None.
+    Only the CALL items are trusted: a projection success with no such CALL, or a CALL success
+    the projection leaves out, refuses the publish."""
+    succeeded: dict[tuple, dict] = {}
+    for item in calls:
+        if item["status"]["S"] == VALIDATED_STATUS:
+            _, unit, model, repeat, _try = item["SK"]["S"].split("#")
+            succeeded[(unit, model, int(repeat))] = item
+    if not entries:
+        return "empty_import_with_success" if succeeded else None
+    seen: set[tuple] = set()
+    for entry in entries:
+        projection = entry.get("projection") if isinstance(entry, dict) else None
+        chapters = projection.get("chapters") if isinstance(projection, dict) else None
+        if not isinstance(chapters, list):
+            return "projection_shape"
+        for chapter in chapters:
+            rows = chapter.get("calls") if isinstance(chapter, dict) else None
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                return "projection_shape"
+            for row in rows:
+                if row.get("status") != VALIDATED_STATUS:
+                    continue
+                judgment = row.get("judgment")
+                if not isinstance(judgment, dict) or not isinstance(judgment.get("unit_id"), str):
+                    return "projection_shape"
+                slot = (judgment["unit_id"], row.get("model_key"), row.get("repeat_index"))
+                item = succeeded.get(slot)
+                if item is None or slot in seen:
+                    return "success_without_call"
+                if not judgment["unit_id"].endswith(":" + str(chapter.get("chapter_id"))):
+                    return "success_without_call"
+                seen.add(slot)
+                try:
+                    record = json.loads(item["call_record"]["S"])
+                except KeyError, ValueError:
+                    return "call_without_record"
+                sealed = record.get("judgment") if isinstance(record, dict) else None
+                if not isinstance(sealed, dict):
+                    return "call_without_record"
+                attempt_id = item["attempt_id"]["S"]
+                packet = item["packet_sha256"]["S"]
+                if (
+                    row.get("attempt_id") != attempt_id
+                    or record.get("attempt_id") != attempt_id
+                    or row.get("independent_call_id") != item["independent_call_id"]["S"]
+                    or record.get("independent_call_id") != item["independent_call_id"]["S"]
+                    or row.get("packet_sha256") != packet
+                    or record.get("packet_sha256") != packet
+                    or judgment.get("packet_sha256") != packet
+                    or (row.get("model_id"), row.get("region"))
+                    != (record.get("model_id"), record.get("region"))
+                    or judgment.get("response_sha256") != sealed.get("response_sha256")
+                    or json_sha256(judgment) != json_sha256(sealed)
+                ):
+                    return "success_differs_from_call"
+    if seen != set(succeeded):
+        return "call_success_not_in_projection"
+    return None
 
 
 def finish_session(session: Session, result: dict) -> None:
@@ -66,7 +134,7 @@ def finish_session(session: Session, result: dict) -> None:
     session._abandon("before_publish")
     if session.loss is not None:
         return
-    from_result, from_calls, from_ledger, started_now = _succeeded_slots(session, result)
+    from_result, from_calls, from_ledger, started_now, calls = _succeeded_slots(session, result)
     if not (from_result == from_calls == from_ledger) or started_now:
         obs.alarm(
             "result_ledger_mismatch",
@@ -75,6 +143,17 @@ def finish_session(session: Session, result: dict) -> None:
             calls=len(from_calls),
             ledger=len(from_ledger),
             started=started_now,
+        )
+        session._close_job("job_failed")
+        return
+    mismatch = projection_mismatch(entries, calls)
+    if mismatch is not None:
+        obs.alarm(
+            "projection_call_mismatch",
+            sid=lease.sid,
+            reason=mismatch,
+            import_sha256=result["import_sha256"],
+            calls=len(from_calls),
         )
         session._close_job("job_failed")
         return

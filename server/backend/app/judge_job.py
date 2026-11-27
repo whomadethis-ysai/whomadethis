@@ -69,7 +69,9 @@ after the shell sent `stop` while it still holds the lease is not dropped: the s
 raw answer (blobs.put_json_new) and finishes that CALL with call_finish_items(status
 "unknown_billing", fields after_stop=true + usage), never calling the model again, so the next
 lease can reuse the record (the shell's pluggable on_reply_after_stop hook). call_late_request is
-only for a lease that was lost while the JOB stays open.
+only for a lease that was lost while the JOB stays open; the worker sends it as `call_late_items`
+(with a ConditionCheck that the JOB is still open, so a JOB cancelled after the loss gets
+nothing).
 """
 
 from __future__ import annotations
@@ -283,7 +285,12 @@ def freeze_items(
         member_id, sid, manifest_sha256, evidence_sha256, final_doc_sha256
     )
     deadline_at = iso(frozen_at + timedelta(seconds=settings.judge_deadline_sec))
-    worker_expected = settings.judge_enqueue_enabled
+    # The queue takes the JOB only when it is on and, in the study while
+    # JUDGE_ENQUEUE_TEST_ONLY, only for a test session (META is_test): a participant session
+    # never reaches the worker before v7 opens to participants (it closes worker_disabled).
+    worker_expected = settings.judge_enqueue_allowed(
+        is_test=meta.get("is_test", {}).get("BOOL", False)
+    )
     job = {
         **job_item_key(member_id, sid),
         "member": s(member_id),
@@ -970,7 +977,8 @@ def call_late_request(
     owner or epoch, the JOB still open) is recorded as LATE_STATUS (no fencing, it has no lease;
     the answer is never validated or published). Only a CALL still started by `epoch` can turn
     late, never an ended (validated) one. Lease loss only: after the JOB closed or was published
-    the worker writes call_cost_reconcile_items instead (contract 2.29.0)."""
+    the worker writes call_cost_reconcile_items instead (contract 2.29.0). The worker never sends
+    this alone: call_late_items adds the JOB-open check (nothing after a cancel)."""
     return _call_end_update(
         member_id,
         sid,
@@ -983,6 +991,49 @@ def call_late_request(
         status=LATE_STATUS,
         fields=fields,
     )
+
+
+def call_late_items(
+    member_id: str,
+    sid: str,
+    unit_id: str,
+    model_key: str,
+    repeat_index: int,
+    try_: int,
+    *,
+    epoch: int,
+    now: datetime,
+    fields: dict[str, dict] | None = None,
+) -> list[dict]:
+    """TransactItems the worker sends for a late call (#99 review P0): call_late_request plus a
+    ConditionCheck that the JOB still exists and is open (queued or running). A JOB cancelled
+    since the worker classified its loss (judge_cancel, which a withdrawal may follow) or closed
+    or published meanwhile fails index 0 and nothing is written; the worker then reads the JOB
+    again (cancelled or gone: nothing, closed or published: call_cost_reconcile_items)."""
+    return [
+        {
+            "ConditionCheck": {
+                "TableName": table(),
+                "Key": job_item_key(member_id, sid),
+                "ConditionExpression": "#state IN (:queued, :running)",
+                "ExpressionAttributeNames": {"#state": "state"},
+                "ExpressionAttributeValues": {":queued": s("queued"), ":running": s("running")},
+            }
+        },
+        {
+            "Update": call_late_request(
+                member_id,
+                sid,
+                unit_id,
+                model_key,
+                repeat_index,
+                try_,
+                epoch=epoch,
+                now=now,
+                fields=fields,
+            )
+        },
+    ]
 
 
 SlotKey = tuple[str, str, int]  # (unit_id, model_key, repeat_index)

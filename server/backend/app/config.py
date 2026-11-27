@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # default: the JOB is still written (worker_expected=false) and the wait ends at the deadline
     # the same way for A and B, with end_reason worker_disabled; no worker ever claims it.
     judge_enqueue_enabled: bool = False
+    # While the queue is on in the study, only test sessions (META is_test, STUDY_TEST_MEMBERS)
+    # may start a v7 session or put a JOB on the queue (#99 review: the M6 paid run comes before
+    # participants get v7). Default true; set false (render_taskdef --judge-enqueue-test-only
+    # false) only when v7 opens to participants. Ignored outside APP_ENV=study.
+    judge_enqueue_test_only: bool = True
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.
@@ -159,6 +164,14 @@ class Settings(BaseSettings):
     def is_study_test_member(self, member_id: str) -> bool:
         """The study's test accounts (STUDY_TEST_MEMBERS); always False outside the study."""
         return self.app_env == "study" and member_id in self.study_test_members
+
+    def judge_enqueue_allowed(self, *, is_test: bool) -> bool:
+        """Whether a v7 session may start and its frozen JOB go on the worker queue: the queue is
+        on (JUDGE_ENQUEUE_ENABLED) and, in the study while JUDGE_ENQUEUE_TEST_ONLY, the session
+        is a test session (META is_test)."""
+        if not self.judge_enqueue_enabled:
+            return False
+        return not (self.app_env == "study" and self.judge_enqueue_test_only) or is_test
 
     @property
     def reopen_allowed(self) -> bool:

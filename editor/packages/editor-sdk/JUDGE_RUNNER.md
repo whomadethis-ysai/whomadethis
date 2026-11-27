@@ -166,7 +166,7 @@ WAIT와 사람 응답 기록이 바뀌면 Export 해시는 바뀔 수 있고 동
 셸은 매 호출 전에 fencing, 마감 여유, CALL 중복, CONTROL 및 세션·일 비용 상한을 검사한다.
 리허설 전 잠정값은 0.5 vCPU/1 GB, 동시 세션 1개, 동결 뒤 300초 마감, 마감 80초 전
 신규 호출 종료 및 15초 전 게시 종료다. 비용은 세션 USD 1.00, 하루 USD 30 상한과
-월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_request`로 대사한다.
+월 USD 50 경보를 사용한다. lease 상실 후의 응답은 셸이 `call_late_items`(JOB이 열려 있을 때만, 취소 뒤에는 쓰지 않음)로 대사한다. 요금표 날짜(`configured_on`·`official_effective_date`·`verified_on`)는 `YYYY-MM-DD`만 받으며(`isPriceDate`), 셸의 `check_prices`도 같은 규칙이다.
 자동 게시 전 기존 수동 게시 검증을 공용 함수로 추출하고 350 KB 검사까지 적용한 뒤
 `publish_transaction`으로 한 번 쓴다. 수동 게시기는 Worker JOB 세션을 거절한다.
 import SHA는 Node `sha256Json`과 Python `app.hashing.jcs_bytes`의 RFC 8785 규칙을

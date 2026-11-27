@@ -48,7 +48,7 @@ from app.judge_job import (
     call_cost_reconcile_items,
     call_finish_items,
     call_item_key,
-    call_late_request,
+    call_late_items,
     call_unknown_billing_items,
     close_job_items,
     control_item_key,
@@ -225,6 +225,9 @@ class Session:
         self.invs: dict[int, Invocation] = {}
         self.ledger: dict[tuple[str, str, int, int], str] = {}
         self.extra_allowed: dict[str, set] = {}
+        # Slots whose answer this shell already took after `stop` under a valid lease (CALL
+        # after_stop=true): never called again, in this lease or the next (#83 decision 11/27).
+        self.consumed: set[tuple[str, str, int]] = set()
         self.session_reserved = Decimal(0)
         self.control = Control()
         self.runner: Runner | None = None
@@ -331,6 +334,8 @@ class Session:
             used[name] = max(used.get(name, 0), try_)
             self.ledger[(unit, model, repeat, try_)] = item["status"]["S"]
             self.session_reserved += usd(item["reserved_usd"]["N"])
+            if item.get("after_stop", {}).get("BOOL"):
+                self.consumed.add((unit, model, repeat))
             if "call_record" in item and item["status"]["S"] in CALL_END_STATUSES:
                 prior.append(json.loads(item["call_record"]["S"]))
         self.control = read_control()
@@ -357,7 +362,12 @@ class Session:
                 "mode": self.cfg.runner_mode,
             }
         )
-        self.log("runner_started", prior_calls=len(prior), used_slots=len(used))
+        self.log(
+            "runner_started",
+            prior_calls=len(prior),
+            used_slots=len(used),
+            consumed_slots=len(self.consumed),
+        )
         return True
 
     def _attempt_landed(self) -> bool:
@@ -720,6 +730,17 @@ class Session:
             inv.state = "held"
             self.log("invoke_held", id=inv.id)
             return
+        if inv.slot in self.consumed:
+            # #99 review P1: the answer of this slot was already taken after stop (raw answer
+            # and usage on its CALL, after_stop=true). The Runner does not get that answer back
+            # (no recovery path in ipc-v1 yet), so it asks again as try 2; refusing before any
+            # CALL Put keeps the model from being called twice for one slot. `budget` makes the
+            # Runner give up the slot (no stop); its summary keeps it unknown_billing, and the
+            # publication shows it as missing.
+            inv.state = "refused"
+            self.log("after_stop_slot_refused", id=inv.id, round=inv.round, try_=inv.try_)
+            self._reply(inv, ok=False, reason="budget")
+            return
         unit = inv.slot[0]
         if inv.round == "extra":
             if unit not in self.extra_allowed:
@@ -876,17 +897,32 @@ class Session:
             return None
         if self.loss == "cancelled":
             return None  # draft 4: nothing is written after a cancel (a withdrawal may follow)
-        if self.loss is not None and get_job(self.lease.member, self.lease.sid) is None:
-            # After a cancel the operator may withdraw while calls are still out (draft 7): a
-            # late answer must not recreate blobs/judge/<m>/<sid>/ once the JOB is gone.
-            self.job_gone = True
-            self.log("withdrawn_after_loss", blob_keys=len(self.blob_keys))
+        if self.loss is not None and not self._job_takes_late_writes():
             return None
         key = raw_key(self.lease.member, self.lease.sid, inv.attempt_id)
         if blobs.put_json_new(key, inv.answer.receipt):
             self.blob_keys.append(key)
         inv.raw_key = key
         return key
+
+    def _job_takes_late_writes(self) -> bool:
+        """After a loss, read the JOB again before a late write (#99 review P0): a JOB cancelled
+        since the loss was classified (judge_cancel, which a withdrawal may follow) or gone takes
+        nothing more, neither a raw answer nor a CALL write (#83 cancel decision). The loss
+        becomes `cancelled` so every later answer of this lease skips its writes too."""
+        job = get_job(self.lease.member, self.lease.sid)
+        if job is None:
+            # After a cancel the operator may withdraw while calls are still out (draft 7): a
+            # late answer must not recreate blobs/judge/<m>/<sid>/ once the JOB is gone.
+            self.job_gone = True
+            self.log("withdrawn_after_loss", blob_keys=len(self.blob_keys))
+            return False
+        if job["state"]["S"] == "closed" and job.get("end_reason", {}).get("S") == "cancelled":
+            if self.loss != "cancelled":
+                self.log("cancelled_after_loss", loss=self.loss)
+                self.loss = "cancelled"
+            return False
+        return True
 
     def _finish(self, inv: Invocation, status: str, fields: dict) -> ddb.Outcome:
         """The fenced finish of this lease's CALL; on a lost JOB check, the loss decides."""
@@ -953,9 +989,12 @@ class Session:
         lease = self.lease
         unit, model, repeat = inv.slot
         usage = {k: v for k, v in fields.items() if k in CALL_COST_FIELDS}
+        out: ddb.Outcome | None = None
         if self.loss == "lost":
-            out = self.update(
-                call_late_request(
+            # In one transaction with a check that the JOB is still open: a JOB cancelled after
+            # the loss fails it and nothing is written (#99 review P0).
+            out = self.transact(
+                call_late_items(
                     lease.member,
                     lease.sid,
                     unit,
@@ -967,8 +1006,16 @@ class Session:
                     fields=usage,
                 )
             )
-            self.ledger[inv.call_key] = LATE_STATUS
-        else:
+            if isinstance(out, ddb.Ok):
+                self.ledger[inv.call_key] = LATE_STATUS
+            elif isinstance(out, ddb.CondFailed) and out.index == 0:
+                # The JOB left `open` since the loss: cancelled or gone takes nothing; closed at
+                # the deadline or published takes the cost-only write below.
+                if not self._job_takes_late_writes():
+                    self.log("call_after_cancel", id=inv.id)
+                    return
+                out = None
+        if out is None:
             if not usage:
                 return  # nothing known yet: the CALL stays as it is
             out = self.transact(
@@ -1004,6 +1051,7 @@ class Session:
             self._finish(inv, "unknown_billing", {**fields, "abandon_cause": s("runner_crash")})
             return
         self.log("reply_after_stop", id=inv.id)
+        self.consumed.add(inv.slot)
         self.deps.hook(
             HookCtx(
                 lease=self.lease,

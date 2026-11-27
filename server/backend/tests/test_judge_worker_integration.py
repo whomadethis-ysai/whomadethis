@@ -38,7 +38,7 @@ from app.store import get_client, pk, table
 from judge_worker.calls import ThreadExecutor
 from judge_worker.clock import SystemClock
 from judge_worker.queue import Worker
-from judge_worker.runner_ipc import NodeRunner, RunnerMessage
+from judge_worker.runner_ipc import NodeRunner, RunnerExit, RunnerMessage
 from judge_worker.session import Deps, Session
 from judge_worker.transport import FakeTransport, mock_converse
 from scripts import judge_cancel
@@ -339,6 +339,95 @@ def test_takeover_after_a_runner_crash_resumes_from_call_records(frozen, tmp_pat
     assert {c["abandon_cause"]["S"] for c in crashed} == {"runner_crash"}
     assert {c["attempt_epoch"]["N"] for c in crashed} == {"2"}
     assert len(rig.conversed) == 6 + case["calls"]
+    assert no_files(tmp_path / "judge")
+
+
+def test_an_answer_taken_after_stop_is_never_asked_again_by_the_next_lease(
+    frozen,  # noqa: F811
+    tmp_path,
+    control,  # noqa: F811
+    monkeypatch,
+):
+    """#99 review P1 (the reviewer's scenario with the real Runner): calls start, `stop` goes out
+    under a valid lease, and their answers come after it. The shell keeps them (raw answer,
+    usage, unknown_billing + after_stop). The first Runner's result never reaches the shell
+    (dropped here) and the lease is handed off on SIGTERM, so a second lease starts from those
+    CALLs: used_tries 1 and no prior record for each such slot, which the Runner retries as
+    try 2 round initial. The shell refuses those invokes before any CALL, so the model is never
+    called twice for one slot (#83 decision 11/27)."""
+    monkeypatch.setattr("judge_worker.session.SIGTERM_STOP_SEC", 0)
+    monkeypatch.setattr("judge_worker.session.SIGTERM_KILL_SEC", 1)
+    first_lease = {"on": True}
+
+    def answer(rig: NodeRig, inv, n, request):
+        if first_lease["on"]:
+            if n == 1:
+                rig.sigterm_at = rig.clock.mono()
+            rig.gate.wait(20)
+            time.sleep(0.2)  # the stop frame is out before the answer comes back
+        return ok(request)
+
+    class DroppingRunner(TapRunner):
+        """The first Runner's result and exit never reach the shell (so the lease ends by the
+        SIGTERM hand-off, not by a publish)."""
+
+        def __init__(self, rig, post):
+            def filtered(event):
+                if first_lease["on"] and (
+                    isinstance(event, RunnerExit)
+                    or (isinstance(event, RunnerMessage) and event.message.get("op") == "result")
+                ):
+                    return
+                post(event)
+
+            super().__init__(rig, filtered)
+
+    member, sid = released(frozen)
+    rig = NodeRig(member, sid, tmp_path, answer)
+    rig._runner = lambda post: rig.runners.append(DroppingRunner(rig, post)) or rig.runners[-1]
+    rig.deps.runner_factory = rig._runner
+    first = rig.run_session()
+    assert first.outcome == "released"
+    kept = [c for c in list_calls(member, sid) if c.get("after_stop", {}).get("BOOL")]
+    assert kept, "no answer was taken after stop"
+    for call in kept:
+        assert call["status"]["S"] == "unknown_billing" and call["try"]["N"] == "1"
+        assert call["raw_response_s3_key"]["S"] and "input_tokens" in call
+    kept_slots = {
+        (c["unit_id"]["S"], c["model_key"]["S"], int(c["repeat_index"]["N"])) for c in kept
+    }
+    conversed_first = len(rig.conversed)
+
+    first_lease["on"] = False
+    rig.sigterm_at = None
+    rig.gate.clear()
+    second = rig.run_session()
+    runner = rig.runners[-1]
+    for unit, model, repeat in kept_slots:
+        assert runner.start["used_tries"][f"{unit}#{model}#{repeat}"] == 1
+    retried = [
+        m
+        for m in runner.invokes
+        if (m["slot"]["unit_id"], m["slot"]["model_key"], m["slot"]["repeat_index"]) in kept_slots
+    ]
+    # The Runner did ask again (try 2, round initial), and the shell refused before a CALL.
+    assert retried and all(m["try"] == 2 and m["round"] == "initial" for m in retried)
+    calls = list_calls(member, sid)
+    assert not [
+        c
+        for c in calls
+        if (c["unit_id"]["S"], c["model_key"]["S"], int(c["repeat_index"]["N"])) in kept_slots
+        and c["try"]["N"] == "2"
+    ]
+    asked_twice = Counter(
+        (c["unit_id"]["S"], c["model_key"]["S"], int(c["repeat_index"]["N"])) for c in calls
+    )
+    assert all(asked_twice[slot] == 1 for slot in kept_slots)
+    assert len(rig.conversed) == conversed_first + 20 - len(kept_slots)
+    assert second.outcome == "published"
+    job = get_job(member, sid)
+    assert (job["state"]["S"], job["end_reason"]["S"]) == ("published", "partial")
+    rig.check()
     assert no_files(tmp_path / "judge")
 
 

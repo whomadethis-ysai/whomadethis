@@ -81,12 +81,30 @@ class FakeExecutor:
         pass
 
 
+DIMS = ("content", "structure", "expression", "word")
+
+
+def sealed_judgment(unit: str, repeat: int, packet_sha256: str = "f" * 64) -> dict:
+    """A judgment sealed the way the Runner seals it (publish_judge.validate_entry accepts it)."""
+    body = {
+        "unit_id": unit,
+        "packet_sha256": packet_sha256,
+        "repeat_index": repeat,
+        "ratings": dict.fromkeys(DIMS, "uncertain"),
+        "rationale": {
+            axis: {"evidence_id": None, "quote": None, "explanation": "stub"} for axis in DIMS
+        },
+    }
+    return {**body, "response_sha256": json_sha256(body)}
+
+
 def call_id(slot: tuple[str, str, int]) -> str:
     return hashlib.sha256("#".join(map(str, slot)).encode()).hexdigest()
 
 
 class StubRunner:
-    """policy(slot, try, round) -> the record status of an answered call."""
+    """policy(slot, try, round) -> the record status of an answered call. import_for gets the
+    records of the succeeded slots (the Runner's publication is built from them)."""
 
     def __init__(
         self,
@@ -118,6 +136,7 @@ class StubRunner:
         self.status: dict[tuple, str] = {}
         self.tries: dict[tuple, int] = {}
         self.last_id: dict[tuple, str] = {}
+        self.records: dict[tuple, dict] = {}
         self.stopped: set[tuple] = set()
         self.extra_done: set[str] = set()
         self.queue: dict[str, list] = {m: [] for m in MODELS}
@@ -248,11 +267,8 @@ class StubRunner:
     def _record(self, ident: int, slot: tuple, try_: int, round_: str, status: str) -> None:
         unit, model, repeat = slot
         icid = call_id(slot)
-        judgment = (
-            {"unit_id": unit, "repeat_index": repeat, "ratings": {}, "response_sha256": "c" * 64}
-            if status == "succeeded"
-            else None
-        )
+        judgment = sealed_judgment(unit, repeat) if status == "succeeded" else None
+        model_id, region = MODEL_BY_KEY[model]
         record = {
             "event": "attempt_finished",
             "unit_id": unit,
@@ -264,12 +280,15 @@ class StubRunner:
             "attempt_id": f"{icid}:{try_}",
             "independent_call_id": icid,
             "packet_sha256": "f" * 64,
+            "model_id": model_id,
+            "region": region,
             "judgment": judgment,
             "raw_response_sha256": "a" * 64,
             "usage": {"input_tokens": 1200, "output_tokens": 120},
             "reserved_usd": self.reserve,
         }
         self.post(RunnerMessage({"op": "record", "id": ident, "record": record}))
+        self.records[slot] = record
         self.status[slot] = status
         self.tries[slot] = try_
         if self.eager_extra and round_ == "initial":
@@ -356,7 +375,8 @@ class StubRunner:
             for row in slots
             if row["status"] == "succeeded"
         ]
-        entries = self.import_for(succeeded) if succeeded and self.import_for else []
+        records = [self.records[slot] for slot in succeeded]
+        entries = self.import_for(records) if succeeded and self.import_for else []
         self.post(
             RunnerMessage(
                 {

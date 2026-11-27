@@ -328,9 +328,12 @@ class HookCtx:
 def on_reply_after_stop(ctx: HookCtx) -> Any:
     """Default: under a valid lease, an answer that came after `stop` (or after the 72 s reply
     limit) is not discarded. The raw answer is kept and the CALL ends as unknown_billing with
-    after_stop=true and its usage; the model is never called again for it, and the next lease
-    reuses the record. validated_units (progress C) does not change. Replace this function (and
-    CALL_END_STATUSES) when the Runner gets its own status for it."""
+    after_stop=true and its usage. The model is never called again for that slot: the session
+    refuses every later invoke of it (Session.consumed, this lease and the next, which reads
+    after_stop from the CALL). validated_units (progress C) does not change, and the slot is
+    published as missing. Reusing the kept answer (V1 validation and a sealed call_record) needs
+    a recovery step in the Runner that ipc-v1 does not have yet; replace this function (and
+    CALL_END_STATUSES) when the Runner gets it."""
     raw = ctx.store_raw()
     fields = {**usage_fields(ctx.answer, raw), "after_stop": {"BOOL": True}}
     return ctx.finish("unknown_billing", fields)

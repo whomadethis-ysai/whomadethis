@@ -11,7 +11,7 @@ import {eventContentHash, sha256Json, sha256Text} from "../src/hash";
 import type {CowriteEvent} from "../src/types";
 import {buildBlindChapterPackets, packetSourceDigest, type PacketSource} from "../src/offline/chapter-packet";
 import {approvedInstructions, DEFAULT_SETTINGS, DIMENSIONS, MODEL_DEFAULTS, validateJudgment, type Judgment} from "../src/offline/judge-contract";
-import {aggregateCosts, estimateCost, PROVISIONAL_PRICES, UNKNOWN_USAGE, sumUsd, type Usage} from "../src/offline/judge-cost";
+import {aggregateCosts, estimateCost, isPriceDate, PROVISIONAL_PRICES, UNKNOWN_USAGE, sumUsd, validatePriceCards, type PriceCard, type Usage} from "../src/offline/judge-cost";
 import {BedrockJudgeProvider, MockJudgeProvider, UnconnectedBedrockProvider, bedrockConverseRequest, decodeBedrockConverse, MOCK_USAGE} from "../src/offline/judge-providers";
 import {estimateJudgePlan, estimateManifestJudgeCost, planJudges, runJudges, summarizeJudgeCosts, type JudgeUnit, type ProviderReply, type ProviderRequest, type AttemptRecord, type AuditRecord} from "../src/offline/judge-runner";
 import {budgetJudgeCalls, verifiedJudgeExport} from "../tools/chapter-judge-runner";
@@ -139,6 +139,20 @@ describe("32-B1 independent execution", () => {
     ]) await expect(runJudges([unit], {...options(), ...invalid, provider: {mode: "mock", invoke}})).rejects.toThrow();
     expect(() => planJudges([unit, unit], options())).toThrow("duplicate");
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("checks price card dates as YYYY-MM-DD, the same rule as the worker shell's check_prices", () => {
+    const verified: PriceCard[] = JSON.parse(readFileSync(
+      new URL("../../../../server/backend/judge_worker/prices.verified.json", import.meta.url), "utf8"));
+    validatePriceCards(verified);
+    validatePriceCards(PROVISIONAL_PRICES);
+    for (const change of [
+      {verified_on: "2026/11/27"}, {verified_on: "2026-02-30"}, {verified_on: null},
+      {official_effective_date: null}, {official_effective_date: "25 Nov 2026"},
+      {configured_on: "2026-11-27T00:00:00Z"}, {input_usd_per_million: "-0.36"},
+    ]) expect(() => validatePriceCards([{...verified[0], ...change} as PriceCard, verified[1]])).toThrow();
+    expect([isPriceDate("2026-11-25"), isPriceDate("2026-13-01"), isPriceDate("20261125"), isPriceDate(null)])
+      .toEqual([true, false, false, false]);
   });
 
   it("preserves thrown errors and transient retry attempts, never inflates the repeat count", async () => {

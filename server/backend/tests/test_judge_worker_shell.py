@@ -128,14 +128,49 @@ def claim(member, sid, clock, kind="first", me=ME) -> Lease:
 
 
 def importer(job_fixture):
-    """participant_import for the one success the synthetic publication carries (Chapter 1,
-    nova, repeat 2), with the JOB's run_id so validate_entry and build_result_item accept it."""
+    """participant_import built from the StubRunner's succeeded records (the way the Runner builds
+    its publication), on the synthetic publication's frame with the JOB's run_id, so
+    validate_entry, build_result_item and the projection-vs-CALL check accept it."""
     member, sid, manifest, receipt, _ = job_fixture
 
-    def make(_succeeded):
+    def make(records):
         entry = synthetic_publication(member, sid, manifest, receipt)
-        entry["projection"]["run_id"] = get_job(member, sid)["run_id"]["S"]
-        entry["projection_sha256"] = json_sha256(entry["projection"])
+        projection = entry["projection"]
+        projection["run_id"] = get_job(member, sid)["run_id"]["S"]
+        for chapter in projection["chapters"]:
+            for row in chapter["calls"]:
+                for name in ("judgment", "model_id", "region", "packet_sha256"):
+                    row.pop(name, None)
+                row.pop("attempt_id", None)
+                row.pop("independent_call_id", None)
+                row.update(status="missing", judgment=None)
+        for record in records:
+            chapter = next(
+                c
+                for c in projection["chapters"]
+                if record["unit_id"].endswith(":" + c["chapter_id"])
+            )
+            row = next(
+                r
+                for r in chapter["calls"]
+                if (r["model_key"], r["repeat_index"])
+                == (record["model_key"], record["repeat_index"])
+            )
+            row.update(
+                {
+                    name: record[name]
+                    for name in (
+                        "status",
+                        "judgment",
+                        "attempt_id",
+                        "independent_call_id",
+                        "packet_sha256",
+                        "region",
+                        "model_id",
+                    )
+                }
+            )
+        entry["projection_sha256"] = json_sha256(projection)
         return [entry]
 
     return make
@@ -624,9 +659,9 @@ def test_conflict_and_ambiguous_starts(job, tmp_path, monkeypatch, logs):
 
     faulty.rules.append(rule)
     monkeypatch.setattr(ddb, "get_client", lambda: faulty)
-    h = Harness(job, tmp_path)
+    h = Harness(job, tmp_path, runner_kw={"import_for": importer(job)})
     end = h.run()
-    assert end.outcome == "published" or end.outcome == "no_success"
+    assert end.outcome == "published"
     assert [line for line in logs if line["event"] == "start_retry_later"]
     replies = [m for _, m in h.runner.sent if m.get("reason") == "retry_later"]
     assert len(replies) == 1
@@ -1020,6 +1055,196 @@ def test_withdrawn_after_a_lost_lease_keeps_no_late_blob(job, tmp_path, logs):
     assert list(blobs.list_keys((judge_job.call_blob_prefix(h.member, h.sid),))) == []
 
 
+def test_cancelled_after_a_lost_lease_writes_nothing_more(job, tmp_path, monkeypatch, logs):
+    """#99 review P0: the worker first sees a lost lease (JOB open), then judge_cancel closes the
+    JOB while its calls are still out. From the cancel on, nothing more is written: no raw
+    answer, no late_after_lease_loss and no usage on any CALL (#83 cancel decision)."""
+    prefix = (judge_job.call_blob_prefix(job[0], job[1]),)
+    snap: dict = {}
+    real_lose = Session._lose
+
+    def lose(self, loss):
+        real_lose(self, loss)
+        if loss == "lost" and not snap:
+            get_client().transact_write_items(
+                TransactItems=cancel_job_items(
+                    get_job(self.lease.member, self.lease.sid), now=h.clock.wall()
+                )
+            )
+            snap["calls"] = {c["SK"]["S"]: c for c in h.calls()}
+            snap["blobs"] = set(blobs.list_keys(prefix))
+
+    monkeypatch.setattr(Session, "_lose", lose)
+
+    def steal_at_six(message):
+        if len(h.runner.invokes) == 6:
+            _set_job(h.member, h.sid, "SET lease_owner = :o", {":o": s("thief")})
+
+    h = Harness(job, tmp_path, delay=lambda inv: 3.0, runner_kw={"on_invoke": steal_at_six})
+    end = h.run()
+    if len(h.units) * 4 <= 6:
+        pytest.skip("needs more than six calls")
+    assert snap, "the lease loss was never seen"
+    # Calls were still out when the cancel came, and their answers arrived after it.
+    started = [c for c in snap["calls"].values() if c["status"]["S"] == "started"]
+    assert started
+    assert {c["SK"]["S"]: c for c in h.calls()} == snap["calls"]
+    assert set(blobs.list_keys(prefix)) == snap["blobs"]
+    assert not [c for c in h.calls() if c["status"]["S"] == judge_job.LATE_STATUS]
+    assert [x for x in logs if x["event"] == "cancelled_after_loss"]
+    assert end.loss == "cancelled"
+    assert h.attempt()["outcome"]["S"] == "lost_lease"
+    assert get_job(h.member, h.sid)["end_reason"]["S"] == "cancelled"
+
+
+def test_a_late_call_write_checks_the_job_is_still_open(job):
+    """call_late_items: a JOB cancelled (or gone) after the lease loss fails index 0."""
+    member, sid, *_ = job
+    clock = clock_at_claim(member, sid)
+    lease = claim(member, sid, clock)
+    unit = job[4][0]
+    w = {"me": ME, "epoch": lease.epoch, "now": clock.wall()}
+    get_client().transact_write_items(
+        TransactItems=judge_job.call_start_items(
+            member,
+            sid,
+            unit,
+            "nova",
+            1,
+            1,
+            "initial",
+            attempt_id="c:1",
+            independent_call_id="c",
+            packet_sha256="f" * 64,
+            reserved_usd="0.01",
+            **w,
+        )
+    )
+    _set_job(member, sid, "SET lease_owner = :o", {":o": s("thief")})
+    get_client().transact_write_items(
+        TransactItems=cancel_job_items(get_job(member, sid), now=clock.wall())
+    )
+    items = judge_job.call_late_items(
+        member, sid, unit, "nova", 1, 1, epoch=lease.epoch, now=clock.wall()
+    )
+    out = ddb.transact(items, clock=clock)
+    assert isinstance(out, ddb.CondFailed) and out.index == 0
+    call = ddb.get_call_item(member, sid, call_item_key(member, sid, unit, "nova", 1, 1))
+    assert call["status"]["S"] == "started"
+
+
+# --- the projection against the persisted CALLs (#99 review P1) ----------------------------------
+
+
+def _tampered(job_fixture, change):
+    make = importer(job_fixture)
+
+    def tampered(records):
+        entries = make(records)
+        change(entries)
+        for entry in entries:
+            entry["projection_sha256"] = json_sha256(entry["projection"])
+        return entries
+
+    return tampered
+
+
+def _success_rows(entries):
+    return [
+        row
+        for entry in entries
+        for chapter in entry["projection"]["chapters"]
+        for row in chapter["calls"]
+        if row["status"] == "succeeded"
+    ]
+
+
+def _missing(row):
+    for name in ("judgment", "model_id", "region", "packet_sha256", "attempt_id"):
+        row.pop(name, None)
+    row.pop("independent_call_id", None)
+    row.update(status="missing", judgment=None)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["empty_import", "success_dropped", "success_forged", "attempt_differs", "judgment_differs"],
+)
+def test_a_projection_that_differs_from_the_calls_is_not_published(job, tmp_path, logs, case):
+    u0, u1 = job[4][0], job[4][1]
+    succeeded = {(u0, "nova", 2), (u1, "deepseek", 1)}
+
+    def change(entries):
+        rows = _success_rows(entries)
+        if case == "success_dropped":
+            _missing(rows[0])
+        elif case == "success_forged":
+            chapter = next(
+                c
+                for c in entries[0]["projection"]["chapters"]
+                if u1.endswith(":" + c["chapter_id"])
+            )
+            target = next(
+                r for r in chapter["calls"] if (r["model_key"], r["repeat_index"]) == ("nova", 1)
+            )
+            target.update(
+                {k: v for k, v in rows[1].items() if k not in ("model_key", "repeat_index")}
+            )
+            target["model_id"], target["region"] = MODEL_BY_KEY["nova"]
+            target["attempt_id"], target["independent_call_id"] = "forged:1", "forged"
+            from tests.judge_worker_fakes import sealed_judgment
+
+            target["judgment"] = sealed_judgment(u1, 1)
+        elif case == "attempt_differs":
+            rows[0]["attempt_id"] = rows[0]["independent_call_id"] + ":2"
+        elif case == "judgment_differs":
+            from tests.judge_worker_fakes import sealed_judgment
+
+            judgment = sealed_judgment(rows[0]["judgment"]["unit_id"], rows[0]["repeat_index"])
+            judgment["ratings"]["content"] = "B"
+            body = {k: v for k, v in judgment.items() if k != "response_sha256"}
+            rows[0]["judgment"] = {**body, "response_sha256": json_sha256(body)}
+
+    import_for = (lambda records: []) if case == "empty_import" else _tampered(job, change)
+    h = Harness(
+        job,
+        tmp_path,
+        runner_kw={
+            "policy": lambda slot, t, r: "succeeded" if slot in succeeded else "invalid_response",
+            "import_for": import_for,
+        },
+    )
+    end = h.run()
+    assert end.outcome == "job_failed"
+    job_item = get_job(h.member, h.sid)
+    assert (job_item["state"]["S"], job_item["end_reason"]["S"]) == ("closed", "job_failed")
+    alarms = [x for x in logs if x["event"] == "alarm" and x["kind"] == "projection_call_mismatch"]
+    assert len(alarms) == 1
+    assert (
+        not get_client()
+        .get_item(
+            TableName=table(), Key={"PK": s(f"M#{h.member}"), "SK": s(f"S#{h.sid}#JUDGE#RESULT")}
+        )
+        .get("Item")
+    )
+    assert_invariants(h)
+
+
+def test_a_projection_that_matches_the_calls_is_published(job, tmp_path, logs):
+    u0, u1 = job[4][0], job[4][1]
+    succeeded = {(u0, "nova", 2), (u1, "deepseek", 1)}
+    h = Harness(
+        job,
+        tmp_path,
+        runner_kw={
+            "policy": lambda slot, t, r: "succeeded" if slot in succeeded else "invalid_response",
+            "import_for": importer(job),
+        },
+    )
+    assert h.run().outcome == "published"
+    assert not [x for x in logs if x.get("kind") == "projection_call_mismatch"]
+
+
 # --- Node crash, protocol, model rule --------------------------------------------------------
 
 
@@ -1266,6 +1491,10 @@ def test_fake_transport_and_config_are_local_only(monkeypatch, tmp_path):
         worker_config.load(env)
     verified = [{**card, "status": "verified", "verified_on": "2026-11-27"} for card in MOCK_PRICES]
     prices.write_text(json.dumps(verified))
+    with pytest.raises(ConfigError, match="official_effective_date"):
+        worker_config.load(env)  # the Runner refuses a verified card without it
+    verified = [{**card, "official_effective_date": "2026-11-25"} for card in verified]
+    prices.write_text(json.dumps(verified))
     loaded = worker_config.load(env)
     assert loaded.transport == "bedrock" and loaded.runner_mode == "bedrock"
     monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", False)
@@ -1274,6 +1503,50 @@ def test_fake_transport_and_config_are_local_only(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "app_env", "pilot")
     with pytest.raises(ConfigError, match="local and study"):
         worker_config.load(env)
+
+
+def _verified_cards() -> list[dict]:
+    return json.loads((REPO_ROOT / "server/backend/judge_worker/prices.verified.json").read_text())
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"input_usd_per_million": "-0.36"}, "nonnegative decimal"),
+        ({"output_usd_per_million": "2.9600001"}, "nonnegative decimal"),
+        ({"output_usd_per_million": 2.96}, "nonnegative decimal"),
+        ({"verified_on": "2026/11/27"}, "verified_on is not a YYYY-MM-DD date"),
+        ({"verified_on": "2026-02-30"}, "verified_on is not a YYYY-MM-DD date"),
+        ({"verified_on": None}, "needs verified_on"),
+        ({"official_effective_date": None}, "needs official_effective_date"),
+        ({"official_effective_date": "25 Nov 2026"}, "official_effective_date is not"),
+        ({"configured_on": "2026-11-27T00:00:00Z"}, "configured_on is not"),
+        ({"source_url": ""}, "source_url is missing"),
+        ({"status": "approved"}, "provisional or verified"),
+    ],
+)
+def test_check_prices_refuses_what_the_runner_refuses(change, message):
+    """#99 review P2: `--check` (check_prices verified=True) refuses every card the Node Runner's
+    validatePriceCards refuses (and the same date format on both sides)."""
+    cards = _verified_cards()
+    worker_config.check_prices(cards, verified=True)
+    cards[0].update(change)
+    with pytest.raises(ConfigError, match=message):
+        worker_config.check_prices(cards, verified=True)
+
+
+def test_check_prices_needs_one_card_per_model():
+    cards = _verified_cards()
+    with pytest.raises(ConfigError, match="more than one"):
+        worker_config.check_prices([*cards, cards[0]], verified=True)
+    with pytest.raises(ConfigError, match="exactly 2"):
+        worker_config.check_prices(cards[:1], verified=True)
+    other = {**cards[0], "model_id": "other-model"}
+    with pytest.raises(ConfigError, match="exactly 2"):
+        worker_config.check_prices([*cards, other], verified=True)
+    with pytest.raises(ConfigError, match="JSON list"):
+        worker_config.check_prices({"cards": cards}, verified=True)
+    worker_config.check_prices(MOCK_PRICES, verified=False)
 
 
 def test_config_refuses_a_constant_that_drifts():

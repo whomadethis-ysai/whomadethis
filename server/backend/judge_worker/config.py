@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -73,19 +75,74 @@ def check_models() -> None:
         raise ConfigError("Judge model allow-lists differ (publish_judge vs judge_converse)")
 
 
-def _price_ok(card: dict, model_id: str, region: str, *, verified: bool) -> bool:
-    return (
-        card.get("model_id") == model_id
-        and card.get("region") == region
-        and (not verified or (card.get("status") == "verified" and bool(card.get("verified_on"))))
-    )
+# Node validatePriceCards (editor-sdk src/offline/judge-cost.ts): a nonnegative decimal with at
+# most 6 places, and a calendar date YYYY-MM-DD for configured_on, official_effective_date and
+# verified_on (both sides check the same format).
+PRICE_DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]{1,6})?")
+PRICE_DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
+PRICE_STATUSES = ("provisional", "verified")
 
 
-def check_prices(prices: list[dict], *, verified: bool) -> None:
+def _price_date(value: object) -> bool:
+    match = PRICE_DATE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return False
+    try:
+        date(*map(int, match.groups()))
+    except ValueError:
+        return False
+    return True
+
+
+def _check_price_card(card: object) -> str | None:
+    """Why the Runner (validatePriceCards) would refuse this card, or None."""
+    if not isinstance(card, dict):
+        return "not an object"
+    for name in ("input_usd_per_million", "output_usd_per_million"):
+        value = card.get(name)
+        if not isinstance(value, str) or not PRICE_DECIMAL.fullmatch(value):
+            return f"{name} is not a nonnegative decimal string (at most 6 places)"
+    for name in ("version", "model_id", "region", "source", "source_url"):
+        if not isinstance(card.get(name), str) or not card[name]:
+            return f"{name} is missing"
+    if not _price_date(card.get("configured_on")):
+        return "configured_on is not a YYYY-MM-DD date"
+    if card.get("status") not in PRICE_STATUSES:
+        return "status is provisional or verified"
+    for name in ("official_effective_date", "verified_on"):
+        if name not in card:
+            return f"{name} is missing (null when not known)"
+        value = card[name]
+        if card["status"] == "verified" and value is None:
+            return f"a verified card needs {name}"
+        if value is not None and not _price_date(value):
+            return f"{name} is not a YYYY-MM-DD date"
+    return None
+
+
+def check_prices(prices: object, *, verified: bool) -> None:
+    """The price cards the Runner gets in `start`: every card passes the Runner's own check
+    (validatePriceCards), one card per (model, region) and exactly one per Judge model (two in
+    all), verified for the billable transport. What the Runner refuses fails `--check` here."""
+    if not isinstance(prices, list):
+        raise ConfigError("price cards are a JSON list")
+    seen: set[tuple] = set()
+    for card in prices:
+        problem = _check_price_card(card)
+        if problem is not None:
+            raise ConfigError(f"invalid price card: {problem}")
+        ident = (card["model_id"], card["region"])
+        if ident in seen:
+            raise ConfigError(f"more than one price card for {card['model_id']}")
+        seen.add(ident)
+    if len(prices) != len(MODEL_BY_KEY):
+        raise ConfigError(f"need exactly {len(MODEL_BY_KEY)} price cards (one per Judge model)")
     for model_id, region in MODEL_BY_KEY.values():
-        if sum(_price_ok(c, model_id, region, verified=verified) for c in prices) != 1:
-            kind = "verified " if verified else ""
-            raise ConfigError(f"need exactly one {kind}price card for {model_id}")
+        card = next((c for c in prices if (c["model_id"], c["region"]) == (model_id, region)), None)
+        if card is None:
+            raise ConfigError(f"need exactly one price card for {model_id}")
+        if verified and card["status"] != "verified":
+            raise ConfigError(f"need exactly one verified price card for {model_id}")
 
 
 @dataclass
