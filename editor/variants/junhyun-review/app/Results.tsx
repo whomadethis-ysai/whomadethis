@@ -1,5 +1,6 @@
 "use client";
 
+import type { PreparationAdapter } from "./JudgePreparation";
 import { JudgeResultsPanel } from "./JudgeResults";
 import type { JudgeResults, ChapterResponse } from "@whomade/editor-sdk";
 import Review from "./Review";
@@ -21,6 +22,7 @@ import {
   VerificationBadge,
   api,
   editorSchema,
+  INDEPENDENT_JUDGE_UI_VERSION_V7,
   markOnce,
   protocolOf,
   replay,
@@ -175,7 +177,11 @@ function savedJudgeReceipt(key: string): JudgeReceipt | null {
   return { status: receipt.status, display_sha256: receipt.display_sha256 };
 }
 
-function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chapter = false, judgeActive = false }: { memberId: string | null; sessionId: string; onReassess: () => void; seeded?: boolean; chapter?: boolean; judgeActive?: boolean }) {
+function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, onRevealed,
+  seeded = false, chapter = false, judgeActive = false }: ResultsProps & {
+    seeded?: boolean; chapter?: boolean; judgeActive?: boolean;
+    onMetricsBlocked?: (error: ApiError) => boolean; onRevealed: () => void;
+  }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -186,9 +192,11 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
     setError(false);
     survey
       .getMetrics(sessionId)
-      .then(setM)
-      .catch(() => setError(true));
-  }, [sessionId]);
+      .then(metrics => { setM(metrics); onRevealed(); })
+      .catch(error => {
+        if (!(error instanceof ApiError && onMetricsBlocked?.(error))) setError(true);
+      });
+  }, [onMetricsBlocked, onRevealed, sessionId]);
 
   useEffect(load, [load]);
 
@@ -424,100 +432,134 @@ function OfficialResults({ memberId, sessionId, onReassess, seeded = false, chap
   );
 }
 
-type PreparationModule = typeof import("./JudgePreparation");
-
 type ResultsProps = {memberId: string | null; sessionId: string; onReassess: () => void};
+type PreparationModule = typeof import("./JudgePreparation");
+const preparationTest = process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST === "1";
 
 export default function Results(props: ResultsProps) {
   return <SessionResults key={props.sessionId} {...props}/>;
 }
 
 function SessionResults(props: ResultsProps) {
-  // The server says which review still locks the results (SDK useRevealGate, results_locked_by).
-  const gate = useRevealGate(props.sessionId);
-  // Which review this session has: shown before results even once every rating is saved,
-  // so the writer opens the results with the review screen's button.
-  const [baseline, setBaseline] = useState<{ sessionId: string; kind: "adoption" | "chapter" | null; judgeActive: boolean }>();
-  const current = baseline?.sessionId === props.sessionId ? baseline : undefined;
-  const kind = current?.kind;
+  const {sessionId, memberId} = props;
+  const gate = useRevealGate(sessionId, {includeResultsUiVersion: true});
+  const [baseline, setBaseline] = useState<{ kind: "adoption" | "chapter" | null; judgeActive: boolean }>();
+  const kind = baseline?.kind;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(false);
-  const judgeActive = kind === "chapter" && current?.judgeActive === true;
-  const waitingKey = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST === "1"
-    ? `cowrite:test-judge-wait:${props.sessionId}` : undefined;
-  const [resumedWait] = useState(() => {
-    try { return waitingKey !== undefined && sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
+  const [prepared, setPrepared] = useState(false);
+  const [reviewRequired, setReviewRequired] = useState<"chapter_review" | "adoption_review">();
+  const judgeActive = kind === "chapter" && baseline?.judgeActive === true;
+  const livePreparation = judgeActive && gate.resultsUiVersion === INDEPENDENT_JUDGE_UI_VERSION_V7;
+  const waitingKey = preparationTest ? `cowrite:test-judge-wait:${sessionId}` : `cowrite:judge-wait:${sessionId}`;
+  const [resumedWait, setResumedWait] = useState(() => {
+    try { return sessionStorage.getItem(waitingKey) === "1"; } catch { return false; }
   });
   const [preparation, setPreparation] = useState<{
     View: PreparationModule["JudgePreparation"];
-    adapter: NonNullable<ReturnType<PreparationModule["judgePreparationTestAdapter"]>>;
-  } | null>();
-  const loadPreparation = waitingKey !== undefined && judgeActive && !gate.revealed && preparation === undefined;
+    testAdapter?: PreparationAdapter;
+  }>();
+  const needsModule = judgeActive && !gate.revealed && (livePreparation || preparationTest) && !preparation;
   useEffect(() => {
-    if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST !== "1" || !loadPreparation) return;
-    let live = true;
-    void import("./JudgePreparation").then(({ JudgePreparation, judgePreparationTestAdapter }) => {
-      if (!live) return;
-      const adapter = judgePreparationTestAdapter();
-      setPreparation(adapter ? { View: JudgePreparation, adapter } : null);
-    }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [loadPreparation, attempt]);
+    if (!needsModule) return;
+    let current = true;
+    void (async () => {
+      const { JudgePreparation: View } = await import("./JudgePreparation");
+      const testAdapter = preparationTest
+        ? (await import("./preparation-test")).judgePreparationTestAdapter()
+        : undefined;
+      if (current) setPreparation({View, testAdapter});
+    })().catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [needsModule, attempt]);
+
   const clearWaitHint = useCallback(() => {
-    if (!waitingKey) return;
     try { sessionStorage.removeItem(waitingKey); } catch { /* Temporary hint only. */ }
+  }, [waitingKey]);
+  const rememberWait = useCallback(() => {
+    try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ }
   }, [waitingKey]);
   const waitCleanup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     clearTimeout(waitCleanup.current);
-    // A page reload retains the tab hint. A client-side exit clears it;
-    // Strict Mode's immediate remount cancels the deferred cleanup.
+    // Keep the hint on a document reload. A client exit clears it after Strict Mode remounts.
     return () => { waitCleanup.current = setTimeout(clearWaitHint, 0); };
   }, [clearWaitHint]);
   useEffect(() => { if (gate.revealed) clearWaitHint(); }, [clearWaitHint, gate.revealed]);
   const finishWait = useCallback(() => {
     setOpened(true);
-    clearWaitHint();
-  }, [clearWaitHint]);
+    setPrepared(true);
+  }, []);
+  const refreshGate = gate.refresh;
+  const preparationBlocked = useCallback((error: ApiError) => {
+    if (error.code === "review_required") {
+      const locks = error.details.locked_by;
+      setReviewRequired(Array.isArray(locks) && locks.includes("adoption_review") ? "adoption_review" : "chapter_review");
+      setOpened(false);
+      setResumedWait(false);
+      setPrepared(false);
+      clearWaitHint();
+    }
+    if (error.code === "review_required" || error.code === "wrong_protocol") {
+      void refreshGate().catch(() => setFailed(true));
+    }
+  }, [clearWaitHint, refreshGate]);
+  const triedWaitRecovery = useRef(false);
+  const metricsBlocked = useCallback((error: ApiError) => {
+    if (error.status !== 409) return false;
+    if (error.code === "judge_preparing" && !triedWaitRecovery.current) {
+      triedWaitRecovery.current = true;
+      rememberWait();
+      setOpened(true);
+      setPrepared(false);
+      return true;
+    }
+    if (error.code === "review_required") {
+      preparationBlocked(error);
+      return true;
+    }
+    return false;
+  }, [preparationBlocked, rememberWait]);
   useEffect(() => {
-    let live=true;
+    let current = true;
     setFailed(false);
-    api.getBaseline(props.sessionId)
-      .then((base) => {
-        if (live) setBaseline({ sessionId: props.sessionId, kind: protocolOf(base.seed)?.review_kind ?? null,
-          judgeActive: base.judge_disclosure_active === true });
-      })
-      .catch(() => {if(live) setFailed(true);});
-    return () => {live=false;};
-  },[props.sessionId, attempt]);
-  if(failed || gate.state === "error") return <><Header memberId={props.memberId}/><ColumnPage><Banner status="error" title="평가 준비를 불러오지 못했어요."
+    api.getBaseline(sessionId).then(base => {
+      if (current) setBaseline({kind: protocolOf(base.seed)?.review_kind ?? null, judgeActive: base.judge_disclosure_active === true});
+    }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [sessionId, attempt]);
+
+  if (failed || gate.state === "error") return <><Header memberId={memberId}/><ColumnPage><Banner status="error" title="평가 준비를 불러오지 못했어요."
     endContent={<Button label="다시 불러오기" onClick={() => {
       setAttempt(value => value + 1);
-      void gate.refresh().catch(() => setFailed(true));
+      void refreshGate().catch(() => setFailed(true));
     }}/>}/></ColumnPage></>;
-  if(kind === undefined || gate.state === "loading") return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (kind === undefined || gate.state === "loading") return <><Header memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  const adapter = preparation?.testAdapter ?? (livePreparation ? api.judgePreparation : undefined);
   const reveal = async () => {
-    const next = await gate.refresh();
+    const next = await refreshGate();
     if (next.state === "open") {
-      if (waitingKey && judgeActive && !next.revealed && preparation !== null) {
-        try { sessionStorage.setItem(waitingKey, "1"); } catch { /* Wait stays open in this mount. */ }
-      }
+      setReviewRequired(undefined);
+      if (!next.revealed && judgeActive &&
+          (next.resultsUiVersion === INDEPENDENT_JUDGE_UI_VERSION_V7 || preparationTest)) rememberWait();
       setOpened(true);
     }
     return next.state === "open";
   };
-  const lock = gate.lockedBy[0];
-  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption" : gate.state === "open" && !gate.revealed && !opened && !(resumedWait && (loadPreparation || preparation)) ? kind : null;
-  if(review === "chapter") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
-  if(review === "adoption") return <><Header memberId={props.memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={props.sessionId} onReveal={reveal}/></ColumnPage></>;
-  if(gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  if (loadPreparation) return <><Header memberId={props.memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
-  if (preparation && !gate.revealed) {
-    const { View, adapter } = preparation;
-    return <View adapter={adapter} memberId={props.memberId} sessionId={props.sessionId} onTerminal={finishWait} pollMs={1000}>
-      <OfficialResults {...props} seeded chapter judgeActive/>
-    </View>;
+  const lock = gate.revealed ? undefined : gate.lockedBy[0] ?? reviewRequired;
+  const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption"
+    : gate.state === "open" && !gate.revealed && !opened && !(resumedWait && (needsModule || adapter)) ? kind : null;
+  if (review === "chapter") return <><Header memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
+  if (review === "adoption") return <><Header memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
+  if (gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
+  if (needsModule) return <><Header memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (preparation && adapter && !gate.revealed && !prepared) {
+    const {View} = preparation;
+    return <View adapter={adapter} memberId={memberId} sessionId={sessionId}
+      onTerminal={finishWait} onBlocked={preparationBlocked} pollMs={1000}/>;
   }
-  return <OfficialResults key={props.sessionId} {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}/>;
+  return <OfficialResults {...props} seeded={kind !== null} chapter={kind === "chapter"} judgeActive={judgeActive}
+    onRevealed={clearWaitHint} onMetricsBlocked={livePreparation ? metricsBlocked : undefined}/>;
 }

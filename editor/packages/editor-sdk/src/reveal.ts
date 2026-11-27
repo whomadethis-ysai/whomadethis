@@ -14,6 +14,7 @@ export interface RevealGate {
   state: "loading" | "locked" | "open" | "error";
   lockedBy: ResultsLock[];
   revealed: boolean;
+  resultsUiVersion?: string;
 }
 
 export function revealGateOf(session: Pick<SessionState, "status" | "results_locked_by">): Omit<RevealGate, "state"> & { state: "locked" | "open" } {
@@ -30,17 +31,19 @@ const LOADING: RevealGate = { state: "loading", lockedBy: [], revealed: false };
  * `refresh()` resolves with the new gate, so a screen can move on only when it opened. If the
  * first read fails the state is `error`; a later failed refresh keeps the last gate and rejects.
  */
-export function useRevealGate(sessionId: string): RevealGate & { refresh: () => Promise<RevealGate> } {
+export function useRevealGate(sessionId: string, { includeResultsUiVersion = false } = {}): RevealGate & { refresh: () => Promise<RevealGate> } {
   const [gate, setGate] = useState<RevealGate>(LOADING);
   const current = useRef(sessionId);
   current.current = sessionId;
 
   const refresh = useCallback(async (): Promise<RevealGate> => {
     const sid = sessionId;
-    const next = revealGateOf(await api.getSession(sid));
+    const session = await api.getSession(sid, includeResultsUiVersion ? { includeResultsUiVersion } : undefined);
+    const next: RevealGate = revealGateOf(session);
+    if (includeResultsUiVersion && session.results_ui_version !== undefined) next.resultsUiVersion = session.results_ui_version;
     if (current.current === sid) setGate(next);
     return next;
-  }, [sessionId]);
+  }, [includeResultsUiVersion, sessionId]);
 
   useEffect(() => {
     setGate(LOADING);

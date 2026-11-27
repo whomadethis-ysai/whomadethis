@@ -6,41 +6,28 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Text } from "@astryxdesign/core/Text";
-import { useEffect, useState, type ReactNode } from "react";
+import { ApiError, type JudgePreparation as Preparation } from "@whomade/editor-sdk";
+import { useEffect, useState } from "react";
 import { ColumnPage, Header } from "./ui";
 
-// The development adapter mirrors the participant DTO in contract 2.28.0.
-export type Preparation =
-  | { status: "waiting"; deadline_at: string; progress_percent: number }
-  | { status: "done" };
+export type PreparationAdapter = (sessionId: string, signal: AbortSignal) => Promise<Preparation>;
 
-type TestAdapter = (sessionId: string, signal: AbortSignal) => Promise<Preparation>;
-
-export function judgePreparationTestAdapter(): TestAdapter | undefined {
-  if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_JUDGE_PREPARATION_TEST !== "1" || typeof window === "undefined") return;
-  return (window as Window & { __cowriteJudgePreparationTest?: TestAdapter }).__cowriteJudgePreparationTest;
-}
-
-export function JudgePreparation({ adapter, children, memberId, sessionId, onTerminal, pollMs = 3_000 }: {
-  adapter: TestAdapter;
-  children: ReactNode;
+export function JudgePreparation({ adapter, memberId, sessionId, onTerminal, onBlocked, pollMs = 3_000 }: {
+  adapter: PreparationAdapter;
   memberId: string | null;
   sessionId: string;
   onTerminal: () => void;
+  onBlocked: (error: ApiError) => void;
   pollMs?: number;
 }) {
   const [progress, setProgress] = useState<number | null>(null);
   const [done, setDone] = useState(false);
-  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!done) return;
-    const transition = setTimeout(() => {
-      onTerminal();
-      setReady(true);
-    }, 500);
+    const transition = setTimeout(onTerminal, 500);
     return () => clearTimeout(transition);
   }, [done, onTerminal]);
 
@@ -66,6 +53,8 @@ export function JudgePreparation({ adapter, children, memberId, sessionId, onTer
           return;
         }
         if (state.status !== "waiting" || typeof state.deadline_at !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(state.deadline_at) ||
+            !Number.isFinite(Date.parse(state.deadline_at)) ||
             !Number.isInteger(state.progress_percent) || state.progress_percent < 0 || state.progress_percent >= 100) {
           throw new Error("Invalid Judge preparation response");
         }
@@ -73,8 +62,17 @@ export function JudgePreparation({ adapter, children, memberId, sessionId, onTer
         setProgress(previous => Math.max(previous ?? 0, state.progress_percent));
         failures = 0;
         schedule(pollMs);
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
+        if (error instanceof ApiError && (
+          (error.status === 409 && ["review_required", "wrong_protocol"].includes(error.code)) ||
+          [401, 403, 404].includes(error.status)
+        )) {
+          controller.abort();
+          setFailed(true);
+          onBlocked(error);
+          return;
+        }
         failures++;
         if (failures >= 3) setFailed(true);
         else schedule(pollMs * 2 ** failures);
@@ -93,9 +91,8 @@ export function JudgePreparation({ adapter, children, memberId, sessionId, onTer
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, [adapter, attempt, done, pollMs, sessionId]);
+  }, [adapter, attempt, done, onBlocked, pollMs, sessionId]);
 
-  if (ready) return children;
   const percent = done ? 100 : progress;
   return <><Header memberId={memberId}/><ColumnPage>
     {failed ? <div role="alert"><Banner status="error" title="결과 준비 상태를 확인하지 못했어요."
