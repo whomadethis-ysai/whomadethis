@@ -308,7 +308,9 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 - **서비스:** Terraform은 desired 0으로 만들고 그 뒤로는 태스크 정의와 desired 수를 보지 않습니다(`ignore_changes`). 팀장 배포 스크립트가 리비전 등록과 desired 1을 합니다. 배포 때 옛 태스크를 먼저 멈춥니다(최소 0 %, 최대 100 %). 공개 서브넷 + 공인 IP, circuit breaker. 안정되지 않으면 스크립트가 desired 0으로 내립니다(첫 배포의 롤백 대상은 일부러 종료하는 bootstrap 리비전). ECS Exec은 켜지 않았습니다: `judge_control`은 팀장 PC에서 돌립니다.
 - **권한:** Bedrock은 Judge 두 모델만(Nova 2 Lite 전역 프로필 ARN 3개 + DeepSeek V3.2 us-east-1 1개, `scripts/judge_converse.py` `MODELS`와 같음. 다른 회사 모델 없음, `tests/test_judge_worker_deploy.py`가 검사). S3는 `snapshots/*`·`blobs/*` 읽기와 `blobs/judge/*` 쓰기만, `s3:DeleteObject` 없음(결정 9). DynamoDB는 API와 같은 항목 단위 권한(Scan 없음)과 시계 확인용 `ListTables`.
 - **경보(`enable_service_alarms`):** 로그 지표 필터 4개 → 서울 `cowrite-alerts`. `judge-worker-heartbeat`(5분 동안 `worker_heartbeat` 없음, 지표 없음도 울림: 첫 배포 전 desired 0인 동안에도 울림. heartbeat는 큐 주기와 세션 tick 모두에서 최대 1분에 한 번이라 긴 세션 중에도 이어지고, 세션 안에서 멈추면 끊김), `judge-worker-job_closed`(`deadline`·`job_failed`), `judge-worker-budget_daily`(`budget_refused` daily), `judge-worker-alarm`(`alarm` 이벤트). 경보 지표 4개·사용자 지정 지표 4개가 늘어남.
-- **켜는 순서:** 워커를 paused로 배포 → 합성 세션 유료 실측(별도 승인) → API에 `--judge-enqueue-enabled true` → `judge_control --resume`과 `--worker-paused false` 리비전 → 변형 v7 배포. 워커보다 enqueue를 먼저 켜지 않습니다.
+- **켜는 순서:** (1) 워커를 paused(`JUDGE_WORKER_PAUSED=true`)로 배포해 시작만 확인 → (2) `judge_control --pause`로 CONTROL을 멈춘 뒤 `--worker-paused false` 리비전 배포(CONTROL 항목이 없으면 멈춘 것으로 보지 않으므로 먼저 씀) → (3) API에 `--judge-enqueue-enabled true` → (4) 합성 세션 유료 실측 M6(별도 승인, 스크립트가 resume → 측정 → pause) → (5) 결과 확인 뒤 `judge_control --resume` → 변형 v7 배포 → v6 철회. 워커보다 enqueue를 먼저 켜지 않습니다.
+  - enqueue가 꺼져 있으면 v7 세션이 `400 judge_disabled`라 실측을 할 수 없고, `JUDGE_WORKER_PAUSED=true` 워커는 CONTROL과 상관없이 잡지 않으므로 (2)–(3)이 실측보다 먼저입니다.
+  - (3)–(4) 사이 참가자 화면은 v6 세션만 만들어서 큐에는 합성 세션만 들어갑니다. 실측이 실패하면 enqueue를 다시 끄고 CONTROL은 paused로 둡니다.
 - **Emulator 리허설:** `.emulator/run.sh`(팀장 PC 전용)로 apply·destroy를 확인합니다. 실제 AWS plan·apply는 팀장이 합니다.
 
 ## 서버 경보 (study)

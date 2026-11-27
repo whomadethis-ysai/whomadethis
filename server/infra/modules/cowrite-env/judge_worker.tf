@@ -7,7 +7,7 @@
 #
 # The service is created with desired_count 0 and Terraform then ignores desired_count: no worker
 # runs before the lead's first paused deploy sets it to 1, and enqueue is never on before the
-# worker (design 8 "켜는 순서"). A deploy stops the old task before the new one starts
+# worker (design 8 "켜는 순서"; server/infra/README.md "Judge 워커"). A deploy stops the old task before the new one starts
 # (minimum 0 % / maximum 100 %), so two workers never run side by side.
 
 locals {
