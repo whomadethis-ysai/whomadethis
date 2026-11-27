@@ -129,8 +129,9 @@ describe("verify-sessions with protocol audits", () => {
     for (const r of Object.values(results)) {
       expect(Object.keys(r)).toEqual(["session_id", "member_id", "status", "first_mismatch_seq", "checked_snapshots", "reason", "protocol_audit", "ai_audit", "input_audit", "provenance"]);
       expect(r.status).toBe("verified");
-      // Typing marks (check S11): no env in the fixture manifest, no META is_test.
-      expect(r.input_audit).toMatchObject({ version: 1, is_test: false, test_reasons: [], automatic_suspect: false });
+      // Typing marks (check S11): no env in the fixture manifest, no META is_test. The fixture inserts
+      // each 135-syllable sentence in one event with nothing deleted: IME-free Hangul (v2), so marked.
+      expect(r.input_audit).toMatchObject({ version: 2, is_test: false, test_reasons: [], fast_bursts: 0, ime_free_hangul_events: 3, automatic_suspect: true });
       expect(r.ai_audit).toMatchObject({ version: 1, status: "verified", counts: { requests: 1, responses: 1, accepts: 0 } });
     }
     expect(results.plain.protocol_audit).toBeNull();
@@ -138,7 +139,7 @@ describe("verify-sessions with protocol audits", () => {
     expect(results.ch1.protocol_audit.status).toBe("verified");
     expect(results.ch2.protocol_audit).toMatchObject({ protocol: "keyword-chapter-v2", status: "verified" });
     expect(results.pre.protocol_audit.status).toBe("skipped");
-    expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1; AI audit verified 5, failed 0, skipped 0; marked fast input 0, test session 0");
+    expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1; AI audit verified 5, failed 0, skipped 0; marked fast input 5, test session 0");
   });
   it("carries provenance: the manifest anchor, the exported session state and the verifier", () => {
     const { results, input, stdout } = run([{ sid: "good" }, { sid: "broken", breakReplay: true }, { sid: "pre", schema: null, status: "pre_done" }]);
