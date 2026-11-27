@@ -1123,6 +1123,21 @@ export interface CopyrightSheetSession {
   soloInstructions?: Readonly<Record<string, SoloInstructionsAudit>>;
   /** Exported display.json by kind (`displayRecordsFromExport`, contract 2.27.0); absent for older exports. */
   display?: Partial<Record<DisplayKind, DisplayExportRecord>>;
+  /**
+   * Which export and which checkout made the row (`pnpm copyright-sheet`; absent elsewhere, e.g. the
+   * research dashboard, where the provenance columns stay empty).
+   */
+  provenance?: CopyrightSheetProvenance;
+}
+
+/** The export a coder sheet was made from and the code that made it (scripts/copyright-sheet.mts). */
+export interface CopyrightSheetProvenance {
+  /** sha256 of the export's manifest.json: the anchor verify-sessions results carry too. */
+  export_manifest_sha256: string;
+  /** git commit of the checkout that exported (manifest.json git_sha; null when unknown or an older export). */
+  export_git_sha: string | null;
+  /** git commit of the editor checkout that wrote the sheet (null when git is unavailable). */
+  sheet_git_sha: string | null;
 }
 
 /**
@@ -1365,6 +1380,21 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "server_results_shown_at",
   "server_post_opened_at",
   "exposure_uncertain",
+  // Session state at export (meta.json, check S10), with the server's defaults for keys an older
+  // session lacks (all empty without a meta.json): status, channel ("main"), reopen_count (0; a reopened session was edited after
+  // the PRE questions were seen, server SPEC 5.3), the server contract and SDK tree of the session,
+  // and the replay verification recorded on the server ("unverified" until reconcile records one).
+  "status",
+  "channel",
+  "reopen_count",
+  "contract_version",
+  "sdk_tree_sha256",
+  "replay_status",
+  // Provenance (pnpm copyright-sheet): the export's manifest sha256 (anchor), the git commit that
+  // exported it and the git commit that wrote this sheet. Empty where the sheet is made elsewhere.
+  "export_manifest_sha256",
+  "export_git_sha",
+  "sheet_git_sha",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1372,7 +1402,7 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
   const ratio = (n: number | undefined) => (n === undefined ? "" : n.toFixed(4));
   return [
     COPYRIGHT_SUMMARY_COLUMNS.join(","),
-    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions, display }) => {
+    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance }) => {
       const cells = copyrightSurveyCells({ analysis: a, surveys });
       const exposure = exposureTiming({ meta, surveys, display });
       const probe = a.solo ? (formProbes?.[a.solo.suggestion_id] ?? null) : null;
@@ -1448,6 +1478,16 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         exposure.server_results_shown_at ?? "",
         exposure.server_post_opened_at ?? "",
         exposure.exposure_uncertain === null ? "" : String(exposure.exposure_uncertain),
+        metaText("status"),
+        // The server's defaults apply only to an exported meta.json, never to a row without one.
+        meta ? metaText("channel") || "main" : "",
+        meta ? (typeof meta.reopen_count === "number" ? meta.reopen_count : 0) : "",
+        metaText("contract_version"),
+        metaText("sdk_tree_sha256"),
+        meta ? metaText("replay_status") || "unverified" : "",
+        provenance?.export_manifest_sha256 ?? "",
+        provenance?.export_git_sha ?? "",
+        provenance?.sheet_git_sha ?? "",
       ]
         .map(csvCell)
         .join(",");

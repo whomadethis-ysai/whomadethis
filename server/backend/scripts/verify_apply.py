@@ -93,7 +93,8 @@ def verify(export_dir: Path, results_dir: Path) -> int:
         cwd=EDITOR_DIR,
         check=False,
     )
-    # 0: all verified; 1: a replay or protocol audit failed (every result is still written).
+    # 0: all verified; 1: a replay, protocol audit or AI audit failed (every result is still
+    # written).
     # Anything else (3: manifest mismatch or crash) means results may be missing or partial.
     if proc.returncode not in (0, 1):
         raise SystemExit(f"verify-sessions stopped (exit {proc.returncode}); nothing applied")
@@ -140,11 +141,20 @@ def run(args: argparse.Namespace) -> int:
             )
         replay = {"verified": 0, "failed": 0}
         audit_failed = 0
+        ai_failed = 0
+        fast_input = 0
+        test_sessions = 0
         for path in results_dir.glob("*.json"):
             result = json.loads(path.read_text())
             replay[result["status"]] += 1
             audit = result.get("protocol_audit")
             audit_failed += bool(audit and audit.get("status") == "failed")
+            ai = result.get("ai_audit")
+            ai_failed += bool(ai and ai.get("status") == "failed")
+            # Marks only (check S11): counted, never a failure.
+            typing = result.get("input_audit") or {}
+            fast_input += bool(typing.get("automatic_suspect"))
+            test_sessions += bool(typing.get("is_test"))
         print()
         counts = apply_verification(
             results_dir, yes=args.yes, overwrite=args.overwrite, export_dir=export_dir
@@ -153,7 +163,9 @@ def run(args: argparse.Namespace) -> int:
     print(
         f"\nsummary ({args.env}): sessions {sessions}, submitted and checked "
         f"{replay['verified'] + replay['failed']} (replay verified {replay['verified']}, "
-        f"failed {replay['failed']}; protocol audit failed {audit_failed}); "
+        f"failed {replay['failed']}; protocol audit failed {audit_failed}; "
+        f"AI audit failed {ai_failed}; marked fast input {fast_input}, "
+        f"test session {test_sessions}); "
         f"{mode} {counts['write'] + counts['overwrite']}, already set {counts['already_set']}, "
         f"stale {counts['stale']}, conflicting {counts['conflict']}, "
         f"not found {counts['not_found']}, invalid {counts['invalid']}; "

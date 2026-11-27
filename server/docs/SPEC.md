@@ -100,7 +100,7 @@ server/
 │       └── hash/                # 7.1 정규화·해시 기대값
 ├── backend/
 │   ├── Dockerfile               # 있음. target api·worker(Judge 워커), 저장소 루트 컨텍스트(루트 .dockerignore). 코드를 /srv/server/backend에 둠(config.py가 저장소 루트를 세 단계 위로 찾음)
-│   ├── taskdef.template.json    # ECS 태스크 정의 원본 (API, 3.2)
+│   ├── taskdef.template.json    # ECS 태스크 정의 원본 (API, 배포가 채움, 3.2)
 │   ├── taskdef.judge-worker.template.json  # Judge 워커 태스크 정의 원본 (study만, render_taskdef --service judge-worker)
 │   ├── app/                     # + 비밀 헤더 미들웨어, Bedrock 호출(클라이언트 주입), 동시 호출 세마포어
 │   └── scripts/
@@ -109,7 +109,7 @@ server/
 └── infra/                       # Terraform, 팀장 관리 (에이전트 수정 금지). 코드는 있음, apply 전
 
 .github/workflows/               # 저장소 루트. paths 필터로 server/** 만
-├── backend-deploy.yml           # main push: 이미지(SHA 태그) → 새 태스크 정의 → ECS 배포
+├── backend-deploy.yml           # (2026-11-27부터 실행 안 함) main push: 이미지(SHA 태그) → 새 태스크 정의 → ECS 배포. 지금은 팀장 로컬 스크립트, 3.2
 ├── spec-sync-check.yml          # 모든 push·PR: 두 SPEC의 7장 동일 여부, 계약 버전 확인
 └── infra-ci.yml                 # infra/ 변경 시: terraform fmt -check, validate, plan
 ```
@@ -144,14 +144,15 @@ server/
 | 새 태스크 정의 리비전 | 리비전별로 설정까지 고정 | 이전 리비전 지정 | 채택 |
 
 - ECR 저장소는 **태그 변경 불가(immutable)**.
-- `backend-deploy.yml`: OIDC 로그인 → 이미지 빌드·push(`:<git_sha>`) → `taskdef.template.json`에 이미지·환경값 채움(`aws-actions/amazon-ecs-render-task-definition`) → 새 리비전 등록·서비스 갱신·안정화 대기(`aws-actions/amazon-ecs-deploy-task-definition`, `wait-for-service-stability: true`) → Job Summary에 SHA, digest, 리비전 번호 출력.
+- **배포 주체:** 2026-11-27부터 GitHub Actions를 쓰지 않습니다(무료 사용량 종료). 서버·변형·미리보기 배포는 모두 팀장 PC의 로컬 배포 스크립트(저장소 밖, 팀장 전용. 파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`)가 팀장의 `aws login` 자격 증명으로 합니다. `.github/workflows/backend-deploy.yml`·`deploy-variants.yml`·`deploy-preview.yml`·`cleanup-preview.yml`은 지우지 않고 남겨 두며, 로컬 스크립트가 같은 단계를 따릅니다. 파일의 트리거(`on:` main push·`preview/**` push·브랜치 삭제)와 인프라의 OIDC 배포 역할은 그대로라, 팀장이 저장소에서 꺼 두었습니다: `gh workflow disable backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`(2026-11-27, `gh workflow list --all`에서 모두 `disabled_manually`). PR 검사 `check`는 켜져 있습니다. 다시 켜진 채 사용량이 생기거나 요금제가 바뀌면 main에 합칠 때 로컬 배포와 같은 ECS 서비스·S3 경로에 두 배포가 겹치고, `preview/**` push는 editor SPEC 8.7의 팀장 확인·보관 태그 없이 브랜치 코드를 배포합니다. 다시 켜려면 로컬 스크립트와 겹치지 않게 먼저 정합니다. 배포 값은 그대로 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS` 등, 4.7)를 `gh variable get`으로 읽습니다.
+- **서버 배포 순서(로컬 스크립트):** `origin/main`과 같은 깨끗한 `main` 체크아웃에서만 → 이미지 빌드·push(`:<git_sha>`, 이 커밋의 이미지가 이미 있으면 다시 빌드하지 않고 그대로 씀) → `scripts/render_taskdef.py`로 `taskdef.template.json`에 이미지·환경값 채움 → 새 리비전 등록 → `update-service` → 안정화 대기(`aws ecs wait services-stable` 뒤 rollout이 `COMPLETED`인지 확인, 자동 롤백이면 실패) → `/api/v1/health`의 `git_sha`가 배포한 커밋인지 확인. 배포 전에 최근 30분 사용 현황을 읽기만 해서 보여 주고 묻습니다.
 - 컨테이너 환경 변수 `GIT_SHA`로 커밋을 주입하고, `/api/v1/health`의 `git_sha`와 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16)에 남깁니다. `backend_version`은 어디서나 코드 상수 `BACKEND_VERSION`(4.7)이라 배포를 구분하지 못합니다.
-- **롤백·재배포:** 같은 파일에 수동 워크플로(`workflow_dispatch`)를 둡니다. `rollback`은 이전 태스크 정의 리비전(입력: 리비전 번호)으로 `update-service`합니다. `redeploy`는 지금 도는 이미지를 그대로 두고, 그 이미지 커밋의 템플릿과 현재 저장소 변수로 새 리비전을 만들어 배포합니다(ECR 태그가 immutable이라 같은 커밋은 다시 빌드할 수 없음).
+- **롤백·재배포:** 롤백은 팀장이 이전 태스크 정의 리비전으로 `aws ecs update-service --task-definition <family>:<리비전>`을 실행합니다. 저장소 변수만 바꿨을 때의 재배포는 로컬 스크립트의 서버 배포를 다시 돌립니다(같은 커밋의 이미지는 ECR 태그가 immutable이라 다시 빌드하지 않고 그대로 쓰고, 현재 저장소 변수로 새 리비전을 만듦). 예전 설계의 `workflow_dispatch`(`rollback`·`redeploy`)는 Actions와 함께 쓰지 않습니다.
 
 | 대상 | 소유 |
 |---|---|
 | ECS 클러스터, 서비스(이름·네트워크·desired count·ALB 연결), IAM 역할, 로그 그룹, ECR 저장소 | Terraform |
-| 태스크 정의 리비전(이미지, 환경 변수, 시크릿 참조, CPU/메모리) | GitHub Actions (`taskdef.template.json`) |
+| 태스크 정의 리비전(이미지, 환경 변수, 시크릿 참조, CPU/메모리) | 팀장 로컬 배포 스크립트 (`taskdef.template.json` + `render_taskdef.py`. 2026-11-26까지는 GitHub Actions) |
 | 최초 부트스트랩 태스크 정의 1개 | Terraform이 만들고, 서비스에 `lifecycle { ignore_changes = [task_definition] }` 설정 |
 
 Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다만 부트스트랩 태스크 정의 리소스 자체는 계속 Terraform이 관리하므로, 그 입력(`bootstrap_image_tag` 등)을 바꾸면 apply가 같은 family에 새 리비전을 만듭니다(서비스는 그 리비전으로 바뀌지 않음). 그래서 처음 apply 뒤에는 부트스트랩 입력을 바꾸지 않고, CPU/메모리 변경도 `taskdef.template.json`에서 합니다.
@@ -160,19 +161,19 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 
 | 바꾸려는 것 | 고칠 파일 | 반영 |
 |---|---|---|
-| 컨테이너 CPU·메모리 | `backend/taskdef.template.json` | main push → 새 리비전 |
-| 일반 환경 변수(예: `LLM_TIMEOUT_SEC`) | `backend/taskdef.template.json` | main push → 새 리비전 |
-| `BEDROCK_MODEL_ID` | GitHub Actions 변수(템플릿이 참조). 새 모델이면 먼저 `infra/envs/<env>/main.tf`의 `bedrock_model_arns`에 모델·추론 프로필 ARN을 넣고 `terraform apply`(태스크 역할의 호출 권한) | apply 뒤 재배포(`workflow_dispatch`) |
-| 새 시크릿 | ① `infra/`에 Secrets Manager 리소스와 실행 역할 권한 → `terraform apply` ② `taskdef.template.json`의 `secrets`에 ARN 추가 | ①을 먼저, ②는 그다음 배포 |
+| 컨테이너 CPU·메모리 | `backend/taskdef.template.json` | main에 합친 뒤 로컬 서버 배포 → 새 리비전 |
+| 일반 환경 변수(예: `LLM_TIMEOUT_SEC`) | `backend/taskdef.template.json` | main에 합친 뒤 로컬 서버 배포 → 새 리비전 |
+| `BEDROCK_MODEL_ID` | GitHub 저장소 변수(파일럿 `PILOT_BEDROCK_MODEL_ID`, 로컬 스크립트가 읽어 `render_taskdef.py`에 넘김). 새 모델이면 먼저 `infra/envs/<env>/main.tf`의 `bedrock_model_arns`에 모델·추론 프로필 ARN을 넣고 `terraform apply`(태스크 역할의 호출 권한) | apply 뒤 로컬 서버 배포로 재배포 |
+| 새 시크릿 | ① `infra/`에 Secrets Manager 리소스와 실행 역할 권한 → `terraform apply` ② `taskdef.template.json`의 `secrets`에 ARN 추가 | ①을 먼저, ②는 그다음 로컬 서버 배포 |
 | desired count, 서브넷, 보안 그룹, ALB 연결 | `infra/` (`aws_ecs_service`) | `terraform apply` |
 | 배포 회로 차단기 | `infra/` (`deployment_circuit_breaker`) | `terraform apply` |
-| 롤백·재배포 | Actions dispatch: `rollback`(이전 리비전 번호) 또는 `redeploy`(같은 이미지, 현재 저장소 변수) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
+| 롤백·재배포 | 팀장: 롤백은 `aws ecs update-service`로 이전 리비전, 재배포는 로컬 서버 배포(같은 이미지, 현재 저장소 변수) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
 
 - `ignore_changes = [task_definition]`은 `aws_ecs_service`의 `task_definition` 속성 하나에만 적용합니다. 서비스의 나머지 속성(desired count, 네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
-- 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, Actions도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
-- Actions가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output을 GitHub Actions 변수로 등록합니다.
+- 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, 배포(지금은 로컬 스크립트)도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
+- 배포가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output(`terraform output -json env`)을 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS`)로 등록하고, 로컬 스크립트가 읽습니다.
 - 오토스케일링을 쓰지 않으므로 desired count를 두고 Terraform과 다른 주체가 충돌하지 않습니다.
-- 배포 워크플로는 `concurrency: { group: backend-deploy, cancel-in-progress: false }`로 동시에 두 개가 돌지 않게 합니다.
+- 배포는 팀장 한 사람이 PC에서 한 번에 하나씩 돌립니다(Actions를 쓰던 때는 `concurrency: { group: backend-deploy, cancel-in-progress: false }`).
 
 ## 4. 인프라 계약 (배포 단계)
 
@@ -350,7 +351,7 @@ function handler(event) {
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16. `local`이면 `""`). `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
-GitHub Actions 변수(배포 단계): `AWS_DEPLOY_ROLE_ARN`, `ECR_REPOSITORY`, `ECS_CLUSTER`, `ECS_SERVICE`, `TASK_EXEC_ROLE_ARN`, `TASK_ROLE_ARN`. 저장소 간 PR이 없으므로 PAT 시크릿은 쓰지 않습니다.
+배포 값(배포 단계): Terraform output을 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(JSON: ECR 저장소, ECS 클러스터·서비스, 실행·태스크 역할 ARN, 버킷, 사이트 주소)로 두고, 팀장의 로컬 배포 스크립트가 `gh variable get`으로 읽습니다(2026-11-27부터 Actions는 쓰지 않음). 저장소 간 PR이 없으므로 PAT 시크릿은 쓰지 않습니다.
 
 ### 4.8 Bedrock
 
@@ -384,7 +385,7 @@ terraform {
 
 | 항목 | 설정 |
 |---|---|
-| ECS 배포 실패 | `deployment_circuit_breaker { enable = true, rollback = true }` + Actions `wait-for-service-stability` |
+| ECS 배포 실패 | `deployment_circuit_breaker { enable = true, rollback = true }` + 배포 스크립트의 안정화 대기(`aws ecs wait services-stable`과 rollout 상태 확인) |
 | 헬스체크 | 대상 그룹 `/api/v1/health`, 간격 15초, healthy 2회, unhealthy 3회. 서비스 `health_check_grace_period_seconds = 30` |
 | 로그 | CloudWatch Logs 30일 보존. 요청 본문·토큰·글 내용은 로그에 남기지 않음(메타데이터만) |
 | Bedrock 타임아웃 | `LLM_TIMEOUT_SEC = 25` |
@@ -392,7 +393,7 @@ terraform {
 | Bedrock 동시 실행 | 세션당 활성 제안 1개(5.7). 태스크당 동시 Bedrock 호출 4개(앱 내 세마포어). 태스크 1개 고정 |
 | 출력 길이 | `max_tokens` 최대 2000(7.3) |
 | 컴퓨팅 상한 | ECS desired count 1, 오토스케일링 없음 |
-| 중복 배포 | 워크플로마다 `concurrency` 그룹(백엔드: `backend-deploy`, 변형: `deploy-<variant>`) |
+| 중복 배포 | 팀장 PC의 로컬 배포 스크립트만 배포하고 한 번에 하나씩 돌림(Actions를 쓰던 때는 워크플로마다 `concurrency` 그룹) |
 | 비용 알림 | `aws_budgets_budget` 계정 전체(두 환경 합계) 월 예산 100달러, 실제 비용 50·80·100%(50·80·100달러)에 이메일 알림. 금액과 받는 주소는 `infra/account/budget.tf`(커밋함) |
 | 데이터 보호 | DynamoDB PITR, S3 versioning + 수명 주기(4.2) |
 
@@ -756,11 +757,11 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 | 세션 | `replay_status = verified` | 초기 문서에서 이벤트를 재생한 결과가 모든 스냅샷·최종 문서 해시와 일치 |
 | 세션 | `replay_status = failed` | 재생 실패 또는 해시 불일치. `integrity_flags`에 `replay_failed` 추가 |
 
-- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`, `event_times.jsonl`(이벤트마다 한 줄 `{"received_at","seq"}`, seq 순. 서버가 이벤트를 받은 시각이고 없으면 `null`. `events.jsonl`은 바이트까지 그대로, 계약 2.27.0), Judge 동의 세션은 `judge_disclosure.json`(RESULT·EXPOSURE, `-judge-ab-v7`은 대기 기록 `WAIT`도), `-judge-ab-v7` 세션은 `judge_worker.json`(`{"job","attempts","calls"}`, `raw_response` 속성은 뺌, 계약 2.28.0). `display.json`(5.16의 화면 표시 기록을 종류별로 `{"<kind>":{"kind","shown_at","results_ui_version","summary","summary_sha256","server_git_sha","build_git_sha","variant_tree_sha256","sdk_tree_sha256","repeat_count","repeats","differs_count","differing_summary_sha256s","differing_summaries","differing_results_ui_versions"}}`, 없으면 `{}`, 계약 2.27.0). 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. 각 파일의 sha256을 `manifest.json`에 기록합니다. 테이블 전체를 scan합니다. scan은 한 시점이 아니므로(세션의 EV 항목이 META보다 먼저 읽힘) 저장된 이벤트가 정확히 1..`last_seq`가 아닌 세션은 세션 하나를 한 번 더 읽습니다(`_consistent`, 최대 3번). META가 그대로인데 남는 간격은 실제 간격이라 그대로 내보내고(재현 검증이 `failed`로 잡음), 계속 바뀌는 제출 세션은 빼고 `skipped <member>/<sid>`로 보고합니다(`export(out, skipped)`가 목록을 돌려줌. `writing` 세션은 마지막 읽기 그대로).
+- 팀장이 `uv run python -m scripts.export --out <폴더>`(`server/backend/`에서)로 내보냅니다. `--out`은 새 폴더이거나 비어 있어야 합니다(아니면 거절, 종료 코드 2. `--session`도 같음). 옆의 임시 폴더에 다 쓴 뒤 옮기므로 한 폴더에 두 export가 섞이거나 반쯤 쓴 export가 남지 않습니다. 형식: `<폴더>/<member_id>/<session_id>/` 아래 `meta.json`, `events.jsonl`(seq 순, 분리 저장한 payload를 풀어서), `snapshots/<seq>.json`, `ai.jsonl`(REQ·RES. `instruction: true` 버튼의 REQ에는 `instruction`·`instruction_sha256`·`instruction_guard`와 보낸 글이 있으면 `request_document`, review 버튼의 REQ에는 `phase`와 5.7.3의 감사 기록(`instruction_guard`·`instructions_*`·`form_probe_*`). 64 KB를 넘어 blob에 둔 글은 풀어서), `surveys.json`(5.13의 선택 항목은 보낸 것만), `metrics.json`, `event_times.jsonl`(이벤트마다 한 줄 `{"received_at","seq"}`, seq 순. 서버가 이벤트를 받은 시각이고 없으면 `null`. `events.jsonl`은 바이트까지 그대로, 계약 2.27.0), Judge 동의 세션은 `judge_disclosure.json`(RESULT·EXPOSURE, `-judge-ab-v7`은 대기 기록 `WAIT`도), `-judge-ab-v7` 세션은 `judge_worker.json`(`{"job","attempts","calls"}`, `raw_response` 속성은 뺌, 계약 2.28.0). `display.json`(5.16의 화면 표시 기록을 종류별로 `{"<kind>":{"kind","shown_at","results_ui_version","summary","summary_sha256","server_git_sha","build_git_sha","variant_tree_sha256","sdk_tree_sha256","repeat_count","repeats","differs_count","differing_summary_sha256s","differing_summaries","differing_results_ui_versions"}}`, 없으면 `{}`, 계약 2.27.0). 동의·온보딩 기록이 있는 참가자는 세션 폴더 옆에 `<폴더>/<member_id>/participant.json`(5.15, 계약 2.26.0)도 받습니다. `manifest.json`에는 각 파일의 sha256(`files`), 세션마다 이벤트 수(`sessions`: `{"<member>/<sid>": {"event_count"}}`, 그 세션 `events.jsonl`의 줄 수), 언제·어디서 만든 export인지(`exported_at`: 읽기를 시작한 UTC 시각, `env`: 테이블 `cowrite-<env>`면 `<env>` 아니면 테이블 이름, `table`, `git_sha`·`git_dirty`: export를 돌린 저장소 커밋과 `server/backend`의 커밋 안 된 변경 여부, git이 없으면 `null`)를 기록합니다. `files`만 읽는 기존 도구는 그대로 동작합니다. 테이블 전체를 scan합니다. scan은 한 시점이 아니므로(세션의 EV 항목이 META보다 먼저 읽힘) 저장된 이벤트가 정확히 1..`last_seq`가 아닌 세션은 세션 하나를 한 번 더 읽습니다(`_consistent`, 최대 3번). META가 그대로인데 남는 간격은 실제 간격이라 그대로 내보내고(재현 검증이 `failed`로 잡음), 계속 바뀌는 제출 세션은 빼고 `skipped <member>/<sid>`로 보고합니다(`export(out, skipped)`가 목록을 돌려줌. `writing` 세션은 마지막 읽기 그대로).
 - ProseMirror step 재생은 같은 스키마를 가진 SDK에서만 정확하므로, 검증 도구는 `editor/`의 `pnpm verify-sessions`(Node)입니다(editor SPEC 5.9).
-- 검증 항목: seq 연속성, 각 step 적용 성공, 스냅샷 seq마다 문서 해시 일치, 최종 문서 해시 일치, `ai_accept`마다 적용된 텍스트의 해시 = `applied_sha256`, `x_postprocess`가 없는 수락은 `applied_sha256 = proposed_sha256`. **continue 수락은 `proposed_sha256`(후보 묶음 해시) 대신 고른 후보의 해시(`candidate_sha256`)와 비교합니다.**
-- 결과의 출처(`provenance`, verify-sessions 결과 형식 버전 2, editor 5.9): export `manifest.json`의 sha256(앵커), 검증한 `meta.json`의 세션 상태(`status`·`final_seq`·`last_seq`·`final_doc_sha256`), 검증 도구(`tool: "verify-sessions"`·`version: 2`·`sdk_version`·`git_sha`·`git_dirty`(커밋 안 된 editor 변경 여부. 참이면 apply가 경고)). verify-sessions는 검사가 모두 끝나면 종료 코드 0, 재현이나 프로토콜 검사가 실패하면 1(결과는 모두 씀), 사용법 오류 2, manifest 불일치나 예상 못 한 오류로 멈추면 3(결과가 빠졌을 수 있어 기록하지 않음)입니다.
-- 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). **기본은 dry run**(무엇이 바뀔지만 보여 줌)이고 `--yes`일 때만 씁니다. `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots, provenance}`를 읽어 META `replay_status`, `replay_checked`(결과 JSON. 예전 모양 그대로라 `protocol_audit`·`provenance`는 뺌), `replay_provenance`(`provenance`의 정렬 JSON 문자열)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다.
+- 검증 항목: seq 연속성, 각 step 적용 성공, 스냅샷 seq마다 문서 해시 일치, 최종 문서 해시 일치, `ai_accept`마다 적용된 텍스트의 해시 = `applied_sha256`, `x_postprocess`가 없는 수락은 `applied_sha256 = proposed_sha256`. **continue 수락은 `proposed_sha256`(후보 묶음 해시) 대신 고른 후보의 해시(`candidate_sha256`)와 비교합니다.** `replay_status`를 정하는 재현 검증은 이 중 `applied_sha256 = proposed_sha256`(또는 `candidate_sha256`) 주장만 비교하고, 실제로 넣은 글의 해시 = `applied_sha256`과 수락 전후 문서의 AI 표시 글자, REQ/RES 짝, REQ 상태와 해소 이벤트의 일치는 결과 파일의 `ai_audit`(점검 S9, editor SPEC 5.9)이 검사합니다. `ai_audit`이 실패하면 verify-sessions 종료 코드 1이지만 `replay_status`는 바꾸지 않고 서버에 기록하지 않습니다. 결과 파일의 `input_audit`(점검 S11, editor SPEC 5.9)은 초당 15자 이상인 `human_input` 묶음과 테스트 세션(META `is_test`, `study` export의 기본 테스트 계정, `[smoke]` 주제)을 표시만 하고, 종료 코드·`replay_status`를 바꾸지 않으며 서버에 기록하지 않습니다.
+- 결과의 출처(`provenance`, verify-sessions 결과 형식 버전 2, editor 5.9): export `manifest.json`의 sha256(앵커), 검증한 `meta.json`의 세션 상태(`status`·`final_seq`·`last_seq`·`final_doc_sha256`), 검증 도구(`tool: "verify-sessions"`·`version: 2`·`sdk_version`·`git_sha`·`git_dirty`(커밋 안 된 editor 변경 여부. 참이면 apply가 경고)). verify-sessions는 검사가 모두 끝나면 종료 코드 0, 재현이나 프로토콜 검사나 AI 기록 검사(`ai_audit`)가 실패하면 1(결과는 모두 씀), 사용법 오류 2(비어 있지 않거나 폴더가 아니거나 export 안에 있는 `--output` 포함), export가 manifest와 다르거나(해시, manifest에 없는 파일·폴더, 세션별 `event_count`와 `events.jsonl` 줄 수 불일치. `sessions`가 없는 옛 manifest는 앞의 둘만 검사하고 경고) 예상 못 한 오류로 멈추면 3(결과가 빠졌을 수 있어 기록하지 않음)입니다.
+- 결과 기록: 팀장이 `uv run python -m scripts.reconcile --apply-verification <결과 폴더>`로 합니다(관리자 API는 만들지 않음). **기본은 dry run**(무엇이 바뀔지만 보여 줌)이고 `--yes`일 때만 씁니다. `<결과 폴더>/*.json`의 각 결과 `{session_id, member_id, status: verified|failed, first_mismatch_seq, checked_snapshots, provenance}`를 읽어 META `replay_status`, `replay_checked`(결과 JSON. 예전 모양 그대로라 `protocol_audit`·`ai_audit`·`input_audit`·`provenance`는 뺌), `replay_provenance`(`provenance`의 정렬 JSON 문자열)에 기록하고, `failed`면 `replay_failed` 플래그를 붙입니다.
   - `provenance`가 없거나 형식이 틀린 결과(앵커·해시가 sha256이 아님, seq가 정수가 아님, 검증 도구가 verify-sessions 버전 2가 아님)는 `invalid`로 건너뜁니다. 한 폴더의 결과는 한 export(앵커 하나)에서 나와야 하고, 아니면 아무것도 하지 않고 멈춥니다(종료 코드 2). `--export <export 폴더>`를 주면(`verify_apply`는 항상) 앵커를 그 폴더의 `manifest.json` sha256과도 비교하고, 다르면 같은 방식으로 멈춥니다.
   - 세션이 검증한 상태 그대로(`provenance.session`의 네 필드)이고 `replay_status`가 `unverified`이거나 없을 때만(`--overwrite`면 읽은 값 그대로일 때만), 둘을 한 DynamoDB 조건식으로 묶어 씁니다(조건부 쓰기). 그사이 다시 열리거나 다시 제출되거나 기록된 세션은 `stale`로 건너뛰고 덮어쓰지 않습니다. 이미 다른 `verified`/`failed`가 있으면 `--overwrite` 없이는 건너뛰고(`conflict`), 덮어써도 `replay_failed` 플래그는 남습니다.
   - 종료 코드: `--yes`에서 `stale`·`not_found`·`invalid`가 하나라도 있으면 1, 그 밖은 0(`--overwrite` 없는 `conflict`는 정책이라 0).
@@ -856,7 +857,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 - **스냅샷 내용(`research-dashboard-share-v1`):** 저장소 루트 `research-dashboard/`가 만들고, 서버는 내용을 검사하지 않습니다. `{schema, tier: "aggregate", built_at, git_sha, export_anchor(export manifest SHA-256), synthetic, default_stratum, strata: [{id, label}], reports: {<stratum id>: <집계 보고서>}, labels}`. 집계 단계(`aggregate`)라 세션별 행, 세션·참가자 목록, 세션 상세, 설문 이유 원문, 가명·`member_id`·`session_id`는 들어가지 않고, 집계 수치·검증 상태·연구 범위와 설계 공백 목록만 남습니다.
 - **화면:** 정적 페이지 틀(`research-dashboard/public`)을 사이트 버킷 `dash/`에 올립니다(틀만, 데이터 없음. 4.3). 페이지는 같은 사이트의 `/api/v1/research/dashboard`를 `localStorage`의 `cowrite:token`으로 부르고, 코호트(stratum)와 영역만 바꿔 볼 수 있습니다.
 - **알려진 위험:** 변형과 같은 origin이라 한 변형의 스크립트가 허용된 계정의 토큰으로 이 API를 부를 수 있습니다(editor SPEC 5.11). 그래서 스냅샷에는 집계만 담고, 허용 목록은 기본이 비어 있습니다.
-- **배포:** 파일럿의 허용 목록은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`(JSON 목록, 예: `["member2","member4"]`. 없거나 비면 `[]`)이고, `backend-deploy.yml`이 `scripts/render_taskdef.py --research-viewers`로 태스크 환경 변수 `RESEARCH_VIEWERS`에 넣습니다(형식이 틀리면 배포가 새 태스크를 띄우기 전에 멈춤). 값만 바꿨을 때는 워크플로를 수동 실행해 같은 이미지로 다시 배포합니다. 롤백은 그 리비전에 들어 있던 목록을 그대로 씁니다. 스냅샷을 만들고 올리는 명령은 `research-dashboard/README.md`에 있습니다.
+- **배포:** 파일럿의 허용 목록은 GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`(JSON 목록, 예: `["member2","member4"]`. 없거나 비면 `[]`)이고, 팀장의 로컬 서버 배포가 `scripts/render_taskdef.py --research-viewers`로 태스크 환경 변수 `RESEARCH_VIEWERS`에 넣습니다(형식이 틀리면 배포가 새 태스크를 띄우기 전에 멈춤). 값만 바꿨을 때는 로컬 서버 배포를 다시 돌려 같은 이미지로 다시 배포합니다(3.2). 롤백은 그 리비전에 들어 있던 목록을 그대로 씁니다. 스냅샷을 만들고 올리는 명령은 `research-dashboard/README.md`에 있습니다.
 
 ### 5.15 참가자 동의·온보딩 (계약 2.26.0)
 
@@ -888,7 +889,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
     - 검사 순서는 요청 형식(400) → `STUDY_VARIANTS`(`403 variant_not_allowed`, `details.rule` 없음) → 위 1–4 → 나머지 생성 규칙. 통과하면 META에 그 버전의 동의와 온보딩이 복사됩니다. 본 연구 값은 `study-consent-v1`이고, 팀장이 study 배포 때 `render_taskdef --required-consent-version`으로 넣습니다(온보딩 화면을 먼저 올린 뒤 새 리비전). `study`가 아니면 읽지 않으므로 로컬·파일럿에서는 고른 방식과 다른 변형의 세션도 만들어집니다(선택은 META에 복사만).
     - 강제는 세션을 만들 때만 봅니다. 값을 켜기 전에 만든 세션(또는 켜기 전에 고른 방식과 다른 변형으로 만든 세션)은 그대로 이벤트를 받고 제출할 수 있고, 세션 META에 강제 여부를 따로 남기지 않습니다. 분석은 강제를 켠 리비전의 배포 시각과 META `created_at`으로 강제 전 세션을 나눕니다.
     - 값을 켠 동안 `STUDY_VARIANTS`에서 참가자가 이미 고른 방식을 빼지 않습니다. 빼면 그 참가자는 고른 변형이 목록 검사(`403 variant_not_allowed`, `details.rule` 없음)에서, 다른 변형이 방식 일치 검사(`onboarding_variant_mismatch`)에서 막히고, 같은 버전에서는 다시 고를 수 없습니다. 방식을 바꿔야 하면 새 동의 버전을 만들어 다시 동의·선택받습니다.
-  - 본 연구 테스트 계정: `STUDY_TEST_MEMBERS`(4.7, 기본 `lead`·`member1`–`member4`)에 있는 계정은 위 1–4를 건너뜁니다(`STUDY_VARIANTS`는 그대로 적용). 동의·온보딩 기록이 있으면 위와 같이 META에 복사합니다. `study`에서 이 계정이 만든 모든 세션의 META에는 `is_test: true`(Boolean)가 붙어 export `meta.json`에 나갑니다. 세션을 지우거나 숨기지 않고 표시만 합니다: 코더 시트 `copyright-sessions.csv`는 행을 그대로 두고 맨 끝 열 `is_test`(`true`/`false`)에 표시하므로 분석에서 `true` 행을 걸러 내고, 연구 대시보드는 `테스트 계정` 비교 코호트로 따로 두고 기본으로 고르지 않습니다. `study`가 아니면 META를 바꾸지 않습니다(파일럿 기록은 그대로). `is_test`는 이 변경(2.26.0) 뒤에 만든 세션에만 붙으므로, 그 전에 테스트 계정이 본 연구에서 만든 세션은 참가자 코호트에 섞입니다. 분석은 `member_id`(`lead`·`member*`)로도 거르거나, 팀장이 그 세션 META에 `is_test`를 한 번 채웁니다. 참가자 ID(`user<숫자>`)는 이 목록에 넣을 수 없습니다(서버가 시작하지 않고 `render_taskdef`도 거절).
+  - 본 연구 테스트 계정: `STUDY_TEST_MEMBERS`(4.7, 기본 `lead`·`member1`–`member4`)에 있는 계정은 위 1–4를 건너뜁니다(`STUDY_VARIANTS`는 그대로 적용). 동의·온보딩 기록이 있으면 위와 같이 META에 복사합니다. `study`에서 이 계정이 만든 모든 세션의 META에는 `is_test: true`(Boolean)가 붙어 export `meta.json`에 나갑니다. 세션을 지우거나 숨기지 않고 표시만 합니다: 코더 시트 `copyright-sessions.csv`는 행을 그대로 두고 열 `is_test`(`true`/`false`)에 표시하므로 분석에서 `true` 행을 걸러 내고, 연구 대시보드는 `테스트 계정` 비교 코호트로 따로 두고 기본으로 고르지 않습니다. `study`가 아니면 META를 바꾸지 않습니다(파일럿 기록은 그대로). `is_test`는 이 변경(2.26.0) 뒤에 만든 세션에만 붙으므로, 그 전에 테스트 계정이 본 연구에서 만든 세션은 참가자 코호트에 섞입니다. 분석은 `member_id`(`lead`·`member*`)로도 거르거나, 팀장이 그 세션 META에 `is_test`를 한 번 채웁니다. 참가자 ID(`user<숫자>`)는 이 목록에 넣을 수 없습니다(서버가 시작하지 않고 `render_taskdef`도 거절).
 - **export(5.11):** 동의·온보딩 기록이 있는 참가자마다 `<폴더>/<member_id>/participant.json` `{"member_id","consent":[동의 기록, agreed_at 순],"onboarding":[온보딩 기록]}`을 쓰고 `manifest.json`에 넣습니다. 세션 폴더의 파일은 그대로이고, 세션 폴더만 읽는 `pnpm verify-sessions`와 연구 대시보드(`meta.json`이 있는 `<member>/<sid>/`만 봄)는 이 파일을 건너뜁니다.
 - **철회:** 동의 철회(기록·세션 삭제)는 팀장이 `scripts.withdraw_member`로 합니다(6.4).
 - **mock:** SDK mock(`src/mock.ts`)은 같은 규칙과 오류 코드를 메모리로 따릅니다(동의·온보딩 모두 버전별 기록, 검사 순서, 본 연구 변형 목록 검사는 `mockRequest`의 `environment`·`studyVariants` 인자로). mock에는 `REQUIRED_CONSENT_VERSION`·`STUDY_TEST_MEMBERS` 설정이 없고 승인된 동의문 표도 검사하지 않아, 본 연구의 승인 동의문 검사, `POST /sessions`의 동의·온보딩·방식 일치 강제와 테스트 계정 예외는 서버에만 있습니다(`contract/cases.json`의 서버 전용 줄). 본 연구 밖에서 고른 방식과 다른 변형의 세션이 만들어지는 것은 mock도 같습니다.
@@ -918,7 +919,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
 | PK | SK | 주요 속성 |
 |---|---|---|
-| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON, `protocol_audit`·`provenance` 제외), `replay_provenance`(결과의 `provenance` 정렬 JSON 문자열, 5.11), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음). 계약 2.27.0부터 `server_git_sha`(로컬은 `""`), 보냈을 때만 `client_build_git_sha`·`variant_tree_sha256`(5.16) |
+| `M#<member_id>` | `S#<sid>#META` | `variant`, `topic`, `status`, `last_seq`, `lease_client`, `lease_until`, `buttons_yaml`, `buttons_sha256`, `sdk_version`, `sdk_tree_sha256`, `schema_version`, `contract_version`, `backend_version`, `final_seq`, `final_doc_s3_key`, `final_doc_sha256`, `final_text`, `replay_status`, `replay_checked`(재현 검증 결과 JSON, `protocol_audit`·`ai_audit`·`input_audit`·`provenance` 제외), `replay_provenance`(결과의 `provenance` 정렬 JSON 문자열, 5.11), `integrity_flags`(String Set), `channel`(5.2, 없으면 `main`), `created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `reopen_count`, `reopens`(목록: `{at, final_seq, final_doc_sha256, via}`, 5.3). 보냈을 때만: 연구 버전·과제 문구, `review_enabled`, `keyword_seed`(JSON 문자열), `submit_min_chars`·`submit_max_chars`(5.6). Chapter v2: `experiment_id`, `study_role`, `role_assignment_id`, `role_assignment_policy_version`, `role_guidance*`, `role_prompt*`, `pilot_button_prompts`(5.6). Judge 동의: `judge_disclosure_version`, `judge_disclosure_scope`, `judge_consent_at`, `judge_assigned_at`, `judge_arm`(5.13). 참가자 동의가 있을 때(계약 2.26.0): `consent_version`, `consent_agreed_at`, 온보딩이 있으면 `onboarding_chosen_variant`, `onboarding_display_order`(목록, 5.15). 본 연구 테스트 계정(`STUDY_TEST_MEMBERS`)의 세션: `is_test`(Boolean `true`, 5.15. 다른 세션에는 없음). 계약 2.27.0부터 `server_git_sha`(로컬은 `""`), 보냈을 때만 `client_build_git_sha`·`variant_tree_sha256`(5.16) |
 | `M#<member_id>` | `S#<sid>#EV#<seq 8자리>` | `seq`, `type`, `content_sha256`, `event`(이벤트 전체의 정렬 JSON 문자열. 숫자가 Decimal로 바뀌지 않고 그대로 돌아오게), `received_at`. payload가 64 KB 초과면 `event`에서 payload를 빼고 `payload_s3_key`·`payload_sha256` |
 | `M#<member_id>` | `S#<sid>#SNAP#<seq 8자리>` | `seq`, `s3_key`, `doc_sha256`, `size`(seq 0은 `sdk_version`도) |
 | `M#<member_id>` | `S#<sid>#AI#<suggestion_id>#REQ` | `status`(7.7), `attempt`, `started_at`, `processing_until`, `completed_at`, `resolved_seq`, `resolved_at`(제출로 `abandoned`), `error_code`, `client_gave_up`, `proposed_sha256`, `response`(응답 JSON), 요청 내용(5.7 5단계: `button_id`, `stage`, `output`, `base_seq`, `selection`, `selection_sha256`, `rendered_prompt`, `topic`, `model_id`, `backend_version`, `server_git_sha`(계약 2.27.0, 5.16), `buttons_sha256`, `client_id`, `candidates`, `instruction`·`instruction_sha256`·`instruction_guard`·`request_document`), review 버튼의 요청이면 `phase`와 5.7.3의 감사 기록(`instructions_*`·`form_probe_*`) |
@@ -1388,8 +1389,9 @@ uv run python -m judge_worker --once                  # Judge 워커 셸 한 주
 | `test_flow.py` | 지표 순수 함수, 제출 → PRE → metrics → POST → export → `--apply-verification` |
 | `test_continue.py` | continue 규칙·후보·닫기/다시 열기/수락(한 배치 포함)·잘못된 해소·빈 결과 |
 | `test_hallmark.py` | 모든 단계 panel·카드 `original`·`GET /ai`와 비공개·`label_mark`/`label_conflict`·`outline_copy` 검사·`self_label` |
-| `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님·접두사별 고아 blob과 참조는 있는데 없는 blob(`verification/` 제외, `DATA_BUCKET`이면 버킷)·`--apply-verification`(기본 dry run, `provenance` 없음·약함·두 export 거절, export 뒤 바뀐 세션과 읽은 뒤 바뀐 세션은 stale, `--overwrite` 없이는 다른 상태를 두고, `--export` 앵커 비교, 없는 세션, `protocol_audit`·`provenance`는 `replay_checked` 밖, `--yes` 종료 코드) |
-| `test_verify_apply.py` | `scripts.verify_apply`(5.11): dry run → `--yes`, 임시 폴더 삭제(멈춰도), 배포 환경의 버킷 요구, `local`의 배포 테이블·빈 엔드포인트 거절, 결과가 모자라거나 manifest가 다르면 쓰지 않음, 기록 못 한 결과의 종료 코드 1. export 다시 읽기(scan이 놓친 이벤트, 실제 간격은 그대로, 계속 바뀌는 세션은 빼기) |
+| `test_reconcile.py` | 기본은 보고만·`--apply`·큰 AI 원문은 고아가 아님·접두사별 고아 blob과 참조는 있는데 없는 blob(`verification/` 제외, `DATA_BUCKET`이면 버킷)·`--apply-verification`(기본 dry run, `provenance` 없음·약함·두 export 거절, export 뒤 바뀐 세션과 읽은 뒤 바뀐 세션은 stale, `--overwrite` 없이는 다른 상태를 두고, `--export` 앵커 비교, 없는 세션, `protocol_audit`·`ai_audit`·`input_audit`·`provenance`는 `replay_checked` 밖, `--yes` 종료 코드) |
+| `test_verify_apply.py` | `scripts.verify_apply`(5.11): dry run → `--yes`, 임시 폴더 삭제(멈춰도), 배포 환경의 버킷 요구, `local`의 배포 테이블·빈 엔드포인트 거절, 결과가 모자라거나 manifest가 다르면 쓰지 않음, 기록 못 한 결과의 종료 코드 1, `ai_audit` 실패는 요약에 세고 재현 상태는 그대로 기록, `input_audit` 표시(빠른 입력·테스트 세션)는 요약에 세기만 하고 기록하지 않음, 실제 verify-sessions가 export manifest를 받아들임. export 다시 읽기(scan이 놓친 이벤트, 실제 간격은 그대로, 계속 바뀌는 세션은 빼기) |
+| `test_export.py` | export(5.11): 큰 AI 원문 복원, blob이 다르거나 없으면 멈추고 `--out`에 아무것도 남기지 않음, 프로토콜별 파일(옛 export와 바이트 비교), 세션 하나 export, manifest의 `exported_at`·`env`·`table`·`git_sha`와 세션별 `event_count`, 비어 있지 않은 `--out` 거절 |
 | `test_withdraw_member.py` | `scripts.withdraw_member`(6.4): 보고만, 전부 삭제와 탈퇴 기록, `--session` 범위, Judge `JW#` 항목·`JUDGEQ#study` 포인터·`blobs/judge/` 원본 응답(다른 참가자 것과 `JUDGECTL#study` CONTROL은 남김, 탈퇴 기록의 Judge 개수), 워커가 잡을 수 있는 JOB과 `--judge-stopped`(lease 남은 running, deadline 전 풀린 JOB, 워커 없이 닫힌 JOB은 필요 없음), 세션 접두사 밖 Judge 참조, 이전 탈퇴 기록·포인터로만 찾는 세션의 재실행, `--scan-check`의 키로 못 찾은 `JW#` 안내, 팀 계정·이상한 ID 거절, 입력 확인, 중단 뒤 재실행, 접두사 밖·다른 참가자 참조, 키 형식, 없는 참조 blob, `DATA_BUCKET` 없는 실제 테이블, 쓰는 중 세션과 `--token-revoked`, `--scan-check` 비용, 버전 관리 버킷의 모든 버전·삭제 마커 |
 | `test_judge_job.py` | Judge 자동 실행(5.13, 계약 2.28.0): v7 생성 규칙(본 연구는 `JUDGE_ENQUEUE_ENABLED` 필요, 파일럿 거절), 동결 때 JOB 하나·큐 포인터, `judge-preparation` 대기·done·`GET /metrics` 관문, A/B 같은 바이트, 마감·게시 경합, 워커 lease·인계, 진행률 식, CALL 기록(blob 참조는 세션 접두사 아래 `*_s3_key`만), export `judge_worker.json`(원문 제외) |
 | `test_judge_shell.py` | Judge 워커 셸의 서버 쪽(계약 2.29.0): `list_calls` 페이지, 큐 후보·마감 지난 포인터의 경계, ATTEMPT 시작이 fencing 실패 때 만들지 않음·끝이 없는 항목을 만들지 않음, CONTROL 예약 경계(상한 − r과 같으면 통과, 0.000001 넘으면 거절)·`paused`·낮춘 `daily_cap_usd`, 예약과 CALL 시작의 원자성, 워커 닫기·팀장 취소, 이전 epoch CALL만 `unknown_billing`, 닫힌·게시된 JOB의 비용 전용 대사(취소된 JOB은 거절, 상태·`validated_units`·RESULT 불변, 탈퇴 뒤 재생성 없음), `put_json_new`(로컬, S3 Stubber), `publish_judge` 분리(CLI 출력·항목 바이트 그대로, 350,000바이트, worker-managed 거절), `judge_control`·`judge_cancel` |
@@ -1484,7 +1486,7 @@ uv run python -m judge_worker --once                  # Judge 워커 셸 한 주
 | **I0** 인프라 (팀장) | 4장 인프라 구축. 선행 조건: OIDC `sub` 실제 형식 확인(4.6) | `.terraform.lock.hcl` 커밋, `terraform validate`·`apply` 성공, `rewrite-index` 테스트 통과, CloudFront `/api/v1/health`(부트스트랩 이미지) 200, ALB 사설 IP 확인, 보안 그룹 할당량 확인, Budgets 알림 수신 테스트 | 없음 |
 | **C** 계약 폴더 | `contract/`(7장을 스키마 + fixture로 옮김), `export_contract.py`, `spec-sync-check.yml` | 9장 계약 정적 검증 통과, `openapi.json` 생성·커밋 | 없음 |
 | **P2** AWS 연동 | SSM 토큰, S3 저장, Bedrock Converse 호출과 오류 처리, 비밀 헤더 미들웨어(배포 환경), 동시 호출 세마포어, `Dockerfile`, `taskdef.template.json`, `smoke.py` | 컨테이너 로컬 실행 health 200. I0 위에 수동 1회 배포 후 `smoke.py` 전 항목 통과(`BEDROCK_MODEL_ID` 설정 시 실제 응답 1회 포함) | I0 |
-| **P3** 배포 자동화 (`backend-deploy.yml` 있음, `infra-ci.yml`은 README 결정 1 뒤로) | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
+| **P3** 배포 자동화 (`backend-deploy.yml` 있음, `infra-ci.yml`은 README 결정 1 뒤로. 2026-11-27부터 Actions를 쓰지 않고 팀장 로컬 스크립트가 같은 단계로 배포, 3.2) | `backend-deploy.yml`(SHA 태그·새 리비전·안정화 대기·롤백 dispatch·concurrency, `paths: server/backend/**, server/contract/**`), `infra-ci.yml`(`paths: server/infra/**`) | main push → 새 리비전 배포 → `smoke.py` 통과, health `git_sha` = 커밋 SHA. 롤백 dispatch로 이전 리비전 복귀. 회로 차단기 롤백 확인. 배포 후 `terraform plan` 차이 없음. 팀원 계정으로 `main`에 push해도 `deploy-backend` 역할 획득이 거부됨 | P2 |
 
 로컬 범위에서 남은 것: `incomplete` 플래그(5.3), reconcile의 blob 해시 비교("참조는 있는데 해시가 다름") 검사(6.3), 9장에 `(아직 없음)`으로 표시한 테스트.
 

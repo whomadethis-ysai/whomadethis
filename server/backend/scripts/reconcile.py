@@ -127,6 +127,10 @@ OUTCOMES = ("write", "overwrite", "already_set", "conflict", "stale", "not_found
 # Outcomes that leave a result unrecorded for a reason other than policy (conflict needs
 # --overwrite by design): with --yes they make the exit code 1 (unrecorded()).
 UNRECORDED = ("stale", "not_found", "invalid")
+# Result fields of verify-sessions that stay out of replay_checked: the protocol audit, the
+# AI record audit (check S9) and the typing-speed/test-session marks (check S11) are reported,
+# not recorded; provenance goes to replay_provenance.
+NOT_RECORDED = ("protocol_audit", "ai_audit", "input_audit", "provenance")
 # The result format apply_verification reads (editor/scripts/export-dir.mts VERIFY_TOOL_VERSION).
 VERIFIER_TOOL, VERIFIER_VERSION = "verify-sessions", 2
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
@@ -258,9 +262,9 @@ def apply_verification(
             counts[status] += 1
             print(f"{label}: would {outcome} {change}")
             continue
-        # replay_checked keeps its old shape: no protocol_audit (not recorded on the server
-        # yet), no provenance (stored next to it as replay_provenance).
-        checked = {k: v for k, v in result.items() if k not in ("protocol_audit", "provenance")}
+        # replay_checked keeps its old shape: no protocol_audit, ai_audit or input_audit (not
+        # recorded on the server yet), no provenance (stored next to it as replay_provenance).
+        checked = {k: v for k, v in result.items() if k not in NOT_RECORDED}
         update = "SET replay_status = :st, replay_checked = :r, replay_provenance = :p"
         values = {
             ":st": s(status),

@@ -23,14 +23,31 @@
  *                                    (self share + AI share; empty where the survey lacks them),
  *                                    is_test (contract 2.26.0) and, last, server_results_shown_at /
  *                                    server_post_opened_at (display.json, server time) and
- *                                    exposure_uncertain (contract 2.27.0, SDK src/exposure.ts)
- * Both are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
- * does not reproduce its final document is left out and reported (exit code 1).
+ *                                    exposure_uncertain (contract 2.27.0, SDK src/exposure.ts), then
+ *                                    the session state at export (check S10: status, channel,
+ *                                    reopen_count, contract_version, sdk_tree_sha256, replay_status)
+ *                                    and the provenance (export_manifest_sha256, export_git_sha,
+ *                                    sheet_git_sha)
+ *   <output>/copyright-excluded.csv  every exported session not in the sheets, one row each:
+ *                                    member, session, variant, status, replay_status, reason, detail
+ *                                    (reasons EXCLUDE_REASONS below)
+ *   <output>/copyright-run.json      the anchor (export manifest sha256), the export's origin
+ *                                    (manifest env, exported_at, git_sha, git_dirty), the checkout
+ *                                    that wrote the sheets (git sha, uncommitted changes, SDK and
+ *                                    analysis versions), the session counts (exported, written,
+ *                                    excluded by reason) and the excluded list
+ * The input must be exactly one export (export-dir.mts `exportProblems`, as verify-sessions):
+ * otherwise nothing is written (exit code 1), so a session folder copied in from another export
+ * never gets this export's anchor.
+ * The CSVs are UTF-8 with a BOM so spreadsheet apps read the Korean text. A session whose replay
+ * does not reproduce its final document is left out and reported (exit code 1); the other
+ * exclusions do not change the exit code. Nothing participants wrote is printed.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { aiRecordFromExportRow } from "../packages/editor-sdk/src/ai-record";
 import {
+  COPYRIGHT_ANALYSIS_VERSION,
   copyrightAnalysis,
   copyrightSheetRows,
   copyrightSummaryRows,
@@ -46,7 +63,7 @@ import { isCopyrightVariant } from "../packages/editor-sdk/src/protocols";
 import { replay } from "../packages/editor-sdk/src/replay";
 import { editorSchema } from "../packages/editor-sdk/src/schema";
 import type { CowriteEvent } from "../packages/editor-sdk/src/types";
-import { manifestMismatches, sessionDirs, sessionReader } from "./export-dir.mts";
+import { checkoutInfo, exportProblems, manifestSha256, readManifest, sessionDirs, sessionReader } from "./export-dir.mts";
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -61,25 +78,81 @@ function arg(name: string): string {
 const input = arg("input");
 const output = arg("output");
 
-const badFiles = manifestMismatches(input);
-if (badFiles.length) {
-  console.error(`manifest mismatch: ${badFiles.join(", ")}`);
+// Every row is stamped with this manifest's hash, so the folder must be exactly that export
+// (export-dir.mts exportProblems, as verify-sessions): no session or file it does not list.
+const problems = exportProblems(input, (warning) => console.warn(`warning: ${warning}`));
+if (problems.length) {
+  console.error(`not one intact export (${problems.length} problem(s)):\n  ${problems.slice(0, 20).join("\n  ")}`);
+  if (problems.length > 20) console.error(`  ... and ${problems.length - 20} more`);
   process.exit(1);
 }
 
+const anchor = manifestSha256(input);
+const origin = readManifest(input);
+const checkout = checkoutInfo();
+const provenance = { export_manifest_sha256: anchor, export_git_sha: origin.git_sha ?? null, sheet_git_sha: checkout.git_sha };
+
+/** Why an exported session is not in the sheets (copyright-excluded.csv `reason`). */
+const EXCLUDE_REASONS = {
+  no_meta: "meta.json missing or unreadable",
+  other_variant: "not a copyright variant (COPYRIGHT_VARIANTS)",
+  not_submitted: "no final document (meta.json final_doc_sha256)",
+  replay_failed: "the replay does not reproduce final_doc_sha256",
+} as const;
+type ExcludeReason = keyof typeof EXCLUDE_REASONS;
+interface Excluded {
+  member: string;
+  session: string;
+  variant: string;
+  status: string;
+  replay_status: string;
+  reason: ExcludeReason;
+  detail: string;
+}
+
 const jsonl = (text: string | null) => (text ?? "").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const text = (v: unknown) => (typeof v === "string" ? v : "");
 const sessions: CopyrightSheetSession[] = [];
-let failed = 0;
+const excluded: Excluded[] = [];
+let exported = 0;
 for (const { member, sid, dir } of sessionDirs(input)) {
+  exported++;
   const read = sessionReader(dir);
-  const meta = JSON.parse(read("meta.json")!);
-  if (!isCopyrightVariant(meta.variant) || !meta.final_doc_sha256) continue;
+  const exclude = (meta: Record<string, unknown>, reason: ExcludeReason, detail = "") =>
+    excluded.push({
+      member,
+      session: sid,
+      variant: text(meta.variant),
+      status: text(meta.status),
+      replay_status: text(meta.replay_status),
+      reason,
+      detail,
+    });
+  let meta: Record<string, unknown> | null = null;
+  try {
+    meta = JSON.parse(read("meta.json") ?? "null");
+  } catch {
+    // stays null: reported as no_meta
+  }
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    exclude({}, "no_meta");
+    continue;
+  }
+  if (!isCopyrightVariant(meta.variant)) {
+    exclude(meta, "other_variant");
+    continue;
+  }
+  if (!meta.final_doc_sha256) {
+    exclude(meta, "not_submitted");
+    continue;
+  }
   const events = jsonl(read("events.jsonl")) as CowriteEvent[];
   const replayed = replay(events, editorSchema());
   const doc = replayed.doc.toJSON();
   if (replayed.error || sha256Json(doc) !== meta.final_doc_sha256) {
-    failed++;
-    console.log(`skipped  ${relative(input, dir)}  (${replayed.error ?? "final document hash differs"})`);
+    const why = replayed.error ?? "final document hash differs";
+    exclude(meta, "replay_failed", why);
+    console.log(`skipped  ${relative(input, dir)}  (${why})`);
     continue;
   }
   // ai.jsonl also holds the RES#n rows (raw model answers); only REQ rows are requests
@@ -103,13 +176,46 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   // Server display records (contract 2.27.0); older exports have no display.json.
   const display = displayRecordsFromExport(JSON.parse(read("display.json") ?? "null"));
   const analysis = copyrightAnalysis(doc, events, records);
-  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions, display });
+  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance });
   console.log(`ok       ${relative(input, dir)}  (${analysis.total} sentences)`);
 }
 
+const byReason = Object.fromEntries(
+  (Object.keys(EXCLUDE_REASONS) as ExcludeReason[]).map((r) => [r, excluded.filter((e) => e.reason === r).length]),
+) as Record<ExcludeReason, number>;
+const failed = byReason.replay_failed;
+
 mkdirSync(output, { recursive: true });
-const csv = (rows: string[]) => "﻿" + rows.join("\r\n") + "\r\n";
+const csv = (rows: string[]) => "\ufeff" + rows.join("\r\n") + "\r\n";
+const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+const EXCLUDED_COLUMNS = ["member", "session", "variant", "status", "replay_status", "reason", "detail"] as const;
 writeFileSync(join(output, "copyright-sheet.csv"), csv(copyrightSheetRows(sessions)));
 writeFileSync(join(output, "copyright-sessions.csv"), csv(copyrightSummaryRows(sessions)));
-console.log(`\n${sessions.length} sessions written, ${failed} skipped (replay failed)`);
+writeFileSync(
+  join(output, "copyright-excluded.csv"),
+  csv([EXCLUDED_COLUMNS.join(","), ...excluded.map((e) => EXCLUDED_COLUMNS.map((c) => cell(e[c])).join(","))]),
+);
+const run = {
+  tool: "copyright-sheet",
+  export_manifest_sha256: anchor,
+  export: {
+    env: origin.env ?? null,
+    exported_at: origin.exported_at ?? null,
+    git_sha: origin.git_sha ?? null,
+    git_dirty: origin.git_dirty ?? null,
+  },
+  sheet: { ...checkout, analysis_version: COPYRIGHT_ANALYSIS_VERSION },
+  counts: { exported, written: sessions.length, excluded: excluded.length, excluded_by_reason: byReason },
+  exclude_reasons: EXCLUDE_REASONS,
+  excluded,
+};
+writeFileSync(join(output, "copyright-run.json"), JSON.stringify(run, null, 2) + "\n");
+
+console.log(`\nexport ${origin.env ?? "?"} at ${origin.exported_at ?? "?"} (server ${origin.git_sha ?? "unknown"}${origin.git_dirty ? ", uncommitted changes" : ""})`);
+console.log(`export manifest sha256 ${anchor}; sheet at ${checkout.git_sha ?? "unknown"}${checkout.git_dirty ? " (uncommitted changes)" : ""}`);
+console.log(
+  `${exported} sessions exported: ${sessions.length} written, ${excluded.length} excluded (` +
+    (Object.keys(byReason) as ExcludeReason[]).map((r) => `${r} ${byReason[r]}`).join(", ") +
+    "; see copyright-excluded.csv)",
+);
 process.exit(failed ? 1 : 0);

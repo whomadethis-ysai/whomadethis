@@ -1,13 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditSession, PROTOCOL_AUDITS, type ProtocolAudit } from "../src/audit";
 import { auditChapterExport, auditChapterSessions } from "./chapter-export-audit";
 import { writeExport, type FixtureSession } from "./chapter-export-fixture";
-import { sessionReader } from "../../../scripts/export-dir.mts";
+import { OLD_MANIFEST_WARNING, exportProblems, sessionReader } from "../../../scripts/export-dir.mts";
 
 const root = (sessions: FixtureSession[]) => writeExport(mkdtempSync(join(tmpdir(), "chapter-audit-")), sessions);
 const audits = (sessions: FixtureSession[]) =>
@@ -127,15 +127,18 @@ describe("verify-sessions with protocol audits", () => {
     expect(code).toBe(0);
     expect(Object.keys(results).sort()).toEqual(["adoption", "ch1", "ch2", "plain", "pre"]);
     for (const r of Object.values(results)) {
-      expect(Object.keys(r)).toEqual(["session_id", "member_id", "status", "first_mismatch_seq", "checked_snapshots", "reason", "protocol_audit", "provenance"]);
+      expect(Object.keys(r)).toEqual(["session_id", "member_id", "status", "first_mismatch_seq", "checked_snapshots", "reason", "protocol_audit", "ai_audit", "input_audit", "provenance"]);
       expect(r.status).toBe("verified");
+      // Typing marks (check S11): no env in the fixture manifest, no META is_test.
+      expect(r.input_audit).toMatchObject({ version: 1, is_test: false, test_reasons: [], automatic_suspect: false });
+      expect(r.ai_audit).toMatchObject({ version: 1, status: "verified", counts: { requests: 1, responses: 1, accepts: 0 } });
     }
     expect(results.plain.protocol_audit).toBeNull();
     expect(results.adoption.protocol_audit).toBeNull();
     expect(results.ch1.protocol_audit.status).toBe("verified");
     expect(results.ch2.protocol_audit).toMatchObject({ protocol: "keyword-chapter-v2", status: "verified" });
     expect(results.pre.protocol_audit.status).toBe("skipped");
-    expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1");
+    expect(stdout).toContain("verified 5, failed 0; protocol audit verified 2, failed 0, skipped 1; AI audit verified 5, failed 0, skipped 0; marked fast input 0, test session 0");
   });
   it("carries provenance: the manifest anchor, the exported session state and the verifier", () => {
     const { results, input, stdout } = run([{ sid: "good" }, { sid: "broken", breakReplay: true }, { sid: "pre", schema: null, status: "pre_done" }]);
@@ -164,10 +167,11 @@ describe("verify-sessions with protocol audits", () => {
     ]);
     expect(code).toBe(1);
     expect(results.broken).toMatchObject({ status: "failed", reason: "final document hash differs",
-      protocol_audit: { status: "failed", reason: "replay_failed", evidence_schema: null } });
+      protocol_audit: { status: "failed", reason: "replay_failed", evidence_schema: null },
+      ai_audit: { status: "skipped", reason: "replay_failed" } });
     expect(results.dup).toMatchObject({ status: "verified", protocol_audit: { status: "failed", reason: "duplicate ratings" } });
     expect(results.good.protocol_audit.status).toBe("verified");
-    expect(stdout).toContain("verified 2, failed 1; protocol audit verified 1, failed 2, skipped 0");
+    expect(stdout).toContain("verified 2, failed 1; protocol audit verified 1, failed 2, skipped 0; AI audit verified 2, failed 0, skipped 1");
   });
   it("a manifest mismatch or a crash exits 3 (not 1) and writes no result", () => {
     const tampered = root([{ sid: "good" }]);
@@ -191,9 +195,96 @@ describe("verify-sessions with protocol audits", () => {
       expect(readdirSync(output)).toEqual([]);
     }
   });
+  it("an AI audit failure alone exits 1 and keeps the replay verified (check S9)", () => {
+    const { code, stdout, results } = run([{ sid: "nores", protocol: null, dropAiResponse: true }, { sid: "plain", protocol: null }]);
+    expect(code).toBe(1);
+    expect(results.nores).toMatchObject({ status: "verified", ai_audit: { status: "failed", checks: { pairing: false } } });
+    expect(results.nores.ai_audit.reason).toContain("no RES#1");
+    expect(results.plain.ai_audit.status).toBe("verified");
+    expect(stdout).toContain("AI audit verified 1, failed 1, skipped 0");
+    expect(stdout).toContain("exit 1: an AI audit failed");
+  });
   it("an audit failure alone also exits 1", () => {
     const { code, results } = run([{ sid: "dup", ratings: "duplicate" }]);
     expect(code).toBe(1);
     expect(results.dup.status).toBe("verified");
+  });
+  // One export, one manifest (check S8): nothing outside the manifest, per-session event counts.
+  function exitOf(input: string, output: string): { code: number; stderr: string } {
+    try {
+      execFileSync(join(editor, "node_modules", ".bin", "tsx"),
+        ["scripts/verify-sessions.mts", "--input", input, "--output", output], { cwd: editor, stdio: "pipe" });
+      return { code: 0, stderr: "" };
+    } catch (e) {
+      const err = e as { status: number; stderr: Buffer };
+      return { code: err.status, stderr: err.stderr.toString() };
+    }
+  }
+  const editManifest = (input: string, edit: (m: Record<string, any>) => void) => {
+    const manifest = JSON.parse(readFileSync(join(input, "manifest.json"), "utf8"));
+    edit(manifest);
+    writeFileSync(join(input, "manifest.json"), JSON.stringify(manifest));
+  };
+  it("refuses folders and files the manifest does not list, and wrong event counts (exit 3)", () => {
+    const other = root([{ sid: "stray" }]);
+    const copied = root([{ sid: "good" }]);
+    cpSync(join(other, "member1", "stray"), join(copied, "member1", "stray"), { recursive: true });
+    const added = root([{ sid: "good" }]);
+    writeFileSync(join(added, "member1", "good", "notes.txt"), "x");
+    writeFileSync(join(added, ".DS_Store"), ""); // ignored
+    const emptyDir = root([{ sid: "good" }]);
+    mkdirSync(join(emptyDir, "member9"));
+    const counted = root([{ sid: "good" }]);
+    editManifest(counted, (m) => { m.sessions["member1/good"].event_count += 1; });
+    const unlisted = root([{ sid: "good" }, { sid: "two" }]);
+    editManifest(unlisted, (m) => { delete m.sessions["member1/two"]; });
+    const cases: [string, RegExp][] = [
+      [copied, /member1\/stray\/: not in the manifest/],
+      [added, /member1\/good\/notes\.txt: not in the manifest/],
+      [emptyDir, /member9\/: not in the manifest/],
+      [counted, /member1\/good\/events\.jsonl: \d+ line\(s\), manifest event_count \d+/],
+      [unlisted, /member1\/two: no event count in the manifest/],
+    ];
+    for (const [input, message] of cases) {
+      const output = mkdtempSync(join(tmpdir(), "verify-results-"));
+      const { code, stderr } = exitOf(input, output);
+      expect(code).toBe(3);
+      expect(stderr).toMatch(message);
+      expect(readdirSync(output)).toEqual([]);
+    }
+    expect(exportProblems(added)).toEqual(["member1/good/notes.txt: not in the manifest"]);
+    expect(exportProblems(root([{ sid: "good" }]))).toEqual([]);
+  });
+  it("an export from before the per-session counts is still verified, with a warning", () => {
+    const old = root([{ sid: "good" }]);
+    editManifest(old, (m) => { delete m.sessions; });
+    const warnings: string[] = [];
+    expect(exportProblems(old, (w) => warnings.push(w))).toEqual([]);
+    expect(warnings).toEqual([OLD_MANIFEST_WARNING]);
+    const output = mkdtempSync(join(tmpdir(), "verify-results-"));
+    const ran = spawnSync(join(editor, "node_modules", ".bin", "tsx"),
+      ["scripts/verify-sessions.mts", "--input", old, "--output", output], { cwd: editor, encoding: "utf8" });
+    expect(ran.status).toBe(0);
+    expect(ran.stderr).toContain(`warning: ${OLD_MANIFEST_WARNING}`);
+    expect(readdirSync(output)).toEqual(["good.json"]);
+    // The other checks still apply: a session folder copied in is refused.
+    const copied = root([{ sid: "good" }]);
+    editManifest(copied, (m) => { delete m.sessions; });
+    cpSync(join(old, "member1", "good"), join(copied, "member1", "stray"), { recursive: true });
+    expect(exportProblems(copied)).toEqual(["member1/stray/: not in the manifest"]);
+  });
+  it("refuses a non-empty --output or one inside the export (exit 2)", () => {
+    const input = root([{ sid: "good" }]);
+    const used = mkdtempSync(join(tmpdir(), "verify-results-"));
+    writeFileSync(join(used, "old.json"), "{}");
+    expect(exitOf(input, used)).toMatchObject({ code: 2, stderr: expect.stringMatching(/new or empty/) });
+    expect(readdirSync(used)).toEqual(["old.json"]);
+    expect(exitOf(input, join(input, "results")).code).toBe(2);
+    // An existing file is a usage error too (2), not a stop (3).
+    const file = join(mkdtempSync(join(tmpdir(), "verify-results-")), "results.json");
+    writeFileSync(file, "{}");
+    expect(exitOf(input, file)).toMatchObject({ code: 2, stderr: expect.stringMatching(/new or empty/) });
+    expect(exitOf(input, input).code).toBe(2);
+    expect(exportProblems(input)).toEqual([]); // nothing was created inside the export
   });
 });
