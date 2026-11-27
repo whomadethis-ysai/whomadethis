@@ -362,3 +362,21 @@ def test_no_other_company_model_in_the_worker_deploy_files():
     ]
     for path in files:
         assert not OTHER_COMPANY.search(path.read_text()), path
+
+
+def test_price_card_file_matches_the_models():
+    # The image's JUDGE_PRICES_FILE: one card per Judge model/region. It stays "provisional"
+    # until the lead checks it against https://aws.amazon.com/bedrock/pricing/ and sets
+    # status "verified" + verified_on; the paid worker refuses to start before that.
+    import json
+
+    from judge_worker import config as worker_config
+
+    cards = json.loads((BACKEND / "judge_worker" / "prices.verified.json").read_text())
+    worker_config.check_prices(cards, verified=False)
+    for card in cards:
+        for key in ("input_usd_per_million", "output_usd_per_million"):
+            assert re.fullmatch(r"\d+(\.\d{1,6})?", card[key])
+        assert card["status"] in ("provisional", "verified")
+        if card["status"] == "verified":
+            assert card["verified_on"] and card["official_effective_date"]
