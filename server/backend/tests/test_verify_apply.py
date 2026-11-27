@@ -13,7 +13,12 @@ from app.store import event_sk, get_client, get_item, key, meta_sk, table
 from tests.helpers import Session, doc_of
 
 
-def _fake_verify(seen: list[Path], failing: set[str]):
+def _fake_verify(
+    seen: list[Path],
+    failing: set[str],
+    ai_failing: frozenset[str] = frozenset(),
+    fast_input: frozenset[str] = frozenset(),
+):
     def verify(export_dir: Path, results_dir: Path) -> int:
         seen.append(export_dir.parent)
         results_dir.mkdir()
@@ -32,6 +37,16 @@ def _fake_verify(seen: list[Path], failing: set[str]):
                 "checked_snapshots": [],
                 "reason": None,
                 "protocol_audit": None,
+                "ai_audit": {
+                    "version": 1,
+                    "status": "failed" if sid in ai_failing else "verified",
+                    "reason": "pairing: x" if sid in ai_failing else None,
+                },
+                "input_audit": {
+                    "version": 1,
+                    "is_test": sid in fast_input,
+                    "automatic_suspect": sid in fast_input,
+                },
                 "provenance": {
                     "export_manifest_sha256": anchor,
                     "session": {
@@ -48,7 +63,7 @@ def _fake_verify(seen: list[Path], failing: set[str]):
                 },
             }
             (results_dir / f"{sid}.json").write_text(json.dumps(result))
-        return 1 if failing else 0
+        return 1 if failing or ai_failing else 0
 
     return verify
 
@@ -86,6 +101,40 @@ def test_verify_apply_dry_run_then_yes_and_deletes_the_folder(client, monkeypatc
     # Other tests' sessions share the table, so check this run's lines, not totals.
     assert f"member1 {good.sid}: already verified" in out
     assert f"member1 {bad.sid}: already failed" in out
+
+
+def test_verify_apply_reports_ai_audit_failures_and_still_records_the_replay(
+    client, monkeypatch, capsys
+):
+    """An AI audit failure (check S9) is counted in the summary; the replay status is
+    recorded as usual and ai_audit stays out of replay_checked."""
+    from scripts import verify_apply
+
+    sess = _submit(client)
+    monkeypatch.setattr(verify_apply, "verify", _fake_verify([], set(), frozenset({sess.sid})))
+    assert verify_apply.main(["--env", "local", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "AI audit failed 1;" in out
+    meta = get_item("member1", meta_sk(sess.sid))
+    assert meta["replay_status"]["S"] == "verified"
+    assert "ai_audit" not in json.loads(meta["replay_checked"]["S"])
+
+
+def test_verify_apply_counts_input_marks_without_failing(client, monkeypatch, capsys):
+    """Fast input and test sessions (check S11) are marks: counted in the summary, the exit
+    code and the recorded replay status stay as they are, input_audit is not recorded."""
+    from scripts import verify_apply
+
+    sess = _submit(client)
+    monkeypatch.setattr(
+        verify_apply, "verify", _fake_verify([], set(), fast_input=frozenset({sess.sid}))
+    )
+    assert verify_apply.main(["--env", "local", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "marked fast input 1, test session 1)" in out
+    meta = get_item("member1", meta_sk(sess.sid))
+    assert meta["replay_status"]["S"] == "verified"
+    assert "input_audit" not in json.loads(meta["replay_checked"]["S"])
 
 
 def test_verify_apply_deletes_the_folder_when_verify_stops(client, monkeypatch):
@@ -193,6 +242,23 @@ def test_verify_apply_stops_on_a_real_manifest_mismatch(client, monkeypatch):
     with pytest.raises(SystemExit, match="exit 3"):
         verify_apply.main(["--env", "local", "--yes"])
     assert get_item("member1", meta_sk(sess.sid))["replay_status"]["S"] == "unverified"
+
+
+@pytest.mark.skipif(
+    shutil.which("pnpm") is None or not EDITOR_MODULES.exists(),
+    reason="needs pnpm and editor/node_modules",
+)
+def test_verify_apply_real_chain_accepts_the_export_manifest(client, capfd):
+    """The real verify-sessions accepts what export writes (check S8: nothing outside the
+    manifest, per-session event counts) and replays this run's session. The helper session's
+    events carry no real steps, so its replay may fail; it is checked, not stopped (exit 3)."""
+    from scripts import verify_apply
+
+    sess = _submit(client)
+    assert verify_apply.main(["--env", "local"]) == 0
+    out = capfd.readouterr().out  # includes the verify-sessions subprocess
+    assert f"member1 {sess.sid}: would write unverified -> " in out
+    assert "export test-" in out  # verify-sessions prints the manifest's env and time
 
 
 def _export_with_scan(tmp_path, monkeypatch, scan_filter):

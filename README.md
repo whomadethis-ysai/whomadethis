@@ -64,4 +64,4 @@ whomadethis/
 
 본 연구(`study.whomadethis.dev`)는 `junhyun-review`와 `rubric-copyright` 두 변형만 운영합니다.
 
-파일럿 사이트 https://pilot.whomadethis.dev/v/<변형>/ 에서 팀원이 받은 토큰으로 실제 AI(Amazon Nova 2 Lite)와 함께 써 볼 수 있습니다. `main`에 합쳐진 변경은 자동으로 배포됩니다. 내 컴퓨터에서 실행할 때는 AI가 가짜 답(mock)을 씁니다.
+파일럿 사이트 https://pilot.whomadethis.dev/v/<변형>/ 에서 팀원이 받은 토큰으로 실제 AI(Amazon Nova 2 Lite)와 함께 써 볼 수 있습니다. `main`에 합쳐진 변경은 팀장이 배포합니다. 내 컴퓨터에서 실행할 때는 AI가 가짜 답(mock)을 씁니다.

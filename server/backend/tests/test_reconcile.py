@@ -284,8 +284,10 @@ def test_apply_verification_reports_a_missing_session(tmp_path, capsys):
 
 
 def test_apply_verification_keeps_protocol_audit_out_of_replay_checked(sess, tmp_path):
-    """verify-sessions adds protocol_audit (item 6b); replay_checked keeps its old shape and
-    nothing new is stored until reconcile records audits on purpose (item 6c)."""
+    """verify-sessions adds protocol_audit (item 6b), ai_audit (check S9) and input_audit
+    (check S11); replay_checked
+    keeps its old shape and nothing new is stored until reconcile records audits on purpose
+    (item 6c)."""
     import json
 
     audit = {
@@ -302,11 +304,17 @@ def test_apply_verification_keeps_protocol_audit_out_of_replay_checked(sess, tmp
         },
     }
     result = _result(sess)
-    _, meta = _apply(tmp_path, {**result, "protocol_audit": audit}, yes=True)
+    ai_audit = {"version": 1, "status": "failed", "reason": "pairing: x", "problems": ["x"]}
+    input_audit = {"version": 1, "is_test": True, "automatic_suspect": True, "burst_list": []}
+    _, meta = _apply(
+        tmp_path,
+        {**result, "protocol_audit": audit, "ai_audit": ai_audit, "input_audit": input_audit},
+        yes=True,
+    )
     old_shape = {k: v for k, v in result.items() if k != "provenance"}
     assert meta["replay_checked"]["S"] == json.dumps(old_shape, ensure_ascii=False)
     assert "integrity_flags" not in meta
-    assert not any(k.startswith("protocol_audit") for k in meta)
+    assert not any(k.startswith(("protocol_audit", "ai_audit", "input_audit")) for k in meta)
 
 
 def _submitted_refs(sess) -> list[str]:
