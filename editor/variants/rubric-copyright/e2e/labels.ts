@@ -81,7 +81,7 @@ export const SCREEN = {
   coauthorGroup: /이 글을 발표할 때 AI를 공동 저자로 표기해야 한다/,
   preSections: ["내 기여도", "저작권 등록", "AI의 몫"], // section headings (h2), in order
   postSections: ["생각이 바뀌었나요", "저작권 등록", "AI의 몫", "4분면", "AI 글과 비교", "의견 (선택)"], // "AI 글과 비교" only with a solo draft
-  sectionDone: "완료", // badge next to a section heading once its required items are answered
+  sectionDone: "응답 입력 완료", // badge next to a section heading once its required items are answered
 
   // results (v9, from the seungwoo-rubric-copyright preview's results v1): ① 결과 ② 내 예상과 비교 ③ AI 단독 초안 비교 ④ 왜 이렇게 나왔나요? ⑤ 작성 기록
   resultHeading: (word: string) => `이 글은 「${word}」이에요`, // ① h1

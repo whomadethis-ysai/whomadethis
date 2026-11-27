@@ -942,3 +942,8 @@ body {
 }
 .jr-judge-overlaps { flex-wrap: wrap; }
 .jr-ownership-endpoints { justify-content: space-between; }
+
+.jr-flow-progress {
+  width: min(calc(100% - 32px), 760px);
+  margin: var(--spacing-4, 16px) auto 0;
+}

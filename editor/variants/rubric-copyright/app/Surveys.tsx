@@ -64,12 +64,14 @@ function BackButton({ label, onBack }: Back) {
 }
 
 function SurveyPage({
+  memberId,
   step,
   title,
   lead,
   back,
   children,
 }: {
+  memberId: string | null;
   step: 2 | 4;
   title: string;
   lead?: string;
@@ -78,7 +80,7 @@ function SurveyPage({
 }) {
   return (
     <>
-      <Header />
+      <Header memberId={memberId} />
       <CardPage>
         <VStack gap={6}>
           <StepProgress step={step} />
@@ -132,7 +134,7 @@ function SurveySection({ title, done, children }: { title: string; done?: boolea
         <Divider />
         <HStack gap={2} align="center" justify="between" wrap="wrap">
           <Heading level={2}>{title}</Heading>
-          {done && <Badge variant="success" icon={<Icon icon="check" size="sm" />} label="완료" />}
+          {done && <Badge variant="success" icon={<Icon icon="check" size="sm" />} label="응답 입력 완료" />}
         </HStack>
       </VStack>
       {children}
@@ -157,23 +159,35 @@ const EARLIER_PRE_LEAD = "결과를 보기 전에 느낌대로 골라 주세요.
 
 const isGuess = (v: unknown): v is RegistrationGuess => v === "full" || v === "partial" || v === "none";
 
+/** Show input completion using the same conditions as the existing submit gate. */
+function SurveyAnswer({ complete, children }: { complete: boolean; children: React.ReactNode }) {
+  return <div className="mt-survey-answer">
+    {children}
+    {complete && <span className="mt-survey-answer-mark" role="img" aria-label="응답 입력 완료">
+      <Icon icon="check" size="sm" />
+    </span>}
+  </div>;
+}
+
 /** The 1–5 agreement scale shared by "이 글은 내 글이다" and the co-author item. */
 const AGREE_SCALE = "1 전혀 아니다 – 5 매우 그렇다";
 
 function AgreeItem({ label, value, onChange }: { label: string; value: number | null; onChange: (v: number) => void }) {
   return (
-    <RadioList
-      label={label}
-      description={AGREE_SCALE}
-      value={value === null ? "" : String(value)}
-      onChange={(v) => onChange(Number(v))}
-      orientation="horizontal"
-      isRequired
-    >
-      {[1, 2, 3, 4, 5].map((n) => (
-        <RadioListItem key={n} value={String(n)} label={String(n)} />
-      ))}
-    </RadioList>
+    <SurveyAnswer complete={value !== null}>
+      <RadioList
+        label={label}
+        description={AGREE_SCALE}
+        value={value === null ? "" : String(value)}
+        onChange={(v) => onChange(Number(v))}
+        orientation="horizontal"
+        isRequired
+      >
+        {[1, 2, 3, 4, 5].map((n) => (
+          <RadioListItem key={n} value={String(n)} label={String(n)} />
+        ))}
+      </RadioList>
+    </SurveyAnswer>
   );
 }
 
@@ -200,17 +214,19 @@ function CopyrightItems({
           {EARLIER_GUESS_NOTE}
         </Text>
       )}
-      <RadioList
-        label="이 글로 저작권 등록을 신청하면 어떻게 될 것 같나요?"
-        value={guess ?? ""}
-        onChange={(v) => isGuess(v) && onGuess(v)}
-        aria-describedby={earlier ? `${prefix}-guess-note` : undefined}
-        isRequired
-      >
-        {GUESS_OPTIONS.map((o) => (
-          <RadioListItem key={o.value} value={o.value} label={o.label} />
-        ))}
-      </RadioList>
+      <SurveyAnswer complete={guess !== null}>
+        <RadioList
+          label="이 글로 저작권 등록을 신청하면 어떻게 될 것 같나요?"
+          value={guess ?? ""}
+          onChange={(v) => isGuess(v) && onGuess(v)}
+          aria-describedby={earlier ? `${prefix}-guess-note` : undefined}
+          isRequired
+        >
+          {GUESS_OPTIONS.map((o) => (
+            <RadioListItem key={o.value} value={o.value} label={o.label} />
+          ))}
+        </RadioList>
+      </SurveyAnswer>
       <AgreeItem label="이 글은 내 글이다" value={ownership} onChange={onOwnership} />
     </>
   );
@@ -237,7 +253,9 @@ function AiShareItems({
 }) {
   return (
     <>
-      <PercentField label={AI_PCT_LABEL} value={aiPct} onChange={onAiPct} />
+      <SurveyAnswer complete={aiPct !== null}>
+        <PercentField label={AI_PCT_LABEL} value={aiPct} onChange={onAiPct} />
+      </SurveyAnswer>
       <AgreeItem label={COAUTHOR_LABEL} value={coauthor} onChange={onCoauthor} />
     </>
   );
@@ -287,7 +305,7 @@ function reasonValues(r: Reason, earlier: boolean) {
 function ReasonItems({ title, value, onChange }: { title: string; value: Reason; onChange: (r: Reason) => void }) {
   const otherLength = codePoints(trimReasonOther(value.other));
   return (
-    <>
+    <SurveyAnswer complete={reasonMissing(value, false).length === 0}>
       <CheckboxList
         label={title}
         value={value.tags}
@@ -325,31 +343,37 @@ function ReasonItems({ title, value, onChange }: { title: string; value: Reason;
         rows={3}
         maxLength={1000}
       />
-    </>
+    </SurveyAnswer>
   );
 }
 
 /** The earlier screens' reason: one required free text (stored as `reason`, no tags). */
 function EarlierReasonItem({ label, rows, value, onChange }: { label: string; rows: number; value: Reason; onChange: (r: Reason) => void }) {
-  return <TextArea label={label} value={value.note} onChange={(v) => onChange({ ...value, note: v })} rows={rows} maxLength={1000} isRequired />;
+  return <SurveyAnswer complete={!!value.note.trim()}>
+    <TextArea label={label} value={value.note} onChange={(v) => onChange({ ...value, note: v })} rows={rows} maxLength={1000} isRequired />
+  </SurveyAnswer>;
 }
 
 const NO_REASON: Reason = { tags: [], other: "", note: "" };
 
-type SurveyProps = { sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void };
+type SurveyProps = { memberId: string | null; sessionId: string; onDone: () => void; onBack?: () => Promise<void> | void };
 
 /**
  * Waits for the session's stored results version, then shows the survey of its rules: results v9
  * (and the preview) the items of this screen, the earlier rubric-copyright sessions (results v1–v8,
  * still open when this screen replaced theirs) the items of their own screen (usesEarlierRules).
  */
-function WithSessionRules({ sessionId, step, children }: { sessionId: string; step: 2 | 4; children: (earlier: boolean) => React.ReactNode }) {
+function WithSessionRules({ memberId, sessionId, step, children }: { memberId: string | null; sessionId: string; step: 2 | 4; children: (earlier: boolean) => React.ReactNode }) {
   const { state, retry } = useSessionVersionState(sessionId);
-  if (state.status === "loading") return <Loading label="잠시만요." />;
+  if (state.status === "loading") return <>
+    <Header memberId={memberId} />
+    <CardPage><StepProgress step={step} /></CardPage>
+    <Loading label="잠시만요." />
+  </>;
   if (state.status === "error") {
     return (
       <>
-        <Header />
+        <Header memberId={memberId} />
         <CardPage>
           <VStack gap={6}>
             <StepProgress step={step} />
@@ -368,7 +392,7 @@ function WithSessionRules({ sessionId, step, children }: { sessionId: string; st
 
 export function PreSurvey(props: SurveyProps) {
   return (
-    <WithSessionRules sessionId={props.sessionId} step={2}>
+    <WithSessionRules memberId={props.memberId} sessionId={props.sessionId} step={2}>
       {(earlier) => <PreForm {...props} earlier={earlier} />}
     </WithSessionRules>
   );
@@ -381,13 +405,13 @@ export function PostSurvey(props: SurveyProps) {
   // The server's record of the first time POST was opened (the button's markOnce stays as it was).
   useRecordDisplay(props.sessionId, "post_opened", POST_OPENED);
   return (
-    <WithSessionRules sessionId={props.sessionId} step={4}>
+    <WithSessionRules memberId={props.memberId} sessionId={props.sessionId} step={4}>
       {(earlier) => <PostForm {...props} earlier={earlier} />}
     </WithSessionRules>
   );
 }
 
-function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
+function PreForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
   const [pct, setPct] = useState<number | null>(null);
   const [reason, setReason] = useState<Reason>(NO_REASON);
   const [guess, setGuess] = useState<RegistrationGuess | null>(null);
@@ -432,6 +456,7 @@ function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier
 
   return (
     <SurveyPage
+      memberId={memberId}
       step={2}
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead={earlier ? EARLIER_PRE_LEAD : PRE_LEAD}
@@ -441,7 +466,9 @@ function PreForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier
         <VStack gap={8}>
           <SurveySection title="내 기여도" done={pct !== null && reasonLeft.length === 0}>
             {/* SDK slider: starts with no value (no anchor), keep it as is. */}
-            <PercentField label="내 기여도" value={pct} onChange={setPct} />
+            <SurveyAnswer complete={pct !== null}>
+              <PercentField label="내 기여도" value={pct} onChange={setPct} />
+            </SurveyAnswer>
             {earlier ? (
               <EarlierReasonItem label="왜 그렇게 생각했나요?" rows={4} value={reason} onChange={setReason} />
             ) : (
@@ -499,15 +526,15 @@ function draftReason(r: unknown): Reason {
 
 const scaleOrNull = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 
-function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
+function PostForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps & { earlier: boolean }) {
   const draftKey = `cowrite:post_draft:${sessionId}`;
   // Read once, before the first render, so saving below never overwrites it with empty answers.
   const [draft] = useState(() => readPostDraft(draftKey));
-  const [changed, setChanged] = useState<boolean | null>(draft.changed ?? null);
+  const [changed, setChanged] = useState<boolean | null>(typeof draft.changed === "boolean" ? draft.changed : null);
   const [pct, setPct] = useState<number | null>(scaleOrNull(draft.pct, 0, 100));
   const [reason, setReason] = useState<Reason>(() => draftReason(draft.reason));
-  const [liked, setLiked] = useState(draft.liked ?? "");
-  const [disliked, setDisliked] = useState(draft.disliked ?? "");
+  const [liked, setLiked] = useState(typeof draft.liked === "string" ? draft.liked : "");
+  const [disliked, setDisliked] = useState(typeof draft.disliked === "string" ? draft.disliked : "");
   const [guess, setGuess] = useState<RegistrationGuess | null>(isGuess(draft.guess) ? draft.guess : null);
   const [ownership, setOwnership] = useState<number | null>(scaleOrNull(draft.ownership, 1, 5));
   const [aiPct, setAiPct] = useState<number | null>(scaleOrNull(draft.aiPct, 0, 100));
@@ -596,20 +623,24 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
   }
 
   return (
-    <SurveyPage step={4} title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
+    <SurveyPage memberId={memberId} step={4} title="결과를 본 뒤의 생각을 알려 주세요" back={onBack && { label: "결과 다시 보기", onBack }}>
       <form onSubmit={submit} noValidate>
         <VStack gap={8}>
           <SurveySection title="생각이 바뀌었나요" done={changed !== null && pct !== null && reasonLeft.length === 0}>
-            <RadioList
-              label="처음 고른 기여도에서 생각이 바뀌었나요?"
-              value={changed === null ? "" : changed ? "yes" : "no"}
-              onChange={(v) => setChanged(v === "yes")}
-              orientation="horizontal"
-            >
-              <RadioListItem value="yes" label="바뀌었어요" />
-              <RadioListItem value="no" label="그대로예요" />
-            </RadioList>
-            <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
+            <SurveyAnswer complete={changed !== null}>
+              <RadioList
+                label="처음 고른 기여도에서 생각이 바뀌었나요?"
+                value={changed === null ? "" : changed ? "yes" : "no"}
+                onChange={(v) => setChanged(v === "yes")}
+                orientation="horizontal"
+              >
+                <RadioListItem value="yes" label="바뀌었어요" />
+                <RadioListItem value="no" label="그대로예요" />
+              </RadioList>
+            </SurveyAnswer>
+            <SurveyAnswer complete={pct !== null}>
+              <PercentField label="지금 생각하는 내 기여도" value={pct} onChange={setPct} />
+            </SurveyAnswer>
             {earlier ? (
               <EarlierReasonItem label="그렇게 생각한 이유" rows={3} value={reason} onChange={setReason} />
             ) : (
@@ -626,22 +657,26 @@ function PostForm({ sessionId, onDone, onBack, earlier }: SurveyProps & { earlie
           )}
           <SurveySection title="4분면" done={quadrant !== null}>
             {/* POST only (not in PRE): the participant places their own text; the computed cell comes after POST. */}
-            <QuadrantPicker value={quadrant} onChange={setQuadrant} />
+            <SurveyAnswer complete={quadrant !== null}>
+              <QuadrantPicker value={quadrant} onChange={setQuadrant} />
+            </SurveyAnswer>
           </SurveySection>
           {askSolo && (
             <SurveySection title="AI 글과 비교" done={soloDifference !== null}>
-              <RadioList
-                label="두 글이 얼마나 다르다고 느끼나요?"
-                description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
-                value={soloDifference === null ? "" : String(soloDifference)}
-                onChange={(v) => setSoloDifference(Number(v))}
-                orientation="horizontal"
-                isRequired
-              >
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <RadioListItem key={n} value={String(n)} label={String(n)} />
-                ))}
-              </RadioList>
+              <SurveyAnswer complete={soloDifference !== null}>
+                <RadioList
+                  label="두 글이 얼마나 다르다고 느끼나요?"
+                  description="결과 화면의 '내가 쓴 글'과 'AI가 혼자 쓴 글'을 떠올려 주세요. 1 거의 같다 – 5 완전히 다르다"
+                  value={soloDifference === null ? "" : String(soloDifference)}
+                  onChange={(v) => setSoloDifference(Number(v))}
+                  orientation="horizontal"
+                  isRequired
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <RadioListItem key={n} value={String(n)} label={String(n)} />
+                  ))}
+                </RadioList>
+              </SurveyAnswer>
             </SurveySection>
           )}
           <SurveySection title="의견 (선택)">

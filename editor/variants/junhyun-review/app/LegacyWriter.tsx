@@ -76,7 +76,7 @@ export default function Writer({
   if (cw.load.status === "error") {
     return (
       <>
-        <Header memberId={memberId} onLogout={onLogout} />
+        <Header step={1} memberId={memberId} onLogout={onLogout} />
         <main className="mt-page">
           <Card padding={8} elevation="low">
             <VStack gap={4}>
@@ -132,7 +132,7 @@ export default function Writer({
       <a className="mt-skip" href="#editor">
         본문으로 건너뛰기
       </a>
-      <Header topic={session.topic} memberId={memberId} onLogout={onLogout}>
+      <Header step={1} topic={session.topic} memberId={memberId} onLogout={onLogout}>
         <SyncStatus sync={cw.sync} localSeq={cw.localSeq} />
       </Header>
 

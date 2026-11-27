@@ -55,6 +55,8 @@ Astryx 0.7.10(neutral) 컴포넌트로 만듭니다(`editor/variants/AGENTS.md` 
 
 ## 바꾼 것 (화면 / 버튼 / 프롬프트 / 지표)
 
+- 결과 v9의 참가자 ID 헤더와 문항별 입력 완료 표시를 적용하고 기존 POST 초안의 필드 타입을 확인합니다. 결과 버전과 설문 응답은 유지합니다.
+
 - 결과 v9(정식 판, 팀장 결정 2026-11-25): 미리보기 `seungwoo-rubric-copyright` v5(결과 `seungwoo-rubric-copyright-results-v1`)의 화면을 그대로 `rubric-copyright`로 옮김. 바꾼 것은 이름(폴더·`package.json`·버전 문자열)과, 예전 세션이 이 화면에서 이어질 때를 위한 버전 읽기(`app/results-version.ts`: 단독 초안 안내 문장과 어절 출처 표시 아래 안내를 세션의 버전으로 고름. 예전 화면 v8의 출처 안내 규칙과 같음), 예전 화면에 있던 한글 입력 E2E(`e2e/ime-mock.spec.ts`, 루트 `AGENTS.md` 7.3)뿐. 버튼·프롬프트(`buttons.yaml`은 예전 v8과 같은 바이트)·분석(`copyright-analysis-v5`)·120–700자는 그대로.
 - 미리보기의 내력(결과 v1, 예전 화면 v6에서 복사): 위 표의 PRE·POST 항목과 결과 화면 ①–⑤를 바꿈. 화면 파일: `Surveys.tsx`(새 항목, 이유 선택), `Results.tsx`(①–⑤ 배치, 분석과 PRE를 한 번씩 불러옴), `Copyright.tsx`(① `VerdictSummary`, ④ `CopyrightDetails`), `Compare.tsx`(②), `Solo.tsx`(③), `Topic.tsx`(버전), `Quadrant.tsx`(축 문구와 완료 화면 제목). 분석 `copyright-analysis-v5`(다듬기가 내 글을 늘려 새로 쓴 문장은 "AI 그대로", ④ 문장 표의 이유 "AI가 다듬으면서 새로 쓴 문장이에요.", 코더 시트 `provisional_detail`의 `ai_new_in_polish`. 기준값은 SDK `copyright-analysis.ts`의 `POLISH_*`). 미리보기 v5: "재평가"를 "후속 평가"로 통일(저장 필드 이름은 그대로), 단계 화면마다 진행 표시(`ui.tsx` `StepProgress`), 4분면 축 문구와 축 설명.
 - 결과 화면을 바꾸면 `Topic.tsx`의 `RESULTS_UI_VERSION`을 올리고(v10, …), `app/results-version.ts`가 새 버전을 읽는지와, 결과 버전으로 가르는 서버·분석 규칙(위 E3)에 새 버전을 더해야 하는지 확인합니다.

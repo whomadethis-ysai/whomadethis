@@ -94,7 +94,7 @@ export function JudgePreparation({ adapter, memberId, sessionId, onTerminal, onB
   }, [adapter, attempt, done, onBlocked, pollMs, sessionId]);
 
   const percent = done ? 100 : progress;
-  return <><Header memberId={memberId}/><ColumnPage>
+  return <><Header step={2} memberId={memberId}/><ColumnPage>
     {failed ? <div role="alert"><Banner status="error" title="결과 준비 상태를 확인하지 못했어요."
       endContent={<Button label="다시 확인하기" onClick={() => {
         setFailed(false);

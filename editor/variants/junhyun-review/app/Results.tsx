@@ -305,7 +305,7 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
   if (error) {
     return (
       <>
-        <Header memberId={memberId} />
+        <Header step={3} memberId={memberId} />
         <ColumnPage>
           <Banner
             status="error"
@@ -316,7 +316,7 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
       </>
     );
   }
-  if (!m) return <><Header memberId={memberId} /><Loading label="결과를 계산하는 중이에요." /></>;
+  if (!m) return <><Header step={3} memberId={memberId} /><Loading label="결과를 계산하는 중이에요." /></>;
 
   const s = m.ai_suggestions;
   const pct = m.text_source.human_pct;
@@ -343,7 +343,7 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
 
   return (
     <>
-      <Header memberId={memberId} />
+      <Header step={3} memberId={memberId} />
       <ColumnPage>
         <p role="status" className="mt-hint">사전 평가 저장됨</p>
         <Card padding={6} elevation="low">
@@ -531,12 +531,12 @@ function SessionResults(props: ResultsProps) {
     return () => { current = false; };
   }, [sessionId, attempt]);
 
-  if (failed || gate.state === "error") return <><Header memberId={memberId}/><ColumnPage><Banner status="error" title="평가 준비를 불러오지 못했어요."
+  if (failed || gate.state === "error") return <><Header step={gate.revealed ? 3 : 2} memberId={memberId}/><ColumnPage><Banner status="error" title="평가 준비를 불러오지 못했어요."
     endContent={<Button label="다시 불러오기" onClick={() => {
       setAttempt(value => value + 1);
       void refreshGate().catch(() => setFailed(true));
     }}/>}/></ColumnPage></>;
-  if (kind === undefined || gate.state === "loading") return <><Header memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (kind === undefined || gate.state === "loading") return <><Header step={gate.revealed ? 3 : 2} memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
   const adapter = preparation?.testAdapter ?? (livePreparation ? api.judgePreparation : undefined);
   const reveal = async () => {
     const next = await refreshGate();
@@ -551,10 +551,10 @@ function SessionResults(props: ResultsProps) {
   const lock = gate.revealed ? undefined : gate.lockedBy[0] ?? reviewRequired;
   const review = lock === "chapter_review" ? "chapter" : lock === "adoption_review" ? "adoption"
     : gate.state === "open" && !gate.revealed && !opened && !(resumedWait && (needsModule || adapter)) ? kind : null;
-  if (review === "chapter") return <><Header memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
-  if (review === "adoption") return <><Header memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
+  if (review === "chapter") return <><Header step={gate.revealed ? 3 : 2} memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><ChapterReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
+  if (review === "adoption") return <><Header step={gate.revealed ? 3 : 2} memberId={memberId}/><ColumnPage><p role="status" className="mt-hint">사전 평가 저장됨</p><AdoptionReview sessionId={sessionId} onReveal={reveal}/></ColumnPage></>;
   if (gate.state !== "open") return <p role="status">사전 평가를 저장한 뒤 결과를 확인할 수 있어요.</p>;
-  if (needsModule) return <><Header memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
+  if (needsModule) return <><Header step={gate.revealed ? 3 : 2} memberId={memberId}/><Loading label="평가 준비를 불러오는 중이에요." /></>;
   if (preparation && adapter && !gate.revealed && !prepared) {
     const {View} = preparation;
     return <View adapter={adapter} memberId={memberId} sessionId={sessionId}

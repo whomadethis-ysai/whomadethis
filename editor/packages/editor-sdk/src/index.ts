@@ -81,6 +81,7 @@ export {
   SyncStatus,
   VerificationBadge,
 } from "./ui/components";
+export { StepProgress } from "./ui/step-progress";
 export { CowriteProviders } from "./ui/providers";
 export { TEXT_REVISION, revisionHistory, textDiff, REVIEW_DIMENSIONS, REVIEW_RUBRIC, REVIEW_RUBRIC_VERSION, CHANGE_OPTIONS, isChangeAssessment } from "./review";
 export type { Baseline, BaselineState, ReviewResponse, ReviewState, Revision, ReviewDimension, ChangeRating, ChangeAssessment } from "./review";

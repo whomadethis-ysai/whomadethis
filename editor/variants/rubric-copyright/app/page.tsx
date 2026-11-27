@@ -34,15 +34,15 @@ export default function Page() {
         />
       );
     case "pre":
-      return <PreSurvey sessionId={s.sid} onDone={f.preDone} onBack={f.back ?? undefined} />;
+      return <PreSurvey key={s.sid} memberId={f.memberId} sessionId={s.sid} onDone={f.preDone} onBack={f.back ?? undefined} />;
     case "results":
-      return <Results sessionId={s.sid} onReassess={f.reassess} />;
+      return <Results memberId={f.memberId} sessionId={s.sid} onReassess={f.reassess} />;
     case "post":
-      return <PostSurvey sessionId={s.sid} onDone={() => void f.postDone()} onBack={f.back ?? undefined} />;
+      return <PostSurvey key={s.sid} memberId={f.memberId} sessionId={s.sid} onDone={() => void f.postDone()} onBack={f.back ?? undefined} />;
     case "done":
       return (
         <>
-          <Header />
+          <Header memberId={f.memberId} />
           <CardPage>
             <VStack gap={5} align="start">
               <StepProgress step="done" />
