@@ -20,12 +20,13 @@ describe("judge-worker-ipc-v1", () => {
     expect(parseStart(valid)).toEqual(valid);
     expect(slotId({unit_id:"U:C01", model_key:"nova", repeat_index:2})).toBe("U:C01#nova#2");
     expect(MAX_MESSAGE_BYTES).toBe(1_000_000);
+    for (const lanes of [1, 2, 5, 8]) expect(parseStart({...valid, per_model_concurrency:lanes}).per_model_concurrency).toBe(lanes);
   });
 
   it.each([
     {protocol:"judge-worker-ipc-v2"}, {op:"reply"}, {member:"../member"}, {sid:"../session"},
     {run_id:"manual-run"}, {manifest_sha256:"A".repeat(64)}, {slot_max_tries:3},
-    {per_model_concurrency:3}, {used_tries:[]}, {mode:"live"},
+    {per_model_concurrency:0}, {per_model_concurrency:9}, {per_model_concurrency:2.5}, {per_model_concurrency:"2"}, {used_tries:[]}, {mode:"live"},
   ])("rejects a malformed start envelope %o", override => {
     expect(() => parseStart({...valid, ...override})).toThrow("invalid_start");
   });

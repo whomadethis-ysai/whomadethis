@@ -158,12 +158,26 @@ class WorkerConfig:
     paused_env: bool = False
     daily_cap_usd: Decimal = judge_job.DAILY_CAP_USD
     session_budget_usd: Decimal = judge_job.SESSION_BUDGET_USD
+    per_model_concurrency: int = judge_job.PER_MODEL_CONCURRENCY
     extra: dict = field(default_factory=dict)
 
     @property
     def runner_mode(self) -> str:
         """The Node mode that goes with the transport: mock answers never claim a real model."""
         return "bedrock" if self.transport == "bedrock" else "mock"
+
+
+def _usd_setting(
+    env: dict[str, str], name: str, default: Decimal, ceiling: Decimal, *, positive: bool
+) -> Decimal:
+    """A decimal USD amount no higher than `ceiling` (default when the name is absent)."""
+    try:
+        value = judge_job.usd(env.get(name, str(default)), positive=positive)
+    except ValueError:
+        raise ConfigError(f"{name} is a decimal USD amount") from None
+    if value > ceiling:
+        raise ConfigError(f"{name} above {ceiling}")
+    return value
 
 
 def load(env: dict[str, str] | None = None) -> WorkerConfig:
@@ -200,9 +214,25 @@ def load(env: dict[str, str] | None = None) -> WorkerConfig:
         authorization_id = authorization_id or "local-fake"
         prices = MOCK_PRICES
         check_prices(prices, verified=False)
-    cap = judge_job.usd(env.get("JUDGE_DAILY_CAP_USD", str(judge_job.DAILY_CAP_USD)))
-    if cap > judge_job.DAILY_CAP_USD:
-        raise ConfigError(f"JUDGE_DAILY_CAP_USD above {judge_job.DAILY_CAP_USD}")
+    cap = _usd_setting(
+        env,
+        "JUDGE_DAILY_CAP_USD",
+        judge_job.DAILY_CAP_USD,
+        judge_job.DAILY_CAP_MAX_USD,
+        positive=False,
+    )
+    budget = _usd_setting(
+        env,
+        "JUDGE_SESSION_BUDGET_USD",
+        judge_job.SESSION_BUDGET_USD,
+        judge_job.SESSION_BUDGET_MAX_USD,
+        positive=True,
+    )
+    lanes = env.get("JUDGE_PER_MODEL_CONCURRENCY", str(judge_job.PER_MODEL_CONCURRENCY))
+    if not lanes.isdigit() or not 1 <= int(lanes) <= judge_job.PER_MODEL_CONCURRENCY_MAX:
+        raise ConfigError(
+            f"JUDGE_PER_MODEL_CONCURRENCY is an integer 1-{judge_job.PER_MODEL_CONCURRENCY_MAX}"
+        )
     me = env.get("JUDGE_WORKER_ID") or f"{socket.gethostname()[:40]}-{uuid.uuid4().hex[:8]}"
     return WorkerConfig(
         app_env=app_env,
@@ -217,4 +247,6 @@ def load(env: dict[str, str] | None = None) -> WorkerConfig:
         git_sha=settings.git_sha,
         paused_env=env.get("JUDGE_WORKER_PAUSED", "") in ("1", "true"),
         daily_cap_usd=cap,
+        session_budget_usd=budget,
+        per_model_concurrency=int(lanes),
     )

@@ -549,6 +549,13 @@ def test_session_budget_refuses_in_memory(job, tmp_path, logs):
     assert_invariants(h)
 
 
+def test_the_runner_start_carries_the_configured_concurrency(job, tmp_path):
+    h = Harness(job, tmp_path, config=cfg(tmp_path, per_model_concurrency=5))
+    h.run()
+    assert h.runners[0].start["per_model_concurrency"] == 5
+    assert_invariants(h)
+
+
 def test_daily_cap_refuses_atomically(job, tmp_path, logs):
     get_client().put_item(
         TableName=table(), Item={**control_item_key(), "daily_cap_usd": {"N": "0.03"}}
@@ -1555,7 +1562,39 @@ def test_config_refuses_a_constant_that_drifts():
     with pytest.raises(ConfigError, match="JUDGE_STOP_MARGIN_SEC"):
         worker_config.load({"JUDGE_STOP_MARGIN_SEC": "30"})
     with pytest.raises(ConfigError, match="JUDGE_DAILY_CAP_USD"):
-        worker_config.load({"JUDGE_DAILY_CAP_USD": "31"})
+        worker_config.load({"JUDGE_DAILY_CAP_USD": "100.01"})
+
+
+def test_config_spend_and_concurrency_settings():
+    """Defaults stay what they were; the task definition may raise them up to the ceilings."""
+    loaded = worker_config.load({})
+    assert loaded.daily_cap_usd == Decimal("30")
+    assert loaded.session_budget_usd == Decimal("1.00")
+    assert loaded.per_model_concurrency == 2
+    loaded = worker_config.load(
+        {
+            "JUDGE_DAILY_CAP_USD": "100",
+            "JUDGE_SESSION_BUDGET_USD": "4.5",
+            "JUDGE_PER_MODEL_CONCURRENCY": "8",
+        }
+    )
+    assert loaded.daily_cap_usd == Decimal("100")
+    assert loaded.session_budget_usd == Decimal("4.5")
+    assert loaded.per_model_concurrency == 8
+    assert worker_config.load({"JUDGE_DAILY_CAP_USD": "0"}).daily_cap_usd == Decimal("0")
+    for name, value in [
+        ("JUDGE_SESSION_BUDGET_USD", "10.01"),
+        ("JUDGE_SESSION_BUDGET_USD", "0"),
+        ("JUDGE_SESSION_BUDGET_USD", "10.5"),
+        ("JUDGE_DAILY_CAP_USD", "-1"),
+        ("JUDGE_DAILY_CAP_USD", "abc"),
+        ("JUDGE_PER_MODEL_CONCURRENCY", "0"),
+        ("JUDGE_PER_MODEL_CONCURRENCY", "9"),
+        ("JUDGE_PER_MODEL_CONCURRENCY", "2.0"),
+        ("JUDGE_PER_MODEL_CONCURRENCY", ""),
+    ]:
+        with pytest.raises(ConfigError, match=name):
+            worker_config.load({name: value})
 
 
 # --- DynamoDB outcome map (Stubber) ---------------------------------------------------------------

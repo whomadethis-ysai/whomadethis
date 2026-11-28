@@ -356,7 +356,7 @@ class Session:
                 "prior_calls": prior,
                 "used_tries": used,
                 "slot_max_tries": 2,
-                "per_model_concurrency": 2,
+                "per_model_concurrency": self.cfg.per_model_concurrency,
                 "settings": dict(RUNNER_SETTINGS),
                 "prices": self.cfg.prices,
                 "mode": self.cfg.runner_mode,

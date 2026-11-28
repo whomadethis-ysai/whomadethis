@@ -145,8 +145,16 @@ PROGRESS_CAP = 99  # 100 only with "done" (the client shows it)
 CLAIM_MARGIN_SEC = 85
 STOP_MARGIN_SEC = 22
 # Spend rules (design section 5). Decimal only, never float. The daily cap is in UTC days.
+# These are the defaults; the worker task definition may set others up to the ceilings below
+# (JUDGE_SESSION_BUDGET_USD, JUDGE_DAILY_CAP_USD; judge_worker/config.py).
 SESSION_BUDGET_USD = Decimal("1.00")
 DAILY_CAP_USD = Decimal("30")
+SESSION_BUDGET_MAX_USD = Decimal("10")
+DAILY_CAP_MAX_USD = Decimal("100")
+# Converse calls in flight per model for one session (the Runner's lanes, ipc-v1 `start`). The
+# shell runs len(MODEL_KEYS) x this many converse threads. JUDGE_PER_MODEL_CONCURRENCY sets it.
+PER_MODEL_CONCURRENCY = 2
+PER_MODEL_CONCURRENCY_MAX = 8
 # ATTEMPT#<epoch> `outcome` (attempt_end_request): how one lease ended.
 ATTEMPT_OUTCOMES = (
     "published",

@@ -33,7 +33,8 @@ export interface Start {
   prior_calls: CallRecord[];
   used_tries: Record<string, number>;
   slot_max_tries: 1 | 2;
-  per_model_concurrency: 1 | 2;
+  /** Converse lanes per model, an integer 1-8 (the shell's JUDGE_PER_MODEL_CONCURRENCY, default 2). */
+  per_model_concurrency: number;
   settings: InferenceSettings;
   prices: PriceCard[];
   mode: "mock" | "bedrock";
@@ -82,7 +83,8 @@ export function parseStart(value: Record<string, unknown>): Start {
       !isDigest(value.manifest_sha256) || !Array.isArray(value.prior_calls) ||
       !object(value.used_tries) || !object(value.settings) || !Array.isArray(value.prices) ||
       (value.slot_max_tries !== 1 && value.slot_max_tries !== 2) ||
-      (value.per_model_concurrency !== 1 && value.per_model_concurrency !== 2) ||
+      !Number.isInteger(value.per_model_concurrency) || (value.per_model_concurrency as number) < 1 ||
+      (value.per_model_concurrency as number) > 8 ||
       (value.mode !== "mock" && value.mode !== "bedrock")) throw Error("invalid_start");
   return value as unknown as Start;
 }
