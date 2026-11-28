@@ -54,14 +54,16 @@ def report(apply: bool = False) -> int:
     now = iso(now_dt())
     for item in scan_all():
         sk = item["SK"]["S"]
+        # Every blob reference: s3_key (snapshots), payload_s3_key, final_doc_s3_key,
+        # <field>_s3_key of large AI text (blobs.text_attr), and the Judge worker's CALL
+        # raw_response_s3_key under JW#<member>#<sid> (blobs/judge/, contract 2.29.0).
+        if item["PK"]["S"].startswith(("M#", "JW#")):
+            for attr, value in item.items():
+                if (attr == "s3_key" or attr.endswith("_s3_key")) and "S" in value:
+                    referenced.add(value["S"])
         if not item["PK"]["S"].startswith("M#"):
             continue
         member, sid = item["PK"]["S"][2:], sk.split("#")[1]
-        # Every blob reference: s3_key (snapshots), payload_s3_key, final_doc_s3_key,
-        # and <field>_s3_key of large AI text (blobs.text_attr).
-        for attr, value in item.items():
-            if attr == "s3_key" or attr.endswith("_s3_key"):
-                referenced.add(value["S"])
         if sk.endswith("#META"):
             statuses[(member, sid)] = item["status"]["S"]
         if (
