@@ -316,6 +316,8 @@ test("mock: PRE — required new items, 기타 text, AI share starts with no val
   await expect(page.getByRole("radiogroup", { name: SCREEN.ownershipGroup })).toHaveAccessibleDescription(SCREEN.ownershipScale);
 
   const done = page.getByRole("button", { name: SCREEN.preDone });
+  const reasonAnswer = page.locator(".mt-survey-answer").filter({ has: reasons }).getByRole("img", { name: "응답 입력 완료" });
+  await expect(reasonAnswer).toHaveCount(0);
   await expect(page.getByText("아직 남은 항목: 기여도, 이유, 저작권 등록 예상, 내 글이라고 느끼는 정도, AI의 기여도, AI 공동 저자 표기", { exact: true })).toBeVisible();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.preRating)).fill("63");
   await answerCopyright(page, "전체 인정", 5);
@@ -335,10 +337,13 @@ test("mock: PRE — required new items, 기타 text, AI share starts with no val
   await expect(page.getByText("아직 남은 항목: 기타 이유", { exact: true })).toBeVisible();
   await other.fill("   ");
   await expect(done).toBeDisabled();
+  await expect(reasonAnswer).toHaveCount(0);
   await other.fill("가".repeat(201));
   await expect(done).toBeDisabled();
   await expect(page.getByText("200자까지 쓸 수 있어요. (지금 201자)").first()).toBeVisible();
+  await expect(reasonAnswer).toHaveCount(0);
   await other.fill("친구 이야기를 바탕으로 했다");
+  await expect(reasonAnswer).toBeVisible();
   await expect(done).toBeEnabled();
   // Unticking "기타" hides the text again (and it is not sent).
   await reasons.getByRole("checkbox", { name: SCREEN.reasonOptions.other }).uncheck();

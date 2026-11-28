@@ -159,7 +159,7 @@ function shownSummary(
  */
 const DISPLAY_SETTLE_MS = 10000;
 
-export default function Results({ sessionId, onReassess }: { sessionId: string; onReassess: () => void }) {
+export default function Results({ sessionId, memberId, onReassess }: { sessionId: string; memberId: string | null; onReassess: () => void }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [own, setOwn] = useState<Record<string, unknown> | null>(null);
@@ -259,7 +259,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
   if (error) {
     return (
       <>
-        <Header />
+        <Header memberId={memberId} />
         <ColumnPage>
           <StepProgress step={3} />
           <Banner
@@ -271,7 +271,11 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
       </>
     );
   }
-  if (!m) return <Loading label="결과를 계산하는 중이에요." />;
+  if (!m) return <>
+    <Header memberId={memberId} />
+    <ColumnPage><StepProgress step={3} /></ColumnPage>
+    <Loading label="결과를 계산하는 중이에요." />
+  </>;
 
   const s = m.ai_suggestions;
   const pct = m.text_source.human_pct;
@@ -301,7 +305,7 @@ export default function Results({ sessionId, onReassess }: { sessionId: string; 
    */
   return (
     <>
-      <Header />
+      <Header memberId={memberId} />
       <ColumnPage>
         <StepProgress step={3} />
         <VerdictSummary state={analysis} onRetry={loadAnalysis} />

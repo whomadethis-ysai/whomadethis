@@ -3,6 +3,10 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { FieldStatus } from "@astryxdesign/core/FieldStatus";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Text } from "@astryxdesign/core/Text";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -37,8 +41,8 @@ function SurveyBack({ label, onBack, disabled }: { label: string; onBack: () => 
     }
   }
   return <VStack gap={2} align="start">
-    <Button label={label} variant="ghost" size="sm" isDisabled={disabled} isLoading={busy} onClick={() => void goBack()} />
-    {failed && <p className="mt-error" role="alert">돌아가지 못했어요. 다시 눌러 주세요.</p>}
+    <Button label={`← ${label}`} variant="ghost" size="sm" isDisabled={disabled} isLoading={busy} onClick={() => void goBack()} />
+    {failed && <FieldStatus type="error" message="돌아가지 못했어요. 다시 눌러 주세요." variant="detached" />}
   </VStack>;
 }
 
@@ -71,14 +75,14 @@ function ClaimQuestion({value,onChange}:{value:AuthorClaim|null;onChange:(v:Auth
   </RadioList></FieldState>;
 }
 
-function SurveyPage({ memberId, eyebrow, title, lead, back, children }: { memberId: string | null; eyebrow: string; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
+function SurveyPage({ memberId, step, title, lead, back, children }: { memberId: string | null; step: 2 | 4; title: string; lead?: string; back?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
-      <Header memberId={memberId} />
+      <Header step={step} memberId={memberId} />
       <CardPage className="jr-survey">
           <VStack gap={6}>
             {back}
-            <PageTitle eyebrow={eyebrow} title={title} lead={lead} />
+            <PageTitle title={title} lead={lead} />
             {children}
           </VStack>
       </CardPage>
@@ -86,8 +90,8 @@ function SurveyPage({ memberId, eyebrow, title, lead, back, children }: { member
   );
 }
 
-function SurveyLoad({memberId,failed,retry}:{memberId:string|null;failed:boolean;retry:()=>void}) {
-  return <><Header memberId={memberId}/>{failed
+function SurveyLoad({memberId,step,failed,retry}:{memberId:string|null;step:2|4;failed:boolean;retry:()=>void}) {
+  return <><Header step={step} memberId={memberId}/>{failed
     ? <CardPage><Banner status="error" title="평가 질문을 불러오지 못했어요."
         endContent={<Button label="다시 불러오기" onClick={retry}/>}/></CardPage>
     : <Loading label="평가 질문을 불러오는 중이에요." />}</>;
@@ -97,7 +101,13 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
   return (
     <VStack gap={3}>
       <p className="mt-hint" role="status">{busy ? "서버에 저장하는 중이에요." : "준비됨은 입력 검사 결과예요. 제출 후 서버가 확인해야 저장돼요."}</p>
-      <div className="mt-form-actions">
+      {missing.length > 0 && (
+        <HStack gap={2} align="start">
+          <Icon icon="warning" size="sm" color="warning" />
+          <Text id={missingId} weight="medium">아직 남은 항목: {missing.join(", ")}</Text>
+        </HStack>
+      )}
+      <HStack gap={3} align="center" wrap="wrap">
         <Button
           label={label}
           variant="primary"
@@ -107,15 +117,8 @@ function Footer({ busy, label, missing, missingId, error }: { busy: boolean; lab
           isDisabled={busy || missing.length > 0}
           aria-describedby={missing.length ? missingId : undefined}
         />
-        {missing.length > 0 && (
-          <span id={missingId} className="mt-hint">
-            아직 남은 항목: {missing.join(", ")}
-          </span>
-        )}
-      </div>
-      {error && (
-        <Banner role="alert" status="error" title={error} />
-      )}
+      </HStack>
+      {error && <FieldStatus type="error" message={error} variant="detached" />}
     </VStack>
   );
 }
@@ -151,12 +154,12 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
     }
   }
 
-  if(!mode)return <SurveyLoad memberId={memberId} failed={claimLoadError} retry={retry}/>;
+  if(!mode)return <SurveyLoad step={2} memberId={memberId} failed={claimLoadError} retry={retry}/>;
 
   return (
     <SurveyPage
       memberId={memberId}
-      eyebrow="자기평가"
+      step={2}
       title="이 글에서 내 기여도는 몇 %라고 생각하나요?"
       lead="결과를 보기 전에 느낌대로 골라 주세요. 정답은 없어요."
       back={onBack && <SurveyBack label="글 다시 고치기" onBack={onBack} disabled={busy} />}
@@ -164,7 +167,7 @@ export function PreSurvey({ memberId, sessionId, onDone, onBack }: SurveyProps) 
       <form onSubmit={submit} noValidate aria-busy={busy}>
         <VStack gap={6}>
           <fieldset disabled={busy} className="jr-survey-fields">
-          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
+          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" icon={<Icon icon="check" size="sm" />} label="응답 입력 완료" />}</legend>
           {/* SDK slider: starts with no value (no anchor), keep it as is. */}
           <FieldState label="내 기여도" help="이 글에 자신이 얼마나 기여했다고 느끼는지 표시해 주세요. 정해진 답은 없어요." ready={pct !== null && !percentError(pct)} error={percentError(pct)}><PercentField label="내 기여도" value={pct} onChange={setPct} step={mode.independent ? 5 : 1} firstKey={mode.independent ? "min" : "hint"} /></FieldState>
           {claimEnabled && <ClaimQuestion value={claim} onChange={setClaim} />}
@@ -184,7 +187,7 @@ export function PostSurvey(props: SurveyProps) {
   // The server's record of the first time POST was opened (the button's markOnce stays as it was).
   useRecordDisplay(props.sessionId, "post_opened", NO_SUMMARY);
   const {mode,error,retry} = useSurveyMode(props.sessionId);
-  if (!mode) return <SurveyLoad memberId={props.memberId} failed={error} retry={retry} />;
+  if (!mode) return <SurveyLoad step={4} memberId={props.memberId} failed={error} retry={retry} />;
   return <PostSurveyForm {...props} claimEnabled={mode.claim} independent={mode.independent} computedChange={mode.computedChange} />;
 }
 
@@ -217,7 +220,8 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
       const d = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
       if (d) {
         if (typeof d.changed === "boolean") setChanged(d.changed);
-        if (typeof d.pct === "number" && (!independent || d.pct % 5 === 0)) setPct(d.pct);
+        if (typeof d.pct === "number" && Number.isInteger(d.pct) && !percentError(d.pct) &&
+            (!independent || d.pct % 5 === 0)) setPct(d.pct);
         if (typeof d.reason === "string") setReason(d.reason);
         if (typeof d.liked === "string") setLiked(d.liked);
         if (typeof d.disliked === "string") setDisliked(d.disliked);
@@ -266,15 +270,18 @@ function PostSurveyForm({ memberId, sessionId, onDone, onBack, claimEnabled, ind
     }
   }
 
-  if(!restored)return <Loading label="작성 중인 평가를 불러오는 중이에요." />;
+  if(!restored)return <>
+    <Header step={4} memberId={memberId} />
+    <Loading label="작성 중인 평가를 불러오는 중이에요." />
+  </>;
 
   return (
-    <SurveyPage memberId={memberId} eyebrow="다시 평가" title={computedChange ? "결과를 확인한 지금, 자신의 기여도를 다시 평가해 주세요." : "결과를 본 뒤의 생각을 알려 주세요"}
+    <SurveyPage memberId={memberId} step={4} title={computedChange ? "결과를 확인한 지금, 자신의 기여도를 다시 평가해 주세요." : "결과를 본 뒤의 생각을 알려 주세요"}
       back={onBack && <SurveyBack label="결과 다시 보기" onBack={onBack} disabled={busy} />}>
       <form onSubmit={submit} noValidate aria-busy={busy}>
         <VStack gap={6}>
           <fieldset disabled={busy} className="jr-survey-fields">
-          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" label="완료" />}</legend>
+          <legend className="jr-survey-group">필수 응답 {missing.length === 0 && <Badge variant="success" icon={<Icon icon="check" size="sm" />} label="응답 입력 완료" />}</legend>
           {!computedChange && <FieldState label="생각이 바뀌었는지" ready={changed !== null}><RadioList
             label="처음 고른 기여도에서 생각이 바뀌었나요?"
             value={changed === null ? "" : changed ? "yes" : "no"}

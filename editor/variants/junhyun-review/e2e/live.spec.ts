@@ -110,7 +110,7 @@ test("live: Chapter v1 fixture resumes with model selection, blind review and a 
   const seed=(await (await page.request.get(`${API}/sessions/${sid}/baseline`,{headers})).json()).seed;
   expect(seed.protocol).toBe("keyword-chapter-v1");expect(seed.study_role).toBeUndefined();
   await page.getByRole("button",{name:SCREEN.submitButton,exact:true}).click();
-  await page.getByRole("button", {name: "글 다시 고치기"}).click();
+  await page.getByRole("button", {name: /글 다시 고치기/}).click();
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   const reopened = (await (await page.request.get(`${API}/sessions/${sid}`, {headers})).json());
   expect(reopened.status).toBe("writing");
@@ -146,7 +146,7 @@ test("live: Chapter v1 fixture resumes with model selection, blind review and a 
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
   const postReason = page.getByLabel(SCREEN.postReason);
   await postReason.fill("기존 조건을 유지했습니다");
-  await page.getByRole("button", {name: "결과 다시 보기"}).click();
+  await page.getByRole("button", {name: /결과 다시 보기/}).click();
   await expect(page.getByRole("heading", {name: FIXED.resultsTitle})).toBeVisible();
   await page.getByRole("button",{name:SCREEN.reassessButton}).click();
   await expect(postReason).toHaveValue("기존 조건을 유지했습니다");

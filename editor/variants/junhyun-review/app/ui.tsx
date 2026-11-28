@@ -11,6 +11,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
 
+import { StepProgress } from "@whomade/editor-sdk";
+
 /*
  * Screen pieces every screen shares, built from Astryx parts. A variant restyles them through
  * the theme values in globals.css ([data-astryx-theme] --color-*, :root --cw-*), not with CSS here.
@@ -26,36 +28,44 @@ function LogoGlyph(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
+const STEPS = ["글쓰기", "자기평가·글뭉치 평가", "결과 보기", "후속 평가"] as const;
+type ResearchStep = 1 | 2 | 3 | 4 | "done";
+
 /** Top navigation shared by every screen: brand (+ topic), extra content, member, sign out. */
 export function Header({
   topic,
   memberId,
   onLogout,
   children,
+  step,
 }: {
   topic?: string;
   memberId?: string | null;
   onLogout?: () => void;
   children?: React.ReactNode;
+  step?: ResearchStep;
 }) {
   return (
-    <div className="mt-top">
-      <TopNav
-        label="CoWrite"
-        heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}
-        endContent={
-          <HStack gap={3} align="center">
-            {children}
-            {memberId && (
-              <Text type="supporting" color="secondary">
-                {memberId}
-              </Text>
-            )}
-            {onLogout && <Button label="나가기" variant="ghost" size="sm" onClick={onLogout} />}
-          </HStack>
-        }
-      />
-    </div>
+    <>
+      <div className="mt-top">
+        <TopNav
+          label="CoWrite"
+          heading={<TopNavHeading logo={<Icon icon={LogoGlyph} size="lg" />} heading="CoWrite" subheading={topic} />}
+          endContent={
+            <HStack gap={3} align="center">
+              {children}
+              {memberId && (
+                <Text type="supporting" color="secondary">
+                  {memberId}
+                </Text>
+              )}
+              {onLogout && <Button label="나가기" variant="ghost" size="sm" onClick={onLogout} />}
+            </HStack>
+          }
+        />
+      </div>
+      {step !== undefined && <div className="jr-flow-progress"><StepProgress step={step} steps={STEPS} /></div>}
+    </>
   );
 }
 

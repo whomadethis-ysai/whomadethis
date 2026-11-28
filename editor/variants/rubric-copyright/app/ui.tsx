@@ -12,6 +12,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
 
+import { StepProgress as StudyStepProgress } from "@whomade/editor-sdk";
+
 /*
  * Screen pieces every screen shares, built from Astryx parts. A variant restyles them through
  * the theme values in globals.css ([data-astryx-theme] --color-*, :root --cw-*), not with CSS here.
@@ -119,33 +121,10 @@ export function PageTitle({ eyebrow, title, lead }: { eyebrow?: string; title: s
   );
 }
 
-/** The four steps a participant goes through (preview v5): writing, PRE, results, POST. */
 const STEPS = ["글쓰기", "자기평가", "결과 보기", "후속 평가"] as const;
 
-/**
- * Where the participant is in the flow: "N/4 · <단계>" and an Astryx ProgressBar, at the top of each
- * step screen (topic and writing are both step 1). "done" shows "완료" without a number. The visible
- * line is hidden from screen readers; the bar says the same ("진행 2/4 단계", value "자기평가").
- */
 export function StepProgress({ step }: { step: 1 | 2 | 3 | 4 | "done" }) {
-  const done = step === "done";
-  const n = done ? STEPS.length : step;
-  const name = done ? "완료" : STEPS[n - 1];
-  return (
-    <VStack gap={1.5} width="100%" className="mt-steps">
-      <Text type="supporting" weight="semibold" color="secondary" aria-hidden="true" hasTabularNumbers>
-        {done ? "완료" : `${n}/${STEPS.length} · ${name}`}
-      </Text>
-      <ProgressBar
-        label={done ? "진행 완료" : `진행 ${n}/${STEPS.length} 단계`}
-        isLabelHidden
-        value={n}
-        max={STEPS.length}
-        variant={done ? "success" : "accent"}
-        formatValueLabel={() => (done ? "모든 단계를 마쳤어요" : name)}
-      />
-    </VStack>
-  );
+  return <StudyStepProgress step={step} steps={STEPS} className="mt-steps" />;
 }
 
 /**

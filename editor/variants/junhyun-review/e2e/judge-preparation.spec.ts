@@ -180,16 +180,19 @@ for (const [width, arm, consent, ending] of [
       const result = page.getByRole("heading", {name:FIXED.resultsTitle});
       const panel = page.getByRole("region", {name:"독립 기계 평가"});
       const post = page.getByRole("button", {name:SCREEN.reassessButton, exact:true});
+      const stage = (step: number) => page.getByRole("progressbar", {name:`진행 ${step}/4 단계`, exact:true});
       if (consent) {
         if (holdModule) {
           await expect.poll(() => moduleRequests, {timeout:15_000}).toBeGreaterThan(0);
           await expect(page.getByLabel("평가 준비를 불러오는 중이에요.")).toBeVisible();
+          await expect(stage(2)).toBeVisible();
           await expect(result).toHaveCount(0);
           expect(polls).toBe(0);
           expect(requested).toEqual([]);
           releaseModule();
         }
         await expect(waiting).toBeVisible({timeout:15_000});
+        await expect(stage(2)).toHaveAttribute("aria-valuetext", "자기평가·글뭉치 평가");
         await expect.poll(() => polls).toBeGreaterThan(0);
         await expect(result).toHaveCount(0);
         expect(requested).toEqual([]);
@@ -383,12 +386,15 @@ for (const [width, arm, consent, ending] of [
         expect(requested).not.toContain("judge-results");
         expect(requested).not.toContain("judge-exposure");
       }
+      await expect(stage(3)).toBeVisible();
       await post.click();
+      await expect(stage(4)).toBeVisible();
       await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("70");
       await page.getByLabel(SCREEN.postReason).fill("공개 이후 입력한 합성 응답입니다.");
       await chooseAuthorClaim(page);
       await page.getByRole("button", {name:SCREEN.postSubmit, exact:true}).click();
       await expect(page.getByRole("heading", {name:SCREEN.doneHeading})).toBeVisible();
+      await expect(page.getByRole("progressbar", {name:"진행 완료", exact:true})).toBeVisible();
       if (arm === "A" && ending === "complete") {
         await page.getByRole("button", {name:"새 글 쓰기", exact:true}).click();
         status = "waiting";
