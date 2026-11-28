@@ -6,7 +6,7 @@
 |---|---|
 | `server/backend/scripts/m6/judge-m6-run.sh` | 전체 순서. `--dry-run`은 계획만 출력(네트워크·AWS·uv·node 호출 없음) |
 | `editor/scripts/m6-client.mts` | 공개 API 쪽: 확인(`/health`·`/me`·`/sessions/judge-consent`), 합성 v7 세션 만들기, `judge-preparation` 폴링. 증거는 편집기 `ChapterReview`와 같은 SDK 함수(`replay`·`chapterEvidence`·`sha256Json`)로 계산 |
-| `server/backend/scripts/m6/m6_stats.py` | DynamoDB 읽기 전용: 결과 요약(META `is_test`, JOB·ATTEMPT·CALL·WAIT의 개수·상태·시각·토큰, 토큰 × 검증 요금표 USD), `--check-is-test`(만든 세션), `--check-queue`(큐 포인터가 모두 테스트 세션인지). 글·판정·원본 응답은 읽지도 출력하지도 않음 |
+| `server/backend/scripts/m6/m6_stats.py` | DynamoDB 읽기 전용: 결과 요약(META `is_test`, JOB·ATTEMPT·CALL·WAIT의 개수·상태·시각·토큰, 토큰 × 검증 요금표 USD), 글뭉치별 유효 평가 0–4 분포·모델별 확보율·`after_stop`·공개 missing(`coverage`), `--check-is-test`(만든 세션), `--check-queue`(큐 포인터가 모두 테스트 세션인지). 글·판정·원본 응답은 읽지도 출력하지도 않음 |
 
 ## 선행 조건
 
@@ -68,12 +68,15 @@ unset M6_STUDY_TOKEN
 ## 기록할 것
 
 - 대기 시간: 세션별 resume→done, 동결→done(`stats.json`의 `wait.sec`). 세션 2개로는 세션 P95를 낼 수 없으므로 호출 단위 p95(`call_sec`, n≈40)를 적고, 세션 P95는 본 연구 초기 세션으로 다시 잽니다.
+- 평가 확보율(`stats.json`의 `coverage`, 합계는 `total`, #99 재검증 제안): 글뭉치별 유효 평가 수(0–4) 분포, 유효 평가가 0건인 글뭉치 수, 모델별 유효 슬롯 ÷ 기대 슬롯, `after_stop` CALL 수, 게시된 JOB에서 공개 결과의 missing 슬롯 수. CALL의 상태·키로만 셉니다(판정은 읽지 않음). 0건 글뭉치가 반복될 때만 P1a(멈춘 뒤 응답 재사용) 개선을 다시 봅니다.
 - 호출 시간 p50/p95/max(모델별), deadline까지 남은 시간(`end_before_deadline_sec`).
 - CALL 상태 분포(`succeeded` 밖의 `failed`·`timeout`·`invalid_response`·`unknown_billing`), `round=extra` 수, try 2 수.
 - 모델별 입력·출력 토큰, 토큰 × 검증 요금 USD, CONTROL 예약 합과의 차이(예약은 상한이라 더 큼).
 - ECS 메모리·CPU: CloudWatch `AWS/ECS` `MemoryUtilization`·`CPUUtilization`(`ClusterName=cowrite-study`, `ServiceName=cowrite-study-judge-worker`, 1분 Maximum, resume–pause 구간). 태스크 1024 MB 기준 최대 사용률을 MB로.
 - 충돌 비율: 로그 그룹 `/ecs/cowrite-study-judge-worker` Logs Insights에서 `kind`가 Conflict인 줄과 `start_retry_later`·`publish_condition` 수 ÷ `call_started` + `call_finished` 수.
 - 경보 `cowrite-study-judge-worker-*` 4개가 울렸는지.
+- 최초 RESULT와 실제 노출은 따로 대조합니다. 스크립트는 `judge-preparation`이 `done`이 될 때까지만 기록하고 EXPOSURE를 만들지 않습니다. 결과 화면을 실제로 열어 EXPOSURE를 만든 뒤, 그 세션 export의 Judge 공개 기록과 `stats.json`의 게시 상태를 맞춰 봅니다.
+- A/B: 같은 계정의 두 세션은 참가자 단위 배정을 공유해 같은 쪽으로 갑니다. A·B가 모두 필요한 측정이면 서로 다른 테스트 계정으로 세션을 만들고, 각 계정의 배정을 확인합니다.
 - 다음 날: Cost Explorer(Bedrock, 사용 유형별 Nova 2 Lite 서울 global·DeepSeek V3.2 us-east-1 입력·출력 토큰)와 위 토큰·USD 대사. 차이가 있으면 이유(재시도·늦은 응답·추가 청구).
 
 ## 정리

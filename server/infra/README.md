@@ -305,7 +305,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 
 - **이미지:** `server/backend/Dockerfile --target worker`를 저장소 루트에서 빌드해 API와 같은 ECR에 `worker-<sha>` 태그로 push합니다(API는 `--target api`, 태그 `<sha>`, 이미지 내용은 예전과 같음). Node 24는 python 베이스와 같은 Debian(trixie) 이미지를 digest로 고정합니다.
 - **태스크 정의:** `render_taskdef --env study --service judge-worker`(`server/backend/taskdef.judge-worker.template.json`, 512 CPU / 1024 MB, stopTimeout 120, init 프로세스, 포트 없음). `--judge-authorization-id`, `--billable-transport explicitly-approved`, `--judge-prices-file`(이미지 안의 검증 요금표 경로)이 모두 있어야 렌더되고, 기본은 `JUDGE_WORKER_PAUSED=true`라 CONTROL과 상관없이 잡지 않습니다. 렌더에 쓰는 값은 출력 `judge_worker`(태스크 역할, 로그 그룹)입니다. 검증 요금표는 paused여도 시작 때 읽으므로(없으면 종료 2), 팀장 배포 스크립트는 그 파일(`server/backend/judge_worker/prices.verified.json`, M6 선행 조건)이 커밋에 없으면 `--worker`를 거절하고, 등록 전에 빌드한 이미지에서 렌더한 환경으로 `python -m judge_worker --check`(AWS 호출 없음)를 돌립니다.
-- **서비스:** Terraform은 desired 0으로 만들고 그 뒤로는 태스크 정의와 desired 수를 보지 않습니다(`ignore_changes`). 팀장 배포 스크립트가 리비전 등록과 desired 1을 합니다. 배포 때 옛 태스크를 먼저 멈춥니다(최소 0 %, 최대 100 %). 공개 서브넷 + 공인 IP, circuit breaker. 안정되지 않으면 스크립트가 desired 0으로 내립니다(첫 배포의 롤백 대상은 일부러 종료하는 bootstrap 리비전). ECS Exec은 켜지 않았습니다: `judge_control`은 팀장 PC에서 돌립니다.
+- **서비스:** Terraform은 desired 0으로 만들고 그 뒤로는 태스크 정의와 desired 수를 보지 않습니다(`ignore_changes`). 팀장 배포 스크립트가 리비전 등록과 desired 수를 정합니다(지금 값을 유지하고 0이면 1. 실험 회차의 정적 조정은 아래 "실험 회차별 태스크 수"). 배포 때 옛 태스크를 먼저 멈춥니다(최소 0 %, 최대 100 %). 공개 서브넷 + 공인 IP, circuit breaker. 안정되지 않으면 스크립트가 desired 0으로 내립니다(첫 배포의 롤백 대상은 일부러 종료하는 bootstrap 리비전). ECS Exec은 켜지 않았습니다: `judge_control`은 팀장 PC에서 돌립니다.
 - **권한:** Bedrock은 Judge 두 모델만(Nova 2 Lite 전역 프로필 ARN 3개 + DeepSeek V3.2 us-east-1 1개, `scripts/judge_converse.py` `MODELS`와 같음. 다른 회사 모델 없음, `tests/test_judge_worker_deploy.py`가 검사). S3는 `snapshots/*`·`blobs/*` 읽기와 `blobs/judge/*` 쓰기만, `s3:DeleteObject` 없음(결정 9). DynamoDB는 API와 같은 항목 단위 권한(Scan 없음)과 시계 확인용 `ListTables`.
 - **경보(`enable_service_alarms`):** 로그 지표 필터 4개 → 서울 `cowrite-alerts`. `judge-worker-heartbeat`(5분 동안 `worker_heartbeat` 없음, 지표 없음도 울림: 첫 배포 전 desired 0인 동안에도 울림. heartbeat는 큐 주기와 세션 tick 모두에서 최대 1분에 한 번이라 긴 세션 중에도 이어지고, 세션 안에서 멈추면 끊김), `judge-worker-job_closed`(`deadline`·`job_failed`), `judge-worker-budget_daily`(`budget_refused` daily), `judge-worker-alarm`(`alarm` 이벤트). 경보 지표 4개·사용자 지정 지표 4개가 늘어남.
 - **켜는 순서:** (1) 워커를 paused(`JUDGE_WORKER_PAUSED=true`)로 배포해 시작만 확인 → (2) `judge_control --pause`로 CONTROL을 멈춘 뒤 `--worker-paused false` 리비전 배포(CONTROL 항목이 없으면 멈춘 것으로 보지 않으므로 먼저 씀) → (3) API에 `--judge-enqueue-enabled true`, test-only 관문은 켠 채(`--judge-enqueue-test-only`를 빼거나 `true`, 서버 기본 `JUDGE_ENQUEUE_TEST_ONLY=true`) → (4) 합성 세션 유료 실측 M6(별도 승인, `server/backend/scripts/m6/judge-m6-run.sh`가 큐 확인 → resume → 측정 → pause) → (5) 결과 확인 뒤 `judge_control --resume` → API를 `--judge-enqueue-test-only false`로 다시 배포(참가자 v7 열기) → 변형 v7 배포 → v6 철회. 워커보다 enqueue를 먼저 켜지 않고, test-only 관문은 M6가 끝나기 전에 끄지 않습니다.
@@ -315,6 +315,16 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
   - **실패·중단 시 원복:** 스크립트가 CONTROL을 다시 pause하고(실패하면 한 번 더) `judge_control --show`로 `paused=yes`를 확인한 뒤 `rollback.txt`를 씁니다. 팀장은 CONTROL을 paused로 둔 채 API를 `--judge-enqueue-enabled false`로 다시 배포합니다(`--judge-enqueue-test-only`는 true 그대로). 이미 큐에 있는 합성 세션의 JOB은 deadline에 닫히고, 합성 세션은 `cleanup.txt`로 지웁니다.
 - **Emulator 리허설:** `.emulator/run.sh`(팀장 PC 전용)로 apply·destroy를 확인합니다. 실제 AWS plan·apply는 팀장이 합니다.
 
+## 실험 회차별 태스크 수 (study, 정적 조정, #104)
+
+오토스케일링은 쓰지 않습니다. 실험이 정해진 시간에 묶음으로 진행되어, 부하를 보고 몇 분 뒤 늘리는 방식보다 회차 전에 미리 늘려 두는 것이 맞습니다(SPEC 4.10).
+
+- Terraform은 API·워커 서비스의 desired 수를 만들 때만 정하고 무시합니다(`ignore_changes`). 그래서 늘린 상태에서 `terraform apply`를 해도 되돌아가지 않고, 팀장 배포 스크립트도 지금 수를 유지합니다.
+- 회차 전: 팀장 PC의 `scale-study.sh up <API 수> <워커 수>`(저장소 밖, 배포 스크립트 옆). 두 서비스가 안정될 때까지 기다리고 정상 대상 수를 확인합니다. 상한은 API 8, 워커 16(Nova 분당 호출 한도).
+- 회차 뒤: `scale-study.sh down`(둘 다 1로). 최근 15분 동안 ALB 요청이 있었거나(health check는 세지 않음) Judge 큐 포인터가 남아 있으면 멈춥니다(`--force`로 무시). 워커 수는 CONTROL `paused`와 별개입니다.
+- 인자 없이 실행하면 지금 상태(desired·running·정상 대상 수, CONTROL·큐, 최근 요청 수)만 보여 줍니다.
+- 인원별 수는 이슈 #104의 식(API ⌈동시 인원 × 62 ÷ 600⌉(약 0.103배), 워커는 제출이 흩어진 정도에 따라 동시 인원 × 0.13–0.35)을 따릅니다. M6 실측값(Judge 호출 시간)이 나오면 다시 계산합니다.
+
 ## 서버 경보 (study)
 
 `envs/study/main.tf`의 `enable_service_alarms = true`(모듈 기본 `false`, 파일럿은 끔)가 서버 경보 3개를 만들고, 서울(`ap-northeast-2`)의 SNS `cowrite-alerts`로 메일을 보냅니다. 울릴 때와 회복될 때 한 번씩 옵니다. 운영 대시보드 맨 위 "서버 경보" 위젯에도 나옵니다.
@@ -322,7 +332,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 | 경보 | 조건 | 이유 |
 |---|---|---|
 | `cowrite-study-api-5xx` | ALB `HTTPCode_Target_5XX_Count` + `HTTPCode_ELB_5XX_Count`가 5분 합계 3건 이상 | 참가자가 적어 한 건은 일시 오류일 수 있고, 5분에 3건이면 계속되는 문제. ELB 5xx는 응답하는 태스크가 없을 때(502·503·504). AI 실패(502)도 여기에 들어가서 Bedrock 장애 때는 `llm-failed`와 함께 옴 |
-| `cowrite-study-api-unhealthy` | 대상 그룹 `HealthyHostCount` 최솟값 < 1이 최근 3분 중 2분(1분 단위). 지표가 없으면 울리지 않음(`notBreaching`) | 태스크가 1개(`desired_count = 1`)라 정상 대상이 0이면 서비스가 멈춘 것. 배포는 새 태스크가 정상이 된 뒤 옛 태스크를 내리므로 울리지 않음. 태스크가 한 번만 죽어도 대체 태스크가 정상이 될 때까지(배치·이미지 받기·시작·health 2×15초, 대략 1.5~2.5분) 2분을 넘기면 울림(정상 동작). 재시작 반복·health 실패도 잡음. ALB가 요청이 있을 때만 지표를 보낼 수 있어 지표 없음은 울리지 않게 둠(태스크가 떠 있는데 비정상이면 0이 보고되어 울리고, 요청 중 태스크가 없으면 `api-5xx`의 ELB 503이 잡음). 대시보드 "ALB 정상 대상 (최소)"가 새벽에도 끊기지 않는 것을 확인하면 `breaching`으로 바꿔도 됨. ECS `RunningTaskCount`는 Container Insights(유료)가 있어야 해서 ALB 지표를 씀 |
+| `cowrite-study-api-unhealthy` | 대상 그룹 `HealthyHostCount` 최솟값 < 1이 최근 3분 중 2분(1분 단위). 지표가 없으면 울리지 않음(`notBreaching`) | 평소 태스크가 1개라 정상 대상이 0이면 서비스가 멈춘 것(회차 중 늘린 동안에는 전부 죽어야 울림. 늘릴 때는 `scale-study.sh`가 정상 대상 수를 확인). 배포는 새 태스크가 정상이 된 뒤 옛 태스크를 내리므로 울리지 않음. 태스크가 한 번만 죽어도 대체 태스크가 정상이 될 때까지(배치·이미지 받기·시작·health 2×15초, 대략 1.5~2.5분) 2분을 넘기면 울림(정상 동작). 재시작 반복·health 실패도 잡음. ALB가 요청이 있을 때만 지표를 보낼 수 있어 지표 없음은 울리지 않게 둠(태스크가 떠 있는데 비정상이면 0이 보고되어 울리고, 요청 중 태스크가 없으면 `api-5xx`의 ELB 503이 잡음). 대시보드 "ALB 정상 대상 (최소)"가 새벽에도 끊기지 않는 것을 확인하면 `breaching`으로 바꿔도 됨. ECS `RunningTaskCount`는 Container Insights(유료)가 있어야 해서 ALB 지표를 씀 |
 | `cowrite-study-llm-failed` | 로그 지표 `CoWrite/study` `AiRequestFailed`가 5분 합계 2건 이상 | AI 버튼 실패는 연구 진행에 바로 영향. 한 참가자가 5분에 여러 번 누르지 않으므로 2건이면 우연보다 장애(시간 초과·한도 초과·모델 오류) 쪽. 드물게 실패 1건이 같은 `request_id` 재시도(네트워크 오류, 사용자가 다시 보냄)로 저장된 502를 다시 받아 2건으로 세어져 울릴 수 있음 |
 
 - **AI 실패 지표:** 서버는 `llm_error`를 따로 로그에 남기지 않습니다. 대신 로그 그룹 `/ecs/cowrite-study-api`의 uvicorn 접근 로그(`INFO:     <ip>:<port> - "POST /api/v1/sessions/<sid>/ai HTTP/1.1" 502 Bad Gateway`)를 지표 필터 `"POST /api/v1/sessions/" "/ai HTTP/" "502 Bad Gateway"`로 셉니다. 이 경로의 502는 `llm_error`(시간 초과·한도 초과·모델 오류, 이미 실패한 요청의 재시도)뿐입니다(`app/routes/ai.py`). 로그 줄에는 `error_code`가 없으므로 원인은 DynamoDB의 REQ(`status = failed`, `error_code`)나 us-east-1의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)에서 봅니다.

@@ -165,14 +165,15 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 | 일반 환경 변수(예: `LLM_TIMEOUT_SEC`) | `backend/taskdef.template.json` | main에 합친 뒤 로컬 서버 배포 → 새 리비전 |
 | `BEDROCK_MODEL_ID` | GitHub 저장소 변수(파일럿 `PILOT_BEDROCK_MODEL_ID`, 로컬 스크립트가 읽어 `render_taskdef.py`에 넘김). 새 모델이면 먼저 `infra/envs/<env>/main.tf`의 `bedrock_model_arns`에 모델·추론 프로필 ARN을 넣고 `terraform apply`(태스크 역할의 호출 권한) | apply 뒤 로컬 서버 배포로 재배포 |
 | 새 시크릿 | ① `infra/`에 Secrets Manager 리소스와 실행 역할 권한 → `terraform apply` ② `taskdef.template.json`의 `secrets`에 ARN 추가 | ①을 먼저, ②는 그다음 로컬 서버 배포 |
-| desired count, 서브넷, 보안 그룹, ALB 연결 | `infra/` (`aws_ecs_service`) | `terraform apply` |
+| 서브넷, 보안 그룹, ALB 연결 | `infra/` (`aws_ecs_service`) | `terraform apply` |
+| desired count | 만들 때만 `infra/`(1). 그 뒤는 팀장의 실험 회차별 정적 조정(4.10) | `aws ecs update-service --desired-count` |
 | 배포 회로 차단기 | `infra/` (`deployment_circuit_breaker`) | `terraform apply` |
 | 롤백·재배포 | 팀장: 롤백은 `aws ecs update-service`로 이전 리비전, 재배포는 로컬 서버 배포(같은 이미지, 현재 저장소 변수) | Terraform은 `task_definition`을 무시하므로 충돌 없음 |
 
-- `ignore_changes = [task_definition]`은 `aws_ecs_service`의 `task_definition` 속성 하나에만 적용합니다. 서비스의 나머지 속성(desired count, 네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
+- `ignore_changes = [task_definition, desired_count]`는 `aws_ecs_service`의 이 두 속성에만 적용합니다. 서비스의 나머지 속성(네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
 - 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, 배포(지금은 로컬 스크립트)도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
 - 배포가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output(`terraform output -json env`)을 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS`)로 등록하고, 로컬 스크립트가 읽습니다.
-- 오토스케일링을 쓰지 않으므로 desired count를 두고 Terraform과 다른 주체가 충돌하지 않습니다.
+- 오토스케일링은 쓰지 않습니다. desired count는 팀장만 실험 회차 전후에 바꾸고(4.10) Terraform은 무시하므로 둘이 충돌하지 않습니다.
 - 배포는 팀장 한 사람이 PC에서 한 번에 하나씩 돌립니다(Actions를 쓰던 때는 `concurrency: { group: backend-deploy, cancel-in-progress: false }`).
 
 ## 4. 인프라 계약 (배포 단계)
@@ -391,9 +392,9 @@ terraform {
 | 로그 | CloudWatch Logs 30일 보존. 요청 본문·토큰·글 내용은 로그에 남기지 않음(메타데이터만) |
 | Bedrock 타임아웃 | `LLM_TIMEOUT_SEC = 25` |
 | Bedrock 호출량 | 팀원당 분당 10회, 하루 200회(`AI_RATE_PER_MIN`, `AI_RATE_PER_DAY`). 초과 시 `429 rate_limited` |
-| Bedrock 동시 실행 | 세션당 활성 제안 1개(5.7). 태스크당 동시 Bedrock 호출 4개(앱 내 세마포어). 태스크 1개 고정 |
+| Bedrock 동시 실행 | 세션당 활성 제안 1개(5.7). 태스크당 동시 Bedrock 호출 4개(앱 내 세마포어). 태스크 수만큼 늘어남 |
 | 출력 길이 | `max_tokens` 최대 2000(7.3) |
-| 컴퓨팅 상한 | ECS desired count 1, 오토스케일링 없음 |
+| 컴퓨팅 상한 | 평소 ECS desired count 1, 오토스케일링 없음. 본 연구 실험 회차에는 팀장이 회차 전에 API·Judge 워커 태스크 수를 정적으로 늘리고 끝나면 1로 되돌림(API 최대 8, 워커 최대 16. 계산은 이슈 #104). API는 상태를 DynamoDB에만 두므로 태스크를 늘려도 동작이 같음(태스크마다 다른 것은 토큰 캐시 5분과 Bedrock 세마포어뿐) |
 | 중복 배포 | 팀장 PC의 로컬 배포 스크립트만 배포하고 한 번에 하나씩 돌림(Actions를 쓰던 때는 워크플로마다 `concurrency` 그룹) |
 | 비용 알림 | `aws_budgets_budget` 계정 전체(두 환경 합계) 월 예산 100달러, 실제 비용 50·80·100%(50·80·100달러)에 이메일 알림. 금액과 받는 주소는 `infra/account/budget.tf`(커밋함) |
 | 데이터 보호 | DynamoDB PITR, S3 versioning + 수명 주기(4.2) |
