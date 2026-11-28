@@ -26,3 +26,52 @@ resource "aws_sns_topic_subscription" "alerts_seoul_email" {
   protocol  = "email"
   endpoint  = each.value
 }
+
+# The default topic policy (account owner) plus EventBridge, so the study's Judge worker rule
+# (modules/cowrite-env/judge_worker.tf, "task stopped unhealthy or crashed") can publish here.
+data "aws_caller_identity" "current" {}
+
+data "aws_iam_policy_document" "alerts_seoul" {
+  statement {
+    sid = "__default_statement_ID"
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    actions = [
+      "SNS:GetTopicAttributes",
+      "SNS:SetTopicAttributes",
+      "SNS:AddPermission",
+      "SNS:RemovePermission",
+      "SNS:DeleteTopic",
+      "SNS:Subscribe",
+      "SNS:ListSubscriptionsByTopic",
+      "SNS:Publish",
+    ]
+    resources = [aws_sns_topic.alerts_seoul.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceOwner"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+  statement {
+    sid = "EventBridgeRules"
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    actions   = ["SNS:Publish"]
+    resources = [aws_sns_topic.alerts_seoul.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "alerts_seoul" {
+  arn    = aws_sns_topic.alerts_seoul.arn
+  policy = data.aws_iam_policy_document.alerts_seoul.json
+}

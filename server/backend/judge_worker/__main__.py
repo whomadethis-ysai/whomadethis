@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         worker.shutdown = True
         wake.set()
 
-    heartbeat = obs.Heartbeat(cfg.git_sha, clock.mono)
+    heartbeat = obs.Heartbeat(cfg.git_sha, clock.mono, file=obs.HEARTBEAT_FILE)
     deps = Deps(
         clock=clock,
         transport=make_transport(cfg.transport),

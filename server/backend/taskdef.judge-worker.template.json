@@ -14,6 +14,13 @@
       "essential": true,
       "stopTimeout": 120,
       "linuxParameters": { "initProcessEnabled": true },
+      "healthCheck": {
+        "command": ["CMD", "/srv/server/backend/.venv/bin/python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/judge-heartbeat') < 180 else 1)"],
+        "interval": 30,
+        "timeout": 10,
+        "retries": 3,
+        "startPeriod": 120
+      },
       "environment": [
         { "name": "APP_ENV", "value": "${APP_ENV}" },
         { "name": "AWS_REGION", "value": "${AWS_REGION}" },
