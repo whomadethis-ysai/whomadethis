@@ -161,6 +161,7 @@ def print_control(now: datetime) -> None:
     print(f"CONTROL   paused={'yes' if paused else 'no'}  updated_at={updated}")
     print(
         f"일 상한    daily_cap_usd={stored_cap or '(없음)'}  워커 기본={DAILY_CAP_USD}  적용={cap}"
+        "(워커 태스크 정의에 JUDGE_DAILY_CAP_USD가 있으면 기본 대신 그 값과 비교)"
     )
     print(f"오늘(UTC {control_day(now)}) 예약 {today} USD, 남은 {max(cap - today, Decimal(0))} USD")
     days = sorted(k for k in control if k.startswith("reserved_usd_"))[-7:]
@@ -231,7 +232,10 @@ def main(argv: list[str]) -> int:
             print(f"멈춤: 금액 형식이 아닙니다: {args.daily_cap!r}")
             return 2
         set_daily_cap(cap, now)
-        print(f"일 상한을 {cap} USD로 정했습니다(워커는 {DAILY_CAP_USD}와 둘 중 작은 값을 씀).")
+        print(
+            f"일 상한을 {cap} USD로 정했습니다(워커는 자기 설정값(JUDGE_DAILY_CAP_USD, "
+            f"기본 {DAILY_CAP_USD})과 둘 중 작은 값을 씀)."
+        )
     print_control(now)
     if args.member:
         return print_session(args.member, args.session, now)

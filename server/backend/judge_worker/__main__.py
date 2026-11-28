@@ -20,6 +20,7 @@ import threading
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from app.judge_job import MODEL_KEYS
 from app.store import get_client
 from judge_worker import config as worker_config
 from judge_worker import obs
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         clock=clock,
         transport=make_transport(cfg.transport),
         runner_factory=lambda post: NodeRunner(cfg.bundle, post),
-        executor_factory=lambda: ThreadExecutor(4),
+        executor_factory=lambda: ThreadExecutor(len(MODEL_KEYS) * cfg.per_model_concurrency),
         exporter=_export_session,
         sigterm=lambda: sigterm.get("at"),
         alive=heartbeat.tick,

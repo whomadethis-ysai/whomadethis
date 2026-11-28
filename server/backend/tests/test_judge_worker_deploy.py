@@ -12,10 +12,12 @@ import json
 import re
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from app import judge_job
 from app.config import get_settings
 from judge_worker import config as worker_config
 from judge_worker import obs
@@ -217,6 +219,82 @@ def test_worker_rendering(tmp_path):
         "false",
     )
     assert _env_of(json.loads(done.stdout))["JUDGE_WORKER_PAUSED"] == "false"
+
+
+KNOBS = (
+    "--judge-per-model-concurrency",
+    "5",
+    "--judge-session-budget-usd",
+    "4.5",
+    "--judge-daily-cap-usd",
+    "100",
+)
+
+
+def test_worker_settings_are_added_only_when_given(tmp_path, monkeypatch):
+    plain = _cli(tmp_path, "study", WORKER_IMAGE, "--service", "judge-worker", *WORKER_ARGS)
+    assert plain.returncode == 0, plain.stderr
+    assert not set(render_taskdef.WORKER_OPTIONAL_ENV) & set(_env_of(json.loads(plain.stdout)))
+    done = _cli(tmp_path, "study", WORKER_IMAGE, "--service", "judge-worker", *WORKER_ARGS, *KNOBS)
+    assert done.returncode == 0, done.stderr
+    td = json.loads(done.stdout)
+    names = [e["name"] for e in td["containerDefinitions"][0]["environment"]]
+    assert names[-4:] == [*render_taskdef.WORKER_OPTIONAL_ENV, "GIT_SHA"]
+    rendered_env = _env_of(td)
+    # Taking the three names out again gives the plain rendering back, byte for byte.
+    env = td["containerDefinitions"][0]["environment"]
+    env[:] = [e for e in env if e["name"] not in render_taskdef.WORKER_OPTIONAL_ENV]
+    assert json.dumps(td, indent=2) == plain.stdout.rstrip("\n")
+    # The same ceilings as the worker, which reads the values back.
+    assert render_taskdef.WORKER_OPTIONAL_ENV == (
+        "JUDGE_PER_MODEL_CONCURRENCY",
+        "JUDGE_SESSION_BUDGET_USD",
+        "JUDGE_DAILY_CAP_USD",
+    )
+    assert (judge_job.PER_MODEL_CONCURRENCY_MAX, judge_job.SESSION_BUDGET_MAX_USD) == (
+        8,
+        Decimal("10"),
+    )
+    assert judge_job.DAILY_CAP_MAX_USD == Decimal("100")
+    for name, value in rendered_env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("JUDGE_TRANSPORT", "fake")
+    monkeypatch.setenv("APP_ENV", "local")
+    get_settings.cache_clear()
+    try:
+        cfg = worker_config.load()
+    finally:
+        get_settings.cache_clear()
+    assert (cfg.per_model_concurrency, cfg.session_budget_usd, cfg.daily_cap_usd) == (
+        5,
+        Decimal("4.5"),
+        Decimal("100"),
+    )
+
+
+@pytest.mark.parametrize(
+    "flag, value",
+    [
+        ("--judge-per-model-concurrency", "0"),
+        ("--judge-per-model-concurrency", "9"),
+        ("--judge-per-model-concurrency", "02"),
+        ("--judge-session-budget-usd", "0"),
+        ("--judge-session-budget-usd", "10.5"),
+        ("--judge-session-budget-usd", "1e1"),
+        ("--judge-daily-cap-usd", "100.01"),
+        ("--judge-daily-cap-usd", "-1"),
+    ],
+)
+def test_worker_settings_refuse_bad_values(tmp_path, flag, value):
+    done = _cli(
+        tmp_path, "study", WORKER_IMAGE, "--service", "judge-worker", *WORKER_ARGS, flag, value
+    )
+    assert done.returncode != 0 and flag in done.stderr and done.stdout == ""
+
+
+def test_worker_settings_are_refused_for_the_api(tmp_path):
+    done = _cli(tmp_path, "study", IMAGE, *STUDY_ARGS, "--judge-per-model-concurrency", "4")
+    assert done.returncode != 0 and "judge-worker only" in done.stderr
 
 
 def test_worker_rendering_is_what_the_worker_accepts(tmp_path, monkeypatch):

@@ -16,6 +16,7 @@ import pytest
 from app.config import get_settings
 from app.hashing import json_sha256
 from app.judge_job import (
+    MODEL_KEYS,
     call_finish_items,
     call_start_items,
     claim_request,
@@ -699,6 +700,52 @@ def test_fast_model_can_advance_while_other_model_is_held(frozen, tmp_path):
             stopped = pending.get(timeout=5)
             assert stopped["op"] == "result"
             assert sum(slot["status"] == "succeeded" for slot in stopped["slots"]) == 1
+            assert child.wait(timeout=5) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def test_the_runner_opens_as_many_lanes_per_model_as_the_start_asks(frozen, tmp_path):
+    """JUDGE_PER_MODEL_CONCURRENCY above 2 (#110): with 3 lanes per model and every invoke held,
+    the Runner asks for exactly 3 calls of each model, then waits."""
+    start, _ = _start(tmp_path, *frozen)
+    start["per_model_concurrency"] = 3
+    with subprocess.Popen(
+        ["node", str(BUNDLE)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        pending = queue.Queue()
+
+        def consume():
+            for line in child.stdout:
+                pending.put(json.loads(line))
+
+        def send(message):
+            child.stdin.write((json.dumps(message) + "\n").encode())
+            child.stdin.flush()
+
+        threading.Thread(target=consume, daemon=True).start()
+        try:
+            send(start)
+            calls = [pending.get(timeout=5) for _ in range(6)]
+            assert all(call["op"] == "invoke" for call in calls)
+            by_model = {
+                key: sum(c["slot"]["model_key"] == key for c in calls) for key in MODEL_KEYS
+            }
+            assert by_model == {key: 3 for key in MODEL_KEYS}
+            with pytest.raises(queue.Empty):
+                pending.get(timeout=1)  # no seventh call while all six are held
+            send(_reply(calls[0], True))
+            assert pending.get(timeout=5)["op"] == "record"
+            follow = pending.get(timeout=5)
+            assert follow["op"] == "invoke"
+            assert follow["slot"]["model_key"] == calls[0]["slot"]["model_key"]
+            send({"op": "stop", "reason": "cancel"})
+            stopped = pending.get(timeout=5)
+            assert stopped["op"] == "result"
             assert child.wait(timeout=5) == 0
         finally:
             if child.poll() is None:
