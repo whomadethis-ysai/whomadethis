@@ -68,3 +68,14 @@ output "github_actions_editor" {
 output "infra_plan_role_arn" {
   value = aws_iam_role.github["infra-plan"].arn
 }
+
+# Values for backend/taskdef.judge-worker.template.json (render_taskdef --service judge-worker)
+# and the lead's deploy script. null without enable_judge_worker.
+output "judge_worker" {
+  value = var.enable_judge_worker ? {
+    task_role_arn = aws_iam_role.judge_worker_task[0].arn
+    log_group     = aws_cloudwatch_log_group.judge_worker[0].name
+    ecs_service   = aws_ecs_service.judge_worker[0].name
+    family        = aws_ecs_task_definition.judge_worker_bootstrap[0].family
+  } : null
+}

@@ -47,6 +47,7 @@ import { commonEnds } from "./common-ends";
 import { exposureTiming, type DisplayExportRecord } from "./exposure";
 import { INITIAL_DOC, editorSchema } from "./schema";
 import { DOC_CHANGING, type AiRecord, type CowriteEvent, type DisplayKind, type SelfQuadrant } from "./types";
+import type { InputAudit } from "./audit/input";
 
 /**
  * Shape and rules of `copyrightAnalysis` (v2: review requests left out, `solo` added; v3: an
@@ -1128,6 +1129,12 @@ export interface CopyrightSheetSession {
    * research dashboard, where the provenance columns stay empty).
    */
   provenance?: CopyrightSheetProvenance;
+  /**
+   * The session's typing audit (check S11, `auditHumanInput` in src/audit/input.ts, the one
+   * verify-sessions runs; `pnpm copyright-sheet` computes it from the events). Absent elsewhere:
+   * the input_* columns stay empty.
+   */
+  input?: Pick<InputAudit, "automatic_suspect" | "fast_bursts" | "ime_free_hangul_events">;
 }
 
 /** The export a coder sheet was made from and the code that made it (scripts/copyright-sheet.mts). */
@@ -1395,6 +1402,12 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "export_manifest_sha256",
   "export_git_sha",
   "sheet_git_sha",
+  // Typing audit (check S11, src/audit/input.ts auditHumanInput, input_audit v2): "true" when
+  // automatic or non-human input is suspected (a fast burst or an IME-free Hangul event), the
+  // fast bursts, and the IME-free Hangul events. Empty without the audit.
+  "input_automatic_suspect",
+  "input_fast_bursts",
+  "input_ime_free_hangul",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1402,7 +1415,7 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
   const ratio = (n: number | undefined) => (n === undefined ? "" : n.toFixed(4));
   return [
     COPYRIGHT_SUMMARY_COLUMNS.join(","),
-    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance }) => {
+    ...sessions.map(({ member, session, analysis: a, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance, input }) => {
       const cells = copyrightSurveyCells({ analysis: a, surveys });
       const exposure = exposureTiming({ meta, surveys, display });
       const probe = a.solo ? (formProbes?.[a.solo.suggestion_id] ?? null) : null;
@@ -1488,6 +1501,9 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         provenance?.export_manifest_sha256 ?? "",
         provenance?.export_git_sha ?? "",
         provenance?.sheet_git_sha ?? "",
+        input ? String(input.automatic_suspect) : "",
+        input?.fast_bursts ?? "",
+        input?.ime_free_hangul_events ?? "",
       ]
         .map(csvCell)
         .join(",");

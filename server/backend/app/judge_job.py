@@ -1,4 +1,5 @@
-"""Automatic Judge JOB and the participant's wait (results UI -judge-ab-v7, contract 2.28.0).
+"""Automatic Judge JOB and the participant's wait (results UI -judge-ab-v7, contract 2.28.0;
+the worker shell's builders, contract 2.29.0).
 
 Items (one module owns the layout; issue #83 design, 2nd edition, section 1.1):
 
@@ -11,8 +12,10 @@ Items (one module owns the layout; issue #83 design, 2nd edition, section 1.1):
                                                          below, call_start_items/call_finish_items)
   PK JUDGEQ#study       SK <deadline_at>#<sid>           queue pointer, only when worker_expected
                                                          (API puts it, API or worker deletes it)
-  PK JUDGECTL#study     SK CONTROL                       pause switch and daily spend (lead
-                                                         script, worker)
+  PK JUDGECTL#study     SK CONTROL                       pause switch and daily spend: `paused`,
+                                                         `daily_cap_usd`, `reserved_usd_<UTC
+                                                         yyyymmdd>` (scripts.judge_control,
+                                                         worker control_reserve_item)
   PK M#<member>         SK S#<sid>#JUDGE#WAIT            the participant's wait record (API only;
                                                          export judge_disclosure.json "WAIT")
   blob blobs/judge/<member>/<sid>/...                    a CALL's raw model answer, when the worker
@@ -49,17 +52,35 @@ Worker side: `claim_request`, `heartbeat_request`, `release_request` and `publis
 build the conditional writes of design sections 2 and 3.4, and `call_item_key`,
 `attempt_item_key`, `control_item_key` name the worker's other items. They live here so the item
 layout and the fencing rule are in one place and tested against DynamoDB Local; ONLY the worker
-shell (server/judge-worker, not built yet) sends them. The API never calls them, except that
-POST /judge-preparation reads the CALL items for progress. `call_start_items` and
+shell (server/backend/judge_worker, contract 2.29.0) sends them. The API never calls them, except
+that POST /judge-preparation reads the CALL items for progress. `call_start_items` and
 `call_finish_items` are the CALL halves of the paid-call transactions (design 2.2-1, 2.2-2); the
-worker adds its CONTROL spend update to the start.
+worker adds `control_reserve_item` (the day's spend, atomically) to the start.
+
+Worker shell builders (contract 2.29.0, shell design draft sections 2-7): `list_calls`,
+`queue_candidates` / `queue_stale` (reads), `attempt_start_items` / `attempt_end_request` (the
+ATTEMPT of one lease), `control_reserve_item`, `close_job_items` (the worker's free close:
+no_success / job_failed), `cancel_job_items` (scripts.judge_cancel), `call_unknown_billing_items`
+(a CALL an earlier epoch left started) and `call_cost_reconcile_items` (a call that ended after
+its JOB was closed or published: usage only, #83 lead decision 11/27). Every JW# write is one of
+a fencing transaction, an `attribute_exists` update, or an `attribute_not_exists` Put in the same
+transaction as a fencing check, so nothing recreates a withdrawn partition. A reply that comes
+after the shell sent `stop` while it still holds the lease is not dropped: the shell keeps the
+raw answer (blobs.put_json_new) and finishes that CALL with call_finish_items(status
+"unknown_billing", fields after_stop=true + usage), never calling the model again, so the next
+lease can reuse the record (the shell's pluggable on_reply_after_stop hook). call_late_request is
+only for a lease that was lost while the JOB stays open; the worker sends it as `call_late_items`
+(with a ConditionCheck that the JOB is still open, so a JOB cancelled after the loss gets
+nothing).
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from app.chapter_study import INDEPENDENT_JUDGE_UI_VERSION_V7
@@ -85,7 +106,7 @@ QUEUE_PK = "JUDGEQ#study"
 CONTROL_PK = "JUDGECTL#study"
 CONTROL_SK = "CONTROL"
 # Blob root of the worker's raw answers (under blobs/ like the AI texts, so the task role's
-# blobs/* grant covers it). The worker is not built yet; this fixes where it must write.
+# blobs/* grant covers it). judge_worker.calls.raw_key writes under it.
 CALL_BLOB_ROOT = "blobs/judge/"
 OPEN_STATES = ("queued", "running")
 # JOB end_reason values (design 1.1). The API writes only deadline / worker_disabled.
@@ -118,6 +139,40 @@ CALL_END_STATUSES = (
 )
 LATE_STATUS = "late_after_lease_loss"
 PROGRESS_CAP = 99  # 100 only with "done" (the client shows it)
+# Worker shell timeline (shell design draft section 3; provisional until the paid run, M6).
+# The shell claims only while the deadline is more than CLAIM_MARGIN_SEC away (the server
+# allows CALL_MARGIN_SEC), and sends the Runner `stop` STOP_MARGIN_SEC before the deadline.
+CLAIM_MARGIN_SEC = 85
+STOP_MARGIN_SEC = 22
+# Spend rules (design section 5). Decimal only, never float. The daily cap is in UTC days.
+SESSION_BUDGET_USD = Decimal("1.00")
+DAILY_CAP_USD = Decimal("30")
+# ATTEMPT#<epoch> `outcome` (attempt_end_request): how one lease ended.
+ATTEMPT_OUTCOMES = (
+    "published",
+    "no_success",
+    "job_failed",
+    "deadline",
+    "cancelled",
+    "lost_lease",
+    "released",
+    "runner_crash",
+)
+CLAIM_KINDS = ("first", "released", "expired")
+# A worker's own end of a JOB without a RESULT (close_job_items). settle_job writes deadline /
+# worker_disabled and scripts.judge_cancel writes cancelled.
+WORKER_CLOSE_REASONS = ("no_success", "job_failed")
+# The only CALL fields call_cost_reconcile_items may write: usage and the raw answer's place.
+CALL_COST_FIELDS = frozenset(
+    {
+        "usage",
+        "input_tokens",
+        "output_tokens",
+        "bedrock_request_id",
+        "raw_response_s3_key",
+        "raw_response_sha256",
+    }
+)
 
 
 class JobConflict(Exception):
@@ -230,7 +285,12 @@ def freeze_items(
         member_id, sid, manifest_sha256, evidence_sha256, final_doc_sha256
     )
     deadline_at = iso(frozen_at + timedelta(seconds=settings.judge_deadline_sec))
-    worker_expected = settings.judge_enqueue_enabled
+    # The queue takes the JOB only when it is on and, in the study while
+    # JUDGE_ENQUEUE_TEST_ONLY, only for a test session (META is_test): a participant session
+    # never reaches the worker before v7 opens to participants (it closes worker_disabled).
+    worker_expected = settings.judge_enqueue_allowed(
+        is_test=meta.get("is_test", {}).get("BOOL", False)
+    )
     job = {
         **job_item_key(member_id, sid),
         "member": s(member_id),
@@ -785,8 +845,33 @@ CALL_FIXED_FIELDS = frozenset(
         "packet_sha256",
         "reserved_usd",
         "started_at",
+        "abandoned_by_epoch",  # call_unknown_billing_items
+        "cost_reconciled_at",  # call_cost_reconcile_items
     }
 )
+
+
+def _checked_call_fields(member_id: str, sid: str, fields: dict[str, dict] | None) -> dict:
+    """A copy of a caller's CALL `fields` after the two rules every CALL write keeps: no
+    CALL_FIXED_FIELDS, and a blob reference is a `*_s3_key` under the session's
+    call_blob_prefix (scripts.withdraw_member finds references by that name and deletes only
+    under that prefix)."""
+    extra = dict(fields or {})
+    if CALL_FIXED_FIELDS & extra.keys():
+        raise ValueError("fields cannot overwrite the CALL key, identity, status, round or try")
+    own = call_blob_prefix(member_id, sid)
+    for name, value in extra.items():
+        if not name.endswith("_key"):
+            continue
+        ref = value.get("S", "")
+        if (
+            not name.endswith("_s3_key")
+            or not ref.startswith(own)
+            or ref == own
+            or ".." in ref.split("/")
+        ):
+            raise ValueError(f"a CALL blob reference is a *_s3_key under {own}: {name}")
+    return extra
 
 
 def _call_end_update(
@@ -801,26 +886,13 @@ def _call_end_update(
     now: datetime,
     status: str,
     fields: dict[str, dict] | None,
+    builder_fields: dict[str, dict] | None = None,
 ) -> dict:
     """Update of a started CALL of `epoch` to an end status. The condition keeps every end
-    final: a validated CALL is never rewritten (so C never goes down)."""
-    extra = dict(fields or {})
-    if CALL_FIXED_FIELDS & extra.keys():
-        raise ValueError("fields cannot overwrite the CALL key, identity, status, round or try")
-    # A blob reference is `*_s3_key` under the session's call_blob_prefix: scripts.withdraw_member
-    # finds references by that name and deletes only under that prefix.
-    own = call_blob_prefix(member_id, sid)
-    for name, value in extra.items():
-        if not name.endswith("_key"):
-            continue
-        ref = value.get("S", "")
-        if (
-            not name.endswith("_s3_key")
-            or not ref.startswith(own)
-            or ref == own
-            or ".." in ref.split("/")
-        ):
-            raise ValueError(f"a CALL blob reference is a *_s3_key under {own}: {name}")
+    final: a validated CALL is never rewritten (so C never goes down). `builder_fields` are
+    the calling builder's own markers (CALL_FIXED_FIELDS a caller's `fields` cannot set)."""
+    extra = _checked_call_fields(member_id, sid, fields)
+    extra.update(builder_fields or {})
     names = {"#status": "status"}
     values: dict[str, Any] = {
         ":status": s(status),
@@ -861,7 +933,9 @@ def call_finish_items(
     finished_at and the typed `fields` (usage, cost, hashes, judgment, error). VALIDATED_STATUS
     needs the sealed `judgment`, and then the fencing on the JOB is an Update that adds the unit
     to JOB.validated_units (C of progress_percent) in the same transaction. If the JOB check
-    fails (lease lost) the worker writes call_late_request instead, which never counts."""
+    fails the worker reads the JOB (classify_loss): a lost lease on a JOB still open gets
+    call_late_request, a JOB closed or published gets call_cost_reconcile_items (usage only),
+    a cancelled or withdrawn JOB gets nothing. None of them ever counts."""
     if status not in CALL_END_STATUSES:
         raise ValueError(f"not a finished Judge call status: {status!r}")
     if status == VALIDATED_STATUS and "S" not in (fields or {}).get("judgment", {}):
@@ -899,9 +973,12 @@ def call_late_request(
     now: datetime,
     fields: dict[str, dict] | None = None,
 ) -> dict:
-    """update_item kwargs: a call whose answer came after this worker lost the lease is recorded
-    as LATE_STATUS (no fencing, it has no lease; the answer is never validated or published).
-    Only a CALL still started by `epoch` can turn late, never an ended (validated) one."""
+    """update_item kwargs: a call whose answer came after this worker lost the lease (another
+    owner or epoch, the JOB still open) is recorded as LATE_STATUS (no fencing, it has no lease;
+    the answer is never validated or published). Only a CALL still started by `epoch` can turn
+    late, never an ended (validated) one. Lease loss only: after the JOB closed or was published
+    the worker writes call_cost_reconcile_items instead (contract 2.29.0). The worker never sends
+    this alone: call_late_items adds the JOB-open check (nothing after a cancel)."""
     return _call_end_update(
         member_id,
         sid,
@@ -914,6 +991,49 @@ def call_late_request(
         status=LATE_STATUS,
         fields=fields,
     )
+
+
+def call_late_items(
+    member_id: str,
+    sid: str,
+    unit_id: str,
+    model_key: str,
+    repeat_index: int,
+    try_: int,
+    *,
+    epoch: int,
+    now: datetime,
+    fields: dict[str, dict] | None = None,
+) -> list[dict]:
+    """TransactItems the worker sends for a late call (#99 review P0): call_late_request plus a
+    ConditionCheck that the JOB still exists and is open (queued or running). A JOB cancelled
+    since the worker classified its loss (judge_cancel, which a withdrawal may follow) or closed
+    or published meanwhile fails index 0 and nothing is written; the worker then reads the JOB
+    again (cancelled or gone: nothing, closed or published: call_cost_reconcile_items)."""
+    return [
+        {
+            "ConditionCheck": {
+                "TableName": table(),
+                "Key": job_item_key(member_id, sid),
+                "ConditionExpression": "#state IN (:queued, :running)",
+                "ExpressionAttributeNames": {"#state": "state"},
+                "ExpressionAttributeValues": {":queued": s("queued"), ":running": s("running")},
+            }
+        },
+        {
+            "Update": call_late_request(
+                member_id,
+                sid,
+                unit_id,
+                model_key,
+                repeat_index,
+                try_,
+                epoch=epoch,
+                now=now,
+                fields=fields,
+            )
+        },
+    ]
 
 
 SlotKey = tuple[str, str, int]  # (unit_id, model_key, repeat_index)
@@ -948,3 +1068,385 @@ def extra_round_slots(calls: list[dict], unit_ids: list[str], epoch: int) -> lis
             continue
         chosen.extend(slot for slot in slots if len(by_slot[slot]) == 1)
     return chosen
+
+
+# --- worker shell: reads (queue, CALL list) ----------------------------------------------------
+
+
+def list_calls(member_id: str, sid: str, *, page_size: int | None = None) -> list[dict]:
+    """Every CALL item of the JOB (ConsistentRead Query of the CALL# range, all pages), in SK
+    order. The shell reads it after a claim (used tries, prior calls, session spend) and before
+    fixing a unit's extra round (extra_round_slots). `page_size` only forces paging in tests."""
+    db = get_client()
+    kwargs: dict[str, Any] = {
+        "TableName": table(),
+        "KeyConditionExpression": "PK = :pk AND begins_with(SK, :call)",
+        "ExpressionAttributeValues": {":pk": s(job_pk(member_id, sid)), ":call": s("CALL#")},
+        "ConsistentRead": True,
+    }
+    if page_size is not None:
+        kwargs["Limit"] = page_size
+    calls: list[dict] = []
+    while True:
+        page = db.query(**kwargs)
+        calls.extend(page.get("Items", []))
+        if "LastEvaluatedKey" not in page:
+            return calls
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+@dataclass(frozen=True)
+class QueuePointer:
+    """One JUDGEQ#study item: the JOB of (member, sid) with this deadline."""
+
+    member: str
+    sid: str
+    deadline_at: str
+
+
+def _pointer(item: dict) -> QueuePointer:
+    return QueuePointer(item["member"]["S"], item["sid"]["S"], item["SK"]["S"].split("#", 1)[0])
+
+
+def _queue_query(condition: str, bound: str, forward: bool, limit: int) -> list[QueuePointer]:
+    if limit < 1:
+        raise ValueError("a queue read needs a positive limit")
+    page = get_client().query(
+        TableName=table(),
+        KeyConditionExpression=f"PK = :pk AND SK {condition} :bound",
+        ExpressionAttributeValues={":pk": s(QUEUE_PK), ":bound": s(bound)},
+        ScanIndexForward=forward,
+        Limit=limit,
+        ConsistentRead=True,
+    )
+    return [_pointer(item) for item in page.get("Items", [])]
+
+
+def queue_candidates(
+    now: datetime, limit: int, *, claim_margin_sec: int = CLAIM_MARGIN_SEC
+) -> list[QueuePointer]:
+    """Pointers the shell may try to claim: deadline at least claim_margin_sec away (SK >=
+    iso(now + margin); SK is `<deadline_at>#<sid>`, fixed-width time first), earliest deadline
+    first, at most `limit`. Which claim kind applies is read from the JOB itself (get_job)."""
+    return _queue_query(">=", iso(now + timedelta(seconds=claim_margin_sec)), True, limit)
+
+
+def queue_stale(now: datetime, limit: int) -> list[QueuePointer]:
+    """Pointers whose deadline has passed (SK < iso(now)), oldest first, at most `limit`. The
+    shell calls settle_job on each, which closes the JOB and deletes the pointer in one
+    transaction (or finds it already ended)."""
+    return _queue_query("<", iso(now), True, limit)
+
+
+# --- worker shell: ATTEMPT, CONTROL and the worker's own closes ---------------------------------
+
+
+def attempt_start_items(
+    member_id: str,
+    sid: str,
+    *,
+    me: str,
+    epoch: int,
+    now: datetime,
+    claim_kind: ClaimKind,
+    worker_git_sha: str,
+    fields: dict[str, dict] | None = None,
+) -> list[dict]:
+    """TransactItems right after a claim: the fencing check of this lease and the Put of
+    ATTEMPT#<epoch> (attribute_not_exists). Both in one transaction, so an ATTEMPT is never
+    written for a lease the worker does not hold, and never recreates a withdrawn JW# partition
+    (the JOB check fails once the JOB is gone)."""
+    if claim_kind not in CLAIM_KINDS:
+        raise ValueError(f"unknown claim kind {claim_kind!r}")
+    extra = dict(fields or {})
+    own = {"epoch", "lease_owner", "claim_kind", "started_at", "worker_git_sha", "outcome"}
+    if own & extra.keys() or "ended_at" in extra or {"PK", "SK"} & extra.keys():
+        raise ValueError("fields cannot overwrite the ATTEMPT key, owner, epoch or end")
+    return [
+        _fenced_job_check(member_id, sid, me, epoch, now),
+        {
+            "Put": {
+                "TableName": table(),
+                "Item": {
+                    **attempt_item_key(member_id, sid, epoch),
+                    **extra,
+                    "epoch": n(epoch),
+                    "lease_owner": s(me),
+                    "claim_kind": s(claim_kind),
+                    "started_at": s(iso(now)),
+                    "worker_git_sha": s(worker_git_sha),
+                },
+                "ConditionExpression": "attribute_not_exists(SK)",
+            }
+        },
+    ]
+
+
+def attempt_end_request(
+    member_id: str,
+    sid: str,
+    epoch: int,
+    *,
+    now: datetime,
+    outcome: str,
+    fields: dict[str, dict] | None = None,
+) -> dict:
+    """update_item kwargs: how the lease of `epoch` ended (one of ATTEMPT_OUTCOMES) and when.
+    No fencing (after a publish or a lost lease there is none), but only an existing ATTEMPT
+    that has no end yet: a withdrawn partition is never recreated and an end is written once."""
+    if outcome not in ATTEMPT_OUTCOMES:
+        raise ValueError(f"unknown ATTEMPT outcome {outcome!r}")
+    extra = dict(fields or {})
+    if {"PK", "SK", "epoch", "lease_owner", "claim_kind", "started_at", "outcome", "ended_at"} & (
+        extra.keys()
+    ):
+        raise ValueError("fields cannot overwrite the ATTEMPT key, owner, epoch or end")
+    names: dict[str, str] = {}
+    values: dict[str, Any] = {":outcome": s(outcome), ":ended": s(iso(now))}
+    sets = ["outcome = :outcome", "ended_at = :ended"]
+    for i, (name, value) in enumerate(sorted(extra.items())):
+        names[f"#f{i}"] = name
+        values[f":f{i}"] = value
+        sets.append(f"#f{i} = :f{i}")
+    request: dict[str, Any] = {
+        "TableName": table(),
+        "Key": attempt_item_key(member_id, sid, epoch),
+        "UpdateExpression": "SET " + ", ".join(sets),
+        "ConditionExpression": "attribute_exists(SK) AND attribute_not_exists(ended_at)",
+        "ExpressionAttributeValues": values,
+    }
+    if names:
+        request["ExpressionAttributeNames"] = names
+    return request
+
+
+def control_day(now: datetime) -> str:
+    """The UTC day (yyyymmdd) whose CONTROL spend a reservation made at `now` adds to."""
+    return now.astimezone(UTC).strftime("%Y%m%d")
+
+
+def control_reserved_field(day: str) -> str:
+    if not re.fullmatch(r"\d{8}", day):
+        raise ValueError("a CONTROL day is a UTC yyyymmdd")
+    return f"reserved_usd_{day}"
+
+
+def usd(value: str | Decimal, *, positive: bool = False) -> Decimal:
+    """A USD amount as an exact Decimal (a decimal string, never a float): finite, at least 0,
+    and above 0 when `positive`."""
+    if isinstance(value, float) or isinstance(value, bool):
+        raise ValueError("USD amounts are decimal strings, never floats")
+    try:
+        amount = Decimal(value)
+    except (InvalidOperation, TypeError) as exc:
+        raise ValueError(f"not a USD amount: {value!r}") from exc
+    if not amount.is_finite() or amount < 0 or (positive and amount == 0):
+        raise ValueError(f"not a USD amount: {value!r}")
+    return amount
+
+
+def control_reserve_item(day: str, r: str | Decimal, cap: str | Decimal) -> dict:
+    """TransactItem the worker appends to call_start_items: ADD the call's reservation `r` to
+    CONTROL reserved_usd_<day>, atomically with the CALL Put, only while the switch is not
+    paused and reserved_usd_<day> <= cap - r (equal passes). `cap` is min(the worker's daily
+    cap, CONTROL daily_cap_usd as the worker read it); the condition also fails if the lead
+    lowered daily_cap_usd below `cap` since that read, so the worker reads CONTROL again. A
+    failed condition means paused or over the day's cap: the worker answers paused or
+    budget(daily) after reading CONTROL. The CONTROL item is created by the first ADD."""
+    field = control_reserved_field(day)
+    amount, limit_cap = usd(r, positive=True), usd(cap)
+    limit = limit_cap - amount
+    spent = "attribute_not_exists(#day) OR #day <= :limit" if limit >= 0 else "#day <= :limit"
+    return {
+        "Update": {
+            "TableName": table(),
+            "Key": control_item_key(),
+            "UpdateExpression": "ADD #day :r",
+            "ConditionExpression": (
+                "(attribute_not_exists(paused) OR paused = :false) AND "
+                "(attribute_not_exists(daily_cap_usd) OR daily_cap_usd >= :cap) AND "
+                f"({spent})"
+            ),
+            "ExpressionAttributeNames": {"#day": field},
+            "ExpressionAttributeValues": {
+                ":r": {"N": str(amount)},
+                ":cap": {"N": str(limit_cap)},
+                ":limit": {"N": str(limit)},
+                ":false": {"BOOL": False},
+            },
+        }
+    }
+
+
+def close_job_items(
+    job: dict,
+    *,
+    me: str,
+    epoch: int,
+    now: datetime,
+    end_reason: Literal["no_success", "job_failed"],
+) -> list[dict]:
+    """TransactItems of the worker's free close (design section 6): the JOB becomes
+    closed(no_success | job_failed) only while this worker holds the lease, and the queue
+    pointer goes. No RESULT. Like publish_transaction, a JOB ended first fails the condition."""
+    if end_reason not in WORKER_CLOSE_REASONS:
+        raise ValueError(f"not a worker close reason: {end_reason!r}")
+    member_id, sid = job["member"]["S"], job["sid"]["S"]
+    items: list[dict] = [
+        {
+            "Update": {
+                "TableName": table(),
+                "Key": job_item_key(member_id, sid),
+                "UpdateExpression": "SET #state = :closed, end_reason = :reason, ended_at = :now",
+                "ConditionExpression": FENCING,
+                "ExpressionAttributeNames": {"#state": "state"},
+                "ExpressionAttributeValues": {
+                    **fencing_values(me, epoch, now),
+                    ":closed": s("closed"),
+                    ":reason": s(end_reason),
+                },
+            }
+        }
+    ]
+    if job.get("worker_expected", {}).get("BOOL", False):
+        items.append(
+            {"Delete": {"TableName": table(), "Key": queue_item_key(job["deadline_at"]["S"], sid)}}
+        )
+    return items
+
+
+def cancel_job_items(job: dict, *, now: datetime) -> list[dict]:
+    """TransactItems of scripts.judge_cancel: an open JOB (queued or running, any lease)
+    becomes closed(cancelled) and its pointer goes. The worker's next fenced write fails and
+    classify_loss reads `cancelled`. A JOB that ended or is gone fails the condition."""
+    member_id, sid = job["member"]["S"], job["sid"]["S"]
+    items: list[dict] = [
+        {
+            "Update": {
+                "TableName": table(),
+                "Key": job_item_key(member_id, sid),
+                "UpdateExpression": "SET #state = :closed, end_reason = :reason, ended_at = :now",
+                "ConditionExpression": "#state IN (:queued, :running)",
+                "ExpressionAttributeNames": {"#state": "state"},
+                "ExpressionAttributeValues": {
+                    ":closed": s("closed"),
+                    ":reason": s("cancelled"),
+                    ":now": s(iso(now)),
+                    ":queued": s("queued"),
+                    ":running": s("running"),
+                },
+            }
+        }
+    ]
+    if job.get("worker_expected", {}).get("BOOL", False):
+        items.append(
+            {"Delete": {"TableName": table(), "Key": queue_item_key(job["deadline_at"]["S"], sid)}}
+        )
+    return items
+
+
+# --- worker shell: CALLs another lease left, and calls that end after the JOB --------------------
+
+
+def call_unknown_billing_items(
+    member_id: str,
+    sid: str,
+    unit_id: str,
+    model_key: str,
+    repeat_index: int,
+    try_: int,
+    *,
+    me: str,
+    epoch: int,
+    old_epoch: int,
+    now: datetime,
+    fields: dict[str, dict] | None = None,
+) -> list[dict]:
+    """TransactItems right after a claim, once per CALL an earlier lease left `started` (its
+    worker died or lost the lease): under this lease's fencing, that CALL becomes
+    unknown_billing (its reservation stays spent) with abandoned_by_epoch = this epoch. Only a
+    CALL still started by `old_epoch` < `epoch` changes; a late write of the old worker or an
+    end already written wins."""
+    if not 1 <= old_epoch < epoch:
+        raise ValueError("only a CALL of an earlier lease epoch is abandoned")
+    update = _call_end_update(
+        member_id,
+        sid,
+        unit_id,
+        model_key,
+        repeat_index,
+        try_,
+        epoch=old_epoch,
+        now=now,
+        status="unknown_billing",
+        fields=fields,
+        builder_fields={"abandoned_by_epoch": n(epoch)},
+    )
+    return [_fenced_job_check(member_id, sid, me, epoch, now), {"Update": update}]
+
+
+def call_cost_reconcile_items(
+    member_id: str,
+    sid: str,
+    unit_id: str,
+    model_key: str,
+    repeat_index: int,
+    try_: int,
+    *,
+    epoch: int,
+    now: datetime,
+    fields: dict[str, dict],
+) -> list[dict]:
+    """TransactItems for a call that ended after its JOB was closed or published (#83 lead
+    decision, 11/27; classify_loss deadline_closed / already_published): cost only. The CALL of
+    `epoch` gets its usage and raw-answer reference (CALL_COST_FIELDS) and cost_reconciled_at,
+    once. Its status stays, nothing is validated, and JOB validated_units, RESULT and EXPOSURE are
+    never touched. Both items are conditional on existing (a ConditionCheck that the JOB is
+    published or closed for a reason other than a cancel, and attribute_exists on the CALL), so
+    a withdrawn session is never recreated and a cancelled JOB, which a withdrawal may follow,
+    gets nothing. A lease that was lost (owner or epoch changed, JOB still open) uses
+    call_late_request instead."""
+    if not fields:
+        raise ValueError("a cost reconcile writes at least one usage field")
+    extra = _checked_call_fields(member_id, sid, fields)
+    if extra.keys() - CALL_COST_FIELDS:
+        raise ValueError("a cost reconcile writes only usage and the raw answer reference")
+    names: dict[str, str] = {"#status": "status"}
+    values: dict[str, Any] = {
+        ":now": s(iso(now)),
+        ":epoch": n(epoch),
+        ":started": s("started"),
+        ":unknown": s("unknown_billing"),
+    }
+    sets = ["cost_reconciled_at = :now"]
+    for i, (name, value) in enumerate(sorted(extra.items())):
+        names[f"#f{i}"] = name
+        values[f":f{i}"] = value
+        sets.append(f"#f{i} = :f{i}")
+    return [
+        {
+            "ConditionCheck": {
+                "TableName": table(),
+                "Key": job_item_key(member_id, sid),
+                "ConditionExpression": "#state = :published OR "
+                "(#state = :closed AND NOT end_reason = :cancelled)",
+                "ExpressionAttributeNames": {"#state": "state"},
+                "ExpressionAttributeValues": {
+                    ":published": s("published"),
+                    ":closed": s("closed"),
+                    ":cancelled": s("cancelled"),
+                },
+            }
+        },
+        {
+            "Update": {
+                "TableName": table(),
+                "Key": call_item_key(member_id, sid, unit_id, model_key, repeat_index, try_),
+                "UpdateExpression": "SET " + ", ".join(sets),
+                "ConditionExpression": "attribute_exists(SK) AND attempt_epoch = :epoch AND "
+                "#status IN (:started, :unknown) AND attribute_not_exists(cost_reconciled_at)",
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": values,
+            }
+        },
+    ]

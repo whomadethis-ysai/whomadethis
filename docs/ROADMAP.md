@@ -15,7 +15,7 @@ AWS 없이 내 컴퓨터에서 연구 흐름 전체가 돌아가게 합니다. A
 ## 2. AWS에 올리기 (완료, 파일럿 환경)
 
 1. 인프라 구축(Terraform): 파일럿과 본 연구 환경 두 벌(`server/infra/README.md`)
-2. 배포 자동화(GitHub Actions)
+2. 배포 자동화(GitHub Actions. 2026-11-27부터는 쓰지 않고 팀장 PC의 로컬 배포 스크립트로 배포, server SPEC 3.2)
 3. 실제 Bedrock 연결
 
 ## 3. 팀원이 써 보기

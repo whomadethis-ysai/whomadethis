@@ -41,7 +41,7 @@ for (const {member, arm, ending, width} of [
     let sid: string;
     const endpoint = (path: string) => `${api}/sessions/${sid}/${path}`;
     const checkToken = await page.request.get(api + "/health");
-    expect((await checkToken.json()).contract_version).toBe("2.28.0");
+    expect((await checkToken.json()).contract_version).toBe("2.29.0");
     const consent = await page.request.put(api + "/participant/consent", {headers, data:{
       consent_version: consentVersion, consent_text_sha256: textDigest, agreed: true,
     }});
@@ -211,6 +211,10 @@ for (const {member, arm, ending, width} of [
         await showTerminal(() => fixture("deadline", member, sid));
       }
       await expect(result).toBeVisible({timeout:20_000});
+      // The worker E2E (python -m judge_worker --once) keeps a screenshot when a folder is given.
+      if (ending === "runner" && process.env.W08_SCREENSHOT_DIR) {
+        await page.screenshot({path: join(process.env.W08_SCREENSHOT_DIR, `v7-runner-${width}.png`), fullPage: true});
+      }
       expect(seenPreparation.some(state => state.status === "done")).toBe(true);
       if (waitingTab) {
         await expect(waitingTab.getByRole("heading", {name:FIXED.resultsTitle})).toBeVisible();

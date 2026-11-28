@@ -20,9 +20,9 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 
 ### 환경과 배포 경로
 
-- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. GitHub Actions는 만들어진 인프라 위에 서버 이미지와 변형 화면을 올리고, plan만 봅니다.
-- 정상 배포의 새 태스크 정의는 GitHub Actions가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
-- 두 환경은 같은 조건으로 같은 GitHub 이벤트를 받습니다. 어떤 이벤트가 어느 환경에 배포할지는 배포 워크플로를 만들 때 정합니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
+- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. 만들어진 인프라 위에 서버 이미지와 변형 화면(미리보기 포함)을 올리는 배포도 팀장 PC의 로컬 배포 스크립트(저장소 밖, 팀장 전용. 파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`)가 팀장 자격 증명으로 합니다. GitHub Actions 배포 워크플로(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 2026-11-27에 팀장이 꺼 두었고(`gh workflow disable`, server SPEC 3.2), PR 검사 워크플로 `check`만 돕니다.
+- 정상 배포의 새 태스크 정의는 로컬 배포 스크립트가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
+- 두 환경의 GitHub OIDC 배포 역할은 같은 신뢰 조건으로 남아 있지만, 배포 워크플로를 꺼 두었으므로 지금은 어떤 GitHub 이벤트도 배포하지 않습니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
 
 ## 환경 두 개
 
@@ -41,7 +41,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 |---|---|
 | `backend.hcl` | state 버킷 이름(세 곳이 함께 씀). 커밋함 |
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
-| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
+| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). Bedrock만 월 50달러 예산(실제 80·100%, Judge 워커). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
 | `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts` 두 개(`us-east-1`: WAF 경보, `ap-northeast-2`: 서버 경보. 경보는 같은 리전의 주제에만 보냄), 둘 다 `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
@@ -52,13 +52,14 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 | ├ `secrets.tf` | 비밀 헤더(`X-Origin-Verify`), 토큰 SSM 파라미터 `/cowrite/<env>/member-tokens` (4.2, 4.5) |
 | ├ `alb.tf` | 내부 ALB, 비밀 헤더가 맞을 때만 전달하고 나머지는 403 (4.5) |
 | ├ `ecs.tf` | ECR, 로그, ECS 클러스터·서비스, 처음 태스크 정의 (3.2, 4.10) |
+| ├ `judge_worker.tf` | `enable_judge_worker`(study만): Judge 워커 ECS 서비스(desired 0으로 만들어짐), 태스크 역할, 로그 그룹, 인바운드 없는 보안 그룹, 경보 4개(아래 "Judge 워커") |
 | ├ `edge.tf` | CloudFront, `rewrite-index` 함수, 응답 헤더(CSP), VPC origin, 사이트 버킷 정책 (4.3, 4.4) |
 | ├ `domain.tf` | 사이트 주소(`site_domain`, 예: `pilot.whomadethis.dev`): `us-east-1` ACM 인증서와 DNS 검증, Route 53 별칭 레코드. 비우면 `*.cloudfront.net`만 |
 | ├ `waf.tf` | AWS WAF(CloudFront용, `us-east-1`): `/api/*` IP별 요청 한도, IP 평판 목록, Core 규칙. `waf_mode`(`count`/`block`) |
 | ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts`(us-east-1) → 메일. `enable_service_alarms`(기본 끔, study만 켬)면 서버 경보 3개 + 로그 지표 필터 1개 → 서울 `cowrite-alerts` → 메일(아래 "서버 경보") |
 | ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
 | ├ `iam.tf` | ECS 역할 2개(태스크 역할의 데이터 버킷 권한은 아래 "데이터 버킷 prefix"), 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
-| ├ `outputs.tf` | GitHub Actions 변수로 등록할 값과 대시보드 주소(`dashboard_url`) |
+| ├ `outputs.tf` | GitHub 저장소 변수(`PILOT_ENV_OUTPUTS` 등, 로컬 배포 스크립트가 `gh variable get`으로 읽음)로 등록할 값과 대시보드 주소(`dashboard_url`) |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
 
 값 파일을 커밋하는 이유: 비밀 값이 없고(비밀 헤더는 Terraform이 만들고, 토큰은 SSM에 손으로 넣음), CI의 plan에도 필요하고, 바꿀 때 PR 리뷰와 이력이 남습니다.
@@ -90,7 +91,7 @@ SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드�
 4. **provider 버전 고정 표기:** SPEC 4.9는 "마이너로 고정(예: `~> 6.71`)"인데 `~> 6.71`은 6.x 전체를 허용합니다. 코드는 마이너 고정 뜻대로 `~> 6.72.0`을 썼습니다. SPEC 예시만 고치면 됩니다.
 5. **CSP가 막는 범위가 SPEC 4.3의 설명보다 좁습니다.** CSP(`connect-src`, `img-src`, `form-action`)는 fetch·이미지·폼 전송은 막지만 **페이지 이동**은 막지 못합니다. 변형 코드가 `location.href = "https://외부/?t=" + 토큰`처럼 이동하면 브라우저에 저장된 토큰이 외부로 나갈 수 있습니다. 코드는 SPEC의 CSP 문자열 그대로이고, 브라우저 설정만으로는 이동을 막을 방법이 없습니다. 파일럿은 팀원끼리라 감수할 수도 있지만, **본 연구 환경은 참여자 토큰이 걸려 있어 참여자를 받기 전에 정해야 합니다.** 방법: (가) 본 연구 환경에는 팀장이 리뷰한 최종 에디터만 올리고(변형 push 배포 없음) 위험을 문서로 남기기, (나) 토큰을 변형 코드가 읽지 못하는 구조로 바꾸기(예: 별도 origin의 인증 페이지 + 변형은 sandbox iframe, SDK 구조가 바뀌는 큰 일).
 6. **월 예산 100달러는 두 환경을 합친 금액입니다.** 환경 하나가 월 약 40달러라, 둘 다 켜 두면 기본 비용만 약 80달러여서 50%·80% 알림이 매달 울릴 수 있습니다. 금액을 올릴지, 그대로 둘지 정합니다(`account/budget.tf`).
-7. **(정함) 어떤 GitHub 이벤트가 어느 환경에 배포할지:** GitHub Actions 배포 워크플로는 파일럿 전용입니다. 본 연구 환경은 워크플로를 만들지 않고 팀장 PC에서 직접 배포합니다(아래 "본 연구 배포"). 두 환경의 팀장 역할 신뢰 조건(SPEC 4.6: `main` push 등)은 코드 그대로입니다.
+7. **(정함) 어떤 GitHub 이벤트가 어느 환경에 배포할지:** 없습니다. GitHub Actions 배포 워크플로는 파일럿 전용이었고, 2026-11-27부터 쓰지 않아 팀장이 꺼 두었습니다(server SPEC 3.2). 두 환경 모두 팀장 PC에서 로컬 배포 스크립트로 직접 배포합니다(파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`, 아래 "본 연구 배포"). 두 환경의 팀장 역할 신뢰 조건(SPEC 4.6: `main` push 등)은 코드 그대로입니다.
 8. **`infra-plan` 역할이 다른 환경의 비밀 헤더 값을 볼 수 있습니다.** SPEC 4.6대로 관리형 ReadOnly를 붙였기 때문에, 한 환경의 `infra-plan` 자격 증명으로 다른 환경의 CloudFront 설정(`GetDistributionConfig`, origin 사용자 지정 헤더 값 포함)과 ALB 규칙(`DescribeRules`)을 조회할 수 있습니다. state 파일 경로는 S3 Deny로 막았지만 이 조회 경로는 남습니다. 이 역할은 팀장이 시작한 PR 실행만 받을 수 있고, 비밀 헤더만으로는 사용자 토큰 검사를 넘지 못해서 위험은 작습니다. 방법: (가) 이대로 두기, (나) ReadOnly를 plan에 필요한 조회만 담은 정책으로 바꾸고 다른 배포의 CloudFront 조회를 Deny(ALB `Describe*`는 리소스 단위로 막을 수 없어 완전히 막으려면 계정 분리 필요). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰이므로 그때 결정 1과 함께 정합니다.
 9. **`rewrite-index` 함수가 301에서 쿼리를 그대로 다시 붙이지 못합니다.** 같은 이름의 값은 하나만 남고(`?tag=a&tag=b` → `?tag=a`, `multiValue`를 쓰지 않음), 값을 다시 인코딩하지 않아 CloudFront가 디코딩한 값을 넘기면 `&`·`=`가 든 값이 깨질 수 있습니다(`?next=%2Fa%26b` → `?next=/a&b`). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`와 `encodeURIComponent`를 쓰도록 SPEC과 함수를 고치고, CloudFront의 실제 값 형태를 `aws cloudfront test-function`으로 확인하기.
 10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
@@ -180,7 +181,7 @@ terraform apply -target=module.env.aws_ecr_repository.api        # ECR만
 
 REPO=$(terraform output -raw ecr_repository_url)
 aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
-docker build --platform linux/amd64 -t "$REPO:bootstrap" ../../../backend
+docker build --platform linux/amd64 -f ../../../backend/Dockerfile --target api -t "$REPO:bootstrap" ../../../..
 docker push "$REPO:bootstrap"
 ```
 
@@ -224,11 +225,11 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - [ ] `aws cloudfront test-function`으로 `rewrite-index` 확인(`/v/x/` → `/v/x/index.html`, `/v/x/a` → 301).
 - [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
 - [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
-- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output env`의 값을 GitHub Actions 변수로 등록하는 일은 배포 워크플로(10장 P3)를 만들 때 합니다.
+- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output -json env`의 값은 GitHub 저장소 변수(파일럿 `PILOT_ENV_OUTPUTS`, server SPEC 4.7)로 등록하고, 로컬 배포 스크립트가 `gh variable get`으로 읽습니다.
 
 ## 본 연구 배포 (study, 팀장 PC)
 
-본 연구 환경(`envs/study`, 사이트 `study.whomadethis.dev`)은 GitHub Actions로 배포하지 않습니다(워크플로는 파일럿 전용). 팀장이 저장소 밖의 로컬 배포 스크립트로 이미지 push, 태스크 정의 등록, 서비스 갱신을 합니다. 이 문서는 그 스크립트가 쓰는 태스크 정의 명령과 본 연구에 필요한 값만 적습니다(루트 `AGENTS.md` 7.7, server SPEC 4.7·4.8·5.6).
+본 연구 환경(`envs/study`, 사이트 `study.whomadethis.dev`)은 팀장이 저장소 밖의 로컬 배포 스크립트 `deploy-study.sh`로 배포합니다(study용 워크플로는 만들지 않았고, 파일럿 배포 워크플로도 2026-11-27부터 쓰지 않음). 이 스크립트가 이미지 push, 태스크 정의 등록, 서비스 갱신을 합니다. 이 문서는 그 스크립트가 쓰는 태스크 정의 명령과 본 연구에 필요한 값만 적습니다(루트 `AGENTS.md` 7.7, server SPEC 4.7·4.8·5.6).
 
 - **운영 변형:** `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 개만. 서버 `STUDY_VARIANTS`에 없는 변형은 세션을 만들 수 없습니다(`403 variant_not_allowed`, 기본 `[]` = 아무도 시작 못 함). 변형 사이트도 이 두 개만 올립니다.
 - **모델:** `deepseek.v3.2`(us-east-1 온디맨드) 하나. `APP_ENV=study`는 `BEDROCK_MODEL_ID`가 비었거나 `app/model_catalog.py`에 없으면 서버가 시작하지 않고, 렌더 스크립트도 `--bedrock-model-id` 없이 거절합니다. 모델 선택(`--bedrock-model-choices`)은 파일럿 전용이라 거절됩니다. 서버는 이 모델을 카탈로그 리전(us-east-1)으로 부릅니다.
@@ -261,8 +262,8 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 - 온보딩 화면을 올릴 때는 `--required-consent-version <동의문 버전>`(예: `study-consent-v1`)으로 새 리비전을 만듭니다. 그 버전은 승인된 동의문이어야 합니다: `contract/consent/<버전>.txt`가 승인된 문구이고 그 해시가 `server/backend/app/consent_version.py`의 `APPROVED_CONSENTS`에 있어야 하며, 없으면 `render_taskdef`가 거절하고 서버도 시작하지 않습니다. 지금 승인된 버전은 `study-consent-v1`(SHA-256 `2ca94345…cfa047b`)입니다. 배포 순서: 서버를 이 값 없이 → 두 변형(온보딩 포함)과 루트 안내 페이지 → 이 값을 넣은 서버 새 리비전. 값을 넣으면 참가자는 그 버전에 동의하고 방식을 고른 뒤 고른 방식의 변형으로만 세션을 만들 수 있습니다(server SPEC 5.15). 강제는 세션을 만들 때만 보므로, 켜기 전에 만든 세션은 그대로 이어서 쓰고 제출할 수 있습니다(분석은 이 리비전의 배포 시각과 META `created_at`으로 나눔).
 - 승인된 동의문 파일은 참가자가 동의할 수 있게 된 뒤에는 고치지 않습니다. 버전마다 처음 동의가 남아 앞 글에 동의한 참가자가 막히므로, 문구를 바꿀 때는 새 버전(`study-consent-v2.txt`와 두 표)을 만들고 `--required-consent-version`을 그 버전으로 바꾼 새 리비전을 만듭니다.
 - `--required-consent-version`을 켠 동안 `--study-variants`에서 참가자가 이미 고른 방식을 빼지 않습니다. 빼면 그 참가자는 어느 변형으로도 세션을 만들 수 없고 같은 버전에서는 방식을 다시 고를 수 없습니다(바꿔야 하면 새 동의 버전).
-- `--study-test-members`의 계정(본 연구 토큰 맵의 `lead`·`member*`)은 동의·온보딩 검사를 건너뛰고 그 세션 META에 `is_test: true`가 붙습니다. 세션은 그대로 남고 표시만 됩니다: 코더 시트 `copyright-sessions.csv`는 맨 끝 열 `is_test`에 표시하므로 `true` 행을 걸러 내고, 연구 대시보드는 `테스트 계정` 코호트로 따로 두고 기본으로 고르지 않습니다. 이 리비전 전에 테스트 계정이 본 연구에서 만든 세션에는 `is_test`가 없으니 `member_id`로도 거릅니다. 참가자 ID(`user<숫자>`)는 이 목록에 넣으면 `render_taskdef`가 거절하고 서버도 시작하지 않습니다.
-- 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.26.0 이상) 확인은 로컬 배포 스크립트가 합니다(`backend-deploy.yml`의 같은 단계 참고).
+- `--study-test-members`의 계정(본 연구 토큰 맵의 `lead`·`member*`)은 동의·온보딩 검사를 건너뛰고 그 세션 META에 `is_test: true`가 붙습니다. 세션은 그대로 남고 표시만 됩니다: 코더 시트 `copyright-sessions.csv`는 `is_test` 열(계약 2.26.0 열. 뒤에 계약 2.27.0 열과 점검 S10의 세션 상태 열이 이어지므로 맨 끝 열이 아님, 열 이름으로 찾음)에 표시하므로 `true` 행을 걸러 내고, 연구 대시보드는 `테스트 계정` 코호트로 따로 두고 기본으로 고르지 않습니다. 이 리비전 전에 테스트 계정이 본 연구에서 만든 세션에는 `is_test`가 없으니 `member_id`로도 거릅니다. 참가자 ID(`user<숫자>`)는 이 목록에 넣으면 `render_taskdef`가 거절하고 서버도 시작하지 않습니다.
+- 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.26.0 이상) 확인은 로컬 배포 스크립트가 합니다(server SPEC 3.2의 서버 배포 순서. 꺼 둔 `backend-deploy.yml`과 같은 단계).
 
 ## 계정 설정 파일과 비용 감시
 
@@ -286,7 +287,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 | `aws-common` | AWS 관리 규칙 `AWSManagedRulesCommonRuleSet`. 그중 `SizeRestrictions_BODY`(본문 8 KB 초과)는 항상 Count: 에디터의 이벤트 배치가 자주 8 KB를 넘음(설치 직후 smoke의 70 KB 배치가 이 규칙에 걸리는 것을 확인) |
 
 - `waf_mode = "count"`(기본)는 걸린 요청을 기록만 합니다. 처음 1주는 count로 두고, 콘솔(WAF → Web ACL → Sampled requests, 지표)에서 정상 사용이 걸리는지 본 뒤 `envs/<env>/main.tf`에 `waf_mode = "block"`을 넣어 apply합니다.
-- 국가 제한은 넣지 않았습니다(GitHub Actions의 배포 확인이 미국에서 오고, 해외 접속자도 막힘).
+- 국가 제한은 넣지 않았습니다(해외 접속자도 막힘. 2026-11-26까지는 GitHub Actions의 배포 확인도 미국에서 왔음).
 - WAF 전체 로그(유료)는 켜지 않았고, 샘플 요청과 CloudWatch 지표만 씁니다.
 - **메일 알림**(`alarms.tf`): 상태가 바뀔 때(울림·회복)만 메일이 옵니다. 지표 수식(metric math) 경보는 읽는 지표 수만큼 "경보 지표"로 과금되어(계정 무료 10개, 그 뒤 개당 월 0.1달러) 이 세 개가 환경마다 2 + 8 + 1 = 11개, 파일럿·본 연구 합쳐 22개입니다(무료 10개를 넘는 12개, 월 약 1.2달러. 과금 문서 해석 기준이며 Cost Explorer로 확인 전).
 
@@ -297,6 +298,22 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 | `cowrite-<env>-waf-blocked` | 차단 요청이 1시간 동안 50건 이상(block 모드에서 의미 있음. 정상 사용이 막히는지도 확인) |
 
   `aws-common`은 경보가 없습니다(본문 크기 규칙이 정상 이벤트 배치를 계속 셈). count 모드의 관리 규칙 그룹은 지표를 그룹 안 규칙 이름(`AWSManagedIPReputationList` 등)으로 남겨서 경보가 그 이름들도 함께 더합니다. 메일 구독은 처음 한 번 "Subscription Confirmation" 메일의 링크를 눌러야 동작합니다.
+
+## Judge 워커 (study, 셸 설계 초안 8절)
+
+`envs/study/main.tf`의 `enable_judge_worker = true`가 `modules/cowrite-env/judge_worker.tf`를 켭니다(모듈 기본 `false`, study 밖에서는 변수 검사로 거절).
+
+- **이미지:** `server/backend/Dockerfile --target worker`를 저장소 루트에서 빌드해 API와 같은 ECR에 `worker-<sha>` 태그로 push합니다(API는 `--target api`, 태그 `<sha>`, 이미지 내용은 예전과 같음). Node 24는 python 베이스와 같은 Debian(trixie) 이미지를 digest로 고정합니다.
+- **태스크 정의:** `render_taskdef --env study --service judge-worker`(`server/backend/taskdef.judge-worker.template.json`, 512 CPU / 1024 MB, stopTimeout 120, init 프로세스, 포트 없음). `--judge-authorization-id`, `--billable-transport explicitly-approved`, `--judge-prices-file`(이미지 안의 검증 요금표 경로)이 모두 있어야 렌더되고, 기본은 `JUDGE_WORKER_PAUSED=true`라 CONTROL과 상관없이 잡지 않습니다. 렌더에 쓰는 값은 출력 `judge_worker`(태스크 역할, 로그 그룹)입니다. 검증 요금표는 paused여도 시작 때 읽으므로(없으면 종료 2), 팀장 배포 스크립트는 그 파일(`server/backend/judge_worker/prices.verified.json`, M6 선행 조건)이 커밋에 없으면 `--worker`를 거절하고, 등록 전에 빌드한 이미지에서 렌더한 환경으로 `python -m judge_worker --check`(AWS 호출 없음)를 돌립니다.
+- **서비스:** Terraform은 desired 0으로 만들고 그 뒤로는 태스크 정의와 desired 수를 보지 않습니다(`ignore_changes`). 팀장 배포 스크립트가 리비전 등록과 desired 1을 합니다. 배포 때 옛 태스크를 먼저 멈춥니다(최소 0 %, 최대 100 %). 공개 서브넷 + 공인 IP, circuit breaker. 안정되지 않으면 스크립트가 desired 0으로 내립니다(첫 배포의 롤백 대상은 일부러 종료하는 bootstrap 리비전). ECS Exec은 켜지 않았습니다: `judge_control`은 팀장 PC에서 돌립니다.
+- **권한:** Bedrock은 Judge 두 모델만(Nova 2 Lite 전역 프로필 ARN 3개 + DeepSeek V3.2 us-east-1 1개, `scripts/judge_converse.py` `MODELS`와 같음. 다른 회사 모델 없음, `tests/test_judge_worker_deploy.py`가 검사). S3는 `snapshots/*`·`blobs/*` 읽기와 `blobs/judge/*` 쓰기만, `s3:DeleteObject` 없음(결정 9). DynamoDB는 API와 같은 항목 단위 권한(Scan 없음)과 시계 확인용 `ListTables`.
+- **경보(`enable_service_alarms`):** 로그 지표 필터 4개 → 서울 `cowrite-alerts`. `judge-worker-heartbeat`(5분 동안 `worker_heartbeat` 없음, 지표 없음도 울림: 첫 배포 전 desired 0인 동안에도 울림. heartbeat는 큐 주기와 세션 tick 모두에서 최대 1분에 한 번이라 긴 세션 중에도 이어지고, 세션 안에서 멈추면 끊김), `judge-worker-job_closed`(`deadline`·`job_failed`), `judge-worker-budget_daily`(`budget_refused` daily), `judge-worker-alarm`(`alarm` 이벤트). 경보 지표 4개·사용자 지정 지표 4개가 늘어남.
+- **켜는 순서:** (1) 워커를 paused(`JUDGE_WORKER_PAUSED=true`)로 배포해 시작만 확인 → (2) `judge_control --pause`로 CONTROL을 멈춘 뒤 `--worker-paused false` 리비전 배포(CONTROL 항목이 없으면 멈춘 것으로 보지 않으므로 먼저 씀) → (3) API에 `--judge-enqueue-enabled true`, test-only 관문은 켠 채(`--judge-enqueue-test-only`를 빼거나 `true`, 서버 기본 `JUDGE_ENQUEUE_TEST_ONLY=true`) → (4) 합성 세션 유료 실측 M6(별도 승인, `server/backend/scripts/m6/judge-m6-run.sh`가 큐 확인 → resume → 측정 → pause) → (5) 결과 확인 뒤 `judge_control --resume` → API를 `--judge-enqueue-test-only false`로 다시 배포(참가자 v7 열기) → 변형 v7 배포 → v6 철회. 워커보다 enqueue를 먼저 켜지 않고, test-only 관문은 M6가 끝나기 전에 끄지 않습니다.
+  - enqueue가 꺼져 있으면 v7 세션이 `400 judge_disabled`라 실측을 할 수 없고, `JUDGE_WORKER_PAUSED=true` 워커는 CONTROL과 상관없이 잡지 않으므로 (2)–(3)이 실측보다 먼저입니다.
+  - **test-only 관문(#99 검토):** `JUDGE_ENQUEUE_ENABLED=true`이고 `JUDGE_ENQUEUE_TEST_ONLY=true`인 동안 v7 세션을 만들 수 있는 것은 `STUDY_TEST_MEMBERS` 계정(META `is_test`)뿐이고, 다른 계정은 v7 요청이 `400 judge_disabled`입니다. 동결 때도 `is_test`가 아닌 세션의 JOB은 큐에 넣지 않습니다(`worker_expected=false`, deadline에 `worker_disabled`). 참가자 화면이 아직 v6여도 신규 등록과 큐를 모두 테스트 범위로 묶어 두는 것입니다.
+  - M6 스크립트는 resume 전에 두 번(세션을 만들기 전과 resume 바로 전) 큐의 모든 포인터를 보고 `is_test`가 아닌 세션이 하나라도 있으면 묻지 않고 멈춥니다(`m6_stats.py --check-queue`). 만든 세션이 `is_test`가 아니어도 멈춥니다.
+  - **실패·중단 시 원복:** 스크립트가 CONTROL을 다시 pause하고(실패하면 한 번 더) `judge_control --show`로 `paused=yes`를 확인한 뒤 `rollback.txt`를 씁니다. 팀장은 CONTROL을 paused로 둔 채 API를 `--judge-enqueue-enabled false`로 다시 배포합니다(`--judge-enqueue-test-only`는 true 그대로). 이미 큐에 있는 합성 세션의 JOB은 deadline에 닫히고, 합성 세션은 `cleanup.txt`로 지웁니다.
+- **Emulator 리허설:** `.emulator/run.sh`(팀장 PC 전용)로 apply·destroy를 확인합니다. 실제 AWS plan·apply는 팀장이 합니다.
 
 ## 서버 경보 (study)
 
@@ -317,13 +334,13 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 
 - 도메인 `whomadethis.dev`는 Route 53 콘솔에서 샀습니다(2026-11-15, 자동 갱신). 등록할 때 만들어진 공개 호스팅 영역 `whomadethis.dev`를 Terraform이 읽기만 합니다. 도메인과 호스팅 영역은 Terraform 밖에 둡니다: 등록자 개인정보를 코드·state에 넣지 않고, `destroy`가 도메인을 놓아 버리지 않게 하려는 것입니다.
 - 환경마다 `envs/<env>/main.tf`의 `site_domain`(`pilot.whomadethis.dev`, 본 연구는 만들 때 `study.whomadethis.dev`)을 정하면 `domain.tf`가 인증서(CloudFront용이라 `us-east-1`, provider `aws.us_east_1`)·검증 레코드·A/AAAA 별칭을 만들고 CloudFront에 주소를 붙입니다. 기존 `*.cloudfront.net` 주소(output `cloudfront_url`)도 계속 동작합니다.
-- 주소를 바꾸면 `terraform output -json env`를 GitHub 변수 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(배포 워크플로의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
+- 주소를 바꾸면 `terraform output -json env`를 GitHub 변수 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(로컬 배포 스크립트의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
 
 ## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
 
 기록이 더 들어오지 않게 막은 뒤 마지막 export를 하고 지웁니다.
 
-1. 파일럿으로 배포하는 GitHub Actions 워크플로를 멈추고, 진행 중인 실행이 끝났는지 확인합니다.
+1. 파일럿 배포를 멈춥니다: 팀장의 로컬 배포 스크립트(`deploy-local.sh`, 미리보기 `--preview` 포함)로 파일럿에 더 배포하지 않고, 진행 중인 배포가 끝났는지 확인합니다. GitHub Actions 배포 워크플로가 계속 꺼져 있는지도 `gh workflow list --all`로 확인합니다(2026-11-27에 꺼 둠, server SPEC 3.2).
 2. `envs/pilot/main.tf`의 `module "env"`에 `table_deletion_protection = false`를 넣고 apply해 파일럿 테이블의 삭제 보호만 끕니다(모듈 기본값은 `true`, 본 연구 환경은 그대로). 이 apply는 서비스 태스크 수를 1로 되돌리므로 API를 멈추기 전에 합니다.
 3. API를 멈춥니다: `aws ecs update-service --cluster cowrite-pilot --service cowrite-pilot-api --desired-count 0` 후 실행 중인 태스크가 0개가 될 때까지 확인합니다. 이 뒤로는 apply하지 않습니다.
 4. 마지막 export를 하고, 데이터 버킷의 현재 객체 전체(`snapshots/`, `blobs/`, `verification/`, `research/`)도 함께 내려받습니다(`aws s3 sync`). export는 64 KB 넘는 AI 원문·payload를 blob 참조(`*_s3_key`, 해시)로만 남기므로, blob 사본 없이는 원문을 되살릴 수 없습니다. 팀이 보관 여부를 정하고, 보관본에서 참조 blob이 모두 있고 해시가 맞는지 확인한 뒤에 다음 단계로 갑니다.

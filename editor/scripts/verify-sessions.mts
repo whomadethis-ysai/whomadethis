@@ -14,7 +14,9 @@
  * right before and after it. It is not recorded on the server (reconcile leaves it out of
  * replay_checked) and never changes the replay status; a failure exits 1 like a protocol audit.
  * input_audit (SDK audit/input.ts, check S11) marks typing bursts faster than a person types
- * (net characters per second >= FAST_INPUT_CPS) and whether the session is a test session
+ * (net characters per second >= FAST_INPUT_CPS, over the burst or, as a lower bound, for its
+ * first event since the event before it: seq 1 uses META created_at and event_times.jsonl, both
+ * server time), IME-free Hangul events, and whether the session is a test session
  * (META is_test, a default test account in a study export, or a smoke topic). It only marks:
  * it is not recorded on the server and changes neither the replay status nor the exit code.
  * provenance ties the result to what was checked (export-dir.mts `resultProvenance`): the sha256 of
@@ -38,7 +40,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
-  auditAiRecords, auditHumanInput, auditSession, replayFailedAudit, skippedAiAudit, type AiAudit, type InputAudit, type ProtocolAudit,
+  auditAiRecords, auditHumanInput, auditSession, receivedTimesFromExport, replayFailedAudit, skippedAiAudit, type AiAudit, type InputAudit, type ProtocolAudit,
 } from "../packages/editor-sdk/src/audit";
 import { eventContentHash, sha256Json } from "../packages/editor-sdk/src/hash";
 import { applySteps } from "../packages/editor-sdk/src/replay";
@@ -196,7 +198,9 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   const ai: AiAudit = replay.status === "verified" ? auditAiRecords(read, meta) : skippedAiAudit();
   // Typing speed and test session (check S11): marks only, from the events whatever the replay.
   const events = read("events.jsonl")!.split("\n").filter(Boolean).map((l) => JSON.parse(l) as CowriteEvent);
-  const typing: InputAudit = auditHumanInput(events, meta, { member_id: member, env: origin.env ?? null });
+  // event_times.jsonl (contract 2.27.0, server clock) gives seq 1 its window from META created_at.
+  const received_at = receivedTimesFromExport(read("event_times.jsonl"));
+  const typing: InputAudit = auditHumanInput(events, meta, { member_id: member, env: origin.env ?? null, received_at });
   const result = { ...replay, protocol_audit: audit, ai_audit: ai, input_audit: typing, provenance: resultProvenance(anchor, meta, verifier) };
   writeFileSync(join(output, `${sid}.json`), JSON.stringify(result, null, 2));
   if (replay.status === "verified") verified++;
@@ -208,7 +212,10 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   const auditNote = audit && audit.status !== "verified" ? `  [${audit.protocol} audit ${audit.status}${audit.reason ? `: ${audit.reason}` : ""}]` : "";
   const aiNote = ai.status === "failed" ? `  [AI audit failed: ${ai.reason}${ai.problems.length > 1 ? ` (+${ai.problems.length - 1})` : ""}]` : "";
   const inputNote =
-    (typing.automatic_suspect ? `  [fast input: ${typing.fast_bursts} burst(s), max ${typing.max_chars_per_second} chars/s]` : "") +
+    (typing.automatic_suspect
+      ? `  [fast input: ${typing.fast_bursts} burst(s), max ${typing.max_chars_per_second ?? "-"} chars/s, ` +
+        `first event >= ${typing.max_first_event_min_cps ?? "-"} chars/s, IME-free Hangul ${typing.ime_free_hangul_events}]`
+      : "") +
     (typing.is_test ? `  [test session: ${typing.test_reasons.join(", ")}]` : "");
   console.log(`${replay.status.padEnd(8)} ${relative(input, dir)}${replay.reason ? `  (${replay.reason})` : ""}${auditNote}${aiNote}${inputNote}`);
 }

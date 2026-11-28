@@ -22,12 +22,13 @@ from app.judge_job import (
     extra_round_slots,
     get_job,
     progress_percent,
+    publish_transaction,
     release_request,
     validated_units,
 )
 from app.store import get_client, s
 from scripts.export import export_session
-from scripts.publish_judge import publish
+from scripts.publish_judge import build_result_item, validate_entry
 from tests.helpers import Session, doc_of, prov
 from tests.test_judge_job import _call_items, create_body, judge_on, participants  # noqa: F401
 
@@ -440,9 +441,29 @@ def test_scoped_export_through_node_ipc(frozen, tmp_path, case):
     assert bool(result["participant_import"]) == bool(case["succeeded"])
     if persist:
         assert progress_percent(len(validated_units(member, sid)), 5) == 83
-        # The manual publisher validates the projection, then refuses the v7 JOB.
-        with pytest.raises(ValueError, match="worker-managed session"):
-            publish(result["participant_import"][0], result["import_sha256"])
+        # The worker's own publish path (shell draft section 6): validate_entry, then
+        # build_result_item with JOB.run_id, then the fenced publish_transaction.
+        entry, source = result["participant_import"][0], result["import_sha256"]
+        job = get_job(member, sid)
+        validate_entry(entry, source)
+        item, result_sha = build_result_item(entry, source, run_id=job["run_id"]["S"], now=_now())
+        assert item["projection_sha256"]["S"] == entry["projection_sha256"]
+        get_client().transact_write_items(
+            TransactItems=publish_transaction(
+                job,
+                me="ipc-test",
+                epoch=1,
+                now=_now(),
+                result_item=item,
+                result_sha256=result_sha,
+                end_reason="complete" if case["succeeded"] == 20 else "partial",
+            )
+        )
+        published = get_job(member, sid)
+        assert (published["state"]["S"], published["result_sha256"]["S"]) == (
+            "published",
+            result_sha,
+        )
 
 
 @pytest.mark.parametrize(

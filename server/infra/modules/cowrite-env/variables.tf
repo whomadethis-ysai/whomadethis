@@ -171,3 +171,14 @@ variable "enable_preview_deploy" {
   type        = bool
   default     = true
 }
+
+variable "enable_judge_worker" {
+  description = "Judge worker (judge_worker.tf): ECS service (created at desired_count 0), task role (the two Judge models only, no s3:DeleteObject), log group, security group with no ingress, and with enable_service_alarms four log-filter alarms. Study only."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_judge_worker || var.env == "study"
+    error_message = "The Judge worker runs in the study only."
+  }
+}

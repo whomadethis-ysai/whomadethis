@@ -47,6 +47,37 @@ def put_json(blob_key: str, value: Any) -> int:
     return len(data)
 
 
+def put_json_new(blob_key: str, value: Any) -> bool:
+    """Write canonical JSON only if nothing is stored under the key yet (S3 `IfNoneMatch='*'`,
+    locally an exclusive create). True when this call wrote it, False when the key already
+    existed (the stored bytes are left as they were; the caller compares them if it cares).
+    For write-once records such as the Judge worker's raw answers (contract 2.29.0)."""
+    data = jcs_bytes(value)
+    if bucket := _bucket():
+        s3 = _s3()
+        try:
+            s3.put_object(
+                Bucket=bucket,
+                Key=blob_key,
+                Body=data,
+                ContentType="application/json",
+                IfNoneMatch="*",
+            )
+        except s3.exceptions.ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("PreconditionFailed", "412"):
+                return False
+            raise
+        return True
+    path = root() / blob_key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("xb") as f:
+            f.write(data)
+    except FileExistsError:
+        return False
+    return True
+
+
 def get_json(blob_key: str) -> Any:
     if bucket := _bucket():
         return json.loads(_s3().get_object(Bucket=bucket, Key=blob_key)["Body"].read())

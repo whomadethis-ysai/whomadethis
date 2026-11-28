@@ -27,7 +27,10 @@
  *                                    the session state at export (check S10: status, channel,
  *                                    reopen_count, contract_version, sdk_tree_sha256, replay_status)
  *                                    and the provenance (export_manifest_sha256, export_git_sha,
- *                                    sheet_git_sha)
+ *                                    sheet_git_sha), then the typing audit (check S11, SDK
+ *                                    audit/input.ts auditHumanInput, as verify-sessions:
+ *                                    input_automatic_suspect, input_fast_bursts,
+ *                                    input_ime_free_hangul)
  *   <output>/copyright-excluded.csv  every exported session not in the sheets, one row each:
  *                                    member, session, variant, status, replay_status, reason, detail
  *                                    (reasons EXCLUDE_REASONS below)
@@ -46,6 +49,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { aiRecordFromExportRow } from "../packages/editor-sdk/src/ai-record";
+import { auditHumanInput, receivedTimesFromExport } from "../packages/editor-sdk/src/audit/input";
 import {
   COPYRIGHT_ANALYSIS_VERSION,
   copyrightAnalysis,
@@ -176,7 +180,9 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   // Server display records (contract 2.27.0); older exports have no display.json.
   const display = displayRecordsFromExport(JSON.parse(read("display.json") ?? "null"));
   const analysis = copyrightAnalysis(doc, events, records);
-  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance });
+  // Typing audit (check S11): the same function as verify-sessions, from these events.
+  const typing = auditHumanInput(events, meta, { member_id: member, env: origin.env ?? null, received_at: receivedTimesFromExport(read("event_times.jsonl")) });
+  sessions.push({ member, session: sid, analysis, records, meta, surveys, instructionGuards, formProbes, soloInstructions, display, provenance, input: typing });
   console.log(`ok       ${relative(input, dir)}  (${analysis.total} sentences)`);
 }
 

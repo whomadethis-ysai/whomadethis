@@ -1,0 +1,42 @@
+{
+  "family": "${FAMILY}",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "${TASK_EXEC_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "runtimePlatform": { "operatingSystemFamily": "LINUX", "cpuArchitecture": "X86_64" },
+  "containerDefinitions": [
+    {
+      "name": "judge-worker",
+      "image": "${IMAGE}",
+      "essential": true,
+      "stopTimeout": 120,
+      "linuxParameters": { "initProcessEnabled": true },
+      "environment": [
+        { "name": "APP_ENV", "value": "${APP_ENV}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
+        { "name": "DDB_TABLE", "value": "${DDB_TABLE}" },
+        { "name": "DDB_ENDPOINT_URL", "value": "" },
+        { "name": "DATA_BUCKET", "value": "${DATA_BUCKET}" },
+        { "name": "BEDROCK_MODEL_ID", "value": "${BEDROCK_MODEL_ID}" },
+        { "name": "JUDGE_DISCLOSURE_ENABLED", "value": "true" },
+        { "name": "JUDGE_TRANSPORT", "value": "bedrock" },
+        { "name": "JUDGE_AUTHORIZATION_ID", "value": "${JUDGE_AUTHORIZATION_ID}" },
+        { "name": "COWRITE_JUDGE_BILLABLE_TRANSPORT", "value": "${COWRITE_JUDGE_BILLABLE_TRANSPORT}" },
+        { "name": "JUDGE_PRICES_FILE", "value": "${JUDGE_PRICES_FILE}" },
+        { "name": "JUDGE_WORKER_PAUSED", "value": "${JUDGE_WORKER_PAUSED}" },
+        { "name": "GIT_SHA", "value": "${GIT_SHA}" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "${LOG_GROUP}",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "judge-worker"
+        }
+      }
+    }
+  ]
+}
