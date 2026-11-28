@@ -1,5 +1,8 @@
 # Monthly cost budget for the whole account (both environments): alerts at 50%, 80%, 100% of
 # actual cost and at 100% of forecasted cost (server SPEC 4.10).
+# Every budget here counts cost BEFORE credits (include_credit = false): the account runs on
+# credits, and a budget that nets them out sees only what credits do not cover (a domain renewal,
+# tax), so it never warns while the credits are being spent (#113).
 locals {
   budget_limit_usd = 100
 }
@@ -22,6 +25,10 @@ resource "aws_budgets_budget" "monthly" {
   limit_amount = tostring(local.budget_limit_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+
+  cost_types {
+    include_credit = false
+  }
 
   dynamic "notification" {
     for_each = [50, 80, 100]
@@ -55,9 +62,14 @@ resource "aws_budgets_budget" "bedrock" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
+  cost_types {
+    include_credit = false
+  }
+
   cost_filter {
-    name   = "Service"
-    values = ["Amazon Bedrock"]
+    name = "Service"
+    # Cost Explorer shows Bedrock charges under both names (11/2026: "Amazon Bedrock Service" too).
+    values = ["Amazon Bedrock", "Amazon Bedrock Service"]
   }
 
   dynamic "notification" {
@@ -69,5 +81,28 @@ resource "aws_budgets_budget" "bedrock" {
       notification_type          = "ACTUAL"
       subscriber_email_addresses = var.budget_alert_emails
     }
+  }
+}
+
+# One day's cost before credits (UTC day, actual only: AWS does not forecast daily budgets).
+# Infrastructure alone is about $3 a day; this catches a paid test or a Judge run that spends much
+# more than planned within a day instead of at the month's 50 % mark (#113).
+resource "aws_budgets_budget" "daily" {
+  name         = "cowrite-daily"
+  budget_type  = "COST"
+  limit_amount = "10"
+  limit_unit   = "USD"
+  time_unit    = "DAILY"
+
+  cost_types {
+    include_credit = false
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = var.budget_alert_emails
   }
 }
