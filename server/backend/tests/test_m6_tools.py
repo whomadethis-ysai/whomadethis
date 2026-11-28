@@ -85,6 +85,10 @@ def test_m6_dry_run_shows_the_queue_gate_and_the_rollback(tmp_path):
     assert not Path(tmp_path / "m6-runs").exists()  # a dry run writes nothing
 
 
+def _record(errors: list[str]) -> dict:
+    return {"S": json.dumps({"validation": {"errors": errors}})}
+
+
 def _call(unit: str, model: str, repeat: int, try_: int, status: str, **extra) -> dict:
     item = {"SK": {"S": f"CALL#{unit}#{model}#{repeat}#{try_}"}, "status": {"S": status}}
     item.update(extra)
@@ -98,14 +102,28 @@ def test_coverage_counts_validated_slots_per_unit_from_call_status_only():
         _call("u1", "nova", 1, 1, "succeeded"),
         _call("u1", "nova", 2, 1, "succeeded"),
         _call("u1", "deepseek", 1, 1, "succeeded"),
-        _call("u1", "deepseek", 2, 1, "invalid_format"),
+        _call(
+            "u1",
+            "deepseek",
+            2,
+            1,
+            "invalid_response",
+            call_record=_record(["content:invalid_quote", "word:invalid_quote"]),
+        ),
         _call("u1", "deepseek", 2, 2, "succeeded"),
         # u2: one validated, one answer after stop (never validated)
         _call("u2", "nova", 1, 1, "succeeded"),
         _call("u2", "nova", 2, 1, "unknown_billing", after_stop={"BOOL": True}),
-        _call("u2", "deepseek", 1, 1, "failed"),
+        _call(
+            "u2",
+            "deepseek",
+            1,
+            1,
+            "failed",
+            call_record={"S": json.dumps({"error": {"type": "timeout"}})},
+        ),
         # u3: tried, nothing validated; u4: no CALL at all
-        _call("u3", "nova", 1, 1, "failed"),
+        _call("u3", "nova", 1, 1, "invalid_response", call_record=_record(["invalid_json"])),
     ]
     cov = stats.coverage(calls, 4, "published")
     assert cov["units"] == 4
@@ -120,6 +138,15 @@ def test_coverage_counts_validated_slots_per_unit_from_call_status_only():
         "rate": 0.375,
     }
     assert cov["by_model"]["deepseek"]["validated_slots"] == 2
+    # Why not validated, per model: codes without the dimension prefix, the provider error type,
+    # else the status (no call_record).
+    assert cov["error_codes_by_model"] == {
+        "deepseek": {"invalid_quote": 1, "timeout": 1},
+        "nova": {"invalid_json": 1, "unknown_billing": 1},
+    }
+    assert stats.error_codes({"status": {"S": "failed"}, "call_record": {"S": "{"}}) == [
+        "call_record_unreadable"
+    ]
     # Not published: the projection has not shown anything yet.
     assert stats.coverage(calls, 4, "waiting")["missing_slots"] is None
     # No JOB row: the units seen in CALLs are all there is.

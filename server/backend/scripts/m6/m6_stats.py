@@ -69,6 +69,21 @@ def pct(values: list[float], q: float) -> float | None:
 SLOTS_PER_UNIT = len(MODEL_KEYS) * len(REPEATS)
 
 
+def error_codes(call: dict) -> list[str]:
+    """Why a CALL is not validated, as codes only: call_record.validation.errors with the dimension
+    prefix dropped ("content:missing_..." -> "missing_..."), else the provider error type, else
+    the CALL status. Never the answer text (call_record keeps codes, not the raw reply)."""
+    try:
+        record = json.loads(call.get("call_record", {}).get("S") or "{}")
+    except ValueError:
+        return ["call_record_unreadable"]
+    codes = sorted({e.split(":")[-1] for e in (record.get("validation") or {}).get("errors") or []})
+    if codes:
+        return codes
+    kind = (record.get("error") or {}).get("type")
+    return [kind] if isinstance(kind, str) and kind else [call["status"]["S"]]
+
+
 def coverage(calls: list[dict], chapters: int | None, job_state: str | None) -> dict:
     """Validated evaluations per Chapter unit (#99 re-review): a slot (unit, model, repeat) counts
     when any of its CALLs is VALIDATED_STATUS, so a unit has 0-4. Units with no CALL at all count
@@ -78,6 +93,7 @@ def coverage(calls: list[dict], chapters: int | None, job_state: str | None) -> 
     seen_units: set[str] = set()
     tried: dict[str, set[tuple[str, str]]] = defaultdict(set)
     after_stop = 0
+    errors: dict[str, Counter] = defaultdict(Counter)
     for call in calls:
         # SK = CALL#<unit>#<model>#<repeat>#<try> (app.judge_job.call_item_key)
         _, unit, model, repeat, _try = call["SK"]["S"].split("#")
@@ -87,6 +103,9 @@ def coverage(calls: list[dict], chapters: int | None, job_state: str | None) -> 
             validated.add((unit, model, repeat))
         if call.get("after_stop", {}).get("BOOL"):
             after_stop += 1
+        if call["status"]["S"] != VALIDATED_STATUS:
+            for code in error_codes(call):
+                errors[model][code] += 1
     per_unit = Counter(unit for unit, _, _ in validated)
     units = max(chapters or 0, len(seen_units))
     dist = Counter(per_unit[u] for u in seen_units)
@@ -107,6 +126,7 @@ def coverage(calls: list[dict], chapters: int | None, job_state: str | None) -> 
         "zero_valid_units": dist.get(0, 0),
         "by_model": by_model,
         "after_stop_calls": after_stop,
+        "error_codes_by_model": {m: dict(sorted(c.items())) for m, c in sorted(errors.items())},
         "missing_slots": units * SLOTS_PER_UNIT - len(validated)
         if job_state == "published"
         else None,
@@ -304,6 +324,18 @@ def main(argv: list[str]) -> int:
                 for m in MODEL_KEYS
             },
             "after_stop_calls": sum(x["coverage"]["after_stop_calls"] for x in sessions),
+            "error_codes_by_model": {
+                m: dict(
+                    sum(
+                        (
+                            Counter(x["coverage"]["error_codes_by_model"].get(m, {}))
+                            for x in sessions
+                        ),
+                        Counter(),
+                    )
+                )
+                for m in MODEL_KEYS
+            },
             "missing_slots": sum(x["coverage"]["missing_slots"] or 0 for x in sessions),
             "wait_sec": waits,
             "wait_sec_max": max(waits) if waits else None,
@@ -339,6 +371,7 @@ def main(argv: list[str]) -> int:
             f"{cov['zero_valid_units']}개  모델별 확보율 {rates}  after_stop "
             f"{cov['after_stop_calls']}개  공개 missing {cov['missing_slots']}"
         )
+        print(f"  무효 사유(모델별) {cov['error_codes_by_model']}")
         print(f"  토큰 {one['tokens_by_model']}")
         cs = one["call_sec"]
         print(
@@ -363,6 +396,7 @@ def main(argv: list[str]) -> int:
         f"0건 글뭉치 {total['zero_valid_units']}개  "
         f"after_stop {total['after_stop_calls']}개  공개 missing {total['missing_slots']}"
     )
+    print(f"합계  무효 사유(모델별) {total['error_codes_by_model']}")
     cs = total["call_sec"]
     print(
         f"합계  호출 시간 n={cs['n']} p50={cs['p50']} p95={cs['p95']} max={cs['max']}초  "
