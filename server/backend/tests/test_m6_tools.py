@@ -83,3 +83,44 @@ def test_m6_dry_run_shows_the_queue_gate_and_the_rollback(tmp_path):
     assert "--check-queue" in out and "묻지 않음" in out
     assert "--judge-enqueue-enabled false" in out and "paused=yes" in out
     assert not Path(tmp_path / "m6-runs").exists()  # a dry run writes nothing
+
+
+def _call(unit: str, model: str, repeat: int, try_: int, status: str, **extra) -> dict:
+    item = {"SK": {"S": f"CALL#{unit}#{model}#{repeat}#{try_}"}, "status": {"S": status}}
+    item.update(extra)
+    return item
+
+
+def test_coverage_counts_validated_slots_per_unit_from_call_status_only():
+    stats = _stats()
+    calls = [
+        # u1: all four slots validated (one on its extra try)
+        _call("u1", "nova", 1, 1, "succeeded"),
+        _call("u1", "nova", 2, 1, "succeeded"),
+        _call("u1", "deepseek", 1, 1, "succeeded"),
+        _call("u1", "deepseek", 2, 1, "invalid_format"),
+        _call("u1", "deepseek", 2, 2, "succeeded"),
+        # u2: one validated, one answer after stop (never validated)
+        _call("u2", "nova", 1, 1, "succeeded"),
+        _call("u2", "nova", 2, 1, "unknown_billing", after_stop={"BOOL": True}),
+        _call("u2", "deepseek", 1, 1, "failed"),
+        # u3: tried, nothing validated; u4: no CALL at all
+        _call("u3", "nova", 1, 1, "failed"),
+    ]
+    cov = stats.coverage(calls, 4, "published")
+    assert cov["units"] == 4
+    assert cov["valid_per_unit"] == {"0": 2, "1": 1, "2": 0, "3": 0, "4": 1}
+    assert cov["zero_valid_units"] == 2
+    assert cov["after_stop_calls"] == 1
+    assert cov["missing_slots"] == 16 - 5
+    assert cov["by_model"]["nova"] == {
+        "validated_slots": 3,
+        "slots_tried": 5,
+        "slots_expected": 8,
+        "rate": 0.375,
+    }
+    assert cov["by_model"]["deepseek"]["validated_slots"] == 2
+    # Not published: the projection has not shown anything yet.
+    assert stats.coverage(calls, 4, "waiting")["missing_slots"] is None
+    # No JOB row: the units seen in CALLs are all there is.
+    assert stats.coverage(calls, None, None)["units"] == 3

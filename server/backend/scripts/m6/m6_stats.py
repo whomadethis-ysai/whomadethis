@@ -4,7 +4,10 @@ Run from <repo>/server/backend so `app` and `scripts` import (judge-m6-run.sh do
   PYTHONPATH=. DDB_TABLE=cowrite-study DDB_ENDPOINT_URL= \
     uv run python scripts/m6/m6_stats.py <out-dir>/state.json [prices.verified.json]
 
-Reads per session: META is_test / results_ui_version, JOB, ATTEMPT rows, CALL rows, WAIT. Never
+Reads per session: META is_test / results_ui_version, JOB, ATTEMPT rows, CALL rows, WAIT. Per
+session and in total it also counts validated evaluations per Chapter unit (0-4), units with none,
+each model's validated share, after_stop CALLs and the slots the projection shows as missing
+(`coverage`, #99 re-review). It does not read RESULT or EXPOSURE: compare those separately. Never
 reads or prints judgments, raw answers, rationale or the session text. Writes
 <out-dir>/stats.json (numbers only) next to state.json.
 
@@ -29,7 +32,16 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from app.judge_job import QUEUE_PK, get_job, job_pk, list_calls, wait_sk
+from app.judge_job import (
+    MODEL_KEYS,
+    QUEUE_PK,
+    REPEATS,
+    VALIDATED_STATUS,
+    get_job,
+    job_pk,
+    list_calls,
+    wait_sk,
+)
 from app.store import get_client, get_item, meta_sk, opt_s, s, table
 
 MODEL_IDS = {"nova": "global.amazon.nova-2-lite-v1:0", "deepseek": "deepseek.v3.2"}
@@ -52,6 +64,53 @@ def pct(values: list[float], q: float) -> float | None:
     # nearest-rank percentile (no interpolation): small samples stay honest
     rank = max(1, -(-len(ordered) * q // 100))
     return ordered[int(rank) - 1]
+
+
+SLOTS_PER_UNIT = len(MODEL_KEYS) * len(REPEATS)
+
+
+def coverage(calls: list[dict], chapters: int | None, job_state: str | None) -> dict:
+    """Validated evaluations per Chapter unit (#99 re-review): a slot (unit, model, repeat) counts
+    when any of its CALLs is VALIDATED_STATUS, so a unit has 0-4. Units with no CALL at all count
+    as 0 (the JOB's frozen `chapters` is N). From CALL status and key only, never the judgment.
+    `missing_slots` is what the published projection shows as missing (published JOBs only)."""
+    validated: set[tuple[str, str, str]] = set()
+    seen_units: set[str] = set()
+    tried: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    after_stop = 0
+    for call in calls:
+        # SK = CALL#<unit>#<model>#<repeat>#<try> (app.judge_job.call_item_key)
+        _, unit, model, repeat, _try = call["SK"]["S"].split("#")
+        seen_units.add(unit)
+        tried[model].add((unit, repeat))
+        if call["status"]["S"] == VALIDATED_STATUS:
+            validated.add((unit, model, repeat))
+        if call.get("after_stop", {}).get("BOOL"):
+            after_stop += 1
+    per_unit = Counter(unit for unit, _, _ in validated)
+    units = max(chapters or 0, len(seen_units))
+    dist = Counter(per_unit[u] for u in seen_units)
+    dist[0] += units - len(seen_units)
+    by_model = {}
+    for model in MODEL_KEYS:
+        ok = sum(1 for _, m, _ in validated if m == model)
+        expected = units * len(REPEATS)
+        by_model[model] = {
+            "validated_slots": ok,
+            "slots_tried": len(tried[model]),
+            "slots_expected": expected,
+            "rate": round(ok / expected, 3) if expected else None,
+        }
+    return {
+        "units": units,
+        "valid_per_unit": {str(k): dist.get(k, 0) for k in range(SLOTS_PER_UNIT + 1)},
+        "zero_valid_units": dist.get(0, 0),
+        "by_model": by_model,
+        "after_stop_calls": after_stop,
+        "missing_slots": units * SLOTS_PER_UNIT - len(validated)
+        if job_state == "published"
+        else None,
+    }
 
 
 def attempts(member: str, sid: str) -> list[dict]:
@@ -104,6 +163,11 @@ def summarize(member: str, sid: str, prices: dict[str, dict]) -> dict:
         "end_reason": opt_s(job, "end_reason"),
         "chapters": int(job["chapters"]["N"]) if "chapters" in job else None,
         "validated_units": len(job.get("validated_units", {}).get("SS", [])),
+        "coverage": coverage(
+            calls,
+            int(job["chapters"]["N"]) if "chapters" in job else None,
+            opt_s(job, "state"),
+        ),
         "attempts": int(job.get("attempts", {"N": "0"})["N"]),
         "handoffs": int(job.get("handoffs", {"N": "0"})["N"]),
         "deadline_at": deadline,
@@ -227,6 +291,20 @@ def main(argv: list[str]) -> int:
             ),
             "cost_usd_from_tokens": str(total_cost.quantize(Decimal("0.000001"))),
             "reserved_usd": str(sum((Decimal(x["reserved_usd"]) for x in sessions), Decimal(0))),
+            "valid_per_unit": {
+                str(k): sum(x["coverage"]["valid_per_unit"][str(k)] for x in sessions)
+                for k in range(SLOTS_PER_UNIT + 1)
+            },
+            "zero_valid_units": sum(x["coverage"]["zero_valid_units"] for x in sessions),
+            "by_model": {
+                m: {
+                    k: sum(x["coverage"]["by_model"][m][k] for x in sessions)
+                    for k in ("validated_slots", "slots_tried", "slots_expected")
+                }
+                for m in MODEL_KEYS
+            },
+            "after_stop_calls": sum(x["coverage"]["after_stop_calls"] for x in sessions),
+            "missing_slots": sum(x["coverage"]["missing_slots"] or 0 for x in sessions),
             "wait_sec": waits,
             "wait_sec_max": max(waits) if waits else None,
             "call_sec": {
@@ -254,6 +332,13 @@ def main(argv: list[str]) -> int:
             f"  CALL {one['calls']}개 {one['calls_by_status']}  round={one['calls_by_round']}  "
             f"try={one['calls_by_try']}"
         )
+        cov = one["coverage"]
+        rates = {m: v["rate"] for m, v in cov["by_model"].items()}
+        print(
+            f"  글뭉치 {cov['units']}개 유효 평가 수별 {cov['valid_per_unit']}  0건 "
+            f"{cov['zero_valid_units']}개  모델별 확보율 {rates}  after_stop "
+            f"{cov['after_stop_calls']}개  공개 missing {cov['missing_slots']}"
+        )
         print(f"  토큰 {one['tokens_by_model']}")
         cs = one["call_sec"]
         print(
@@ -272,6 +357,11 @@ def main(argv: list[str]) -> int:
         f"합계  CALL {total['calls']}개 {total['calls_by_status']}  "
         f"비용 {total['cost_usd_from_tokens']} USD"
         f"  예약 {total['reserved_usd']} USD"
+    )
+    print(
+        f"합계  유효 평가 수별 {total['valid_per_unit']}  "
+        f"0건 글뭉치 {total['zero_valid_units']}개  "
+        f"after_stop {total['after_stop_calls']}개  공개 missing {total['missing_slots']}"
     )
     cs = total["call_sec"]
     print(

@@ -145,7 +145,9 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   }
 }
 
-# desired_count is 1, so "fewer healthy targets than desired" is HealthyHostCount < 1.
+# The alarm fires when no API task is healthy (HealthyHostCount < 1). The count is 1 except while
+# the lead has scaled the study up for a session (#104); a scaled-up service that loses some but
+# not all tasks does not alarm here (the scaling script waits for services-stable instead).
 # ECS RunningTaskCount needs Container Insights (paid), so the ALB metric is used instead.
 # Missing data is notBreaching: the ALB may report only while requests flow, so a quiet night
 # must not alarm. A task that runs but fails /api/v1/health still reports 0 and alarms; with no

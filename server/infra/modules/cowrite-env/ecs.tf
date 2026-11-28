@@ -77,7 +77,8 @@ resource "aws_ecs_service" "api" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.bootstrap.arn
   launch_type     = "FARGATE"
-  # Fixed at 1, no autoscaling (SPEC 4.10).
+  # Created at 1, no autoscaling (SPEC 4.10). The lead raises and lowers the count per study
+  # session by hand (static scaling, issue #104); Terraform ignores it after creation.
   desired_count                     = 1
   health_check_grace_period_seconds = 30
 
@@ -98,9 +99,10 @@ resource "aws_ecs_service" "api" {
     rollback = true
   }
 
-  # Only task_definition is ignored; Terraform keeps managing everything else (SPEC 3.2).
+  # task_definition (deploys) and desired_count (static scaling, #104) are ignored; Terraform
+  # keeps managing everything else (SPEC 3.2).
   lifecycle {
-    ignore_changes = [task_definition]
+    ignore_changes = [task_definition, desired_count]
   }
 
   # The first apply waits until the task is healthy, so a broken start fails the apply
