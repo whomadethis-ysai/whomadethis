@@ -41,7 +41,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 |---|---|
 | `backend.hcl` | state 버킷 이름(세 곳이 함께 씀). 커밋함 |
 | `account/main.tf` | GitHub OIDC 공급자, state `cowrite/account.tfstate` |
-| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). Bedrock만 월 50달러 예산(실제 80·100%, Judge 워커). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
+| `account/budget.tf` | 계정 전체 월 예산 100달러, 실제 비용 50·80·100%와 예측 100% 이메일 알림 (4.10). Bedrock만 월 50달러 예산(실제 80·100%, Judge 워커. 서비스 이름 `Amazon Bedrock`·`Amazon Bedrock Service` 둘 다). 하루 10달러 예산(UTC 하루, 실제 100%). 세 예산 모두 **크레딧을 빼기 전** 비용으로 셈(`include_credit = false`: 크레딧으로 운영하므로, 크레딧을 뺀 금액만 보면 크레딧이 줄어드는 동안 알림이 울리지 않음, #113). 받는 주소는 `account/terraform.tfvars`(git 제외)의 `budget_alert_emails` |
 | `account/cost.tf` | 비용 이상 감지: AWS가 만든 `Default-Services-Monitor`를 가져와(import) 쓰고, 영향 5달러 이상이면 하루 한 번 메일(`cowrite-daily`) |
 | `account/alerts.tf` | 운영 알림 SNS 주제 `cowrite-alerts` 두 개(`us-east-1`: WAF 경보, `ap-northeast-2`: 서버 경보. 경보는 같은 리전의 주제에만 보냄), 둘 다 `budget_alert_emails`로 메일 구독 |
 | `account/security.tf` | IAM Access Analyzer(외부 액세스만, 무료) |
@@ -266,6 +266,8 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 - 등록한 뒤 서비스 갱신·안정화 대기·health의 `git_sha`·`contract_version`(2.26.0 이상) 확인은 로컬 배포 스크립트가 합니다(server SPEC 3.2의 서버 배포 순서. 꺼 둔 `backend-deploy.yml`과 같은 단계).
 
 ## 계정 설정 파일과 비용 감시
+
+- **환경별 비용:** `Project`·`Env` 태그를 비용 할당 태그로 켰습니다(`account/cost.tf` `aws_ce_cost_allocation_tag`, #113). 켠 날 뒤의 비용만 태그로 나뉘고, Cost Explorer에서 `Env`(pilot·study·account)로 묶어 봅니다. 태그가 없는 비용(Route 53 도메인, 세금, 일부 공용 리소스)은 "태그 없음"으로 남습니다.
 
 - `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다. 예전 커밋의 `account/budget.tf`에는 주소가 직접 들어 있어 git 기록에 남아 있습니다.
 - 비용 이상 감지: 새 계정에는 AWS가 `Default-Services-Monitor`와 기본 구독(영향 100달러 **그리고** 40% 이상일 때만 알림)을 만들어 두고, 서비스 단위 모니터는 계정당 하나만 됩니다. 그래서 모니터는 만들지 않고 처음 한 번 가져옵니다: `terraform import aws_ce_anomaly_monitor.services <ARN>`(`aws ce get-anomaly-monitors --region us-east-1`로 확인, ARN에 계정 ID가 있어 코드의 import 블록에 넣지 않음). 우리 구독 `cowrite-daily`가 5달러 이상이면 알립니다. 기본 구독은 그대로 둡니다.

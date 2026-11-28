@@ -46,3 +46,13 @@ resource "aws_ce_anomaly_subscription" "daily" {
     }
   }
 }
+
+# Cost allocation tags: the providers' default_tags put Project and Env (pilot, study, account) on
+# every resource, but Cost Explorer groups by a tag only once it is activated. Activation counts
+# from then on (earlier days stay untagged) (#113).
+resource "aws_ce_cost_allocation_tag" "tags" {
+  provider = aws.us_east_1
+  for_each = toset(["Project", "Env"])
+  tag_key  = each.value
+  status   = "Active"
+}
