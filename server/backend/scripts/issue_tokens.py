@@ -10,8 +10,11 @@ for the SSM parameter:
         --overwrite --value file:///tmp/member-tokens.json
     rm /tmp/member-tokens.json
 
-Issuing replaces the whole map, so every earlier token stops working (within 5 minutes,
-the server's cache).
+Run alone, its map holds only the accounts given, so putting it replaces the whole map and every
+earlier token stops working (within 5 minutes, the server's cache). The lead's
+issue-<env>-tokens.sh (outside the repository) merges it instead: --add keeps every existing
+token, --rotate replaces only the given accounts' tokens. Sessions are stored under the account
+id, not the token, so neither changes which sessions belong to an account.
 """
 
 import argparse

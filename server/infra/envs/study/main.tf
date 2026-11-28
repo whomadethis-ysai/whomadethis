@@ -110,6 +110,10 @@ module "env" {
   # may call only the two Judge models (Nova 2 Lite global profile, DeepSeek V3.2); the API's
   # bedrock_model_arns above stay as they are. The service starts at desired_count 0.
   enable_judge_worker = true
+
+  # The token map keeps every account (the lead adds participants without replacing earlier
+  # tokens), so it may outgrow Standard's 4 KB (about 54 accounts). Advanced: 8 KB, USD 0.05/month.
+  member_tokens_tier = "Advanced"
 }
 
 # Separate so it is readable right after the ECR-only first step (README).
