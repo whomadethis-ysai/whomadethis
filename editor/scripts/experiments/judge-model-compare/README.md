@@ -33,3 +33,12 @@ node --import tsx scripts/experiments/judge-model-compare/validate.mts <dir>
 - `call-models.py`의 `MODELS`가 후보 목록입니다. 호출마다 `calls.jsonl`에 한 줄씩 붙습니다.
 - 구조화 출력의 첫 스키마 컴파일은 최대 약 90초 걸립니다(24시간 캐시). 처음 몇 호출의 `wall_s`는 따로 봅니다.
 - 이번 `data/`는 이 순서로 다시 만들어지는 것을 확인했습니다. Packet 바이트와 검증 결과가 같습니다.
+
+## 2026-11-28 Packet 축소·실험 프롬프트 (`reduce/`)
+#106 scope+compact 실험의 원 코드와 입력입니다. 참가자 원문은 없습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `reduce/reduce.py` | scope·compact·scope+compact 변환(결정적, LLM 없음). 남기는 문자열은 모두 원래 증거 텍스트의 부분 문자열. `python3 reduce.py <dir>`는 `<dir>/kimi3/packets.json`을 읽어 `<dir>/reduce/<variant>/packets.json`을 씀 |
+| `reduce/prompt-v1-exp-noexample.json` | 실험 프롬프트 `V1-exp-noexample`: `JUDGE_PROMPT_V1`의 출력 예시(등급 값·코드 블록)만 필드·타입 명세로 바꿈. `system`은 보낸 바이트, `prompt_sha256` 포함 |
+| `reduce/study-export-manifest.json` | 11/28 study 전체 export의 `manifest.json`(파일별 sha256, 세션 ID). 비교 묶음의 study Packet 20개와 검증 영수증 8개가 가리키는 `export_manifest_sha256`(`8159db92…`)의 원본 |
