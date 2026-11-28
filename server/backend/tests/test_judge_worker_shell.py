@@ -1822,3 +1822,23 @@ def test_real_node_mock_session_publishes(frozen, tmp_path, control):  # noqa: F
         record["execution_mode"] == "mock" and record["attempt_id"] == calls[0]["attempt_id"]["S"]
     )
     assert not (tmp_path / "judge").exists() or not any((tmp_path / "judge").rglob("*.json"))
+
+
+def test_heartbeat_touches_the_health_check_file(tmp_path, logs):
+    # The container health check reads this file's mtime (taskdef healthCheck, #104).
+    now = [0.0]
+    f = tmp_path / "beat"
+    beat = obs.Heartbeat("sha-test", lambda: now[0], file=f)
+    assert beat.tick() and f.exists()
+    first = f.stat().st_mtime_ns
+    now[0] = 30.0
+    assert not beat.tick()  # at most once a minute
+    now[0] = 61.0
+    import os
+
+    os.utime(f, ns=(first - 10**9, first - 10**9))
+    assert beat.tick() and f.stat().st_mtime_ns >= first
+    # An unwritable file logs an alarm instead of raising (the health check then replaces the task).
+    bad = obs.Heartbeat("sha-test", lambda: now[0], file=tmp_path / "missing-dir" / "beat")
+    assert bad.tick()
+    assert any(line["event"] == "alarm" and line.get("kind") == "heartbeat_file" for line in logs)

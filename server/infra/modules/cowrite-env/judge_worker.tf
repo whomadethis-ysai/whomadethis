@@ -280,3 +280,42 @@ resource "aws_cloudwatch_metric_alarm" "judge" {
 
   depends_on = [aws_cloudwatch_log_metric_filter.judge]
 }
+
+# Per-task liveness (#104, several workers for a study session). The container health check
+# (taskdef.judge-worker.template.json) fails when this task's heartbeat file is older than 180 s,
+# and ECS replaces that task alone; the heartbeat alarm above only sums every worker's lines, so
+# it stays quiet while any worker beats. This rule mails when a worker task stops unhealthy or its
+# container exits (crash). Deploys and scaling stop tasks with other reasons and do not match.
+resource "aws_cloudwatch_event_rule" "judge_worker_stopped" {
+  count       = local.judge_alarms
+  name        = "${local.judge_worker_n}-stopped"
+  description = "A Judge worker task stopped unhealthy or its container exited."
+  event_pattern = jsonencode({
+    source        = ["aws.ecs"]
+    "detail-type" = ["ECS Task State Change"]
+    detail = {
+      clusterArn = [aws_ecs_cluster.main.arn]
+      group      = ["service:${local.judge_worker_n}"]
+      lastStatus = ["STOPPED"]
+      stoppedReason = [
+        { prefix = "Task failed container health checks" },
+        { prefix = "Essential container in task exited" },
+      ]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "judge_worker_stopped" {
+  count     = local.judge_alarms == 1 && length(local.service_alarm_actions) == 1 ? 1 : 0
+  rule      = aws_cloudwatch_event_rule.judge_worker_stopped[0].name
+  target_id = "alerts"
+  arn       = local.service_alarm_actions[0]
+  input_transformer {
+    input_paths = {
+      reason  = "$.detail.stoppedReason"
+      task    = "$.detail.taskArn"
+      stopped = "$.detail.stoppedAt"
+    }
+    input_template = "\"Judge worker task stopped at <stopped>: <reason> (<task>). ECS starts a replacement; check /ecs/${local.judge_worker_n}.\""
+  }
+}

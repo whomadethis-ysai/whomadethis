@@ -18,6 +18,7 @@ import pytest
 
 from app.config import get_settings
 from judge_worker import config as worker_config
+from judge_worker import obs
 from scripts import judge_converse, render_taskdef
 from tests.test_aws import RENDER_OUTPUTS
 
@@ -186,6 +187,11 @@ def test_worker_rendering(tmp_path):
     assert c["name"] == "judge-worker" and c["image"] == WORKER_IMAGE and c["essential"]
     assert c["stopTimeout"] == 120 and c["linuxParameters"] == {"initProcessEnabled": True}
     assert "portMappings" not in c and "secrets" not in c  # no port, no origin-verify secret
+    # Per-task liveness (#104): the heartbeat file obs.Heartbeat touches, judged per task.
+    hc = c["healthCheck"]
+    assert hc["command"][:2] == ["CMD", "/srv/server/backend/.venv/bin/python"]
+    assert str(obs.HEARTBEAT_FILE) in hc["command"][-1] and "< 180" in hc["command"][-1]
+    assert (hc["interval"], hc["retries"], hc["startPeriod"]) == (30, 3, 120)
     assert c["logConfiguration"]["options"]["awslogs-group"] == "/ecs/cowrite-study-jw"
     env = _env_of(td)
     assert env["APP_ENV"] == "study" and env["DDB_ENDPOINT_URL"] == ""

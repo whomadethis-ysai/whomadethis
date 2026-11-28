@@ -6,7 +6,7 @@
 |---|---|
 | `server/backend/scripts/m6/judge-m6-run.sh` | 전체 순서. `--dry-run`은 계획만 출력(네트워크·AWS·uv·node 호출 없음) |
 | `editor/scripts/m6-client.mts` | 공개 API 쪽: 확인(`/health`·`/me`·`/sessions/judge-consent`), 합성 v7 세션 만들기, `judge-preparation` 폴링. 증거는 편집기 `ChapterReview`와 같은 SDK 함수(`replay`·`chapterEvidence`·`sha256Json`)로 계산 |
-| `server/backend/scripts/m6/m6_stats.py` | DynamoDB 읽기 전용: 결과 요약(META `is_test`, JOB·ATTEMPT·CALL·WAIT의 개수·상태·시각·토큰, 토큰 × 검증 요금표 USD), 글뭉치별 유효 평가 0–4 분포·모델별 확보율·`after_stop`·공개 missing(`coverage`), `--check-is-test`(만든 세션), `--check-queue`(큐 포인터가 모두 테스트 세션인지). 글·판정·원본 응답은 읽지도 출력하지도 않음 |
+| `server/backend/scripts/m6/m6_stats.py` | DynamoDB 읽기 전용: 결과 요약(META `is_test`, JOB·ATTEMPT·CALL·WAIT의 개수·상태·시각·토큰, 토큰 × 검증 요금표 USD), 글뭉치별 유효 평가 0–4 분포·모델별 확보율·모델별 무효 사유 코드·`after_stop`·공개 missing(`coverage`), `--check-is-test`(만든 세션), `--check-queue`(큐 포인터가 모두 테스트 세션인지). 글·판정·원본 응답은 읽지도 출력하지도 않음 |
 
 ## 선행 조건
 

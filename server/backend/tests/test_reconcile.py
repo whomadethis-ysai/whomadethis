@@ -447,3 +447,30 @@ def test_report_lists_the_bucket_not_local_files_when_data_bucket_is_set(sess, c
     assert stray_local not in out
     assert "verification/" not in out and "readme" not in out
     assert fake.writes == 0
+
+
+def test_judge_worker_raw_response_blob_is_not_an_orphan(sess, capsys):
+    # The worker keeps each raw answer under blobs/judge/<member>/<sid>/raw/ and points to it from
+    # the CALL item in JW#<member>#<sid> (outside M#): referenced, not an orphan (M6, 11/28).
+    raw = f"blobs/judge/member1/{sess.sid}/raw/{uuid.uuid4().hex}-1.json"
+    blobs.put_json(raw, {"output": "kept raw answer"})
+    stray = f"blobs/judge/member1/{sess.sid}/raw/{uuid.uuid4().hex}-1.json"
+    blobs.put_json(stray, {"output": "nobody points here"})
+    pk = f"JW#member1#{sess.sid}"
+    get_client().put_item(
+        TableName=table(),
+        Item={
+            "PK": {"S": pk},
+            "SK": {"S": "CALL#U:x:C01#nova#1#1"},
+            "raw_response_s3_key": {"S": raw},
+        },
+    )
+    try:
+        assert report() == 0
+    finally:
+        get_client().delete_item(
+            TableName=table(), Key={"PK": {"S": pk}, "SK": {"S": "CALL#U:x:C01#nova#1#1"}}
+        )
+    out = capsys.readouterr().out
+    assert raw not in out
+    assert f"  {stray}\n" in out
