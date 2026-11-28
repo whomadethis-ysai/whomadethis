@@ -137,6 +137,17 @@ variable "dns_zone_name" {
 
 # --- WAF (waf.tf) ---
 
+variable "member_tokens_tier" {
+  description = "SSM tier of /cowrite/<env>/member-tokens. Standard holds 4 KB (about 54 accounts at about 75 bytes each); Advanced holds 8 KB (about 108) for USD 0.05 a month. Advanced cannot go back to Standard."
+  type        = string
+  default     = "Standard"
+
+  validation {
+    condition     = contains(["Standard", "Advanced"], var.member_tokens_tier)
+    error_message = "member_tokens_tier must be Standard or Advanced."
+  }
+}
+
 variable "waf_mode" {
   description = "\"count\" records rule matches without blocking (start here); \"block\" enforces them."
   type        = string
