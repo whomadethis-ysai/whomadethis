@@ -1015,7 +1015,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 - 파일럿 환경의 데이터는 팀원 4명의 시험 글쓰기 기록입니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없습니다. 팀원에게 글에 개인 정보를 쓰지 않도록 안내합니다.
 - 본 연구 환경의 데이터는 참여자 기록입니다. 정식 IRB 연구가 아닌 비공식 연구로 진행합니다(팀장 결정).
-  - **참가자 코드:** 참가자 ID는 `userN`이고 본 연구 참가자는 `user11`부터입니다. `user1`–`user10`는 팀 리허설·테스트용 참가자 코드입니다. `STUDY_TEST_MEMBERS`에 `userN`을 넣을 수 없으므로 참가자와 같은 동의·온보딩 흐름을 타고 세션도 `is_test` 없이 저장됩니다. 그래서 분석·export·대시보드에서는 `user1`–`user10`를 항상 뺍니다(팀장 결정 2026-11-30, #131). 팀장이 참가자마다 토큰을 발급합니다(`scripts.issue_tokens`, 토큰 해시만 SSM). 코드와 실제 사람의 대응표는 팀장이 저장소 밖에 둡니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없고, 동의문과 안내로 글·AI 요청에 개인 정보를 쓰지 않도록 알립니다.
+  - **참가자 코드:** 참가자 ID는 `userN`이고 본 연구 참가자는 `user11`부터입니다. `user1`–`user10`은 팀 리허설·테스트용 참가자 코드입니다. `STUDY_TEST_MEMBERS`에 `userN`을 넣을 수 없으므로 참가자와 같은 동의·온보딩 흐름을 타고 세션도 `is_test` 없이 저장됩니다. 그래서 분석·export·대시보드에서는 `user1`–`user10`을 항상 뺍니다(팀장 결정 2026-11-30, #131). 팀장이 참가자마다 토큰을 발급합니다(`scripts.issue_tokens`, 토큰 해시만 SSM). 코드와 실제 사람의 대응표는 팀장이 저장소 밖에 둡니다. 이름·연락처 같은 개인 식별 정보를 받는 필드는 없고, 동의문과 안내로 글·AI 요청에 개인 정보를 쓰지 않도록 알립니다.
   - **동의:** 참가자·동의 버전마다 서버에 기록합니다(5.15. 동의문 해시와 서버 시각, 동의하지 않으면 기록 없음). 국외 처리 동의는 따로 받지 않고 동의문에서 아래 AI 처리 위치를 알립니다.
   - **AI 처리 위치:** 본 연구의 글쓰기 AI 요청과 제출한 글의 글 형식 분류·AI 단독 초안은 AWS Bedrock `us-east-1`(미국 동부)의 DeepSeek V3.2(`deepseek.v3.2`, 온디맨드, 4.8)가, 기계평가에 동의한 세션의 평가는 DeepSeek V3.2와 Nova 2 Lite(`global.` 프로필, 처리 리전이 정해지지 않음)가 처리합니다. 기록(DynamoDB·S3)은 서울 리전(`ap-northeast-2`)에 저장합니다. 동의문에는 이를 "AWS의 국외 클라우드"로 개괄적으로만 적습니다. 처리 범위(무엇을 국외로 보내는지)가 바뀌면 동의문을 새 버전으로 고치고 `REQUIRED_CONSENT_VERSION`을 바꿉니다.
   - **철회:** 동의서대로 참가자가 참여 코드를 알려 주면 팀장이 `uv run python -m scripts.withdraw_member --member <userN>`(`server/backend/`에서)으로 지웁니다. 기본은 보고만(종류별 개수, blob 키·버전·삭제 마커 수와 크기)이고 `--apply`일 때 지웁니다(`--yes`가 없으면 참가자 ID를 입력해 확인, `--session <sid>`이면 그 세션만이고 참가자 단위 항목은 남김). `lead`·`memberN`은 `--allow-team` 없이는 거절합니다.
@@ -1046,7 +1046,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
 
 ### 7.1 식별자와 공통 규칙
 
-- `member_id`: 팀원·팀장 계정 `member1`–`member4`, `lead`, 본 연구 참가자 `user11`부터(`user1`–`user10`는 팀 리허설·테스트용, 분석에서 뺌. 팀장이 토큰 발급, server 6.4)
+- `member_id`: 팀원·팀장 계정 `member1`–`member4`, `lead`, 본 연구 참가자 `user11`부터(`user1`–`user10`은 팀 리허설·테스트용, 분석에서 뺌. 팀장이 토큰 발급, server 6.4)
 - `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `junhyun-review`, `rubric-copyright`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 본 연구(`study`)에서는 서버 설정 `STUDY_VARIANTS`에 있는 변형만 세션을 만들 수 있습니다(그 밖 `403 variant_not_allowed`, 계약 2.25.0, server 5.6). 쓰지 않는 변형은 `editor/archive/variants/<variant>/`로 옮겨 보관하고(빌드·검사·배포하지 않음), 그 이름은 세션 기록에 남아 있으므로 다시 쓰지 않습니다. 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
 - `topic`: 앞뒤 공백을 뺀 1~100자(세션 생성 시 필수)
 - `session_id`, `event_id`, `request_id`(= `suggestion_id`), `client_id`: UUID v4
@@ -1521,4 +1521,4 @@ uv run python -m judge_worker --once                  # Judge 워커 셸 한 주
 - [ ] 공유용 연구 대시보드(5.14): 인프라 apply(태스크 역할 `research/*` 읽기), 스냅샷과 화면 틀 올리기, GitHub 저장소 변수 `PILOT_RESEARCH_VIEWERS`에 볼 계정 넣기(기본은 아무도 없음)
 - [x] 이벤트 payload 키를 `blobs/events/...`로 통일(6.2)
 - [ ] 파일럿 단계 종료 후 데이터 보존·삭제 결정(6.4)
-- [ ] 본 연구 환경에 참여자를 받기 전: 온보딩 화면(5.15)을 올리고 `REQUIRED_CONSENT_VERSION` 설정, 참가자 토큰 발급(`user11`부터. `user1`–`user10`는 리허설용)(대응표는 저장소 밖), 보존 기간(6.4. 동의 철회 도구는 `scripts.withdraw_member`로 있음), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)
+- [ ] 본 연구 환경에 참여자를 받기 전: 온보딩 화면(5.15)을 올리고 `REQUIRED_CONSENT_VERSION` 설정, 참가자 토큰 발급(`user11`부터. `user1`–`user10`은 리허설용)(대응표는 저장소 밖), 보존 기간(6.4. 동의 철회 도구는 `scripts.withdraw_member`로 있음), CSP 토큰 유출 대응(`infra/README.md` 결정 5), 본 연구 환경 배포 방식(결정 7)
