@@ -32,6 +32,9 @@ DRAFT_MARKER = "초안 — 승인 전 문구"
 # Version -> SHA-256 of the exact approved UTF-8 file bytes. Changes require a new version.
 APPROVED_CONSENTS: dict[str, str] = {
     "study-consent-v1": "2ca9434575bb8ffb012167faa0d3df31a49e93f4eeac1027ab7897425cfa047b",
+    # v2 (11/30): v6 is the study final with Judge disclosure off, so the machine-evaluation
+    # wording of v1 is dropped (lead decision, issue #106).
+    "study-consent-v2": "76e2eb8e14af505dce6770eda71178e7b7a41b190b1ca16461f24cf3edb0ec30",
 }
 
 # The study's test accounts by default (the lead and team members, not participants).

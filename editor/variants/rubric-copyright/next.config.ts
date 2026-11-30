@@ -8,7 +8,7 @@ import { previewVersion, publicButtonsJson, variantBasePath } from "@whomade/edi
 // The variant name is the folder name (next runs inside the variant folder). The server reads
 // variants/<name>/buttons.yaml with the same name, so the two can never disagree.
 const VARIANT = basename(process.cwd());
-const CONSENT_VERSION = "study-consent-v1";
+const CONSENT_VERSION = "study-consent-v2";
 
 const nextConfig: NextConfig = {
   output: "export",
