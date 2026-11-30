@@ -25,6 +25,7 @@ import {
   replay,
   selfVsRange,
   survey,
+  recordDisplay,
   useRecordDisplay,
   type DisplayInput,
   type Metrics,
@@ -35,7 +36,7 @@ import { variantHooks } from "./hooks";
 import ExpectationCompare, { type PreState } from "./Compare";
 import { CopyrightDetails, VerdictSummary, loadCopyrightAnalysis, verdictOf, type AnalysisState } from "./Copyright";
 import SoloComparison, { type SoloStatus } from "./Solo";
-import { isPreviewVersion, usesEarlierRules, useSessionVersionState, type SessionVersion } from "./results-version";
+import { isPreviewVersion, soloSeenKey, usesEarlierRules, useSessionVersionState, type SessionVersion } from "./results-version";
 import { ColumnPage, Header, Loading, StepProgress } from "./ui";
 
 /**
@@ -228,6 +229,11 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
   // whenever the settled values change (e.g. after 다시 불러오기; the loading state in between is
   // not sent). The server keeps the first record and counts and keeps the later ones beside it.
   const [solo, setSolo] = useState<SoloStatus>("loading");
+  // ③ actually showed the AI solo draft in this tab: POST asks the comparison item only then
+  // (a draft that finished after the participant left is not one they saw, #124 review).
+  useEffect(() => {
+    if (solo === "done") markOnce(soloSeenKey(sessionId));
+  }, [solo, sessionId]);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!m) return;
@@ -409,6 +415,18 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
             variant="primary"
             size="lg"
             onClick={() => {
+              // results_shown must not be lost by leaving (#124). Settled: send it again (the SDK
+              // skips a record already sent or in flight, and re-asks one whose retries ran out,
+              // which the hook can no longer do once this screen is gone). Never settled and still
+              // under DISPLAY_SETTLE_MS: record what is on screen now, parts still loading. A
+              // reload after an earlier record (display null, everSettled) sends nothing new.
+              if (display) void recordDisplay(sessionId, "results_shown", display);
+              else if (!everSettled) {
+                void recordDisplay(sessionId, "results_shown", {
+                  resultsUiVersion: info?.raw,
+                  summary: shownSummary(m, analysis, pre, preState, solo, provNote, info?.raw),
+                });
+              }
               markOnce(`cowrite:post_opened:${sessionId}`);
               onReassess();
             }}

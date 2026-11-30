@@ -8,8 +8,12 @@ import {
   TEXT,
   acceptRefine,
   answerEarlierPre,
+  answerAiShare,
+  answerCopyright,
   answerPre,
   answerQuadrant,
+  answerReasons,
+  answerSoloDifference,
   askChat,
   editor,
   expectQuadrantResult,
@@ -618,4 +622,107 @@ test("live (slow): edits made offline while another device wrote are dropped and
   const s = await serverSession(page, sessionId(page));
   expect(leases).toBeGreaterThanOrEqual(3);
   expect(s.integrity_flags).toEqual(["client_recovery"]); // the dropped offline edits, no seq_conflict
+});
+
+// #124: retries and records that a lost response or a slow load used to drop.
+test("live: a PRE and a POST saved whose response was lost move on when sent again (#124)", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "끊긴 응답");
+  await write(page);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  // The server stores PRE, then the browser loses the answer (once); the next try gets 409 + status.
+  let lostPre = false;
+  await page.route(`**/api/v1/sessions/${sid}/survey/pre`, async (route) => {
+    if (route.request().method() !== "POST" || lostPre) return route.continue();
+    lostPre = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await answerPre(page, { pct: 80, reasons: ["wrote_most"], note: "대부분 직접 썼다", guess: "일부 인정", ownership: 4, aiPct: 30, coauthor: 2 }, false);
+  await page.getByRole("button", { name: SCREEN.preDone }).click();
+  const resultsHeading = page.getByRole("heading", { name: FIXED.resultsTitle });
+  // The lost answer shows the connection error (unless a retry already moved on); then send again.
+  const lostPreError = page.getByText("서버에 연결하지 못했어요. 다시 눌러 주세요.").first();
+  await expect(resultsHeading.or(lostPreError)).toBeVisible({ timeout: 15_000 });
+  if (!(await resultsHeading.isVisible())) await page.getByRole("button", { name: SCREEN.preDone }).click();
+  await expect(resultsHeading).toBeVisible({ timeout: 15_000 });
+  expect(lostPre).toBe(true);
+  expect((await serverPreSurvey(page, sid)).status).toBe(200);
+
+  const solo = page.getByRole("region", { name: SCREEN.soloHeading });
+  await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  let lostPost = false;
+  await page.route(`**/api/v1/sessions/${sid}/survey/post`, async (route) => {
+    if (route.request().method() !== "POST" || lostPost) return route.continue();
+    lostPost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
+  await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
+  await answerReasons(page, SCREEN.postReasonGroup, ["wrote_most"]);
+  await answerCopyright(page, "불인정", 3);
+  await answerAiShare(page, 40, 3);
+  await answerSoloDifference(page, 4);
+  await answerQuadrant(page, "aligned_high");
+  await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
+  const done = page.getByRole("heading", { name: SCREEN.doneHeading });
+  // The lost answer shows the connection error (unless a retry already moved on); then send again.
+  const lostPostError = page.getByText("서버에 연결하지 못했어요. 다시 눌러 주세요.").first();
+  await expect(done.or(lostPostError)).toBeVisible({ timeout: 15_000 });
+  if (!(await done.isVisible())) await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
+  await expect(done).toBeVisible({ timeout: 15_000 });
+  expect(lostPost).toBe(true);
+  expect((await serverPostSurvey(page, sid)).status).toBe(200);
+});
+
+test("live: leaving the results before they settle still records results_shown; a failed AI list blocks POST until it loads (#124)", async ({ page }) => {
+  await login(page, "dev-member3");
+  await startWriting(page, "느린 결과");
+  await write(page);
+  await waitSaved(page);
+  const sid = sessionId(page);
+  await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
+  // ③ (the AI solo draft) starts slowly, so the results screen has not settled when the
+  // participant leaves it; then the AI list (GET .../ai) fails on the POST screen until fixed.
+  let slowButtons = true;
+  await page.route(`**/api/v1/sessions/${sid}/buttons*`, async (route) => {
+    if (slowButtons) {
+      slowButtons = false;
+      await new Promise((r) => setTimeout(r, 30_000));
+    }
+    return route.continue().catch(() => undefined);
+  });
+  let failAi = false;
+  await page.route(`**/api/v1/sessions/${sid}/ai`, async (route) => {
+    if (route.request().method() !== "GET" || !failAi) return route.continue();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "test" } }) });
+  });
+  const shown = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/sessions/${sid}/display`)
+    && (r.postDataJSON() as { kind?: string }).kind === "results_shown", { timeout: 15_000 });
+  await answerPre(page, { pct: 80, reasons: ["wrote_most"], note: "대부분 직접 썼다", guess: "일부 인정", ownership: 4, aiPct: 30, coauthor: 2 });
+  failAi = true;
+  await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  await shown;
+
+  // POST: the list fails -> an error with 다시 불러오기, and the form names the missing item.
+  await expect(page.getByText("마지막 문항을 불러오지 못했어요.")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup })).toHaveCount(0);
+  await expect(page.getByText("두 글이 다르다고 느끼는 정도")).toBeVisible(); // still missing: no submit
+  failAi = false;
+  // ③'s request goes on after the participant left: wait until the server has the solo draft.
+  const token = await page.evaluate(() => localStorage.getItem("cowrite:token"));
+  await expect.poll(async () => {
+    const resp = await page.request.get(`${API}/sessions/${sid}/ai`, { headers: { Authorization: `Bearer ${token}` } });
+    const { requests } = await resp.json() as { requests: { phase?: string; status?: string }[] };
+    return requests.some((r) => r.phase === "review" && r.status === "panel");
+  }, { timeout: 60_000 }).toBe(true);
+  await page.getByRole("button", { name: "다시 불러오기" }).click();
+  await expect(page.getByText("마지막 문항을 불러오지 못했어요.")).toHaveCount(0);
+  // The draft finished only after the participant left ③, so they never saw it: not asked.
+  await expect(page.getByText("두 글이 다르다고 느끼는 정도")).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup })).toHaveCount(0);
 });
