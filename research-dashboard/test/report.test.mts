@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { appendFileSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { TEST_COHORT,loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
+import { JUDGE_METHOD_COHORTS,TEST_COHORT,loadDataset,sessionDetail,validSurveyReason } from "../dataset.mts";
 import { makeReport } from "../report.mts";
 import { redactReport } from "../share.mts";
 import { TEAM_SCOPE } from "../team-scope.mts";
-import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment,changeFixtureRubric } from "./fixtures.mts";
+import { fixture,anchorFor,copyrightFixture,changeRepeatAssignment,changeFixtureRubric,republishAsB6,V1_PROMPT_SHA256 } from "./fixtures.mts";
 import { copyrightSheetRows } from "../../editor/packages/editor-sdk/src/copyright-analysis.ts";
 import { eventContentHash, sha256Json } from "../../editor/packages/editor-sdk/src/hash.ts";
 import { verifyCoderSheet } from "../coder-input.mts";
@@ -633,3 +633,47 @@ test("partial rubric disagreement keeps both verified execution and eligible Cha
 // Shared-snapshot and Astryx-serving tests run with this file, so the CI command (which names only this file) covers them.
 import "./share.test.mts";
 import "./astryx.test.mts";
+
+test("B6 Judge sessions form their own cohort and are never pooled with V1", t=>{
+  const f=fixture();t.after(f.dispose);
+  const plain=loadDataset(f.root,f.anchor);
+  const b6=["u02/synthetic-02","u04/synthetic-04"];
+  const anchor=republishAsB6(f.root,b6);
+  const dataset=loadDataset(f.root,anchor);
+  const marker=JUDGE_METHOD_COHORTS["judge-b6-pnoexample-2x2"];
+  for (const session of dataset.sessions) {
+    const isB6=b6.includes(`${session.member}/${session.sid}`);
+    const before=plain.sessions.find(s=>s.sid===session.sid)!;
+    assert.equal(session.stratum,isB6 ? JSON.stringify([...JSON.parse(before.stratum),marker]) : before.stratum);
+    if (isB6) {
+      assert.equal(session.judgeError,"");
+      assert.ok(session.judge);
+      assert.ok(sessionDetail(session).judge.some(ch=>ch.calls.some(call=>call.status==="succeeded")));
+    }
+  }
+  const report=makeReport(dataset);
+  assert.equal(report.strata.length,2);
+  assert.ok(!JSON.parse(report.chosen).includes(marker));
+  assert.equal(report.totals.cohort,plain.sessions.length-2);
+  const only=makeReport(dataset,new URLSearchParams({stratum:dataset.sessions.find(s=>s.sid==="synthetic-02")!.stratum}));
+  assert.equal(only.totals.cohort,2);
+  assert.equal(only.totals.judgeInvalid,0);
+});
+
+test("a projection is accepted only with the exact prompt/rubric pair of its own method", t=>{
+  const f=fixture();t.after(f.dispose);
+  republishAsB6(f.root,["u02/synthetic-02"],{prompt:V1_PROMPT_SHA256});
+  republishAsB6(f.root,["u04/synthetic-04"],{method:null});
+  const anchor=republishAsB6(f.root,["u06/synthetic-06"],{method:"judge-v9-2x2"});
+  const dataset=loadDataset(f.root,anchor);
+  for (const sid of ["synthetic-02","synthetic-04","synthetic-06"]) {
+    const session=dataset.sessions.find(s=>s.sid===sid)!;
+    assert.match(session.judgeError,/승인된 프롬프트·루브릭 불일치/);
+    assert.equal(session.judge,null);
+    assert.equal(session.publication,"validation_failed");
+    assert.deepEqual(sessionDetail(session).judge,[]);
+  }
+  // The unknown method is a cohort of its own, never the V1 one.
+  assert.equal(JSON.parse(dataset.sessions.find(s=>s.sid==="synthetic-06")!.stratum).at(-1),"Judge judge-v9-2x2");
+  assert.ok(dataset.sessions.filter(s=>!["synthetic-02","synthetic-04","synthetic-06"].includes(s.sid)).every(s=>!s.judgeError));
+});

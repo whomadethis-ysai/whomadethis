@@ -16,7 +16,7 @@
 
 ## 출력과 인용
 
-Packet은 기존 `chapter-judge-packet-v1`의 다섯 필드(`schema`, `unit_id`, `chapter_text`, `evidence`, `packet_sha256`)만 갖는다. excerpt도 기존 여섯 필드(`id`, `level`, `kind`, `text`, `excerpt_sha256`, `source_sha256`)만 갖는다. 정규 JSON은 기존 RFC8785 유틸리티로 해시한다. 각 Chapter Packet에 전체 블라인드 이력을 담아 최종 문장만 살아남은 것처럼 오인하지 않게 한다. 삭제·미귀속·운영 사건도 포함하되 direct/candidate/global/unattributed/operational을 구분한다. 구조적 연결은 의미적 영향의 판정이 아니다.
+Packet은 기존 `chapter-judge-packet-v1`의 다섯 필드(`schema`, `unit_id`, `chapter_text`, `evidence`, `packet_sha256`)만 갖는다. excerpt도 기존 여섯 필드(`id`, `level`, `kind`, `text`, `excerpt_sha256`, `source_sha256`)만 갖는다. 정규 JSON은 기존 RFC8785 유틸리티로 해시한다. 각 Chapter Packet에 전체 블라인드 이력을 담아 최종 문장만 살아남은 것처럼 오인하지 않게 한다. 이 V1 Packet은 계약 2.30.0에서도 바뀌지 않는다. 자동 실행의 B6 방법(`judge-b6-pnoexample-2x2`)이 모델에 보내는 B6 wire는 이 V1 Packet과 export에서 팀원이 동결한 Python(`server/backend/judge_worker/bottom_up/handoff/`)이 따로 만드는 파생본이다. 근거 별칭을 V1 ID로 되돌리는 영수증은 메모리에만 두고 파일로 쓰지 않으며, 모델 입력으로 보내지 않는다. 봉인·게시는 여전히 이 V1 Packet과 V1 ID로 한다. B0의 블라인드 범위(지시문, 버튼 prompt, 시각 기준 묶음)는 V1 모델 입력보다 넓지만 승인된 Bedrock 범위 안이다. 삭제·미귀속·운영 사건도 포함하되 direct/candidate/global/unattributed/operational을 구분한다. 구조적 연결은 의미적 영향의 판정이 아니다.
 
 Packet의 source_sha256은 **블라인드 허용 필드 투영본**의 해시다. 자기표시를 포함하는 원본 이벤트/문서 해시는 평가용 Packet에 넣으면 자기표시 변경 시 달라지므로 별도 비공개 감사 기록에 둔다. 감사 기록은 인용 ID→원본 ID/해시→블라인드 source_sha256과 제외 이벤트 ID, 원본/Export/Packet 해시를 연결한다. Packet만으로 원본 검증이 끝났다고 주장하지 않는다. `verifyBlindChapterPacket`은 신뢰 기준에 맞는 원본에서 재생성하여 비교하므로 excerpt와 Packet을 함께 재해시한 위조도 거절한다. 감사 기록을 모델 입력으로 보내지 않는다.
 

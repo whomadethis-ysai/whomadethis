@@ -2,8 +2,14 @@
 // server/backend/scripts/m6/judge-m6-run.sh (see the README.md next to it), not by hand:
 //
 //   node --import tsx scripts/m6-client.mts preflight <out-dir>
-//   node --import tsx scripts/m6-client.mts create    <out-dir> <count>
+//   node --import tsx scripts/m6-client.mts create    <out-dir> <count> [--profile real-size]
 //   node --import tsx scripts/m6-client.mts poll      <out-dir> <timeout-sec>
+//   node --import tsx scripts/m6-client.mts plan      <out-dir>      (offline: real-size plan aggregates)
+//
+// Profiles: the default writes the fixed 5-paragraph texts below as one event (tiny packets).
+// `real-size` replays ../server/backend/scripts/m6/real-size-plan.json (scripts/m6-real-size.mts):
+// typing bursts, typos and 8–15 AI requests per session, so the B6 wire is near real size (with
+// the study model's own answers, so sizes are approximate). `plan` needs no env and no network.
 //
 // Run with cwd = <repo>/editor (tsx and the SDK's dependencies resolve from there).
 // Env: M6_API_BASE (…/api/v1), M6_STUDY_TOKEN (never printed or written), M6_REPO,
@@ -11,26 +17,38 @@
 // Every text sent is fixed synthetic Korean below; no participant text is read or printed.
 // Output: counts, states, ids and times only. State goes to <out-dir>/state.json (mode 600).
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createHash, randomUUID } from "node:crypto";
+import { encodePlan, makePlan, PLAN_SCHEMA, type Action, type PlanSession } from "./m6-real-size.mts";
 
 const V7 = "junhyun-review-pilot-chapter-judge-ab-v7";
 const RUBRIC = "chapter-contribution-ownership-inverse-v2";
-// 2.29.0 or a later minor of 2 (the same rule as judge-m6-run.sh's repository check).
-const CONTRACT_MIN = [2, 29] as const;
+// 2.30.0 or a later minor of 2 (the same rule as judge-m6-run.sh's repository check; 2.30.0 adds
+// the per-JOB Judge method, so M6 can measure judge-b6-pnoexample-2x2).
+const CONTRACT_MIN = [2, 30] as const;
 // Only the study's test accounts (STUDY_TEST_MEMBERS, default lead and member1–member4) get META
 // is_test=true. M6_TEST_MEMBERS (comma-separated) must mirror the deployed list when it differs.
 const TEST_MEMBERS = new Set(
   (process.env.M6_TEST_MEMBERS ?? "lead,member1,member2,member3,member4").split(",").map(m => m.trim()).filter(Boolean),
 );
 
-const [command, outDir, arg] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const profileAt = argv.indexOf("--profile");
+const PROFILE = profileAt >= 0 ? argv.splice(profileAt, 2)[1] : "default";
+const [command, outDir, arg] = argv;
 const API = (process.env.M6_API_BASE ?? "").replace(/\/+$/, "");
 const TOKEN = process.env.M6_STUDY_TOKEN ?? "";
 const REPO = process.env.M6_REPO ?? "";
-if (!command || !outDir || !API || !REPO) die("usage: preflight|create|poll <out-dir> [arg] with M6_API_BASE, M6_REPO");
+const PLAN_PATH = join(dirname(fileURLToPath(import.meta.url)), "../../server/backend/scripts/m6/real-size-plan.json");
+if (PROFILE !== "default" && PROFILE !== "real-size") die(`모르는 프로필: ${PROFILE}`);
+if (command === "plan") {
+  if (!outDir) die("usage: plan <out-dir>");
+  planSummary(outDir);
+  process.exit(0);
+}
+if (!command || !outDir || !API || !REPO) die("usage: preflight|create|poll|plan <out-dir> [arg] [--profile real-size] with M6_API_BASE, M6_REPO");
 if (!TOKEN) die("M6_STUDY_TOKEN이 비어 있습니다.");
 
 const SDK = join(REPO, "editor/packages/editor-sdk/src");
@@ -117,27 +135,17 @@ interface Made {
   frozen_at: string;
   reviewed_at: string;
   first_wait: {status: string; deadline_at?: string; progress_percent?: number; at: string};
+  /** --profile real-size only: the plan session and what was sent (counts only). */
+  real_size?: {plan: string; chars: number; events: number; human_input: number; ai: number;
+    skipped_typing: number; skipped_selection: number; budget_rejects: number; empty: number};
 }
 
-async function makeSession(index: number, member: string, onSid: (sid: string) => void): Promise<Made> {
-  const { sha256Json, eventContentHash } = await sdk("hash.ts");
-  const { replay } = await sdk("replay.ts");
-  const { editorSchema } = await sdk("schema.ts");
-  const { chapterEvidence } = await sdk("chapter-analysis.ts");
-
-  const paragraphs = TEXTS[index % TEXTS.length];
-  const chars = paragraphs.reduce((sum, p) => sum + [...p].length, 0);
-  if (chars < 585 || chars > 700) die(`합성 글 ${index + 1}의 길이 ${chars}자가 585–700 밖입니다(글뭉치 5개).`);
-  const human = {origin: "human", suggestion_id: null, stage: null, edited: false, after_ai: false};
-  const doc = {
-    type: "doc",
-    content: paragraphs.map(text => ({type: "paragraph", content: [{type: "text", text, marks: [{type: "prov", attrs: human}]}]})),
-  };
-
+/** POST /sessions (v7, consent) and the lease; the same body for both profiles but the topic. */
+async function startSession(topic: string, onSid: (sid: string) => void) {
   const created_at = new Date().toISOString();
   const created = await api("POST", "/sessions", {
     variant: "junhyun-review",
-    topic: `M6 합성 측정 ${index + 1}`,
+    topic,
     sdk_version: "m6-synthetic",
     sdk_tree_sha256: "0".repeat(64),
     schema_version: "1",
@@ -151,9 +159,24 @@ async function makeSession(index: number, member: string, onSid: (sid: string) =
   });
   const sid: string = created.session_id;
   onSid(sid);
-  const url = `/sessions/${sid}`;
   const clientId = randomUUID();
-  await api("POST", `${url}/lease`, {client_id: clientId});
+  await api("POST", `/sessions/${sid}/lease`, {client_id: clientId});
+  return {sid, url: `/sessions/${sid}`, clientId, created_at};
+}
+
+async function makeSession(index: number, member: string, onSid: (sid: string) => void): Promise<Made> {
+  const { sha256Json, eventContentHash } = await sdk("hash.ts");
+
+  const paragraphs = TEXTS[index % TEXTS.length];
+  const chars = paragraphs.reduce((sum, p) => sum + [...p].length, 0);
+  if (chars < 585 || chars > 700) die(`합성 글 ${index + 1}의 길이 ${chars}자가 585–700 밖입니다(글뭉치 5개).`);
+  const human = {origin: "human", suggestion_id: null, stage: null, edited: false, after_ai: false};
+  const doc = {
+    type: "doc",
+    content: paragraphs.map(text => ({type: "paragraph", content: [{type: "text", text, marks: [{type: "prov", attrs: human}]}]})),
+  };
+
+  const {sid, url, clientId, created_at} = await startSession(`M6 합성 측정 ${index + 1}`, onSid);
 
   const event: Record<string, unknown> = {
     event_id: randomUUID(), session_id: sid, seq: 1, ts: localIso(), type: "human_input",
@@ -165,8 +188,21 @@ async function makeSession(index: number, member: string, onSid: (sid: string) =
   event.content_sha256 = eventContentHash(event);
   const sent = await api("POST", `${url}/events`, {client_id: clientId, base_seq: 0, events: [event]});
   if (sent.last_seq !== 1) die(`이벤트 저장 뒤 last_seq가 ${sent.last_seq}입니다.`);
+  return finishSession({sid, url, clientId, created_at, member}, doc, paragraphs.join("\n"), 1);
+}
+
+/** submit → PRE → evidence (as the editor's ChapterReview) → freeze → Chapter reviews → first wait. */
+async function finishSession(
+  s: {sid: string; url: string; clientId: string; created_at: string; member: string},
+  doc: unknown, text: string, finalSeq: number,
+): Promise<Made> {
+  const { sha256Json } = await sdk("hash.ts");
+  const { replay } = await sdk("replay.ts");
+  const { editorSchema } = await sdk("schema.ts");
+  const { chapterEvidence } = await sdk("chapter-analysis.ts");
+  const {sid, url, clientId, created_at, member} = s;
   await api("POST", `${url}/submit`, {
-    client_id: clientId, final_seq: 1, doc, doc_sha256: sha256Json(doc), text: paragraphs.join("\n"),
+    client_id: clientId, final_seq: finalSeq, doc, doc_sha256: sha256Json(doc), text,
   });
   await api("POST", `${url}/survey/pre`, {self_pct: 60, reason: "합성 측정용 응답입니다.", author_claim: "yes"});
 
@@ -207,6 +243,229 @@ async function makeSession(index: number, member: string, onSid: (sid: string) =
   };
 }
 
+// --- real-size profile (scripts/m6-real-size.mts plan) -----------------------------------------
+
+type Attrs = {origin: "human" | "ai"; suggestion_id: string | null; stage: string | null; edited: boolean; after_ai: boolean};
+const HUMAN: Attrs = {origin: "human", suggestion_id: null, stage: null, edited: false, after_ai: false};
+// The 700-character submit limit less a margin: the study model's answers are longer than the
+// local mock's, so typing and accepts that would pass it are skipped (and counted).
+const MAX_CHARS = 690;
+const MIN_CHARS = 400;
+
+function readPlan(): {schema: string; sessions: PlanSession[]} {
+  const plan = JSON.parse(readFileSync(PLAN_PATH, "utf8"));
+  if (plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.sessions)) die(`${PLAN_PATH}가 ${PLAN_SCHEMA}가 아닙니다.`);
+  return plan;
+}
+
+/** `plan <out-dir>`: aggregates of the committed plan only (no text, no network). */
+function planSummary(dir: string) {
+  const bytes = readFileSync(PLAN_PATH);
+  const plan = readPlan();
+  const current = encodePlan(makePlan()) === bytes.toString("utf8");
+  const sessions = plan.sessions.map(s => {
+    const typing = s.actions.filter(a => a.op !== "ai");
+    const ai = s.actions.filter((a): a is Extract<Action, {op: "ai"}> => a.op === "ai");
+    const tally = (pick: (a: Extract<Action, {op: "ai"}>) => string) =>
+      ai.reduce<Record<string, number>>((m, a) => ({...m, [pick(a)]: (m[pick(a)] ?? 0) + 1}), {});
+    return {
+      id: s.id, paragraphs: s.paragraphs, human_chars: s.human_chars, events: typing.length,
+      typos: s.actions.filter(a => a.op === "type" && a.typo).length,
+      deletes: s.actions.filter(a => a.op === "delete").length,
+      bursts: 1 + typing.slice(1).filter(a => a.gap > 3).length,
+      ai_requests: ai.length, ai_kind: tally(a => a.kind), ai_then: tally(a => a.then),
+      edited_after_accept: ai.filter(a => a.edit).length,
+      typed_minutes: Math.round(s.actions.reduce((sum, a) => sum + a.gap, 0) / 6) / 10,
+    };
+  });
+  const summary = {schema: plan.schema, plan_sha256: createHash("sha256").update(bytes).digest("hex"),
+    plan_current: current, sessions};
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(join(dir, "plan-summary.json"), JSON.stringify(summary, null, 2) + "\n");
+  console.log(`plan      ${plan.schema}  sha256=${summary.plan_sha256}  current=${current ? "yes" : "no (m6-real-size.mts로 다시 만드세요)"}`);
+  for (const x of sessions) {
+    console.log(`${x.id}  paragraphs=${x.paragraphs}  human_chars=${x.human_chars}  events=${x.events}` +
+      ` (typos ${x.typos}, deletes ${x.deletes}, bursts ${x.bursts})  ai=${x.ai_requests} ${JSON.stringify(x.ai_kind)}` +
+      ` ${JSON.stringify(x.ai_then)}  edited=${x.edited_after_accept}  typed_min=${x.typed_minutes}`);
+  }
+  if (!current) process.exitCode = 1;
+}
+
+/** The document as paragraphs of [text, prov attrs] runs; positions are ProseMirror (UTF-16). */
+class PlanDoc {
+  paragraphs: [string, Attrs][][] = [[]];
+  text() { return this.paragraphs.map(p => p.map(r => r[0]).join("")).join("\n"); }
+  chars() { return [...this.text().replace(/\n/g, "")].length; }
+  paraStart() { return 1 + this.paragraphs.slice(0, -1).reduce((n, p) => n + p.reduce((m, r) => m + r[0].length, 0) + 2, 0); }
+  endPos() { return this.paraStart() + this.paragraphs.at(-1)!.reduce((m, r) => m + r[0].length, 0); }
+  last() { return this.paragraphs.at(-1)!; }
+  append(text: string, attrs: Attrs) {
+    const para = this.last();
+    const run = para.at(-1);
+    if (run && JSON.stringify(run[1]) === JSON.stringify(attrs)) run[0] += text;
+    else para.push([text, attrs]);
+  }
+  /** Drop the last n UTF-16 units of the last paragraph, across runs; return the last run's attrs. */
+  trimEnd(n: number): Attrs {
+    let attrs = HUMAN;
+    while (n > 0) {
+      const run = this.last().at(-1)!;
+      attrs = run[1];
+      const cut = Math.min(n, run[0].length);
+      run[0] = run[0].slice(0, run[0].length - cut);
+      if (!run[0]) this.last().pop();
+      n -= cut;
+    }
+    return attrs;
+  }
+  /** Text typed here: human, and after_ai next to AI text (it inherits that while typing on). */
+  typedAttrs(): Attrs {
+    const run = this.last().at(-1);
+    return run && (run[1].origin === "ai" || run[1].after_ai) ? {...HUMAN, after_ai: true} : HUMAN;
+  }
+  json() {
+    return {type: "doc", content: this.paragraphs.map(p => p.length
+      ? {type: "paragraph", content: p.map(([text, attrs]) => ({type: "text", text, marks: [{type: "prov", attrs}]}))}
+      : {type: "paragraph"})};
+  }
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function makeRealSize(entry: PlanSession, member: string, onSid: (sid: string) => void) {
+  const { eventContentHash, sha256Text } = await sdk("hash.ts");
+  const {sid, url, clientId, created_at} = await startSession(entry.topic, onSid);
+  const buttons: {id: string; input: string; output: string}[] = (await api("GET", `${url}/buttons`)).buttons;
+  const cont = buttons.find(b => b.output === "continue");
+  const select = buttons.find(b => b.input === "selection" && b.output === "replace");
+  if (!cont) die("이어쓰기(continue) 버튼이 없습니다.");
+  const doc = new PlanDoc();
+  const counts = {human_input: 0, ai: 0, skipped_typing: 0, skipped_selection: 0, budget_rejects: 0, empty: 0};
+
+  // Client ts: the plan's gaps, ending about now (no event in the future).
+  let clock = Date.now() - entry.actions.reduce((sum, a) => sum + a.gap, 0) * 1000 - 60_000;
+  let lastSeq = 0;
+  let queue: Record<string, unknown>[] = [];
+  const event = (type: string, payload: Record<string, unknown>, gap: number) => {
+    clock += gap * 1000;
+    const e: Record<string, unknown> = {event_id: randomUUID(), session_id: sid, seq: lastSeq + queue.length + 1,
+      ts: localIso(new Date(clock)), type, payload};
+    e.content_sha256 = eventContentHash(e);
+    queue.push(e);
+  };
+  const flush = async () => {
+    while (queue.length) {
+      const batch = queue.slice(0, 50);
+      const sent = await api("POST", `${url}/events`, {client_id: clientId, base_seq: lastSeq, events: batch});
+      if (sent.last_seq !== lastSeq + batch.length) die(`이벤트 저장 뒤 last_seq가 ${sent.last_seq}입니다.`);
+      lastSeq = sent.last_seq;
+      queue = queue.slice(batch.length);
+    }
+  };
+  /** One AI request; waits out the per-minute limit (study AI_RATE_PER_MIN) and takes the lease again. */
+  const ask = async (body: Record<string, unknown>) => {
+    await flush();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await api("POST", `${url}/ai`, {request_id: randomUUID(), client_id: clientId, base_seq: lastSeq, ...body});
+      } catch (error) {
+        if (!(error instanceof ApiFailure) || attempt >= 8 || ![429, 503].includes(error.status)) throw error;
+        await sleep(error.status === 429 ? 15_000 : 2_000);
+        await api("POST", `${url}/lease`, {client_id: clientId});
+      }
+    }
+  };
+  const ids = (sug: any) => ({suggestion_id: sug.suggestion_id, base_seq: sug.base_seq, proposed_sha256: sug.proposed_sha256});
+  const insert = (at: number, text: string, attrs: Attrs) =>
+    ({stepType: "replace", from: at, to: at, slice: {content: [{type: "text", text, marks: [{type: "prov", attrs}]}]}});
+  const deleteEnd = (n: number, gap: number) => {
+    const end = doc.endPos();
+    const attrs = doc.trimEnd(n);
+    const steps: Record<string, unknown>[] = [{stepType: "replace", from: end - n, to: end}];
+    const run = doc.last().at(-1);
+    if (attrs.origin === "ai" && run && JSON.stringify(run[1]) === JSON.stringify(attrs)) {
+      // Deleting AI text marks the rest of that suggestion's run (same paragraph) edited (AGENTS.md 7.3).
+      run[1] = {...attrs, edited: true};
+      const to = doc.endPos();
+      steps.push({stepType: "addMark", mark: {type: "prov", attrs: run[1]}, from: to - run[0].length, to});
+    }
+    event("human_input", {steps, chars: {inserted: 0, deleted: n}}, gap);
+    counts.human_input++;
+  };
+
+  let skippedTypo = false;
+  for (const action of entry.actions) {
+    if (action.op === "type") {
+      skippedTypo = false;
+      if (!action.para && doc.chars() + [...action.text].length > MAX_CHARS) {
+        counts.skipped_typing++;
+        skippedTypo = !!action.typo;
+        continue;
+      }
+      const steps: Record<string, unknown>[] = [];
+      if (action.para) {
+        const at = doc.endPos();
+        steps.push({stepType: "replace", from: at, to: at,
+          slice: {content: [{type: "paragraph"}, {type: "paragraph"}], openStart: 1, openEnd: 1}});
+        doc.paragraphs.push([]);
+      }
+      const attrs = doc.typedAttrs();
+      steps.push(insert(doc.endPos(), action.text, attrs));
+      doc.append(action.text, attrs);
+      event("human_input", {steps, chars: {inserted: [...action.text].length, deleted: 0}}, action.gap);
+      counts.human_input++;
+    } else if (action.op === "delete") {
+      if (skippedTypo) { counts.skipped_typing++; skippedTypo = false; continue; }
+      deleteEnd(action.n, action.gap);
+    } else if (action.kind === "continue") {
+      const sug = await ask({button_id: cont.id, document: doc.text()});
+      counts.ai++;
+      const candidates: {text: string; sha256: string}[] = sug.candidates ?? [];
+      if (!candidates.length) { counts.empty++; continue; }
+      let then = action.then;
+      const index = Math.min(action.candidate ?? 0, candidates.length - 1);
+      const text = candidates[index].text;
+      if (then === "accept" && doc.chars() + [...text].length > MAX_CHARS) { then = "reject"; counts.budget_rejects++; }
+      if (then === "pending") continue;
+      if (then === "reject") { event("ai_reject", {...ids(sug), reason: "esc"}, action.gap); continue; }
+      if (then === "stale") { event("ai_stale", {...ids(sug), reason: "resumed"}, action.gap); continue; }
+      const attrs: Attrs = {origin: "ai", suggestion_id: sug.suggestion_id, stage: sug.stage, edited: false, after_ai: false};
+      const step = insert(doc.endPos(), text, attrs);
+      doc.append(text, attrs);
+      event("ai_accept", {...ids(sug), candidate_index: index, candidate_sha256: candidates[index].sha256,
+        applied_sha256: sha256Text(text), steps: [step], chars: {inserted: [...text].length, deleted: 0}}, action.gap);
+      if (action.edit) deleteEnd(Math.min(action.edit, text.length - 1), 2.5);
+    } else {
+      // The study variant has no selection button: those requests are skipped (and counted).
+      if (!select) { counts.skipped_selection++; continue; }
+      const para = doc.last().map(r => r[0]).join("");
+      const k = Math.min(action.chars ?? 0, para.length);
+      const selected = para.slice(para.length - k);
+      if (!selected.trim()) { counts.skipped_selection++; continue; }
+      const end = doc.endPos();
+      const sug = await ask({button_id: select.id, selection: {from: end - k, to: end, text: selected},
+        selection_sha256: sha256Text(selected)});
+      counts.ai++;
+      const proposed: string = sug.proposed;
+      let then = action.then;
+      if (then === "accept" && doc.chars() - [...selected].length + [...proposed].length > MAX_CHARS) { then = "reject"; counts.budget_rejects++; }
+      if (then !== "accept") { event("ai_reject", ids(sug), action.gap); continue; }
+      // Accept: the selected range becomes the AI text (a replace).
+      doc.trimEnd(k);
+      const attrs: Attrs = {origin: "ai", suggestion_id: sug.suggestion_id, stage: sug.stage, edited: false, after_ai: false};
+      doc.append(proposed, attrs);
+      event("ai_accept", {...ids(sug), applied_sha256: sha256Text(proposed),
+        steps: [{stepType: "replace", from: end - k, to: end, slice: {content: [{type: "text", text: proposed, marks: [{type: "prov", attrs}]}]}}],
+        chars: {inserted: [...proposed].length, deleted: [...selected].length}}, action.gap);
+    }
+  }
+  await flush();
+  const chars = doc.chars();
+  if (chars < MIN_CHARS || chars > 700) die(`${entry.id}: 글자 수 ${chars}자가 ${MIN_CHARS}–700 밖입니다.`);
+  const made = await finishSession({sid, url, clientId, created_at, member}, doc.json(), doc.text(), lastSeq);
+  return {...made, real_size: {plan: entry.id, chars, events: lastSeq, ...counts}};
+}
+
 // --- commands -------------------------------------------------------------------------------
 
 const statePath = join(outDir, "state.json");
@@ -220,7 +479,7 @@ async function preflight() {
   console.log(`health    contract_version=${health.contract_version}  git_sha=${health.git_sha}`);
   const [major, minor] = String(health.contract_version ?? "").split(".").map(Number);
   if (major !== CONTRACT_MIN[0] || !(minor >= CONTRACT_MIN[1])) {
-    die(`계약 버전 ${health.contract_version}이 ${CONTRACT_MIN.join(".")}.0 이상(같은 2.x)이 아닙니다(PR #99 배포 확인).`);
+    die(`계약 버전 ${health.contract_version}이 ${CONTRACT_MIN.join(".")}.0 이상(같은 2.x)이 아닙니다(Judge 방법 선택이 들어간 배포 확인).`);
   }
   const me = await api("GET", "/me");
   if (!TEST_MEMBERS.has(me.member_id)) {
@@ -234,18 +493,28 @@ async function preflight() {
 }
 
 async function create(count: number) {
+  const plan = PROFILE === "real-size" ? readPlan().sessions : null;
+  if (plan) count = Math.min(count, plan.length);
   const me = await api("GET", "/me");
   const made: Made[] = [];
   // Every created sid (also a half-made one) is kept for the withdraw_member cleanup.
   const created: string[] = [];
-  const state = {api: API, member: me.member_id, started_at: new Date().toISOString(), sessions: made, created_sids: created};
+  const state = {api: API, member: me.member_id, profile: PROFILE, started_at: new Date().toISOString(), sessions: made, created_sids: created};
   for (let i = 0; i < count; i++) {
     try {
-      const one = await makeSession(i, me.member_id, sid => { created.push(sid); saveState(state); });
+      const onSid = (sid: string) => { created.push(sid); saveState(state); };
+      const one = PROFILE === "real-size"
+        ? await makeRealSize(plan![i], me.member_id, onSid)
+        : await makeSession(i, me.member_id, onSid);
       made.push(one);
       saveState(state);
       const w = one.first_wait;
-      if (one.chapters !== 5) console.log(`주의: 글뭉치가 ${one.chapters}개입니다(예상 5개).`);
+      if (PROFILE === "default" && one.chapters !== 5) console.log(`주의: 글뭉치가 ${one.chapters}개입니다(예상 5개).`);
+      if (one.real_size) {
+        const r = one.real_size;
+        console.log(`  ${r.plan}  chars=${r.chars}  events=${r.events}  ai=${r.ai}  건너뜀: 타이핑 ${r.skipped_typing}` +
+          ` 선택 ${r.skipped_selection} 예산 거절 ${r.budget_rejects} 빈 후보 ${r.empty}`);
+      }
       console.log(`세션 ${i + 1}/${count}  sid=${one.sid}  chapters=${one.chapters}  첫 대기=${w.status}` +
         (w.status === "waiting" ? ` progress=${w.progress_percent}% deadline=${w.deadline_at}` : ""));
     } catch (error) {

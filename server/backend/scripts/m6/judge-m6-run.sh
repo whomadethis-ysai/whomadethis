@@ -2,7 +2,8 @@
 # M6: Judge 워커 유료 실측(합성 세션 2개). 팀장이 자기 터미널에서만 실행합니다.
 #
 #   server/backend/scripts/m6/judge-m6-run.sh --dry-run   # 계획만 출력(네트워크·AWS 호출 없음)
-#   server/backend/scripts/m6/judge-m6-run.sh             # 실제 실행(유료 호출 약 40번)
+#   server/backend/scripts/m6/judge-m6-run.sh             # 실제 실행(기본 프로필 세션 2개: 유료 호출 약 40번)
+#   server/backend/scripts/m6/judge-m6-run.sh --profile real-size --sessions 5   # B6 실제 크기(최초 76번)
 #
 # 선행: PR #99 머지, study API에 JUDGE_ENQUEUE_ENABLED=true + JUDGE_ENQUEUE_TEST_ONLY=true(기본)
 # 배포, 워커는 --worker-paused false 리비전 + CONTROL paused(judge_control --pause) 상태로
@@ -23,6 +24,7 @@ M6_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"  # <repo>/server/backend/
 DRY_RUN=0
 REPO="${M6_REPO:-}"
 COUNT=2
+PROFILE=default
 TIMEOUT_SEC=420
 OUT=""
 API_BASE="${M6_API_BASE:-https://study.whomadethis.dev/api/v1}"
@@ -37,7 +39,9 @@ usage() {
 옵션:
   --dry-run          계획만 출력. 네트워크·AWS·uv·node를 부르지 않음
   --repo PATH        PR #99가 머지된 저장소(기본 M6_REPO 또는 이 스크립트가 있는 저장소)
-  --sessions N       합성 세션 수(기본 2, 1–2)
+  --profile P        합성 세션 프로필: default(고정 글 5문단, 기본) 또는 real-size(real-size-plan.json의
+                     R1–R5, B6 실제 크기 wire. README "실제 크기 프로필")
+  --sessions N       합성 세션 수(기본 2. default는 1–2, real-size는 1–5이고 계획 순서대로 R1부터)
   --timeout SEC      resume 뒤 judge-preparation을 기다리는 최대 시간(기본 420)
   --out DIR          결과 폴더(기본 ~/m6-runs/<UTC 시각>, 권한 700)
 EOF
@@ -48,6 +52,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1 ;;
     --repo) REPO="$2"; shift ;;
     --sessions) COUNT="$2"; shift ;;
+    --profile) PROFILE="$2"; shift ;;
     --timeout) TIMEOUT_SEC="$2"; shift ;;
     --out) OUT="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -56,7 +61,27 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-case "$COUNT" in 1|2) ;; *) echo "멈춤: --sessions는 1 또는 2" >&2; exit 2 ;; esac
+case "$PROFILE" in
+  default) case "$COUNT" in 1|2) ;; *) echo "멈춤: default 프로필의 --sessions는 1 또는 2" >&2; exit 2 ;; esac ;;
+  real-size) case "$COUNT" in 1|2|3|4|5) ;; *) echo "멈춤: real-size 프로필의 --sessions는 1–5" >&2; exit 2 ;; esac ;;
+  *) echo "멈춤: --profile은 default 또는 real-size" >&2; exit 2 ;;
+esac
+# Chapters per session: default always 5; real-size R1–R5 as the offline check built them
+# (tests/test_judge_b6_real_size.py, 2026-11-29: 3·4·3·4·5 = 19). The study AI can change a split.
+REAL_SIZE_CHAPTERS=(3 4 3 4 5)
+CHAPTERS=0
+for i in $(seq 1 "$COUNT"); do
+  if [ "$PROFILE" = real-size ]; then CHAPTERS=$((CHAPTERS + REAL_SIZE_CHAPTERS[i - 1])); else CHAPTERS=$((CHAPTERS + 5)); fi
+done
+INITIAL_CALLS=$((CHAPTERS * 4))  # 2 models x 2 repeats
+MAX_CALLS=$((INITIAL_CALLS * 2))  # each slot at most 2 tries (technical retry or the extra round)
+if [ "$PROFILE" = real-size ]; then
+  SESSION_LINE="${COUNT}개(real-size R1–R${COUNT}, 글뭉치 합 ${CHAPTERS}개: 오프라인 측정값 3·4·3·4·5 기준, study AI 답에 따라 달라질 수 있음)"
+  BUDGET_NOTE="B6 real-size 최악 예약은 세션당 최대 약 1.11달러(R5, 글뭉치 5개 × 약 38.7 KB)라 기본 JUDGE_SESSION_BUDGET_USD 1.00보다 큼: 워커를 --judge-session-budget-usd 1.50으로 배포했는지 확인"
+else
+  SESSION_LINE="${COUNT}개(글뭉치 5개씩)"
+  BUDGET_NOTE="기본 프로필은 작은 글이라 세션 예산 기본 1.00달러 안"
+fi
 case "$TIMEOUT_SEC" in ''|*[!0-9]*) echo "멈춤: --timeout은 초(정수)" >&2; exit 2 ;; esac
 if [ -z "$REPO" ]; then REPO="$(cd "$M6_DIR/../../../.." && pwd)"; fi
 REPO="$(cd "$REPO" && pwd)"
@@ -165,7 +190,7 @@ checklist() {
   cat <<'EOF'
 기록할 것(M6 실측표):
   [ ] 대기 시간: 세션별 resume→done, 동결→done(이 출력·stats.json의 wait.sec). 2개뿐이라 P95는
-      호출 단위(call_sec p95, n≈40)로 보고, 세션 P95는 본 연구 초기 세션으로 다시 잼
+      호출 단위(call_sec p95, n≈최초 호출 수)로 보고, 세션 P95는 본 연구 초기 세션으로 다시 잼
   [ ] 호출 시간 p50/p95/max(모델별), deadline까지 남은 시간(end_before_deadline_sec)
   [ ] CALL 상태 분포(succeeded 외 failed·timeout·invalid_response·unknown_billing 수), round=extra 수
   [ ] 토큰(모델별 입력·출력)과 토큰×검증 요금 USD, CONTROL 예약 합과의 차이
@@ -192,18 +217,21 @@ if [ "$DRY_RUN" = 1 ]; then
   DynamoDB   table=$DDB_TABLE_NAME endpoint=${DDB_ENDPOINT:-'(실제 AWS)'}
   저장소     $REPO
   결과 폴더  $OUT (권한 700)
-  세션       ${COUNT}개(글뭉치 5개씩 → 최초 호출 20개/세션, 추가 라운드 최대 +20)
+  프로필     $PROFILE
+  세션       $SESSION_LINE
+  호출       최초 ${INITIAL_CALLS}번(글뭉치 ${CHAPTERS}개 × 모델 2 × 반복 2), 재시도·추가 라운드 포함 최대 ${MAX_CALLS}번
+  예산       $BUDGET_NOTE
   토큰       M6_STUDY_TOKEN $( [ -n "${M6_STUDY_TOKEN:-}" ] && echo '설정됨' || echo '아직 없음(실행 전 read -rs로 설정)')
 
 순서
   0. 로컬 확인: judge_control.py·prices.verified.json·editor node_modules 존재
-  1. GET /health(계약 2.29.0 이상, 같은 2.x) · GET /me(테스트 계정만: M6_TEST_MEMBERS, 기본 lead·member1–member4) · GET /sessions/judge-consent
+  1. GET /health(계약 2.30.0 이상, 같은 2.x) · GET /me(테스트 계정만: M6_TEST_MEMBERS, 기본 lead·member1–member4) · GET /sessions/judge-consent
   2. judge_control --show: CONTROL paused=yes 확인(아니면 멈춤). m6_stats.py --check-queue: 큐에
      is_test가 아닌 세션의 포인터가 하나라도 있으면 멈춤(묻지 않음). 다른 테스트 세션 포인터만
      있으면 yes를 물음(resume하면 그 JOB도 처리됨)
-  3. 세션 ${COUNT}개: POST /sessions(v7, 동의 true) → lease → events(합성 글 1건) → submit →
+  3. 세션 ${COUNT}개(--profile $PROFILE): POST /sessions(v7, 동의 true) → lease → events(default는 합성 글 1건, real-size는 계획의 타이핑·AI 요청) → submit →
      survey/pre → GET doc·ai로 증거 계산 → POST /chapters(동결, JOB·큐 포인터) →
-     chapter-reviews ×5 → judge-preparation(첫 대기). 만든 세션 ID는 바로 state.json에 남고,
+     chapter-reviews(글뭉치마다) → judge-preparation(첫 대기). 만든 세션 ID는 바로 state.json에 남고,
      중간에 멈춰도 종료 처리가 cleanup.txt를 씀
   3b. 실제 DynamoDB면 m6_stats.py --check-is-test: 만든 세션이 모두 META is_test=true가 아니면 멈춤
   3c. resume 바로 전에 --check-queue 다시(테스트 아닌 포인터가 생겼으면 멈춤)
@@ -233,9 +261,9 @@ for path in "$BACKEND/scripts/judge_control.py" "$PRICES" "$EDITOR_DIR/node_modu
   "$EDITOR_DIR/packages/editor-sdk/src/chapter-analysis.ts" "$CLIENT" "$STATS"; do
   [ -e "$path" ] || { echo "멈춤: $path 없음(PR #99 머지·pnpm install 확인)" >&2; exit 2; }
 done
-# 2.29.0 or a later minor (PR #99 adds the worker shell's server side at 2.29.0).
-grep -Eq '^CONTRACT_VERSION = "2\.(29|[3-9][0-9])\.[0-9]+"' "$BACKEND/app/config.py" ||
-  { echo "멈춤: 저장소 계약이 2.29.0 이상이 아닙니다(PR #99 머지 확인)." >&2; exit 2; }
+# 2.30.0 or a later minor (2.30.0 adds the per-JOB Judge method on top of PR #99's 2.29.0 shell).
+grep -Eq '^CONTRACT_VERSION = "2\.(3[0-9]|[4-9][0-9])\.[0-9]+"' "$BACKEND/app/config.py" ||
+  { echo "멈춤: 저장소 계약이 2.30.0 이상이 아닙니다(Judge 방법 선택 머지 확인)." >&2; exit 2; }
 
 umask 077
 mkdir -p "$OUT"
@@ -298,8 +326,9 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-echo "== 3. 합성 세션 ${COUNT}개 만들기(유료 호출 없음)"
-client create "$OUT" "$COUNT"
+echo "== 3. 합성 세션 ${COUNT}개 만들기(--profile $PROFILE, 유료 호출 없음)"
+echo "   최초 호출 ${INITIAL_CALLS}번, 최대 ${MAX_CALLS}번. $BUDGET_NOTE"
+client create "$OUT" "$COUNT" --profile "$PROFILE"
 SIDS="$(cd "$EDITOR_DIR" && node -e 'const s=require(process.argv[1]);console.log(s.created_sids.join(" "))' "$OUT/state.json")"
 write_cleanup
 

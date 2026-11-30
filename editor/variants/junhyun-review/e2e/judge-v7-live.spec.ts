@@ -41,7 +41,7 @@ for (const {member, arm, ending, width} of [
     let sid: string;
     const endpoint = (path: string) => `${api}/sessions/${sid}/${path}`;
     const checkToken = await page.request.get(api + "/health");
-    expect((await checkToken.json()).contract_version).toBe("2.29.0");
+    expect((await checkToken.json()).contract_version).toBe("2.30.0");
     const consent = await page.request.put(api + "/participant/consent", {headers, data:{
       consent_version: consentVersion, consent_text_sha256: textDigest, agreed: true,
     }});

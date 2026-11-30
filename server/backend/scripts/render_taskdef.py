@@ -37,9 +37,12 @@ kept by the lead as STUDY_ENV_OUTPUTS) is rendered by hand, never by GitHub Acti
   - --judge-deadline-sec: seconds from the Chapter freeze to the JOB deadline (JUDGE_DEADLINE_SEC,
     1-3600). The three are left out of the task definition unless given (server default: off,
     test only, 300).
+  - --judge-method judge-v1-2x2|judge-b6-pnoexample-2x2: the Judge method a newly frozen JOB
+    names (JUDGE_METHOD; left out unless given, server default judge-v1-2x2).
   These add STUDY_VARIANTS, JUDGE_DISCLOSURE_ENABLED, REQUIRED_CONSENT_VERSION,
-  STUDY_TEST_MEMBERS (and the three Judge queue settings when given) to the container environment of
-  the study only; they are refused with --env pilot, whose task definition stays byte-identical.
+  STUDY_TEST_MEMBERS (and the Judge queue and method settings when given) to the container
+  environment of the study only; they are refused with --env pilot, whose task definition stays
+  byte-identical.
 
 --service judge-worker (study only) renders taskdef.judge-worker.template.json instead: the Judge
 worker (python -m judge_worker), image <ecr repo url>:worker-<git sha> from the same repository,
@@ -74,6 +77,7 @@ from app.consent_version import (  # noqa: E402
     check_study_consent_version,
     parse_study_test_members,
 )
+from app.judge_methods import JUDGE_METHODS  # noqa: E402
 from app.model_catalog import BY_ID, parse_choices  # noqa: E402
 from app.research_viewers import parse_viewers  # noqa: E402
 from app.study_variants import parse_study_variants  # noqa: E402
@@ -93,6 +97,7 @@ STUDY_ONLY_ENV = (
     "JUDGE_ENQUEUE_ENABLED",
     "JUDGE_ENQUEUE_TEST_ONLY",
     "JUDGE_DEADLINE_SEC",
+    "JUDGE_METHOD",
 )
 # Optional Judge worker settings: in the worker task definition only when given, so a rendering
 # without them stays byte for byte what it was. Checked again by judge_worker/config.py at start.
@@ -103,8 +108,8 @@ WORKER_OPTIONAL_ENV = (
 )
 STUDY_FLAGS = (
     "--study-variants, --judge-disclosure-enabled, --required-consent-version, "
-    "--study-test-members, --judge-enqueue-enabled, --judge-enqueue-test-only and "
-    "--judge-deadline-sec are study only"
+    "--study-test-members, --judge-enqueue-enabled, --judge-enqueue-test-only, "
+    "--judge-deadline-sec and --judge-method are study only"
 )
 
 
@@ -138,6 +143,7 @@ def values_from(
     judge_enqueue_enabled: str | None = None,
     judge_deadline_sec: str | None = None,
     judge_enqueue_test_only: str | None = None,
+    judge_method: str | None = None,
 ) -> dict:
     task, backend = outputs["task_settings"], outputs["github_actions_backend"]
     if not image.startswith(task["ecr_repository_url"] + ":"):
@@ -196,6 +202,11 @@ def values_from(
             ):
                 raise SystemExit("--judge-deadline-sec must be 1-3600 seconds")
             study["JUDGE_DEADLINE_SEC"] = judge_deadline_sec
+        if judge_method is not None:
+            # Same list as the server's startup check (app/config.py check_judge_method).
+            if judge_method not in JUDGE_METHODS:
+                raise SystemExit(f"--judge-method must be one of {', '.join(JUDGE_METHODS)}")
+            study["JUDGE_METHOD"] = judge_method
     elif (
         study_variants,
         judge_disclosure_enabled,
@@ -204,7 +215,8 @@ def values_from(
         judge_enqueue_enabled,
         judge_deadline_sec,
         judge_enqueue_test_only,
-    ) != (None,) * 7:
+        judge_method,
+    ) != (None,) * 8:
         raise SystemExit(STUDY_FLAGS)
     try:
         parse_choices(model_choices)  # fail here, not when the new task starts
@@ -320,6 +332,7 @@ API_ONLY = {
     "judge_enqueue_enabled": None,
     "judge_deadline_sec": None,
     "judge_enqueue_test_only": None,
+    "judge_method": None,
 }
 WORKER_ONLY = {
     "judge_authorization_id": None,
@@ -393,6 +406,12 @@ def main() -> None:
         default=None,
         help="study only: JOB deadline after the Chapter freeze, 1-3600 s (left out = 300)",
     )
+    p.add_argument(
+        "--judge-method",
+        default=None,
+        choices=list(JUDGE_METHODS),
+        help="study only: the Judge method of newly frozen JOBs (left out = judge-v1-2x2)",
+    )
     p.add_argument("--judge-authorization-id", default=None, help="judge-worker only")
     p.add_argument("--billable-transport", default=None, help="judge-worker only")
     p.add_argument("--judge-prices-file", default=None, help="judge-worker only")
@@ -460,6 +479,7 @@ def main() -> None:
         a.judge_enqueue_enabled,
         a.judge_deadline_sec,
         a.judge_enqueue_test_only,
+        a.judge_method,
     )
     print(json.dumps(render(values), indent=2))
 

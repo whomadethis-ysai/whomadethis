@@ -3,11 +3,13 @@ import canonicalize from "canonicalize";
 import {sha256Json, sha256Text} from "../hash";
 import {verifyBlindChapterPacket, type BlindPacket, type PacketSource} from "./chapter-packet";
 import type {ChapterManifest} from "../chapter-analysis";
-import {approvedInstructions, DEFAULT_SETTINGS, DIMENSIONS, MODEL_DEFAULTS, validateJudgment, validateModels, sealJudgment,
-  type InferenceSettings, type JudgeModel, type SealedJudgment, type JudgmentValidation} from "./judge-contract";
+import {approvedInstructions, approvedInstructionsFor, DEFAULT_SETTINGS, JUDGE_METHODS, DIMENSIONS, MODEL_DEFAULTS, validateJudgment, validateModels, sealJudgment,
+  type InferenceSettings, type JudgeMethod, type JudgeModel, type SealedJudgment, type JudgmentValidation} from "./judge-contract";
+import type {B6Unit} from "./judge-b6";
 import {aggregateCosts, estimateCost, validatePriceCards, PROVISIONAL_PRICES, UNKNOWN_USAGE, type CostEstimate, type PriceCard, type Usage} from "./judge-cost";
 
-export interface JudgeUnit {packet: BlindPacket; source: PacketSource; trust_digest: string}
+/** `b6` (B6 JOBs only): the exact model wire built by the vendored adapter; `packet` stays the V1 packet. */
+export interface JudgeUnit {packet: BlindPacket; source: PacketSource; trust_digest: string; b6?: B6Unit}
 export interface CallPlan {
   run_id: string; unit_id: string; chapter_id: string; document_id: string; packet_sha256: string;
   model: JudgeModel; repeat_index: 1 | 2; independent_call_id: string;
@@ -17,6 +19,8 @@ export interface RunPlan {
   documents: Record<string, {chapter_ids: string[]; selected_chapter_ids: string[]; complete: boolean}>;
   prompt_version: string; prompt_sha256: string; prompt_source_sha256: string;
   rubric_version: string; rubric_sha256: string; settings: InferenceSettings;
+  /** Present only for a non-V1 method, so V1 plans keep their exact shape. */
+  method?: JudgeMethod;
 }
 export interface ProviderRequest {
   independent_call_id: string; attempt_id: string; model: JudgeModel;
@@ -51,6 +55,8 @@ export type AuditRecord = AttemptRecord | {event: "attempt_started"; call: CallP
 interface RunOptions {
   run_id: string; prompt_source: string; models?: readonly JudgeModel[]; settings?: InferenceSettings;
   prices?: readonly PriceCard[]; max_retries?: number;
+  /** Omitted or V1: the unchanged V1 plan. B6 needs every unit's `b6` wire. */
+  method?: JudgeMethod;
 }
 const encode = (value: unknown) => {
   const text = canonicalize(value); if (text === undefined) throw Error("non-JSON research record"); return text;
@@ -66,13 +72,17 @@ export function planJudges(units: readonly JudgeUnit[], options: RunOptions): Ru
     || !Number.isSafeInteger(settings.max_tokens) || settings.max_tokens < 1
     || !Number.isSafeInteger(settings.timeout_ms) || settings.timeout_ms < 1
     || (settings.top_p !== undefined && (!Number.isFinite(settings.top_p) || settings.top_p < 0 || settings.top_p > 1))) throw Error("invalid inference settings");
-  const instructions = approvedInstructions(options.prompt_source);
+  const b6 = options.method === JUDGE_METHODS.B6;
+  if (options.method !== undefined && options.method !== JUDGE_METHODS.V1 && !b6) throw Error("unknown_method");
+  const instructions = b6 ? approvedInstructionsFor(JUDGE_METHODS.B6, options.prompt_source) : approvedInstructions(options.prompt_source);
   const documents: RunPlan["documents"] = {};
   const calls: CallPlan[] = []; const seen = new Set<string>();
   for (const unit of units) {
     verifyBlindChapterPacket(unit.packet, unit.source, unit.trust_digest);
     const p = unit.packet;
     if (seen.has(p.unit_id)) throw Error("duplicate Chapter unit"); seen.add(p.unit_id);
+    // The B6 wire must be the adapter's bytes for this V1 packet; a V1 plan never carries one.
+    if (b6 ? !unit.b6 || unit.b6.unit_id !== p.unit_id || sha256Text(unit.b6.wire) !== unit.b6.wire_sha256 : unit.b6 !== undefined) throw Error("wire_drift");
     const split = p.unit_id.lastIndexOf(":"); const document = p.unit_id.slice(0, split), chapter = p.unit_id.slice(split + 1);
     const allIds = unit.source.manifest.chapters.map(c => c.chapter_id);
     const d = documents[document] ??= {chapter_ids: allIds, selected_chapter_ids: [], complete: false};
@@ -81,13 +91,17 @@ export function planJudges(units: readonly JudgeUnit[], options: RunOptions): Ru
     for (const model of models) for (const repeat of [1, 2] as const) {
       calls.push({run_id: options.run_id, unit_id: p.unit_id, chapter_id: chapter, document_id: document,
         packet_sha256: p.packet_sha256, model: {...model}, repeat_index: repeat,
-        independent_call_id: sha256Text(encode({run: options.run_id, packet: p.packet_sha256, unit: p.unit_id,
-          model, repeat, prompt: instructions.prompt_sha256, settings}))});
+        independent_call_id: b6
+          ? sha256Text(encode({run: options.run_id, method: JUDGE_METHODS.B6, packet: p.packet_sha256, wire: unit.b6!.wire_sha256,
+            unit: p.unit_id, model, repeat, prompt: instructions.prompt_sha256, settings}))
+          : sha256Text(encode({run: options.run_id, packet: p.packet_sha256, unit: p.unit_id,
+            model, repeat, prompt: instructions.prompt_sha256, settings}))});
     }
   }
   return {schema: "chapter-judge-run-plan-v1", run_id: options.run_id, calls, documents,
     prompt_version: instructions.prompt_version, prompt_sha256: instructions.prompt_sha256, prompt_source_sha256: instructions.source_sha256,
-    rubric_version: instructions.rubric_version, rubric_sha256: instructions.rubric_sha256, settings};
+    rubric_version: instructions.rubric_version, rubric_sha256: instructions.rubric_sha256, settings,
+    ...(b6 ? {method: JUDGE_METHODS.B6} : {})};
 }
 
 /** Includes retries and failures; a late provider receipt replaces usage for the SAME attempt, never a repeat. */
@@ -124,9 +138,11 @@ export function estimateManifestJudgeCost(manifest: ChapterManifest, usage: Usag
   return {manifest_chapters: manifest.chapters.length, assumptions: usage, costs: aggregateCosts(rows), hypothetical: true};
 }
 
-export function judgeRequest(call: CallPlan, packet: BlindPacket, system: string, settings: InferenceSettings, attemptId: string): ProviderRequest {
+/** `wire` (B6 only) is sent byte for byte instead of the canonical V1 packet encoding. */
+export function judgeRequest(call: CallPlan, packet: BlindPacket, system: string, settings: InferenceSettings, attemptId: string,
+  wire?: string): ProviderRequest {
   return {independent_call_id: call.independent_call_id, attempt_id: attemptId,
-    model: {...call.model}, system, packet_json: encode(packet), settings: {...settings}};
+    model: {...call.model}, system, packet_json: wire ?? encode(packet), settings: {...settings}};
 }
 
 export function finishJudgeAttempt(

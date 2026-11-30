@@ -6,17 +6,17 @@
 
 - 승인된 두 구성만 사용한다: Nova `global.amazon.nova-2-lite-v1:0` / `ap-northeast-2`, DeepSeek `deepseek.v3.2` / `us-east-1`. ID/리전은 실행 설정에 명시한다. 승인 목록 밖 ID, gpt-oss, 자동 대체는 거절한다. 두 모델의 리전을 고정한다. 실제 모델 권한과 요금은 승인 이후 별도 검증한다.
 - 각 Chapter × 두 모델 × 각각 두 번 = 네 개의 독립 호출이다. 12 Chapter는 48개 호출이다. 과거 보호 문서의 단일 모델·3회 계획과 구분되며 이번 사용자 지시가 실행 설정의 기준이다. 모델별 생성 응답이나 이전 반복을 다음 입력에 넣지 않는다. 호출마다 system 하나와 user Packet 하나만 구성한다.
-- `JUDGE_PROMPT_V1.md`의 승인된 바이트 SHA를 고정했다. 지시/루브릭 부분을 그대로 추출해 두 모델에 똑같이 제공하고 원본·추출 Prompt·루브릭 해시를 기록한다. 프롬프트가 바뀌면 실행을 거절한다.
+- `JUDGE_PROMPT_V1.md`의 승인된 바이트 SHA를 고정했다. 지시/루브릭 부분을 그대로 추출해 두 모델에 똑같이 제공하고 원본·추출 Prompt·루브릭 해시를 기록한다. 프롬프트가 바뀌면 실행을 거절한다. 이것은 V1 방법(`judge-v1-2x2`)이다. 자동 실행의 B6 방법(`judge-b6-pnoexample-2x2`, 계약 2.30.0, #106 팀원 결정 11/29)은 `server/backend/judge_worker/bottom_up/handoff/prompts/P-noexample.system.txt` 파일 전체를 system으로 쓰고 그 해시(`f07f7bdc…`, 버전 `chapter-judge-prompt-p-noexample-v1`)를 고정한다. 루브릭 해시는 V1과 같다. 워커 번들은 두 지시문을 모두 넣고 JOB의 방법으로 고른다. 수동 CLI `tools/chapter-judge-runner.ts`는 V1 전용이다.
 - Runner는 32-A `verifyBlindChapterPacket`으로 모든 선택 Packet과 원본을 먼저 검증한다. 검증 실패가 하나라도 있으면 모델 호출 전 중단한다. 검증한 입력을 복사해 고정하고 외부 콜백이 원본을 바꿔도 평가 payload는 바뀌지 않는다.
 - 원본 사건의 seq/해시나 influence를 수정하지 않는다. 32-A가 제거한 자기보고·그 파생 연결/설명·기존 Judge 결과·비공개 감사 자료를 모델 입력에 다시 넣지 않는다. 본문 자체의 자기주장을 의미적으로 식별·삭제하지는 않는다.
 
 ## 응답과 감사 기록
 
-기존 응답 형식은 네 차원의 `ratings`, `rationale`만 허용한다. 점수 문자열 `1`~`5`, `uncertain`, `not_applicable`을 구분한다. 숫자 점수는 기존 Packet의 direct/candidate/global excerpt ID와 실제 포함된 비어 있지 않은 인용이 있어야 한다. uncertain/not_applicable은 인용 ID/문장을 null로 둔다. 네 차원·필드·값·인용을 엄격하게 검사하고 JSON 보정, 문자열/숫자 강제 변환, 코드 펜스 제거를 하지 않는다.
+기존 응답 형식은 네 차원의 `ratings`, `rationale`만 허용한다. 점수 문자열 `1`~`5`, `uncertain`, `not_applicable`을 구분한다. 숫자 점수는 기존 Packet의 direct/candidate/global excerpt ID와 실제 포함된 비어 있지 않은 인용이 있어야 한다. uncertain/not_applicable은 인용 ID/문장을 null로 둔다. 네 차원·필드·값·인용을 엄격하게 검사하고 JSON 보정, 문자열/숫자 강제 변환, 코드 펜스 제거를 하지 않는다. 이 엄격 규칙은 V1 방법 그대로다(V1은 코드 펜스를 절대 벗기지 않는다). B6 방법은 같은 인용 계약을 B6 wire에 적용하는 팀원 검증기(`phase1_validation.dual()`, vendoring한 그대로)를 쓴다: 원문 그대로인 `RAW_STRICT`와, 응답 전체를 감싼 바깥 코드 펜스 정확히 하나만 벗긴 `SINGLE_FENCE_NORMALIZED`를 모두 기록하고, 판정은 `SINGLE_FENCE_NORMALIZED.strict_valid`다. 그 밖의 보정은 B6에서도 하지 않는다. 원문 해시, 정규화 여부, 검증기 버전(`chapter-judge-validator-b6-fence1-v1`)을 함께 남긴다.
 
 `uncertainty`에는 모델이 낸 uncertain/not_applicable과 원문 설명을 보존한다. 숫자 평정에서는 별도 수치적 신뢰도를 추정하지 않는다. 인용의 존재는 기계적으로 검증하지만 의미적 관련성은 항상 `not_verified`다.
 
-검증에 성공한 응답만 기존 `chapter-judge-rating-v1` 형식으로 unit_id/Packet SHA/judge_id/repeat_index/루브릭을 결합하고 response_sha256을 계산한다. Mock judge_id에는 mock 접두사가 있으며 실제 모델 평가자로 오인하지 않게 한다. 이 정규 평가 기록과 파싱 결과, Provider 원문은 서로 구분한다.
+검증에 성공한 응답만 기존 `chapter-judge-rating-v1` 형식으로 unit_id/Packet SHA/judge_id/repeat_index/루브릭을 결합하고 response_sha256을 계산한다. B6는 봉인 전에 근거 별칭(E/A/D)을 영수증으로 V1 `EV:` ID로 되돌리고, 되돌린 판정이 V1 검증을 다시 통과해야 V1 Packet으로 봉인한다. 그래서 게시와 리포트는 V1 의미 그대로다. 되돌릴 수 없으면 그 시도는 `failed`(`mapping_invariant`, 재시도 없음)이고, 감사 기록은 B6 전용 `judge-call-record-v2`다(V1 기록의 키는 그대로). Mock judge_id에는 mock 접두사가 있으며 실제 모델 평가자로 오인하지 않게 한다. 이 정규 평가 기록과 파싱 결과, Provider 원문은 서로 구분한다.
 
 각 독립 호출에는 run/unit/Packet SHA, 모델/Provider/리전, Prompt/루브릭 버전·해시, 반복 1/2, 독립 호출 ID를 붙인다. 재시도는 같은 호출 ID의 다른 attempt ID/ retry_index로 남긴다. 기본 재시도는 0이며 설정한 경우 Provider가 retryable로 분류한 전송 오류만 재시도한다. 스키마/인용 실패를 다시 뽑아 조용히 정상 처리하지 않는다.
 
@@ -77,7 +77,7 @@ Export의 `judge_disclosure.json`은 참가자가 아닌 연구자용이다. `no
 
 ## 파일럿·본 연구 공개 활성화와 운영 승인
 
-1. **서버부터 확인한다.** SDK와 Backend 계약은 2.29.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
+1. **서버부터 확인한다.** SDK와 Backend 계약은 2.30.0이다. 이 절은 수동 v6 이하 경로를 다룬다(Judge 공개는 2.22.0, Chapter v6 공개는 2.24.0, 본 연구의 Chapter v6와 A/B 공개는 2.25.0에서 추가. 2.26.0은 참가자 동의·온보딩 API를 더했고 Judge 동작은 바꾸지 않음. 2.30.0의 Judge 방법 선택은 자동 v7에만 있고 수동 경로는 V1 그대로). 승인된 배포에 앞서 대상 API의 `GET /api/v1/health`에서 `contract_version`과 `git_sha`를 대조한다. 서버의 `JUDGE_DISCLOSURE_ENABLED` 기본값은 false다. 동의와 배정은 지정 Judge UI 세션(`junhyun-review-replay-judge-ordinal-v2`, Chapter v6의 `junhyun-review-pilot-chapter-judge-ab-v6`)에서 로컬, 파일럿 Preview, 본 연구(`study`, Chapter v6 A/B만, 아래)일 때 유효하다. 일반 파일럿 /v는 v6에 한해 `JUDGE_STANDARD_PILOT_ENABLED`(기본 false)도 켜졌을 때만 동의를 받는다. 이 값은 운영에서 꺼 두며, 켜는 것은 일반 파일럿 연구 조건에 대한 별도 팀장 결정이다. Preview 정책은 이 값과 무관하다. 본 연구(`study`, 팀장 결정 2026-11-25)는 Chapter v6 A/B(`junhyun-review-pilot-chapter-judge-ab-v6`)에 한해 `JUDGE_DISCLOSURE_ENABLED`만으로 동의를 받고(`JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음), ordinal-v2는 받지 않는다. 본 연구의 배정 범위는 `chapter-judge-disclosure-ab-v4#study#main`이라 파일럿 군과 섞이지 않는다. 본 연구 서버는 `BEDROCK_MODEL_ID`가 카탈로그 모델(`deepseek.v3.2`)이 아니면 시작하지 않으므로, 아래 확인 명령과 게시도 그 값을 함께 준 설정에서 돌린다. v6의 공개 버전은 `chapter-judge-disclosure-ab-v4`(철회한 v5 A/B와 같은 배정 키), B 화면은 `bar-dots-v1`이다. 승인된 서버 실행 환경에서 아래 명령으로 실제 설정을 확인할 수 있다. 값은 프로세스가 읽는 실행 설정과 동일해야 한다.
 
    ```bash
    # server/backend
@@ -100,7 +100,7 @@ Node 자식 프로세스는 세션 하나의 비공개 Export를 읽고 기존 V
 
 main에는 #92의 서버 JOB/CALL 빌더, 참가자 대기 상태 API, WAIT 기록,
 `validated_units` 진행률 집계가 있다. #84 대기 화면은 개발용 어댑터로 동작한다.
-운영 Python 셸은 `server/backend/judge_worker/`(계약 2.29.0, `python -m judge_worker [--once]`)이고, 배포와 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
+운영 Python 셸은 `server/backend/judge_worker/`(계약 2.29.0, `python -m judge_worker [--once]`. JOB마다 방법을 고르는 것은 2.30.0, server SPEC 5.13)이고, 배포와 실제 상태 API의 화면 연결은 후속 작업이다. 본 연구의 v7 세션은
 서버에서 `JUDGE_ENQUEUE_ENABLED`가 켜져 있을 때만 허용된다. 환경별 규칙은 main SPEC을 따른다.
 
 | 구분 | 수동 v6 이하 | 자동 v7 |

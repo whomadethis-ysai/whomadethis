@@ -12,8 +12,10 @@ through one writer lock.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -25,6 +27,14 @@ MAX_MESSAGE_BYTES = 1_000_000
 STDERR_BYTES = 4096
 OPS = frozenset({"invoke", "record", "result"})
 DIAGNOSTIC = re.compile(rb"^judge worker: ([a-z_]{1,40})\n")
+# The vendored B0/B6 adapter the Runner spawns for a B6 JOB (`python -I -B adapter.py <op>`, the
+# Node tools/bottom-up-adapter.ts): this shell's own interpreter, so the image's venv and PyYAML.
+B6_ADAPTER = Path(__file__).resolve().parent / "bottom_up" / "adapter.py"
+
+
+def runner_env() -> dict[str, str]:
+    """The Node child's environment: the shell's, plus where the B6 adapter and its Python are."""
+    return {**os.environ, "JUDGE_B6_PYTHON": sys.executable, "JUDGE_B6_ADAPTER": str(B6_ADAPTER)}
 
 
 @dataclass(frozen=True)
@@ -74,7 +84,11 @@ class NodeRunner:
             raise RuntimeError("one Runner spawn per lease")
         self._spawned = True
         self.child = subprocess.Popen(
-            self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            self.argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=runner_env(),
         )
         self._threads = [
             threading.Thread(target=self._read_stderr, daemon=True),

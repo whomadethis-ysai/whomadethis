@@ -1,0 +1,19 @@
+{
+  "source": "cowrite-judge-handoff v2 2026-11-29",
+  "package_files_sha256": "762f18bcbf4e6638b96332ad6de731e8568df2d6d6d4f59ab44c15e534ff353f",
+  "candidate_manifest_sha256": "8bbf6098bbcfd3b4695a47e454f01a67c364e770793cbcf8a6e3a52d733c9049",
+  "prompt": "prompts/P-noexample.system.txt",
+  "prompt_sha256": "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7",
+  "excluded": [
+    "EXPERIMENT-PLAN-v1.txt",
+    "EXPERIMENT-PLAN.txt",
+    "META-JUDGE.txt",
+    "OPERATIONS-AND-OPEN-ITEMS.txt",
+    "README.txt",
+    "REPRODUCE.txt",
+    "reports/AUDIT-SUMMARY.txt",
+    "reports/payload-evolution.csv",
+    "reports/phase1-verification.json",
+    "reports/tests-and-preservation.json"
+  ]
+}

@@ -5,6 +5,7 @@ POST /chapters freeze transaction, settle_job, POST /judge-preparation, the GET 
 the WAIT record, export, and the worker-side conditional writes against DynamoDB Local.
 """
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -21,11 +22,12 @@ from app.chapter_study import (
     INDEPENDENT_JUDGE_UI_VERSION_V7,
     INVERSE_OWNERSHIP_RUBRIC,
 )
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.hashing import json_sha256
 from app.judge_disclosure import AB_DISCLOSURE_VERSION, DISCLOSURE_BY_UI, result_sk
 from app.judge_job import (
     CLOSE_REASONS,
+    METHOD_B6,
     SLOT_MAX_TRIES,
     VALIDATED_STATUS,
     JobConflict,
@@ -52,6 +54,7 @@ from app.judge_job import (
     validated_units,
     wait_sk,
 )
+from app.judge_methods import JUDGE_METHODS
 from app.main import app
 from app.store import cancel_codes, get_client, get_item, iso, key, meta_sk, opt_s, s, table
 from scripts.export import export
@@ -1246,3 +1249,79 @@ def test_a_call_blob_reference_is_an_s3_key_under_the_session_prefix():
     ):
         with pytest.raises(ValueError, match="blob reference"):
             end(bad)
+
+
+# --- the Judge method of a JOB (V1 / B6) ---------------------------------------------------
+
+
+def test_v1_job_identity_bytes_are_unchanged_and_b6_is_another_job():
+    hashes = ("m" * 64, "e" * 64, "d" * 64)
+    v1 = job_identity("user1", "sid-1", *hashes)
+    # The V1 key as it was before the method switch (canonical JSON, method judge-v1-2x2).
+    expected = hashlib.sha256(
+        json.dumps(
+            {
+                "evidence_sha256": "e" * 64,
+                "final_doc_sha256": "d" * 64,
+                "manifest_sha256": "m" * 64,
+                "member": "user1",
+                "method": "judge-v1-2x2",
+                "sid": "sid-1",
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    assert v1 == (expected, "jw-" + expected[:24])
+    assert job_identity("user1", "sid-1", *hashes, judge_job.METHOD) == v1
+    b6 = job_identity("user1", "sid-1", *hashes, judge_job.METHOD_B6)
+    assert b6[0] != v1[0] and b6[1] == "jw-" + b6[0][:24]
+    assert judge_job.SUPPORTED_METHODS == JUDGE_METHODS == ("judge-v1-2x2", METHOD_B6)
+
+
+def test_judge_method_setting_refuses_an_unknown_method(monkeypatch):
+    monkeypatch.setenv("JUDGE_METHOD", "judge-b7-2x2")
+    with pytest.raises(ValueError, match="JUDGE_METHOD"):
+        Settings()
+    monkeypatch.setenv("JUDGE_METHOD", METHOD_B6)
+    assert Settings().judge_method == METHOD_B6
+    monkeypatch.delenv("JUDGE_METHOD")
+    assert Settings().judge_method == "judge-v1-2x2"
+
+
+def test_a_b6_freeze_names_its_method_and_key(client, monkeypatch, participants):
+    monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
+    monkeypatch.setattr(get_settings(), "judge_method", METHOD_B6)
+    session, manifest = v7_session(client, monkeypatch)
+    member = participants[0]
+    frozen = freeze(client, session, manifest)
+    job = get_job(member, session.sid)
+    meta = get_item(member, meta_sk(session.sid))
+    job_key, run_id = job_identity(
+        member,
+        session.sid,
+        frozen["manifest_sha256"],
+        "c" * 64,
+        opt_s(meta, "final_doc_sha256"),
+        METHOD_B6,
+    )
+    assert (job["method"]["S"], job["job_key"]["S"], job["run_id"]["S"]) == (
+        METHOD_B6,
+        job_key,
+        run_id,
+    )
+
+
+def test_only_a_b6_call_start_pins_its_wire():
+    w = {"me": "w1", "epoch": 1, "now": datetime.now(UTC)}
+    v1 = call_start_items("user1", "sid-1", "U:x:C01", "nova", 1, 1, "initial", **_ids(w))
+    assert "wire_sha256" not in v1[1]["Put"]["Item"]
+    b6 = call_start_items(
+        "user1", "sid-1", "U:x:C01", "nova", 1, 1, "initial", **_ids(w), wire_sha256="9" * 64
+    )
+    assert b6[1]["Put"]["Item"]["wire_sha256"] == s("9" * 64)
+    assert {k: v for k, v in b6[1]["Put"]["Item"].items() if k != "wire_sha256"} == v1[1]["Put"][
+        "Item"
+    ]
+    # A finish never rewrites the pinned wire.
+    assert "wire_sha256" in judge_job.CALL_FIXED_FIELDS

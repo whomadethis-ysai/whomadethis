@@ -1,6 +1,7 @@
 import type { InferenceSettings, JudgeModel } from "../src/offline/judge-contract";
 import type { PriceCard } from "../src/offline/judge-cost";
 import type { AttemptRecord } from "../src/offline/judge-runner";
+import type { B6RecordFields } from "../src/offline/judge-b6";
 import type { bedrockConverseRequest } from "../src/offline/judge-providers";
 import type { judgePublication } from "./judge-publication";
 
@@ -9,12 +10,18 @@ export const MAX_MESSAGE_BYTES = 1_000_000;
 export type SlotKey = { unit_id: string; model_key: JudgeModel["key"]; repeat_index: 1 | 2 };
 export type Round = "initial" | "extra";
 
-export type CallRecord = Omit<AttemptRecord,
+export type CallRecordV1 = Omit<AttemptRecord,
   "raw_response" | "parsed_response" | "provider_metadata" | "uncertainty"> & {
     try: 1 | 2;
     round: Round;
     reserved_usd: string;
+    record_version?: undefined;
+    method?: undefined;
+    wire_sha256?: undefined;
   };
+/** B6 JOBs only (judge-call-record-v2): the V1 keys plus hashes of the exact wire and dual() codes. */
+export type CallRecordV2 = Omit<CallRecordV1, "record_version" | "method" | "wire_sha256"> & B6RecordFields;
+export type CallRecord = CallRecordV1 | CallRecordV2;
 
 export type SlotSummary = SlotKey & {
   status: AttemptRecord["status"] | "missing" | "unknown_billing";

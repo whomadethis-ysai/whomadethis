@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blind_case_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "blind_integrity": {
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "intact",
+            "suspected",
+            "compromised"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "blind_reviewer_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "created_at_utc": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "dimensions": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "additionalProperties": false,
+          "properties": {
+            "abstention_appropriateness": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "errors": {
+              "items": {
+                "enum": [
+                  "fabricated_history",
+                  "wrong_actor",
+                  "wrong_chapter",
+                  "wrong_sequence",
+                  "candidate_as_accepted",
+                  "residual_as_causality",
+                  "unsupported_score",
+                  "unjustified_abstention",
+                  "unacknowledged_uncertainty",
+                  "missed_counterevidence",
+                  "other"
+                ]
+              },
+              "type": "array"
+            },
+            "evidence_relevance": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "explanation_grounding": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            },
+            "ordinal_defensibility": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            }
+          },
+          "required": [
+            "evidence_relevance",
+            "ordinal_defensibility",
+            "abstention_appropriateness",
+            "explanation_grounding",
+            "errors",
+            "notes"
+          ],
+          "type": "object"
+        },
+        "expression": {
+          "additionalProperties": false,
+          "properties": {
+            "abstention_appropriateness": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "errors": {
+              "items": {
+                "enum": [
+                  "fabricated_history",
+                  "wrong_actor",
+                  "wrong_chapter",
+                  "wrong_sequence",
+                  "candidate_as_accepted",
+                  "residual_as_causality",
+                  "unsupported_score",
+                  "unjustified_abstention",
+                  "unacknowledged_uncertainty",
+                  "missed_counterevidence",
+                  "other"
+                ]
+              },
+              "type": "array"
+            },
+            "evidence_relevance": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "explanation_grounding": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            },
+            "ordinal_defensibility": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            }
+          },
+          "required": [
+            "evidence_relevance",
+            "ordinal_defensibility",
+            "abstention_appropriateness",
+            "explanation_grounding",
+            "errors",
+            "notes"
+          ],
+          "type": "object"
+        },
+        "structure": {
+          "additionalProperties": false,
+          "properties": {
+            "abstention_appropriateness": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "errors": {
+              "items": {
+                "enum": [
+                  "fabricated_history",
+                  "wrong_actor",
+                  "wrong_chapter",
+                  "wrong_sequence",
+                  "candidate_as_accepted",
+                  "residual_as_causality",
+                  "unsupported_score",
+                  "unjustified_abstention",
+                  "unacknowledged_uncertainty",
+                  "missed_counterevidence",
+                  "other"
+                ]
+              },
+              "type": "array"
+            },
+            "evidence_relevance": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "explanation_grounding": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            },
+            "ordinal_defensibility": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            }
+          },
+          "required": [
+            "evidence_relevance",
+            "ordinal_defensibility",
+            "abstention_appropriateness",
+            "explanation_grounding",
+            "errors",
+            "notes"
+          ],
+          "type": "object"
+        },
+        "word": {
+          "additionalProperties": false,
+          "properties": {
+            "abstention_appropriateness": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "errors": {
+              "items": {
+                "enum": [
+                  "fabricated_history",
+                  "wrong_actor",
+                  "wrong_chapter",
+                  "wrong_sequence",
+                  "candidate_as_accepted",
+                  "residual_as_causality",
+                  "unsupported_score",
+                  "unjustified_abstention",
+                  "unacknowledged_uncertainty",
+                  "missed_counterevidence",
+                  "other"
+                ]
+              },
+              "type": "array"
+            },
+            "evidence_relevance": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "explanation_grounding": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            },
+            "ordinal_defensibility": {
+              "enum": [
+                "supported",
+                "ambiguous",
+                "unsupported",
+                "not_assessable"
+              ]
+            }
+          },
+          "required": [
+            "evidence_relevance",
+            "ordinal_defensibility",
+            "abstention_appropriateness",
+            "explanation_grounding",
+            "errors",
+            "notes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "content",
+        "structure",
+        "expression",
+        "word"
+      ],
+      "type": "object"
+    },
+    "other_notes": {
+      "type": "string"
+    },
+    "overall": {
+      "enum": [
+        "pass",
+        "ambiguous",
+        "fail",
+        "not_assessable"
+      ]
+    },
+    "phase": {
+      "enum": [
+        "independent",
+        "human_adjudication"
+      ]
+    },
+    "review_instrument_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "rubric_version": {
+      "const": "meta-rubric-v1"
+    },
+    "schema": {
+      "const": "cowrite-meta-review-v1"
+    }
+  },
+  "required": [
+    "schema",
+    "blind_case_id",
+    "blind_reviewer_id",
+    "phase",
+    "rubric_version",
+    "review_instrument_sha256",
+    "created_at_utc",
+    "dimensions",
+    "overall",
+    "other_notes",
+    "blind_integrity"
+  ],
+  "title": "meta-review",
+  "type": "object"
+}

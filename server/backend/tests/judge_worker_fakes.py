@@ -13,9 +13,12 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.hashing import json_sha256
+from app.config import REPO_ROOT
+from app.hashing import json_sha256, str_sha256
+from app.judge_job import METHOD, METHOD_B6
 from judge_worker.config import MODEL_BY_KEY
 from judge_worker.runner_ipc import RunnerExit, RunnerMessage
+from scripts.publish_judge import B6_PROMPT
 
 MODELS = ("nova", "deepseek")
 STOPS = ("lease_lost", "deadline", "paused", "cancel")
@@ -82,6 +85,16 @@ class FakeExecutor:
 
 
 DIMS = ("content", "structure", "expression", "word")
+_V1_SOURCE = (REPO_ROOT / "editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md").read_text(
+    encoding="utf-8"
+)
+# The system text the Runner sends per JOB method (the shell checks its SHA-256).
+SYSTEM = {
+    METHOD: _V1_SOURCE[
+        _V1_SOURCE.index("You are evaluating") : _V1_SOURCE.index("## Repeated-call capture")
+    ],
+    METHOD_B6: B6_PROMPT.read_text(encoding="utf-8"),
+}
 
 
 def sealed_judgment(unit: str, repeat: int, packet_sha256: str = "f" * 64) -> dict:
@@ -122,12 +135,16 @@ class StubRunner:
         reserve: str = "0.0123",
         on_invoke: Callable[[dict], None] | None = None,
         mutate: Callable[[dict], dict] | None = None,
+        method: str = METHOD,
+        wire: Callable[[str], str] = lambda unit: "{}",
+        mutate_record: Callable[[dict], dict] | None = None,
     ):
         self.post, self.clock, self.units = post, clock, units
         self.policy, self.import_for = policy, import_for
         self.eager_extra, self.forced_extra = eager_extra, list(forced_extra)
         self.result_delay, self.ignore_stop, self.crash = result_delay, ignore_stop, crash
         self.reserve, self.on_invoke, self.mutate = reserve, on_invoke, mutate
+        self.method, self.wire, self.mutate_record = method, wire, mutate_record
         self.start: dict | None = None
         self.sent: list[tuple[float, dict]] = []
         self.invokes: list[dict] = []
@@ -236,7 +253,9 @@ class StubRunner:
                 "region": region,
                 "body": {
                     "modelId": model_id,
-                    "messages": [{"role": "user", "content": [{"text": "{}"}]}],
+                    "system": [{"text": SYSTEM[self.method]}],
+                    "messages": [{"role": "user", "content": [{"text": self.wire(unit)}]}],
+                    "inferenceConfig": {"temperature": 0, "maxTokens": 2048},
                 },
             },
             "reserve_usd": self.reserve,
@@ -287,6 +306,15 @@ class StubRunner:
             "usage": {"input_tokens": 1200, "output_tokens": 120},
             "reserved_usd": self.reserve,
         }
+        if self.method == METHOD_B6:
+            # judge-call-record-v2: the method and the wire this slot was sent.
+            record |= {
+                "record_version": "judge-call-record-v2",
+                "method": self.method,
+                "wire_sha256": str_sha256(self.wire(unit)),
+            }
+        if self.mutate_record:
+            record = self.mutate_record(record)
         self.post(RunnerMessage({"op": "record", "id": ident, "record": record}))
         self.records[slot] = record
         self.status[slot] = status

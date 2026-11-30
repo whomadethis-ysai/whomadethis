@@ -32,18 +32,23 @@ from botocore.exceptions import EndpointConnectionError
 
 import scripts.withdraw_member as wm
 from app import judge_job
-from app.config import REPO_ROOT
+from app.config import REPO_ROOT, get_settings
+from app.hashing import str_sha256
 from app.judge_job import attempt_item_key, get_job, list_calls, queue_item_key
 from app.store import get_client, pk, table
+from judge_worker import runner_ipc
 from judge_worker.calls import ThreadExecutor
 from judge_worker.clock import SystemClock
 from judge_worker.queue import Worker
 from judge_worker.runner_ipc import NodeRunner, RunnerExit, RunnerMessage
 from judge_worker.session import Deps, Session
-from judge_worker.transport import FakeTransport, mock_converse
+from judge_worker.transport import FakeTransport, mock_converse, mock_converse_fenced
 from scripts import judge_cancel
 from scripts.export import export_session
+from tests import judge_b6_flaky_adapter
+from tests.judge_b6_sessions import Size, b6_session
 from tests.judge_worker_invariants import check_invariants, judge_blobs, jw_items
+from tests.test_judge_b6_adapter import b6_env  # noqa: F401 (fixture)
 from tests.test_judge_job import judge_on, participants  # noqa: F401 (fixtures)
 from tests.test_judge_shell import control  # noqa: F401 (fixture)
 from tests.test_judge_worker_ipc import SCENARIOS, frozen  # noqa: F401 (fixture)
@@ -182,9 +187,11 @@ class NodeRig:
     def _script(self, request: dict) -> dict:
         inv = _local.inv
         packet = json.loads(request["body"]["messages"][0]["content"][0]["text"])
+        # A V1 packet names its own hash; a B6 wire does not (the invoke carries the V1 one).
+        sealed = packet["packet_sha256"] if isinstance(packet["evidence"], list) else None
         with self.lock:
             n = next(self.counter)
-            self.conversed.append((inv.slot[1], packet["packet_sha256"]))
+            self.conversed.append((inv.slot[1], sealed or inv.packet_sha256))
         return self.answer(self, inv, n, request)
 
     def run_session(self):
@@ -654,3 +661,222 @@ def test_withdraw_while_calls_are_out_leaves_nothing(frozen, tmp_path, control, 
     check_invariants(member, sid)
     assert len(conversed(tmp_path)) == 8
     assert no_files(tmp_path / "judge")
+
+
+# --- B6 JOBs: the real bundle and the real vendored adapter (judge-b6-pnoexample-2x2) ---------
+
+B6_CASES = {
+    case["name"]: case
+    for case in map(
+        json.loads, (REPO_ROOT / "contract/judge-worker/scenarios.jsonl").read_text().splitlines()
+    )
+    if case.get("method") == judge_job.METHOD_B6
+}
+B6_SYSTEM_SHA256 = "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7"
+
+
+@pytest.fixture
+def b6_frozen(client, b6_env, monkeypatch, participants, control, tmp_path):  # noqa: F811
+    """A synthetic v7 session with typing bursts and AI requests (tests/judge_b6_sessions),
+    frozen while JUDGE_METHOD names B6, then claimed and released like `frozen` (epoch 1)."""
+    monkeypatch.setattr(get_settings(), "judge_method", judge_job.METHOD_B6)
+    # Five paragraphs -> five Chapters, the 4 x 5 = 20 slots the scenarios pin (like `frozen`).
+    member, sid = b6_session(client, participants[0], tmp_path, Size(paragraphs=5, sentences=4))
+    job = get_job(member, sid)
+    assert job["method"]["S"] == judge_job.METHOD_B6 and job["chapters"]["N"] == "5"
+    get_client().update_item(
+        **judge_job.claim_request(
+            member, sid, "first", me="ipc-test", now=datetime.now(UTC), authorization_id="b6"
+        )
+    )
+    return released((member, sid))
+
+
+def b6_result(member: str, sid: str) -> dict:
+    item = get_client().get_item(
+        TableName=table(),
+        Key={"PK": {"S": pk(member)}, "SK": {"S": f"S#{sid}#JUDGE#RESULT"}},
+        ConsistentRead=True,
+    )["Item"]
+    return json.loads(item["projection"]["S"])
+
+
+@pytest.mark.parametrize("name", ["b6_all_success", "b6_fenced"])
+def test_b6_scenarios_publish_ev_ids_through_the_shell(b6_frozen, tmp_path, control, name):  # noqa: F811
+    case = B6_CASES[name]
+    member, sid = b6_frozen
+    reply = mock_converse_fenced if name == "b6_fenced" else mock_converse
+    rig = NodeRig(member, sid, tmp_path, lambda rig, inv, n, request: reply(request))
+    end = rig.run_session()
+    assert end.outcome == "published"
+    invokes = rig.runners[0].invokes
+    assert len(invokes) == case["calls"]
+    assert sum(m["round"] == "extra" for m in invokes) == case["extra"]
+    wires = {}
+    for message in invokes:
+        body = message["request"]["body"]
+        assert str_sha256(body["system"][0]["text"]) == B6_SYSTEM_SHA256
+        wire = body["messages"][0]["content"][0]["text"]
+        assert json.loads(wire)["schema"] == "chapter-bottom-up-optimization-v1"
+        wires.setdefault(message["slot"]["unit_id"], set()).add(str_sha256(wire))
+    assert all(len(v) == 1 for v in wires.values())
+    calls = list_calls(member, sid)
+    assert len(calls) == case["calls"] == len(rig.conversed)
+    for call in calls:
+        assert {call["wire_sha256"]["S"]} == wires[call["unit_id"]["S"]]
+        record = json.loads(call["call_record"]["S"])
+        assert (record["record_version"], record["method"]) == (
+            case["record_version"] if "record_version" in case else "judge-call-record-v2",
+            judge_job.METHOD_B6,
+        )
+        assert record["wire_sha256"] == call["wire_sha256"]["S"]
+        assert record["verdict_mode"] == "SINGLE_FENCE_NORMALIZED"
+        assert record["normalization"]["applied"] is case.get("normalization_applied", False)
+        if "record_keys" in case:
+            assert sorted(record) == case["record_keys"]
+    job = get_job(member, sid)
+    assert (job["state"]["S"], job["end_reason"]["S"]) == ("published", "complete")
+    projection = b6_result(member, sid)
+    assert projection["method"] == judge_job.METHOD_B6
+    succeeded = [
+        row for chapter in projection["chapters"] for row in chapter["calls"] if row["judgment"]
+    ]
+    assert len(succeeded) == case["succeeded"]
+    # Mapped before sealing: downstream sees V1 EV: ids only.
+    for row in succeeded:
+        for rationale in row["judgment"]["rationale"].values():
+            assert rationale["evidence_id"].startswith("EV:")
+    rig.check()
+    assert no_files(tmp_path / "judge")
+
+
+def test_b6_takeover_resumes_from_v2_call_records(b6_frozen, tmp_path, control):  # noqa: F811
+    """scenarios.jsonl `b6_takeover`: like `takeover`, with the wire pinned on every CALL."""
+    case = B6_CASES["b6_takeover"]
+
+    def answer(rig: NodeRig, inv, n, request):
+        if n in (4, 5) or n > 6:
+            return ok(request)
+        if n == 6:
+            rig.runners[-1].kill()
+            rig.gate.set()
+        rig.gate.wait(20)
+        return ok(request)
+
+    member, sid = b6_frozen
+    rig = NodeRig(member, sid, tmp_path, answer)
+    end = rig.run_worker()
+    assert end.outcome == "published"
+    first, second = rig.runners
+    assert len(first.invokes) == 6
+    assert len(second.start["prior_calls"]) == 2
+    assert {r["record_version"] for r in second.start["prior_calls"]} == {"judge-call-record-v2"}
+    assert len(second.invokes) == case["calls"]
+    assert sum(m["try"] == 2 for m in second.invokes) == 4
+    reused = {r["independent_call_id"] for r in second.start["prior_calls"]}
+    assert not reused & {m["independent_call_id"] for m in second.invokes}
+    by_unit: dict[str, set] = {}
+    for call in list_calls(member, sid):
+        by_unit.setdefault(call["unit_id"]["S"], set()).add(call["wire_sha256"]["S"])
+    assert all(len(v) == 1 for v in by_unit.values())
+    job = get_job(member, sid)
+    assert (job["state"]["S"], job["end_reason"]["S"]) == ("published", "complete")
+    summary = rig.check()
+    assert summary["statuses"] == Counter(succeeded=case["succeeded"], unknown_billing=4)
+    assert no_files(tmp_path / "judge")
+
+
+def test_b6_wire_drift_closes_job_failed_before_any_call(b6_frozen, tmp_path, control):  # noqa: F811
+    """scenarios.jsonl `b6_wire_drift`: a CALL whose pinned wire is not the one the Runner
+    rebuilds is never resumed; the Runner stops with wire_drift before any invoke."""
+    case = B6_CASES["b6_wire_drift"]
+
+    def answer(rig: NodeRig, inv, n, request):
+        if n == 3:
+            rig.runners[-1].kill()
+            rig.gate.set()
+        rig.gate.wait(20)
+        return ok(request)
+
+    member, sid = b6_frozen
+    rig = NodeRig(member, sid, tmp_path, answer)
+    assert rig.run_session().outcome == "runner_crash"
+    before = list_calls(member, sid)
+    assert before
+    unit = before[0]["unit_id"]["S"]
+    for call in before:
+        if call["unit_id"]["S"] == unit:
+            get_client().update_item(
+                TableName=table(),
+                Key={"PK": call["PK"], "SK": call["SK"]},
+                UpdateExpression="SET wire_sha256 = :w",
+                ExpressionAttributeValues={":w": {"S": "0" * 64}},
+            )
+    end = rig.run_session()
+    assert end.outcome == "job_failed"
+    second = rig.runners[-1]
+    assert len(second.invokes) == case["calls"]
+    assert rig.session.crash is not None and rig.session.crash.diagnostic == case["diagnostic"]
+    assert len(list_calls(member, sid)) == len(before)
+    job = get_job(member, sid)
+    assert (job["state"]["S"], job["end_reason"]["S"]) == ("closed", "job_failed")
+    assert no_files(tmp_path / "judge")
+
+
+@pytest.mark.parametrize("how", ["exit1", "kill"])
+def test_b6_a_failed_validate_child_ends_its_call_failed_and_the_job_publishes(
+    b6_frozen,
+    tmp_path,
+    control,  # noqa: F811
+    monkeypatch,
+    how,
+):
+    """The first validate child after a paid answer exits non-zero with no JSON (or is killed).
+    That CALL ends `failed` (b6_validate_error, usage kept), never unknown_billing, and the JOB
+    still publishes the other 19 slots (tests/judge_b6_flaky_adapter.py)."""
+    adapter = judge_b6_flaky_adapter.install(
+        tmp_path / "flaky", runner_ipc.B6_ADAPTER, f"validate:{how}", once=True
+    )
+    monkeypatch.setattr(runner_ipc, "B6_ADAPTER", adapter)
+    member, sid = b6_frozen
+    rig = NodeRig(member, sid, tmp_path, lambda rig, inv, n, request: ok(request))
+    end = rig.run_session()
+    assert end.outcome == "published"
+    calls = list_calls(member, sid)
+    assert Counter(c["status"]["S"] for c in calls) == Counter(succeeded=19, failed=1)
+    (bad,) = [c for c in calls if c["status"]["S"] == "failed"]
+    record = json.loads(bad["call_record"]["S"])
+    assert record["error"] == {
+        "type": "b6_validate_error",
+        "message": "adapter_unavailable",
+        "retryable": False,
+    }
+    assert record["usage"]["input_tokens"] > 0 and record["cost"]["estimated_usd"] is not None
+    assert record["normalization"]["applied"] is False
+    assert "input_tokens" in bad  # the shell's billing fields from the receipt
+    job = get_job(member, sid)
+    # One slot without a judgment: published as partial (that slot is not missing for billing).
+    assert (job["state"]["S"], job["end_reason"]["S"]) == ("published", "partial")
+    rig.check()
+    assert no_files(tmp_path / "judge")
+
+
+def test_b6_a_build_child_that_crashes_releases_the_lease_not_job_failed(
+    b6_frozen,
+    tmp_path,
+    control,  # noqa: F811
+    monkeypatch,
+):
+    """A build child that exits with no {error} line is adapter_unavailable: no CALL, the JOB is
+    released for claim('released') (runner_crash), not closed job_failed."""
+    real = runner_ipc.B6_ADAPTER
+    adapter = judge_b6_flaky_adapter.install(tmp_path / "flaky", real, "build:exit1")
+    monkeypatch.setattr(runner_ipc, "B6_ADAPTER", adapter)
+    member, sid = b6_frozen
+    rig = NodeRig(member, sid, tmp_path, lambda rig, inv, n, request: ok(request))
+    end = rig.run_session()
+    assert end.outcome == "runner_crash" and end.reclaim
+    assert rig.session.crash is not None
+    assert rig.session.crash.diagnostic == "adapter_unavailable"
+    assert list_calls(member, sid) == []
+    assert get_job(member, sid)["state"]["S"] != "closed"

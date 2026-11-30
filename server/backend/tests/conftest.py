@@ -81,3 +81,13 @@ def short_docs_can_submit(request, monkeypatch):
     """Most tests submit tiny documents. The 120-200 rule is tested with `real_submit_length`."""
     if "real_submit_length" not in request.keywords:
         monkeypatch.setattr("app.protocols.SUBMIT_CHARS", (1, 2000))
+
+
+def pytest_collection_modifyitems(config, items):
+    """`real_size` (M6 real-size B6 packets) runs only when asked for: `pytest -m real_size`."""
+    if "real_size" in (config.getoption("markexpr") or ""):
+        return
+    skip = pytest.mark.skip(reason="opt-in: pytest -m real_size")
+    for item in items:
+        if "real_size" in item.keywords:
+            item.add_marker(skip)

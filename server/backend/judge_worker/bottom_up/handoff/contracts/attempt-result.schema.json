@@ -1,0 +1,829 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "attempt_index": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "completed_at_utc": {
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cost": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "enum": [
+            "usage_times_verified_rates",
+            "provider_billing",
+            "unknown"
+          ]
+        },
+        "billing_receipt_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "estimated_from_provider_usage_usd": {
+          "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "price_snapshot_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reconciled_billed_usd": {
+          "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "currency",
+        "price_snapshot_sha256",
+        "estimated_from_provider_usage_usd",
+        "reconciled_billed_usd",
+        "basis",
+        "billing_receipt_ref"
+      ],
+      "type": "object"
+    },
+    "dispatch_state": {
+      "enum": [
+        "not_attempted",
+        "timeout",
+        "provider_error",
+        "transport_error",
+        "returned",
+        "cancelled"
+      ]
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "meta_evaluation_refs": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "model_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "normalized_b0_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "opaque_document_cluster_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "opaque_model_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "opaque_unit_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "packet_wire_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "presentation": {
+      "enum": [
+        "B6",
+        "B8-B-move",
+        "B8-D-move"
+      ]
+    },
+    "prior_attempt_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "privacy_class": {
+      "enum": [
+        "synthetic",
+        "consented_team",
+        "consented_participant"
+      ]
+    },
+    "private_raw_response_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prompt_arm": {
+      "enum": [
+        "P-anchor",
+        "P-neutral",
+        "P-noexample"
+      ]
+    },
+    "provider": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "provider_request_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw_response_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "region": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repeat_index": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "reported_model_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "run_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schedule_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema": {
+      "const": "cowrite-judge-attempt-v2"
+    },
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "max_output_tokens": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "provider_request_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_seed": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasoning_setting": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streaming": {
+          "type": "boolean"
+        },
+        "structured_output": {
+          "enum": [
+            "off",
+            "json_schema"
+          ]
+        },
+        "temperature": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timeout_ms": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "top_p": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "temperature",
+        "top_p",
+        "max_output_tokens",
+        "timeout_ms",
+        "reasoning_setting",
+        "provider_seed",
+        "structured_output",
+        "streaming",
+        "provider_request_sha256"
+      ],
+      "type": "object"
+    },
+    "started_at_utc": {
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stop_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "system_prompt_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "timing": {
+      "additionalProperties": false,
+      "properties": {
+        "clock": {
+          "const": "monotonic"
+        },
+        "end_to_end_ms": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_token_ms": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "queue_ms": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wire_to_response_ms": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "queue_ms",
+        "wire_to_response_ms",
+        "first_token_ms",
+        "end_to_end_ms",
+        "clock"
+      ],
+      "type": "object"
+    },
+    "usage": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_read_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cached_write_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "provider_total_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "provider_usage_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reasoning_tokens": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "provider",
+            "unavailable"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cached_read_tokens",
+        "cached_write_tokens",
+        "provider_usage_ref",
+        "provider_total_tokens",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "validation": {
+      "additionalProperties": false,
+      "properties": {
+        "RAW_STRICT": {
+          "additionalProperties": false,
+          "properties": {
+            "citation_by_dimension": {
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "expression": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "structure": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "word": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                }
+              },
+              "required": [
+                "content",
+                "structure",
+                "expression",
+                "word"
+              ],
+              "type": "object"
+            },
+            "format": {
+              "enum": [
+                "pass",
+                "fail",
+                "not_checked"
+              ]
+            },
+            "issues": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "json": {
+              "enum": [
+                "pass",
+                "fail",
+                "not_checked"
+              ]
+            },
+            "ratings": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "expression": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "structure": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "word": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "structure",
+                    "expression",
+                    "word"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "strict_valid": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "json",
+            "format",
+            "strict_valid",
+            "issues",
+            "citation_by_dimension",
+            "ratings"
+          ],
+          "type": "object"
+        },
+        "SINGLE_FENCE_NORMALIZED": {
+          "additionalProperties": false,
+          "properties": {
+            "citation_by_dimension": {
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "expression": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "structure": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                },
+                "word": {
+                  "enum": [
+                    "exact",
+                    "absent_on_numeric",
+                    "unknown_id",
+                    "ineligible",
+                    "not_verbatim_v1",
+                    "not_verbatim_display",
+                    "abstained",
+                    "bad_abstention",
+                    "not_checked"
+                  ]
+                }
+              },
+              "required": [
+                "content",
+                "structure",
+                "expression",
+                "word"
+              ],
+              "type": "object"
+            },
+            "format": {
+              "enum": [
+                "pass",
+                "fail",
+                "not_checked"
+              ]
+            },
+            "issues": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "json": {
+              "enum": [
+                "pass",
+                "fail",
+                "not_checked"
+              ]
+            },
+            "ratings": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "expression": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "structure": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    },
+                    "word": {
+                      "enum": [
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "uncertain",
+                        "not_applicable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "structure",
+                    "expression",
+                    "word"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "strict_valid": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "json",
+            "format",
+            "strict_valid",
+            "issues",
+            "citation_by_dimension",
+            "ratings"
+          ],
+          "type": "object"
+        },
+        "normalization": {
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "type": "boolean"
+            },
+            "normalized_text_bytes": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "normalized_text_sha256": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "applied",
+            "normalized_text_sha256",
+            "normalized_text_bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "RAW_STRICT",
+        "SINGLE_FENCE_NORMALIZED",
+        "normalization"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "run_id",
+    "schedule_id",
+    "opaque_unit_key",
+    "opaque_document_cluster_key",
+    "opaque_model_key",
+    "privacy_class",
+    "presentation",
+    "prompt_arm",
+    "repeat_index",
+    "attempt_index",
+    "prior_attempt_id",
+    "attempt_id",
+    "packet_wire_sha256",
+    "normalized_b0_sha256",
+    "system_prompt_sha256",
+    "provider",
+    "model_id",
+    "reported_model_version",
+    "region",
+    "settings",
+    "dispatch_state",
+    "started_at_utc",
+    "completed_at_utc",
+    "stop_reason",
+    "provider_request_id",
+    "error_code",
+    "private_raw_response_ref",
+    "raw_response_sha256",
+    "timing",
+    "usage",
+    "cost",
+    "validation",
+    "meta_evaluation_refs"
+  ],
+  "title": "attempt-result",
+  "type": "object"
+}

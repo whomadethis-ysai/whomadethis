@@ -24,6 +24,9 @@ from app.config import REPO_ROOT, get_settings
 from scripts import judge_converse, publish_judge
 
 TRANSPORTS = ("fake", "bedrock")
+# The fake transport's mock answer (JUDGE_FAKE_ANSWER, local only): plain JSON or one ```json
+# fence (transport.FAKE_ANSWERS).
+FAKE_ANSWERS = ("plain", "fenced")
 BILLABLE_FLAG = "explicitly-approved"
 # model_key -> (modelId, region): the one allow-list (scripts.judge_converse.MODELS) seen by key.
 MODEL_BY_KEY: dict[str, tuple[str, str]] = dict(publish_judge.MODELS)
@@ -159,6 +162,7 @@ class WorkerConfig:
     daily_cap_usd: Decimal = judge_job.DAILY_CAP_USD
     session_budget_usd: Decimal = judge_job.SESSION_BUDGET_USD
     per_model_concurrency: int = judge_job.PER_MODEL_CONCURRENCY
+    fake_answer: str = "plain"
     extra: dict = field(default_factory=dict)
 
     @property
@@ -196,6 +200,9 @@ def load(env: dict[str, str] | None = None) -> WorkerConfig:
         raise ConfigError("the fake transport is local only (APP_ENV=local)")
     if app_env not in ("local", "study"):
         raise ConfigError("the Judge worker runs only in local and study")
+    fake_answer = env.get("JUDGE_FAKE_ANSWER", "plain")
+    if fake_answer not in FAKE_ANSWERS or (fake_answer != "plain" and transport != "fake"):
+        raise ConfigError("JUDGE_FAKE_ANSWER is plain or fenced, with the fake transport only")
     if not settings.judge_disclosure_enabled:
         # validate_entry refuses every publication without it: each lease would end job_failed.
         raise ConfigError("JUDGE_DISCLOSURE_ENABLED must be true (publish_judge.validate_entry)")
@@ -249,4 +256,5 @@ def load(env: dict[str, str] | None = None) -> WorkerConfig:
         daily_cap_usd=cap,
         session_budget_usd=budget,
         per_model_concurrency=int(lanes),
+        fake_answer=fake_answer,
     )

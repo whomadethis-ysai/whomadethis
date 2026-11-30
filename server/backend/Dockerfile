@@ -32,7 +32,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY server/backend/app ./app
 
-# --- Judge Runner bundle (editor/dist/judge-worker-entry.mjs; the prompt is built in) ---------
+# --- Judge Runner bundle (editor/dist/judge-worker-entry.mjs; both prompts are built in) -------
 FROM ${NODE_IMAGE} AS judge-bundle
 WORKDIR /src/editor
 RUN corepack enable
@@ -41,6 +41,9 @@ COPY editor/packages/editor-sdk/package.json ./packages/editor-sdk/
 RUN pnpm install --frozen-lockfile --filter @whomade/editor-sdk
 COPY editor/packages/editor-sdk ./packages/editor-sdk
 COPY editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md ./scripts/experiments/issue15/
+# The frozen B6 system prompt (P-noexample): its one repository copy sits in the vendored handoff,
+# and build-judge-worker.mjs reads it from the same relative path as in the repository.
+COPY server/backend/judge_worker/bottom_up/handoff/prompts/P-noexample.system.txt /src/server/backend/judge_worker/bottom_up/handoff/prompts/
 RUN pnpm --filter @whomade/editor-sdk build:judge-worker && test -s dist/judge-worker-entry.mjs
 
 # --- worker: python -m judge_worker (study only; APP_ENV=local for the fake transport) ----------
@@ -51,7 +54,13 @@ COPY server/backend/scripts ./scripts
 # The verified price cards (JUDGE_PRICES_FILE, judge_worker/prices.verified.json) come in with this
 # folder once they exist (M6 precondition). Without them the billable worker refuses to start even
 # when paused: the deploy script runs `python -m judge_worker --check` in this image first.
+# This folder also brings the vendored B0/B6 handoff (judge_worker/bottom_up/handoff, byte-identical
+# to the teammate's package, pinned by judge_worker/bottom_up/VENDOR.json) and its adapter, which the
+# Node Runner spawns as `python -I -B judge_worker/bottom_up/adapter.py` for B6 JOBs.
 COPY server/backend/judge_worker ./judge_worker
+# Build-time check: the vendored files match their pins and phase1 case 1 regenerates the golden B6
+# (b6_sha256 36fc87dd...) under this image's Python and PyYAML. -B: no __pycache__ in the image.
+RUN .venv/bin/python -I -B judge_worker/bottom_up/adapter.py selftest </dev/null
 COPY --from=judge-bundle /src/editor/dist/judge-worker-entry.mjs /srv/editor/dist/judge-worker-entry.mjs
 # scripts.publish_judge.approved_hashes() checks the approved Judge instructions at this path.
 COPY editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md /srv/editor/scripts/experiments/issue15/

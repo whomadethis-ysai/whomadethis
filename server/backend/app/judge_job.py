@@ -100,6 +100,11 @@ from app.store import (
 )
 
 METHOD = "judge-v1-2x2"
+# The B6 Evidence Packet (vendored judge_worker/bottom_up) with the P-noexample prompt, 2 models
+# x 2 repeats like V1 (#106 decision 11/29). A JOB names one method; settings.judge_method picks it
+# at the freeze, and a worker leases only a JOB whose method it supports.
+METHOD_B6 = "judge-b6-pnoexample-2x2"
+SUPPORTED_METHODS = (METHOD, METHOD_B6)
 DEADLINE_POLICY = "frozen-plus-fixed-v1"
 JOB_SK = "JOB"
 QUEUE_PK = "JUDGEQ#study"
@@ -254,10 +259,15 @@ def is_wait_session(meta: dict) -> bool:
 
 
 def job_identity(
-    member_id: str, sid: str, manifest_sha256: str, evidence_sha256: str, final_doc_sha256: str
+    member_id: str,
+    sid: str,
+    manifest_sha256: str,
+    evidence_sha256: str,
+    final_doc_sha256: str,
+    method: str = METHOD,
 ) -> tuple[str, str]:
     """(job_key, run_id). run_id is fixed per JOB, so independent call ids do not depend on the
-    lease epoch (design 3.1)."""
+    lease epoch (design 3.1). The method is part of the key: a V1 JOB keeps its bytes."""
     job_key = hashlib.sha256(
         canonical_json(
             {
@@ -265,7 +275,7 @@ def job_identity(
                 "final_doc_sha256": final_doc_sha256,
                 "manifest_sha256": manifest_sha256,
                 "member": member_id,
-                "method": METHOD,
+                "method": method,
                 "sid": sid,
             }
         ).encode("utf-8")
@@ -289,8 +299,11 @@ def freeze_items(
         return []
     settings = get_settings()
     final_doc_sha256 = meta["final_doc_sha256"]["S"]
+    method = settings.judge_method
+    if method not in SUPPORTED_METHODS:
+        raise ValueError(f"unknown Judge method {method!r}")
     job_key, run_id = job_identity(
-        member_id, sid, manifest_sha256, evidence_sha256, final_doc_sha256
+        member_id, sid, manifest_sha256, evidence_sha256, final_doc_sha256, method
     )
     deadline_at = iso(frozen_at + timedelta(seconds=settings.judge_deadline_sec))
     # The queue takes the JOB only when it is on and, in the study while
@@ -307,7 +320,7 @@ def freeze_items(
         "worker_expected": {"BOOL": worker_expected},
         "job_key": s(job_key),
         "run_id": s(run_id),
-        "method": s(METHOD),
+        "method": s(method),
         "manifest_sha256": s(manifest_sha256),
         "evidence_sha256": s(evidence_sha256),
         "final_doc_sha256": s(final_doc_sha256),
@@ -794,11 +807,13 @@ def call_start_items(
     packet_sha256: str,
     reserved_usd: str,
     call_margin_sec: int = CALL_MARGIN_SEC,
+    wire_sha256: str | None = None,
 ) -> list[dict]:
     """The CALL part of the paid-call start (design 2.2-1): a fencing check that also needs room
     for a whole call before the deadline, and the Put of CALL (status "started") once per
     (slot, try). The worker appends its CONTROL spend update and calls the model only if all of it
-    commits. An extra-round call is always the slot's second and last try (D02)."""
+    commits. An extra-round call is always the slot's second and last try (D02). A B6 CALL also
+    pins the SHA-256 of the exact wire it sends (`wire_sha256`); a V1 CALL has no such attribute."""
     if round_ not in CALL_ROUNDS:
         raise ValueError(f"unknown Judge call round {round_!r}")
     if round_ == "extra" and try_ != SLOT_MAX_TRIES:
@@ -828,6 +843,7 @@ def call_start_items(
                     "packet_sha256": s(packet_sha256),
                     "reserved_usd": {"N": reserved_usd},
                     "started_at": s(iso(now)),
+                    **({} if wire_sha256 is None else {"wire_sha256": s(wire_sha256)}),
                 },
                 "ConditionExpression": "attribute_not_exists(SK)",
             }
@@ -851,6 +867,7 @@ CALL_FIXED_FIELDS = frozenset(
         "attempt_id",
         "independent_call_id",
         "packet_sha256",
+        "wire_sha256",  # B6 CALLs only
         "reserved_usd",
         "started_at",
         "abandoned_by_epoch",  # call_unknown_billing_items

@@ -37,14 +37,19 @@ const md = (v: unknown) => String(v ?? "—").replace(/[&<>]/g, c => ({"&":"&amp
 const table = (headers: string[], rows: unknown[][]) => [headers, headers.map(() => "---"), ...rows]
   .map(row => "| " + row.map(md).join(" | ") + " |").join("\n");
 
-export function buildResearchReport(config: {exportDir: string; exportHash: string; judgeRun: string; output: string; now?: () => string}) {
+export function buildResearchReport(config: {exportDir: string; exportHash: string; judgeRun: string; output: string; now?: () => string;
+  python?: string}) {
   const out = privateOutputPath(config.output);
   if ([config.exportDir, config.judgeRun].map(p => realpathSync(p)).some(p => out === p || out.startsWith(p + sep))) {
     throw Error("output must be outside the source directories");
   }
   const files = readVerifiedExport(config.exportDir, config.exportHash);
   const batches = packetsFromVerifiedFiles(files, config.exportHash);
-  const judge = loadJudgeRun(config.judgeRun, batches);
+  const judge = loadJudgeRun(config.judgeRun, batches, {exportDir: config.exportDir, exportHash: config.exportHash, python: config.python});
+  // One report is one Judge method. V1 and B6 results are never pooled.
+  const methods = new Set([judge.method, ...judge.records.flatMap(r => r.event === "attempt_started" ? []
+    : [(r as {method?: string}).method ?? judge.method])]);
+  if (methods.size !== 1) throw Error("mixed Judge methods in one report");
   const outputs = new Map<string, string>();
   const save = (path: string, value: unknown) => outputs.set(path, json(value));
   const documents = [];
@@ -121,8 +126,8 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
           const h = JSON.parse(record.response);
           if (record.response_sha256 !== sha256Json(h) || h.manifest_sha256 !== manifest_sha256) reasons.push("human_hash_mismatch");
           else if (h.rubric_version !== storedChapterRubric(meta.results_ui_version, meta.rubric_version)) reasons.push("human_rubric_mismatch");
-          // loadJudgeRun already rejects any plan that differs from the approved v1
-          // Judge anchors. Inverse-v2 changes only the human ownership question.
+          // loadJudgeRun already rejects any plan that differs from the approved anchors of its
+          // method (V1 or B6). Inverse-v2 changes only the human ownership question.
           else if (h.chapter_id !== chapter_id || record.PK !== meta.PK || !h.ratings || Object.keys(h.ratings).length !== DIMENSIONS.length
             || !DIMENSIONS.every(d => rating(h.ratings[d])) || !Number.isInteger(h.ownership)
             || h.ownership < 1 || h.ownership > 5 || typeof h.reason !== "string") reasons.push("human_invalid");
@@ -177,6 +182,8 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
     roles: roleCounts,
   };
   const metadata = {version, export_manifest_sha256: config.exportHash, packet_schema: "chapter-judge-packet-v1", prices: judge.priceProvenance,
+    // The model saw packet_format (B6: the vendored adapter's wire); judgments stay sealed on the V1 packet.
+    judge_method: judge.method, packet_format: judge.packetFormat, validator_version: judge.validatorVersion,
     judge_runner_version: "chapter-judge-runner-v1", judge_plan_schema: judge.plan.schema,
     run_id: judge.plan.run_id, execution_mode: judge.executionMode, actual_model_calls: 0, models: judge.models,
     prompt_version: judge.plan.prompt_version, prompt_sha256: judge.plan.prompt_sha256,
@@ -287,6 +294,8 @@ export function buildResearchReport(config: {exportDir: string; exportHash: stri
       ["보고서 버전", version], ["생성 시각", "report-manifest.json의 generated_at"],
       ["Export Manifest SHA-256", config.exportHash], ["Run ID", judge.plan.run_id],
       ["버전", `${metadata.packet_schema}, ${metadata.judge_runner_version}, ${metadata.judge_plan_schema}`],
+      ["Judge 방법", metadata.judge_method], ["모델 입력 형식", metadata.packet_format],
+      ["응답 검증기", metadata.validator_version ?? "V1 validateJudgment"],
       ["Prompt", `${metadata.prompt_version} / ${metadata.prompt_sha256}`], ["Rubric", `${metadata.rubric_version} / ${metadata.rubric_sha256}`],
       ["모델 설정", judge.models.map(m => `${m.model_id} (${m.region})`).join(", ")],
       ["선택 문서", documents.filter(d => d.selected).map(d => d.document_id).join(", ")],
@@ -361,13 +370,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const {values} = parseArgs({args: process.argv.slice(2), options: {
       export: {type: "string"}, "export-manifest-sha256": {type: "string"},
-      "judge-run": {type: "string"}, output: {type: "string"},
+      "judge-run": {type: "string"}, output: {type: "string"}, python: {type: "string"},
     }});
-    const {export: exportDir, "export-manifest-sha256": exportHash, "judge-run": judgeRun, output} = values;
+    const {export: exportDir, "export-manifest-sha256": exportHash, "judge-run": judgeRun, output, python} = values;
     if (!exportDir || !exportHash || !/^[a-f0-9]{64}$/.test(exportHash) || !judgeRun || !output) {
-      throw Error("required: --export DIR --export-manifest-sha256 SHA256 --judge-run DIR --output NEW_DIR");
+      throw Error("required: --export DIR --export-manifest-sha256 SHA256 --judge-run DIR --output NEW_DIR [--python PATH]");
     }
-    console.log(JSON.stringify(buildResearchReport({exportDir, exportHash, judgeRun, output})));
+    // --python (B6 runs only): interpreter for the vendored adapter; default JUDGE_B6_PYTHON, then server/backend/.venv.
+    console.log(JSON.stringify(buildResearchReport({exportDir, exportHash, judgeRun, output, python})));
   } catch (e) {
     console.error(e instanceof SyntaxError ? "Invalid JSON input" : e instanceof Error ? e.message : "Report build failed");
     process.exitCode = 1;

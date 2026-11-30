@@ -1,0 +1,32 @@
+{
+  "original_evidence_text": {
+    "EV:document": "{\"source\":{\"sample\":\"D\",\"text\":[\"도서관의 안내원은 책을 정리했다. 손상된 책 세 권을 수선대에 올렸다.\"]}}",
+    "EV:synthetic:A1": "{\"source\":{\"sample\":\"A1\",\"text\":[]}}",
+    "EV:synthetic:E1": "{\"source\":{\"sample\":\"E1\",\"text\":[\"도서관의 안내원은 책을 정리했다.\"]}}",
+    "EV:synthetic:E2": "{\"source\":{\"sample\":\"E2\",\"text\":[]}}",
+    "EV:synthetic:E3": "{\"source\":{\"sample\":\"E3\",\"text\":[\"숨겨진 편지가 지도처럼 펼쳐졌다.\"]}}",
+    "EV:synthetic:E4": "{\"source\":{\"sample\":\"E4\",\"text\":[\"손상된 책 세 권을 수선대에 올렸다.\"]}}"
+  },
+  "packets": {
+    "SYNTHETIC-PHASE1-03": {
+      "bottom_up_sha256": "af9cc59b399bb8f9e5a89ce967e09f314e3b2c6a505b03797f48820a03c81498",
+      "evidence_ids": {
+        "A1": "EV:synthetic:A1",
+        "D": "EV:document",
+        "E1": "EV:synthetic:E1",
+        "E2": "EV:synthetic:E2",
+        "E3": "EV:synthetic:E3",
+        "E4": "EV:synthetic:E4"
+      },
+      "original_evidence_levels": {
+        "A1": "unattributed",
+        "D": "global",
+        "E1": "direct",
+        "E2": "unattributed",
+        "E3": "direct",
+        "E4": "direct"
+      }
+    }
+  },
+  "source_kind": "synthetic-phase1-fixture-only"
+}

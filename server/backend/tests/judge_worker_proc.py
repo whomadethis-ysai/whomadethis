@@ -97,7 +97,7 @@ def main(argv: list[str]) -> int:
                 time.sleep(0.05)
         return mock_converse(request)
 
-    entry.make_transport = lambda _kind: FakeTransport(script)
+    entry.make_transport = lambda _kind, *_answer: FakeTransport(script)
     return entry.main(argv)
 
 

@@ -1,0 +1,29 @@
+{
+  "original_evidence_text": {
+    "EV:document": "{\"source\":{\"sample\":\"D\",\"text\":[\"등대의 관리인은 파도 높이를 기록했다. 오후에는 손잡이를 고쳐 문이 잘 닫히는지 확인했다.\"]}}",
+    "EV:synthetic:A1": "{\"source\":{\"sample\":\"A1\",\"text\":[]}}",
+    "EV:synthetic:E1": "{\"source\":{\"sample\":\"E1\",\"text\":[\"등대의 관리인은 파도 높이를 기록했다.\"]}}",
+    "EV:synthetic:E2": "{\"source\":{\"sample\":\"E2\",\"text\":[]}}",
+    "EV:synthetic:E3": "{\"source\":{\"sample\":\"E3\",\"text\":[\"오후에는 손잡이를 고쳐 문이 잘 닫히는지 확인했다.\"]}}"
+  },
+  "packets": {
+    "SYNTHETIC-PHASE1-02": {
+      "bottom_up_sha256": "9eb328e273539e42564a4005c817f5bee7bc13044d6af81facf8574ecf271561",
+      "evidence_ids": {
+        "A1": "EV:synthetic:A1",
+        "D": "EV:document",
+        "E1": "EV:synthetic:E1",
+        "E2": "EV:synthetic:E2",
+        "E3": "EV:synthetic:E3"
+      },
+      "original_evidence_levels": {
+        "A1": "unattributed",
+        "D": "global",
+        "E1": "direct",
+        "E2": "unattributed",
+        "E3": "direct"
+      }
+    }
+  },
+  "source_kind": "synthetic-phase1-fixture-only"
+}

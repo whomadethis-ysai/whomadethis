@@ -1,0 +1,32 @@
+{
+  "original_evidence_text": {
+    "EV:document": "{\"source\":{\"sample\":\"D\",\"text\":[\"도공은 점토를 반죽했다. 그릇을 빚은 뒤 그늘에서 말렸다.\",\"천문 관측 일지에는 별자리 위치를 적었다. 망원경의 초점을 맞추고 토성의 고리를 스케치했다. 관측 시각도 기록했다.\"]}}",
+    "EV:synthetic:A1": "{\"source\":{\"sample\":\"A1\",\"text\":[]}}",
+    "EV:synthetic:E1": "{\"source\":{\"sample\":\"E1\",\"text\":[\"도공은 점토를 반죽했다. 그릇을 빚은 뒤 그늘에서 말렸다.\"]}}",
+    "EV:synthetic:E2": "{\"source\":{\"sample\":\"E2\",\"text\":[]}}",
+    "EV:synthetic:E3": "{\"source\":{\"sample\":\"E3\",\"text\":[]}}",
+    "EV:synthetic:E4": "{\"source\":{\"sample\":\"E4\",\"text\":[]}}"
+  },
+  "packets": {
+    "SYNTHETIC-PHASE1-06": {
+      "bottom_up_sha256": "e8c524bd9d89dd68159c7de040be88ec219d58ed907fd64aa6484651037802d8",
+      "evidence_ids": {
+        "A1": "EV:synthetic:A1",
+        "D": "EV:document",
+        "E1": "EV:synthetic:E1",
+        "E2": "EV:synthetic:E2",
+        "E3": "EV:synthetic:E3",
+        "E4": "EV:synthetic:E4"
+      },
+      "original_evidence_levels": {
+        "A1": "unattributed",
+        "D": "global",
+        "E1": "direct",
+        "E2": "unattributed",
+        "E3": "unattributed",
+        "E4": "unattributed"
+      }
+    }
+  },
+  "source_kind": "synthetic-phase1-fixture-only"
+}

@@ -1,10 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { sha256Json } from "../src/hash";
 import { INDEPENDENT_JUDGE_UI_VERSION_V7 } from "../src/chapter-review";
-import { approvedInstructions, DEFAULT_SETTINGS, MODEL_DEFAULTS, sealJudgment, validateJudgment } from "../src/offline/judge-contract";
+import { approvedInstructionsFor, DEFAULT_SETTINGS, JUDGE_METHODS, MODEL_DEFAULTS, sealJudgment, validateJudgment,
+  type JudgeMethod } from "../src/offline/judge-contract";
+import { B6_RECORD_VERSION, B6_VALIDATE_ERROR, finishJudgeAttemptB6, textBlockCount, uncheckedVerdict,
+  type AdapterVerdict } from "../src/offline/judge-b6";
 import { UNKNOWN_USAGE, validatePriceCards } from "../src/offline/judge-cost";
 import { bedrockConverseRequest, decodeBedrockConverse, reserveJudgeRequest } from "../src/offline/judge-providers";
 import { finishJudgeAttempt, judgeRequest, planJudges, type CallPlan, type JudgeUnit, type ProviderReply } from "../src/offline/judge-runner";
+import canonicalize from "canonicalize";
+import { ADAPTER_TRANSIENT, buildB6, validateB6 } from "./bottom-up-adapter";
 import { packetsFromVerifiedFiles, readVerifiedExport } from "./chapter-packet-source";
 import { judgePublication } from "./judge-publication";
 import { isDigest, object, slotId, STOP_REASONS, type CallRecord, type Invoke, type Reply, type Round, type SlotKey,
@@ -17,9 +22,24 @@ type Port = {
   record: (message: Extract<WorkerOutput, {op: "record"}>) => void;
 };
 
+// The fixed codes a failed validate child may leave in a b6_validate_error record's message.
+const VALIDATE_CODES: readonly string[] = ["b6_integrity", "unknown_method", ...ADAPTER_TRANSIENT];
 const retryTypes = ["throttled", "throttle", "timeout", "5xx", "unknown_billing"];
 const REUSE_STATUSES = ["succeeded", "invalid_response", "failed", "timeout"];
 const STORED_STATUSES = [...REUSE_STATUSES, "started", "unknown_billing", "late_after_lease_loss"];
+
+/** The system prompts the bundle embeds: V1 JUDGE_PROMPT_V1.md and the frozen P-noexample file. */
+export interface WorkerPrompts { v1: string; b6: string }
+/**
+ * One pipeline per JOB method (judge_worker.json job.method). V1 is the code path as it was;
+ * B6 sends the vendored adapter's exact wire and validates every reply through the same adapter.
+ */
+const PIPELINES: Record<JudgeMethod, {prompt: keyof WorkerPrompts; b6: boolean}> = {
+  [JUDGE_METHODS.V1]: {prompt:"v1", b6:false},
+  [JUDGE_METHODS.B6]: {prompt:"b6", b6:true},
+};
+const pipelineOf = (method: unknown) =>
+  typeof method === "string" && Object.hasOwn(PIPELINES, method) ? PIPELINES[method as JudgeMethod] : null;
 
 function loadSession(start: Start) {
   const files = readVerifiedExport(start.export_dir, start.manifest_sha256);
@@ -46,9 +66,11 @@ function loadSession(start: Start) {
     final_doc_sha256: batch.source.manifest.final_doc_sha256,
   };
   const job = worker?.job;
-  const jobKey = sha256Json({...hashes, member:start.member, sid:start.sid, method:"judge-v1-2x2"});
+  if (job && typeof job === "object" && !pipelineOf(job.method)) throw Error("unknown_method");
+  const method: JudgeMethod = job?.method;
+  const jobKey = sha256Json({...hashes, member:start.member, sid:start.sid, method});
   if (!job || job.PK !== `JW#${start.member}#${start.sid}` || job.SK !== "JOB" ||
-      job.job_key !== jobKey || job.method !== "judge-v1-2x2" || job.run_id !== start.run_id ||
+      job.job_key !== jobKey || !pipelineOf(job.method) || job.run_id !== start.run_id ||
       start.run_id !== "jw-" + jobKey.slice(0, 24) || Number(job.chapters) !== batch.packets.length ||
       Object.entries(hashes).some(([key, digest]) => job[key] !== digest) ||
       !Number.isSafeInteger(Number(job.lease_epoch)) || Number(job.lease_epoch) < 0 ||
@@ -57,7 +79,19 @@ function loadSession(start: Start) {
   const units: JudgeUnit[] = batch.packets.map(packet => ({
     packet, source:batch.source, trust_digest:batch.audit.source_sha256,
   }));
-  return {units, calls:worker.calls as unknown[], epoch:Number(job.lease_epoch)};
+  return {units, calls:worker.calls as unknown[], epoch:Number(job.lease_epoch), method};
+}
+
+/** B6 JOBs: the adapter builds B0 and the exact wire from the same verified export and V1 packets. */
+async function attachB6(start: Start, units: JudgeUnit[]) {
+  const v1 = units.map(unit => {
+    const packet_json = canonicalize(unit.packet);
+    if (packet_json === undefined) throw Error("b0_build");
+    return {unit_id:unit.packet.unit_id, packet_json, packet_sha256:unit.packet.packet_sha256};
+  });
+  const built = await buildB6({export_dir:start.export_dir, manifest_sha256:start.manifest_sha256,
+    member:start.member, sid:start.sid, v1});
+  units.forEach((unit, i) => { unit.b6 = built[i]; });
 }
 
 interface Slot {
@@ -76,14 +110,18 @@ interface Slot {
 /** The shell owns the underlying CALLs. Validate the scoped snapshot before using its start hints. */
 function restoreHistory(
   slots: Slot[], units: Map<string, JudgeUnit>, plan: ReturnType<typeof planJudges>, start: Start,
-  rows: unknown[], epoch: number, system: string,
+  rows: unknown[], epoch: number, system: string, method: JudgeMethod,
 ) {
+  const b6 = PIPELINES[method].b6;
   const bySlot = new Map(slots.map(slot => [slotId(slot.key), slot]));
   const byAttempt = new Map<string, {slot: Slot; row: Record<string, unknown>}>();
   for (const row of rows) {
     if (!object(row)) throw Error("call_history");
     const slot = bySlot.get(`${row.unit_id}#${row.model_key}#${row.repeat_index}`);
     if (!slot || row.packet_sha256 !== slot.call.packet_sha256) throw Error("packet_drift");
+    // A B6 CALL pins the wire it was sent; a rebuilt wire that differs is never resumed.
+    if (b6 && row.wire_sha256 !== units.get(slot.call.unit_id)!.b6!.wire_sha256) throw Error("wire_drift");
+    if (!b6 && row.wire_sha256 !== undefined) throw Error("call_history");
     const attempt = Number(row.try);
     const id = `${slot.call.independent_call_id}:${attempt}`;
     const rowEpoch = Number(row.attempt_epoch);
@@ -118,8 +156,12 @@ function restoreHistory(
     seen.add(record.attempt_id);
     const {slot, row} = entry;
     const call = slot.call;
-    const packet = units.get(call.unit_id)!.packet;
-    const request = judgeRequest(call, packet, system, plan.settings, record.attempt_id);
+    const unit = units.get(call.unit_id)!;
+    const packet = unit.packet;
+    if (b6 ? record.record_version !== B6_RECORD_VERSION || record.method !== method
+      : record.record_version !== undefined || record.method !== undefined) throw Error("prior_call");
+    if (b6 && (record.wire_sha256 !== unit.b6!.wire_sha256 || row.wire_sha256 !== record.wire_sha256)) throw Error("wire_drift");
+    const request = judgeRequest(call, packet, system, plan.settings, record.attempt_id, unit.b6?.wire);
     if (record.packet_sha256 !== call.packet_sha256 || record.request_sha256 !== sha256Json(request)) throw Error("packet_drift");
     if (record.event !== "attempt_finished" || record.run_id !== start.run_id ||
         record.unit_id !== call.unit_id || record.chapter_id !== call.chapter_id || record.document_id !== call.document_id ||
@@ -153,7 +195,7 @@ const missingUsage = (code: string, retryable: boolean): ProviderReply => ({
   error:{type:code, message:code, retryable},
 });
 
-export async function runWorker(start: Start, prompt: string, port: Port): Promise<WorkerOutput> {
+export async function runWorker(start: Start, prompts: WorkerPrompts, port: Port): Promise<WorkerOutput> {
   if (sha256Json(start.settings) !== sha256Json(DEFAULT_SETTINGS)) throw Error("settings");
   validatePriceCards(start.prices);
   if (start.prices.length !== MODEL_DEFAULTS.length || MODEL_DEFAULTS.some(model => !start.prices.some(price =>
@@ -161,24 +203,30 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
       (start.mode === "mock" || price.status === "verified")))) throw Error("price_cards");
 
   const session = loadSession(start);
+  const pipeline = PIPELINES[session.method];
+  if (pipeline.b6) await attachB6(start, session.units);
   const units = new Map(session.units.map(unit => [unit.packet.unit_id, unit]));
-  const system = approvedInstructions(prompt).system;
-  const plan = planJudges(session.units, {...start, prompt_source:prompt});
+  const prompt = prompts[pipeline.prompt];
+  const system = approvedInstructionsFor(session.method, prompt).system;
+  // V1 plans exactly as before (no method key); B6 adds the method and the wire to each call ID.
+  const plan = planJudges(session.units, {...start, prompt_source:prompt, ...(pipeline.b6 ? {method:session.method} : {})});
   const slots: Slot[] = plan.calls.map(call => ({call, key:{unit_id:call.unit_id, model_key:call.model.key, repeat_index:call.repeat_index},
     tries:0, ended:false, status:"missing", lastId:null}));
   const requests = new Map(plan.calls.map(call => {
-    const request = judgeRequest(call, units.get(call.unit_id)!.packet, system, plan.settings, `${call.independent_call_id}:1`);
+    const unit = units.get(call.unit_id)!;
+    const request = judgeRequest(call, unit.packet, system, plan.settings, `${call.independent_call_id}:1`, unit.b6?.wire);
     const reservation = reserveJudgeRequest(request, start.prices);
     if (reservation.cost.estimated_usd === null) throw Error("reservation");
     return [call.independent_call_id, reservation.cost.estimated_usd];
   }));
-  restoreHistory(slots, units, plan, start, session.calls, session.epoch, system);
+  restoreHistory(slots, units, plan, start, session.calls, session.epoch, system, session.method);
 
   async function attempt(slot: Slot, round: Round, retryIndex: number) {
     const call = slot.call;
-    const packet = units.get(call.unit_id)!.packet;
+    const unit = units.get(call.unit_id)!;
+    const packet = unit.packet;
     const next = (slot.tries + 1) as 1 | 2;
-    const request = judgeRequest(call, packet, system, plan.settings, `${call.independent_call_id}:${next}`);
+    const request = judgeRequest(call, packet, system, plan.settings, `${call.independent_call_id}:${next}`, unit.b6?.wire);
     const requested = new Date().toISOString();
     const reserved = requests.get(call.independent_call_id)!;
     const invocation: Omit<Invoke, "id" | "op"> = {
@@ -222,8 +270,26 @@ export async function runWorker(start: Start, prompt: string, port: Port): Promi
       decoded = missingUsage(reason && retryTypes.includes(reason) ? reason : "transport_error",
         reason !== undefined && retryTypes.includes(reason));
     }
-    const checked = finishJudgeAttempt(plan, call, packet, request, decoded, start.mode, retryIndex,
-      requested, new Date().toISOString(), start.prices);
+    let verdict: AdapterVerdict | null = null;
+    if (unit.b6) {
+      // The answer is already paid for: a validate child that fails (timeout, kill, crash, missing
+      // interpreter) still ends this attempt with a record, so its billing stays known and the
+      // other slots can publish. The record is `failed` (b6_validate_error, not retryable) with
+      // empty dual modes; the extra round may still ask again like any failed slot.
+      try {
+        verdict = await validateB6(unit.b6, decoded.text);
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        verdict = uncheckedVerdict(decoded.text);
+        decoded = {...decoded, error:decoded.error ?? {type:B6_VALIDATE_ERROR,
+          message:VALIDATE_CODES.includes(code) ? code : B6_VALIDATE_ERROR, retryable:false}};
+      }
+    }
+    const checked = unit.b6 && verdict
+      ? finishJudgeAttemptB6(plan, call, unit, request, decoded, verdict,
+        reply.ok ? textBlockCount(reply.receipt) : 0, start.mode, retryIndex, requested, new Date().toISOString(), start.prices)
+      : finishJudgeAttempt(plan, call, packet, request, decoded, start.mode, retryIndex,
+        requested, new Date().toISOString(), start.prices);
     const {raw_response: _raw, parsed_response: _parsed, provider_metadata: _provider, uncertainty: _uncertainty, ...audit} = checked;
     const record: CallRecord = {...audit, round, try:next, reserved_usd:reserved};
     port.record({op:"record", id:reply.id, record});

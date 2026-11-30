@@ -14,6 +14,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "jsonschema>=4.18,<5",
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]
@@ -21,6 +22,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+# Vendored teammate handoff, byte-identical (judge_worker/bottom_up/VENDOR.json).
+extend-exclude = ["judge_worker/bottom_up/handoff"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -28,4 +31,7 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["real_submit_length: keep the real 120-200 submit rule"]
+markers = [
+    "real_submit_length: keep the real 120-200 submit rule",
+    "real_size: M6 real-size B6 packets (opt-in: pytest -m real_size)",
+]

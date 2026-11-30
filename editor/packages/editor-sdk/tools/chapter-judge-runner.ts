@@ -56,6 +56,8 @@ export function verifiedJudgeExport(root: string, manifestHash: string, selected
 /** Reserve from the exact messages sent, with conservative UTF-8 and envelope allowances. */
 export function budgetJudgeCalls(plan: RunPlan, units: readonly JudgeUnit[], source: string,
   prices: readonly PriceCard[] = PROVISIONAL_PRICES) {
+  // The offline runner is V1-only: B6 (P-noexample) runs only in the worker (judge-worker-run.ts).
+  if (plan.method !== undefined || units.some(unit => unit.b6 !== undefined)) throw Error("chapter-judge-runner is V1-only");
   const instructions = approvedInstructions(source);
   const packets = new Map(units.map(unit => [unit.packet.unit_id, unit.packet]));
   const calls = plan.calls.map(call => {
@@ -80,6 +82,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const loaded = verifiedJudgeExport(root, anchor, JSON.parse(readFileSync(selection, "utf8")));
   const options = {...config, run_id: config.run_id ?? randomUUID(), prompt_source: prompt};
   const plan = planJudges(loaded.units, options);
+  if (plan.method !== undefined) throw Error("chapter-judge-runner is V1-only");
   if (config.mock_tokens && (!Number.isSafeInteger(config.mock_tokens.input) || config.mock_tokens.input < 0
     || !Number.isSafeInteger(config.mock_tokens.output) || config.mock_tokens.output < 0)) throw Error("invalid assumed mock token counts");
   const mode = config.bedrock ? "bedrock" : "mock";

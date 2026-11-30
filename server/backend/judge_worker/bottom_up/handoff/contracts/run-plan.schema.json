@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "budget_usd_ceiling": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "type": "string"
+    },
+    "call_settings": {
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "const": "bedrock_converse"
+        },
+        "automatic_retries": {
+          "const": 0
+        },
+        "max_output_tokens": {
+          "const": 8192
+        },
+        "max_parallel_calls": {
+          "const": 1
+        },
+        "provider_seed": {
+          "type": "null"
+        },
+        "reasoning_setting": {
+          "type": "null"
+        },
+        "streaming": {
+          "const": false
+        },
+        "structured_output": {
+          "const": "off"
+        },
+        "temperature": {
+          "const": 0
+        },
+        "timeout_ms": {
+          "const": 150000
+        },
+        "top_p": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "api",
+        "streaming",
+        "temperature",
+        "max_output_tokens",
+        "timeout_ms",
+        "top_p",
+        "reasoning_setting",
+        "provider_seed",
+        "structured_output",
+        "automatic_retries",
+        "max_parallel_calls"
+      ],
+      "type": "object"
+    },
+    "candidate_levels": {
+      "const": [
+        "B6",
+        "B8-B-move",
+        "B8-D-move"
+      ]
+    },
+    "eligible_corpus_manifest_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "frozen_at_utc": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "paid_run_approval_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "planned_calls": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "privacy_approval_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "private_only": {
+      "const": true
+    },
+    "prompt_levels": {
+      "enum": [
+        [
+          "P-anchor",
+          "P-noexample"
+        ],
+        [
+          "P-anchor",
+          "P-neutral"
+        ]
+      ]
+    },
+    "prompt_manifest_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "repeats": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "run_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schedule_seed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schedule_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "schema": {
+      "const": "cowrite-judge-crossed-plan-v2"
+    },
+    "settings_and_model_allowlist_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "plan_only",
+        "approved",
+        "closed"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "run_id",
+    "frozen_at_utc",
+    "schedule_seed",
+    "eligible_corpus_manifest_sha256",
+    "budget_usd_ceiling",
+    "repeats",
+    "candidate_levels",
+    "prompt_levels",
+    "prompt_manifest_sha256",
+    "settings_and_model_allowlist_sha256",
+    "schedule_sha256",
+    "privacy_approval_ref",
+    "paid_run_approval_ref",
+    "private_only",
+    "status",
+    "call_settings",
+    "planned_calls"
+  ],
+  "title": "run-plan",
+  "type": "object"
+}

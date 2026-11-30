@@ -10,12 +10,13 @@ from app.consent_version import (
     check_study_consent_version,
     check_study_test_members,
 )
+from app.judge_methods import JUDGE_METHODS
 from app.model_catalog import BY_ID, parse_choices
 from app.research_viewers import check_viewers
 from app.study_variants import check_study_variants
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_VERSION = "2.29.0"
+CONTRACT_VERSION = "2.30.0"
 BACKEND_VERSION = "0.2.0"
 
 
@@ -52,6 +53,10 @@ class Settings(BaseSettings):
     # participants get v7). Default true; set false (render_taskdef --judge-enqueue-test-only
     # false) only when v7 opens to participants. Ignored outside APP_ENV=study.
     judge_enqueue_test_only: bool = True
+    # The method a newly frozen JOB names (JOB.method, part of its job_key). Default V1, so the
+    # V1 job_key and run_id stay byte for byte; judge-b6-pnoexample-2x2 sends the vendored B6
+    # wire with the P-noexample prompt. Any other value refuses the start.
+    judge_method: str = "judge-v1-2x2"
     bedrock_model_id: str | None = None
     # Pilot-only model picker: "*" (whole catalog) or comma-separated ids from
     # app/model_catalog.py. Unset -> off. Unknown ids stop the server at startup.
@@ -91,6 +96,13 @@ class Settings(BaseSettings):
     def check_judge_deadline(cls, v: int) -> int:
         if not 1 <= v <= 3600:
             raise ValueError("JUDGE_DEADLINE_SEC must be 1-3600 seconds")
+        return v
+
+    @field_validator("judge_method")
+    @classmethod
+    def check_judge_method(cls, v: str) -> str:
+        if v not in JUDGE_METHODS:
+            raise ValueError(f"JUDGE_METHOD must be one of {', '.join(JUDGE_METHODS)}")
         return v
 
     @field_validator("research_viewers")

@@ -6,3 +6,8 @@
 {"name":"technical_retry","calls":24,"extra":3,"succeeded":17}
 {"name":"stop","calls":5,"extra":0,"succeeded":1}
 {"name":"takeover","calls":18,"extra":0,"succeeded":20}
+{"name":"b6_all_success","method":"judge-b6-pnoexample-2x2","calls":20,"extra":0,"succeeded":20,"record_version":"judge-call-record-v2","record_keys":["actual_model_id","attempt_id","b0_sha256","chapter_id","cost","document_id","dual_modes","error","event","execution_mode","expected_response_schema","independent_call_id","judgment","method","model_id","model_key","normalization","packet_format","packet_sha256","prompt_sha256","prompt_source_sha256","prompt_version","provider","raw_response_sha256","record_version","region","repeat_index","request_sha256","requested_at","reserved_usd","responded_at","response_text_bytes","response_text_sha256","retry_index","round","rubric_sha256","rubric_version","run_id","runner_version","settings","status","target_provider","text_block_count","try","unit_id","usage","validation","validator_version","vendor_package_files_sha256","verdict_mode","wire_bytes","wire_schema","wire_sha256"]}
+{"name":"b6_fenced","method":"judge-b6-pnoexample-2x2","calls":20,"extra":0,"succeeded":20,"normalization_applied":true}
+{"name":"b6_takeover","method":"judge-b6-pnoexample-2x2","calls":18,"extra":0,"succeeded":20}
+{"name":"b6_wire_drift","method":"judge-b6-pnoexample-2x2","calls":0,"extra":0,"succeeded":0,"diagnostic":"wire_drift"}
+{"name":"v1_takeover_b6_runner","method":"judge-v1-2x2","calls":18,"extra":0,"succeeded":20}
