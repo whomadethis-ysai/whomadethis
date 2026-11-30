@@ -947,3 +947,17 @@ body {
   width: min(calc(100% - 32px), 760px);
   margin: var(--spacing-4, 16px) auto 0;
 }
+
+/*
+ * Rehearsal 2026-11-30: the next step sits at the very end of long screens. Say so at the top of
+ * the results, and leave room under the last button for a phone browser's floating bottom bar.
+ * Last in the file so the narrow-screen padding above does not undo it.
+ */
+.jr-next-guide {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--jr-divider);
+  border-radius: 10px;
+  background: var(--color-background-surface, #fff);
+}
+.jr-card-page, .mt-results { padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px)); }

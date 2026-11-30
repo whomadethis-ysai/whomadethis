@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Center } from "@astryxdesign/core/Center";
@@ -138,4 +139,15 @@ export function ToolIcon({ id, stage }: { id: string; stage: string }) {
       </svg>
     </span>
   );
+}
+
+/**
+ * Each new screen starts at the top. The flow swaps screens without a page load, so the browser
+ * kept the old scroll position: after a long screen's last button the next one opened scrolled
+ * down (rehearsal 2026-11-30: the thank-you card and the results' next step were out of view).
+ */
+export function useScrollToTop(key: unknown) {
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [key]);
 }
