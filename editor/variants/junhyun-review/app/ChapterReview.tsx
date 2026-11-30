@@ -401,7 +401,10 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
           {updatedUI ? <>
             {CHAPTER_RUBRIC.map(x=><div key={x.id} className="jr-ordinal-field">
               <p>{x.hint}</p>
-              <RadioList label={x.label} orientation="horizontal" value={ratings[x.id]??""}
+              {/* Rehearsal 2026-11-30 (teammate): the line above the scores names its two ends; the
+                  dimension name stays the group's accessible name. */}
+              <p className="jr-rating-scale" aria-hidden="true"><span>영향 적음 ←</span><span>→ 영향 큼</span></p>
+              <RadioList label={x.label} isLabelHidden orientation="horizontal" value={ratings[x.id]??""}
                 onChange={value=>updateDraft(previous=>({...previous,ratings:{...previous.ratings,[x.id]:value as ChapterRatingValue}}))}>
                 {CHAPTER_OPTIONS.map(({value,label})=><RadioListItem key={value} value={value} label={label.split(" · ")[0]}
                   aria-label={label} />)}

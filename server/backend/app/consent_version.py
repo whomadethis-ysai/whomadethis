@@ -38,6 +38,9 @@ APPROVED_CONSENTS: dict[str, str] = {
     # v3 (11/30): v2 plus one sentence allowing post-study machine evaluation of submitted text
     # and writing records, so the Judge may run on study sessions after the study.
     "study-consent-v3": "fc05767e959c0ef98cdcd042ff3c0bc40bfb4e966576230fa523adae1a4f9592",
+    # v4 (11/30): v3 with the time per writing and "more writings with the same code" (either
+    # method, one at a time, contract 2.31.0; lead decision, issue #131).
+    "study-consent-v4": "48172877c1ec723bcfecf980e1fdc5ab3a2bdc4fa83227f6fb957bb41cc09779",
 }
 
 # The study's test accounts by default (the lead and team members, not participants).

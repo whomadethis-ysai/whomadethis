@@ -3,7 +3,8 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useResearchFlow, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
+import { Link } from "@astryxdesign/core/Link";
+import { studyOnboardingPath, useResearchFlow, usesIndependentSurveys, usesServerComputedChange } from "@whomade/editor-sdk";
 import Login from "./Login";
 import Results from "./Results";
 import { PostSurvey, PreSurvey, SurveyComparison } from "./Surveys";
@@ -51,6 +52,8 @@ export default function Page() {
                 <p role="status" className="jr-confirmed"><Icon icon="check" /> 사후 평가 저장됨</p>
                 {usesIndependentSurveys(f.resultsUiVersion) && <SurveyComparison key={s.sid} sessionId={s.sid} />}
                 <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
+                {/* The study lets a participant write with either method, one at a time (contract 2.31.0). */}
+                {studyOnboardingPath() && <Link href={studyOnboardingPath()!}>다른 방식으로 쓰기</Link>}
               </VStack>
       </CardPage>
         </>

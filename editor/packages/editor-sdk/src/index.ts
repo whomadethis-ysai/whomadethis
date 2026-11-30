@@ -33,6 +33,7 @@ export {
   markOnce,
   restoreLogin,
   studyOnboardingRecovery,
+  studySessionInProgress,
   studyOnboardingPath,
   PUBLIC_VARIANT_PATHS,
   STUDY_ONBOARDING_PATH,
