@@ -3,6 +3,9 @@
 import { api } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useState } from "react";
 
+/** sessionStorage mark: ③ showed the AI solo draft in this tab (Results → POST, #124). */
+export const soloSeenKey = (sessionId: string) => `cowrite:solo_seen:${sessionId}`;
+
 /**
  * A stored results UI version on rubric-copyright's scale, or null for anything else.
  * `rubric-copyright-results-vN` is N (v1–v8: the earlier rubric-copyright screens, v9: this one).

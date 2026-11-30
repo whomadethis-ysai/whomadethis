@@ -31,8 +31,27 @@ import {
 } from "@whomade/editor-sdk";
 import { useEffect, useState } from "react";
 import { QuadrantPicker } from "./Quadrant";
-import { usesEarlierRules, useSessionVersionState } from "./results-version";
+import { soloSeenKey, usesEarlierRules, useSessionVersionState } from "./results-version";
 import { CardPage, Header, Loading, PageTitle, StepProgress } from "./ui";
+
+/**
+ * True when a survey POST was refused only because the session is already past this step: the
+ * answer was stored on an earlier try whose response was lost (#124). The server's 409 conflict
+ * names the current status (`details.status`), so the screen moves on instead of asking again.
+ */
+function alreadySaved(e: unknown, after: readonly string[]): boolean {
+  return e instanceof ApiError && e.status === 409 && e.code === "conflict" && typeof e.details.status === "string"
+    && after.includes(e.details.status);
+}
+
+/** A tab mark set by SDK markOnce (sessionStorage), or undefined (none, or storage blocked). */
+function readMark(key: string): string | undefined {
+  try {
+    return sessionStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? "저장하지 못했어요. 다시 눌러 주세요." : "서버에 연결하지 못했어요. 다시 눌러 주세요.";
@@ -448,6 +467,10 @@ function PreForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps &
       });
       onDone();
     } catch (err) {
+      if (alreadySaved(err, ["pre_done", "revealed", "post_done"])) {
+        onDone();
+        return;
+      }
       setError(errorText(err));
     } finally {
       setBusy(false);
@@ -544,7 +567,10 @@ function PostForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps 
     (OWNERSHIP_CELLS as readonly unknown[]).includes(draft.quadrant) ? (draft.quadrant as OwnershipCell) : null,
   );
   /** Whether the results screen showed an AI solo draft (then the comparison item is asked). */
-  const [solo, setSolo] = useState<"loading" | "shown" | "none">("loading");
+  // "error": the AI record list could not be read, so it is unknown whether the item is asked;
+  // the participant retries and the form stays blocked until it loads (#124).
+  const [solo, setSolo] = useState<"loading" | "shown" | "none" | "error">("loading");
+  const [soloTry, setSoloTry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const askSolo = solo === "shown";
@@ -558,19 +584,27 @@ function PostForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps 
     !earlier && aiPct === null && "AI의 기여도",
     !earlier && coauthor === null && "AI 공동 저자 표기",
     quadrant === null && "4분면에서 내 글의 위치",
-    (solo === "loading" || (askSolo && soloDifference === null)) && "두 글이 다르다고 느끼는 정도",
+    (solo === "loading" || solo === "error" || (askSolo && soloDifference === null)) && "두 글이 다르다고 느끼는 정도",
   ].filter(Boolean) as string[];
 
   useEffect(() => {
     let live = true;
+    setSolo("loading");
     api
       .listAI(sessionId)
-      .then((records) => live && setSolo(soloDraftOf(records) ? "shown" : "none"))
-      .catch(() => live && setSolo("none"));
+      // Asked only for a draft the participant saw: when this tab left the results screen
+      // (post_opened mark) before ③ showed it, a draft that finished later is not asked about.
+      // A tab without either mark (reopened elsewhere) keeps the earlier rule: any stored draft.
+      .then((records) => {
+        if (!live) return;
+        const unseen = readMark(`cowrite:post_opened:${sessionId}`) !== undefined && readMark(soloSeenKey(sessionId)) === undefined;
+        setSolo(soloDraftOf(records) && !unseen ? "shown" : "none");
+      })
+      .catch(() => live && setSolo("error"));
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, soloTry]);
 
   useEffect(() => {
     try {
@@ -616,6 +650,15 @@ function PostForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps 
       }
       onDone();
     } catch (err) {
+      if (alreadySaved(err, ["post_done"])) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          /* ignore */
+        }
+        onDone();
+        return;
+      }
       setError(errorText(err));
     } finally {
       setBusy(false);
@@ -661,6 +704,14 @@ function PostForm({ memberId, sessionId, onDone, onBack, earlier }: SurveyProps 
               <QuadrantPicker value={quadrant} onChange={setQuadrant} />
             </SurveyAnswer>
           </SurveySection>
+          {solo === "error" && (
+            <Banner
+              status="error"
+              title="마지막 문항을 불러오지 못했어요."
+              description="연결이 돌아오면 다시 불러와 주세요. 불러오기 전에는 제출할 수 없어요."
+              endContent={<Button label="다시 불러오기" size="sm" onClick={() => setSoloTry((n) => n + 1)} />}
+            />
+          )}
           {askSolo && (
             <SurveySection title="AI 글과 비교" done={soloDifference !== null}>
               <SurveyAnswer complete={soloDifference !== null}>
