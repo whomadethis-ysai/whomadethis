@@ -293,7 +293,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.30.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.31.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. 계약 2.27.0부터 변형 `build` 스크립트로 빌드한 사이트는 `build_git_sha`(빌드 커밋)와 `variant_tree_sha256`(변형 폴더 해시)도 보냅니다(server 5.16). `sdk_version`은 그대로 상수입니다.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -583,7 +583,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.0 버전
 
-- 계약 버전은 **2.30.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.31.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -720,12 +720,13 @@ buttons:
 | 401 | `unauthorized` | |
 | 403 | `forbidden` | 비밀 헤더 불일치 (배포 단계) |
 | 403 | `reopen_disabled` | 이 환경에서는 다시 고치기(`reopen`)가 꺼져 있음 (server 5.3) |
-| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, 또는 그 변형을 고르는 온보딩, `details.variant` (계약 2.25.0, 온보딩은 2.26.0, server 5.6·5.15). 본 연구에서 온보딩으로 고른 방식과 다른 변형의 세션 생성도 이 코드이고 `details.rule: onboarding_variant_mismatch`, `details.variant`·`details.chosen_variant`·`details.consent_version` (계약 2.26.0, server 5.15) |
+| 403 | `variant_not_allowed` | 본 연구(`study`)에서 `STUDY_VARIANTS`에 없는 변형의 세션 생성, 또는 그 변형을 고르는 온보딩, `details.variant` (계약 2.25.0, 온보딩은 2.26.0, server 5.6·5.15). 계약 2.26.0–2.30.0에서는 본 연구에서 온보딩으로 고른 방식과 다른 변형의 세션 생성도 이 코드였음(`details.rule: onboarding_variant_mismatch`). 2.31.0부터 참가자는 두 방식을 모두 쓸 수 있어 이 규칙은 없음 (server 5.15) |
 | 403 | `consent_required` | 본 연구(`study`)에서 `REQUIRED_CONSENT_VERSION`의 승인된 동의와 그 버전의 온보딩을 마치지 않고 세션 생성, `details.consent_version`·`details.rule`(`consent_missing`: 그 버전의 동의 기록 없음, `consent_text_mismatch`: 기록의 해시가 승인된 해시와 다름, `onboarding_missing`: 그 버전의 방식 선택 없음). `STUDY_TEST_MEMBERS` 계정은 검사하지 않음 (계약 2.26.0, server 5.15) |
 | 403 | `research_forbidden` | 공유용 연구 대시보드 스냅샷을 볼 수 있는 계정이 아님(`RESEARCH_VIEWERS`에 없음. 기본은 아무도 없음, server 5.14) |
 | 404 | `not_found` | |
 | 409 | `conflict` | 상태 전이 위반. 같은 동의 버전에 다른 동의문 해시(`details.consent_version`), 이미 고른 것과 다른 온보딩 선택(`details.display_order`·`details.chosen_variant`에 저장된 값) (계약 2.26.0, server 5.15) |
 | 409 | `consent_required` | 동의 기록이 없는 버전의 온보딩, `details.consent_version` (계약 2.26.0, server 5.15) |
+| 409 | `session_in_progress` | 본 연구(`study`)에서 `REQUIRED_CONSENT_VERSION`이 켜진 동안, 참가자(`STUDY_TEST_MEMBERS` 밖)에게 `post_done`이 아닌 세션이 있는데 새 세션 생성. `details.session_id`·`details.variant`·`details.status`(가장 최근에 만든 그런 세션). 사후 평가(POST)까지 마친 뒤 다음 글을 시작 (계약 2.31.0, server 5.15) |
 | 409 | `channel_mismatch` | 다른 채널(본 빌드 / 미리보기 빌드)에서 만든 세션 (server 5.2) |
 | 409 | `session_closed` | `writing`이 아닌 세션에 편집·AI 요청 |
 | 409 | `lease_held` | 다른 탭이 작성 중, `details.lease_until` |

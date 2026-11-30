@@ -942,6 +942,15 @@ body {
 }
 .jr-judge-overlaps { flex-wrap: wrap; }
 .jr-ownership-endpoints { justify-content: space-between; }
+/* Ends of the 1–5 scale above each chapter rating (rehearsal 2026-11-30), as wide as the five scores. */
+.jr-rating-scale {
+  display: flex;
+  justify-content: space-between;
+  max-inline-size: 22rem;
+  margin: 0;
+  font-size: .875rem;
+  color: var(--jr-copy-muted);
+}
 
 .jr-flow-progress {
   width: min(calc(100% - 32px), 760px);

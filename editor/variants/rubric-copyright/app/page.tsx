@@ -2,7 +2,8 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useResearchFlow } from "@whomade/editor-sdk";
+import { Link } from "@astryxdesign/core/Link";
+import { studyOnboardingPath, useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
 import { QuadrantResult } from "./Quadrant";
 import Results from "./Results";
@@ -51,6 +52,8 @@ export default function Page() {
               {/* After POST only: the cell picked in POST next to the computed one (loaded from the server). */}
               <QuadrantResult sessionId={s.sid} />
               <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
+              {/* The study lets a participant write with either method, one at a time (contract 2.31.0). */}
+              {studyOnboardingPath() && <Link href={studyOnboardingPath()!}>다른 방식으로 쓰기</Link>}
             </VStack>
           </CardPage>
         </>

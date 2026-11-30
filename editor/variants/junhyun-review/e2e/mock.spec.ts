@@ -561,3 +561,29 @@ for (const code of ["consent_required", "variant_not_allowed"] as const) {
     }
   });
 }
+
+test("study one writing at a time from Chapter Topic: session_in_progress (contract 2.31.0)", async ({page}) => {
+  const backend = await startCompatMock();
+  try {
+    await installCompatMock(page, backend);
+    await page.route("**/__e2e/api/v1/sessions", async route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fulfill({status:409,json:{error:{code:"session_in_progress", details:{
+        session_id:"11111111-2222-3333-4444-555555555555", variant:"rubric-copyright", status:"writing",
+      }}}});
+    });
+    await page.goto("http://localhost:3003/v/continue/");
+    await page.getByLabel(SCREEN.tokenLabel).fill("synthetic-onboarding");
+    await page.getByRole("button",{name:SCREEN.loginButton}).click();
+    await page.getByLabel(SCREEN.topicLabel).fill("합성 Topic");
+    await page.getByLabel(SCREEN.keywordsLabel).fill("바다");
+    await page.getByLabel(SCREEN.intentLabel).fill("합성 연구 흐름");
+    await page.getByRole("button",{name:SCREEN.startButton}).click();
+    await expect(page.getByRole("link",{name:"쓰던 글 이어 쓰기"}))
+      .toHaveAttribute("href","/v/chat/?sid=11111111-2222-3333-4444-555555555555");
+    await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"})).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+  } finally {
+    await backend.close();
+  }
+});

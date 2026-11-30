@@ -5,7 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession, studyOnboardingPath, studyOnboardingRecovery } from "@whomade/editor-sdk";
+import { COPYRIGHT_STUDY_VERSIONS, COPYRIGHT_TASK, VARIANT, createSession, studyOnboardingPath, studyOnboardingRecovery, studySessionInProgress } from "@whomade/editor-sdk";
 import { useState } from "react";
 import { CardPage, Header, PageTitle, StepProgress } from "./ui";
 
@@ -31,6 +31,8 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState(false);
   const onboardingPath = studyOnboardingPath();
+  // Study: one writing at a time (409 session_in_progress, contract 2.31.0): link to the unfinished one.
+  const [resume, setResume] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tooLong = topic.length > 100;
 
@@ -40,6 +42,7 @@ export default function Topic({
     setBusy(true);
     setError(null);
     setOnboarding(false);
+    setResume(null);
     try {
       const { sessionId } = await createSession({
         variant: VARIANT,
@@ -53,9 +56,11 @@ export default function Topic({
       });
       onStart(sessionId);
     } catch (err) {
+      const busyWith = studySessionInProgress(err);
+      setResume(busyWith?.path ?? null);
       const recovery = studyOnboardingRecovery(err);
       setOnboarding(!!recovery);
-      setError(recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setError(busyWith?.message ?? recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(false);
     }
@@ -87,6 +92,7 @@ export default function Topic({
                     : undefined
               }
             />
+            {resume && <Link href={resume}>쓰던 글 이어 쓰기</Link>}
             {onboarding && (onboardingPath
                 ? <Link href={onboardingPath}>연구 참여 안내로 이동</Link>
                 : <p role="status">이 미리보기에는 연구 참여 안내가 연결되어 있지 않아요.</p>)}

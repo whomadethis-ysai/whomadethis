@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from app.auth import token_hash
 from app.config import REPO_ROOT, Settings, get_settings
 from app.consent_version import APPROVED_CONSENTS
-from app.store import get_item, meta_sk
+from app.store import get_client, get_item, key, meta_sk, table
 from scripts import render_taskdef
 from scripts.export import export
 from tests.helpers import session_body
@@ -268,6 +268,17 @@ def _meta(member: str, response) -> dict:
     return get_item(member, meta_sk(response.json()["session_id"]))
 
 
+def _finish(member: str, sid: str) -> None:
+    """Mark a session post_done (the end of its flow) without running the whole flow."""
+    get_client().update_item(
+        TableName=table(),
+        Key=key(member, meta_sk(sid)),
+        UpdateExpression="SET #st = :d",
+        ExpressionAttributeNames={"#st": "status"},
+        ExpressionAttributeValues={":d": {"S": "post_done"}},
+    )
+
+
 def test_session_meta_links_the_consent_and_choice(client, participant):
     meta = _meta(participant, client.post("/api/v1/sessions", json=session_body()))
     assert not {k for k in meta if k.startswith(("consent_", "onboarding_"))}
@@ -318,7 +329,8 @@ def _gate(response, rule: str) -> None:
 
 def test_study_requires_the_configured_consent(client, study, monkeypatch):
     # Empty (the default): not enforced, current study keeps working.
-    assert client.post("/api/v1/sessions", json=COPYRIGHT).status_code == 200
+    before = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert before.status_code == 200
 
     monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
     _gate(client.post("/api/v1/sessions", json=COPYRIGHT), "consent_missing")
@@ -343,6 +355,11 @@ def test_study_requires_the_configured_consent(client, study, monkeypatch):
     monkeypatch.setattr(get_settings(), "app_env", "pilot")
     consent(client, version="study-consent-v2")
     monkeypatch.setattr(get_settings(), "app_env", "study")
+    # A session started before the gate is still unfinished: it comes first.
+    busy = client.post("/api/v1/sessions", json=COPYRIGHT)
+    assert error(busy) == (409, "session_in_progress")
+    assert busy.json()["error"]["details"]["session_id"] == before.json()["session_id"]
+    _finish(study, before.json()["session_id"])
     meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
     # The required version is linked, not the latest one agreed (v2).
     assert meta["consent_version"]["S"] == VERSION
@@ -369,6 +386,7 @@ def test_study_reconsent_only_gates_new_sessions(client, study, monkeypatch):
         "rule": "consent_missing",
     }
     assert client.get(f"/api/v1/sessions/{sid}").json()["status"] == "writing"
+    _finish(study, sid)
     assert consent(client, version=second, sha=OTHER_SHA).status_code == 200
     assert onboarding(client, version=second, chosen="rubric-copyright").status_code == 200
     new_meta = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
@@ -378,19 +396,29 @@ def test_study_reconsent_only_gates_new_sessions(client, study, monkeypatch):
     assert original.json() == {"consent": agreed, "onboarding": chosen}
 
 
-def test_study_session_must_use_the_chosen_method(client, study, monkeypatch):
+def test_study_sessions_either_method_one_at_a_time(client, study, monkeypatch):
+    # Lead decision 2026-11-30 (contract 2.31.0): either method, any number of sessions, but the
+    # previous one must reach post_done first. The onboarding record keeps the first choice.
     monkeypatch.setattr(get_settings(), "required_consent_version", VERSION)
     consent(client, sha=APPROVED)
     onboarding(client, chosen="junhyun-review")
-    refused = client.post("/api/v1/sessions", json=COPYRIGHT)
-    assert error(refused) == (403, "variant_not_allowed")
-    assert refused.json()["error"]["details"] == {
-        "variant": "rubric-copyright",
-        "chosen_variant": "junhyun-review",
-        "consent_version": VERSION,
-        "rule": "onboarding_variant_mismatch",
-    }
-    # STUDY_VARIANTS still comes first (an unlisted variant gets no rule).
+    first = client.post("/api/v1/sessions", json=COPYRIGHT)
+    meta = _meta(study, first)
+    assert meta["variant"]["S"] == "rubric-copyright"
+    assert meta["onboarding_chosen_variant"]["S"] == "junhyun-review"
+    sid = first.json()["session_id"]
+    for body in (COPYRIGHT, session_body(variant="junhyun-review")):
+        refused = client.post("/api/v1/sessions", json=body)
+        assert error(refused) == (409, "session_in_progress")
+        assert refused.json()["error"]["details"] == {
+            "session_id": sid,
+            "variant": "rubric-copyright",
+            "status": "writing",
+        }
+    _finish(study, sid)
+    again = _meta(study, client.post("/api/v1/sessions", json=COPYRIGHT))
+    assert again["onboarding_chosen_variant"]["S"] == "junhyun-review"
+    # STUDY_VARIANTS still comes first.
     monkeypatch.setattr(get_settings(), "study_variants", ["junhyun-review"])
     unlisted = client.post("/api/v1/sessions", json=COPYRIGHT)
     assert unlisted.json()["error"]["details"] == {"variant": "rubric-copyright"}
@@ -636,9 +664,6 @@ def test_approved_wording_enforces_study_entry(client, study, monkeypatch, varia
     assert error(
         onboarding(client, chosen=next(method for method in ORDER if method != variant))
     ) == (409, "conflict")
-    mismatch = client.post(path, json=V6 if variant == "rubric-copyright" else COPYRIGHT)
-    assert error(mismatch) == (403, "variant_not_allowed")
-    assert mismatch.json()["error"]["details"]["rule"] == "onboarding_variant_mismatch"
     meta = _meta(study, client.post(path, json=payload))
     assert meta["consent_agreed_at"]["S"] == agreed["agreed_at"]
     assert meta["onboarding_chosen_variant"]["S"] == variant

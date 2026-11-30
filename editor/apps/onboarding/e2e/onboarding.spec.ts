@@ -7,9 +7,9 @@ import { methods, mockConsent, writingOrder } from "../app/content";
 
 const base = "http://localhost:3017";
 const onboardingURL = base + "/onboarding/";
-const version = "study-consent-v3";
+const version = "study-consent-v4";
 const digest = createHash("sha256").update(mockConsent).digest("hex");
-const officialText = readFileSync("../../../contract/consent/study-consent-v3.txt", "utf8");
+const officialText = readFileSync("../../../contract/consent/study-consent-v4.txt", "utf8");
 const officialDigest = createHash("sha256").update(officialText).digest("hex");
 const officialURL = onboardingURL.replace(":3017", ":3018");
 const order = ["rubric-copyright", "junhyun-review"] as const;
@@ -184,8 +184,17 @@ for (const entry of browserCases) {
     await page.getByRole("radio", { name: entry.name }).check();
     await page.getByRole("button", { name: "다음" }).click();
     await expect(page.getByRole("status").filter({ hasText: /^안내 / })).toHaveText(`안내 1 / ${entry.count}`);
+    // Contract 2.31.0: with the first choice stored, coming back offers both methods again (same
+    // order, nothing picked) and picking one stores nothing new.
     await page.reload();
+    await expect(page.getByText("같은 참여 코드로 두 방식 모두, 여러 편 쓸 수 있어요.", { exact: false })).toBeVisible();
+    expect(await page.getByRole("radio").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(visibleOrder);
+    await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+    const stored = structuredClone(mock.state.onboarding);
+    await page.getByRole("radio", { name: entry.name }).check();
+    await page.getByRole("button", { name: "다음" }).click();
     await expect(page.getByRole("status").filter({ hasText: /^안내 / })).toHaveText(`안내 1 / ${entry.count}`);
+    expect(mock.state.onboarding).toEqual(stored);
     await expect(page.getByRole("button", { name: "이전" })).toBeDisabled();
     await expect(page.getByRole("main").getByRole("img")).toHaveAccessibleName(/.+/);
     await expect(page.getByRole("main").getByRole("img").getByRole("button")).toHaveCount(0);
@@ -207,7 +216,7 @@ for (const entry of browserCases) {
   });
 }
 
-test("실패 재시도, 중복 방지 및 409에서 서버 최초 선택 복원", async ({ page, context }) => {
+test("실패 재시도, 중복 방지, 409 뒤에도 고른 방식으로 진행하고 최초 선택은 서버 기록", async ({ page, context }) => {
   await page.setViewportSize({width:390,height:844});
   const mock = await mockAPI(page);
   await page.goto(onboardingURL);
@@ -238,13 +247,13 @@ test("실패 재시도, 중복 방지 및 409에서 서버 최초 선택 복원"
   const original = structuredClone(mock.state);
   await other.close();
   await page.getByRole("button", { name: "다음" }).click();
-  await expect(page.getByRole("heading", { name: "글의 재료 준비하기" })).toBeVisible();
-  await expect(page.getByRole("status").filter({hasText:"처음 고른 이어쓰기형 글쓰기로 진행돼요."})).toBeVisible();
+  // The other tab stored the first choice; this tab still goes on with its own pick (2.31.0).
+  await expect(page.getByRole("heading", { name: "AI에게 요청하기" })).toBeVisible();
   expect(mock.state.onboarding?.chosen_variant).toBe("junhyun-review" satisfies OnboardingVariant);
   expect(mock.state).toEqual(original);
   await capture(page,"390-choice-conflict");
-  for (let i = 0; i < 5; i++) await page.getByRole("button", {name:"다음"}).click();
-  const editorURL = base + "/v/continue/";
+  for (let i = 0; i < 3; i++) await page.getByRole("button", {name:"다음"}).click();
+  const editorURL = base + "/v/chat/";
   await page.route(editorURL, route => route.fulfill({body:"Editor destination"}));
   await page.getByRole("button", {name:"시작", exact:true}).click();
   await expect(page).toHaveURL(editorURL);

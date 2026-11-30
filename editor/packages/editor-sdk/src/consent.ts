@@ -16,6 +16,7 @@ export const APPROVED_CONSENTS: Readonly<Record<string, string>> = Object.freeze
   "study-consent-v1": "2ca9434575bb8ffb012167faa0d3df31a49e93f4eeac1027ab7897425cfa047b",
   "study-consent-v2": "76e2eb8e14af505dce6770eda71178e7b7a41b190b1ca16461f24cf3edb0ec30",
   "study-consent-v3": "fc05767e959c0ef98cdcd042ff3c0bc40bfb4e966576230fa523adae1a4f9592",
+  "study-consent-v4": "48172877c1ec723bcfecf980e1fdc5ab3a2bdc4fa83227f6fb957bb41cc09779",
 });
 
 /** First line of a consent file that is still a placeholder (server DRAFT_MARKER); never approved. */
