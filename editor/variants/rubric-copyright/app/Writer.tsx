@@ -255,20 +255,25 @@ export default function Writer({
                     <VStack key={o.suggestion_id} gap={2} as="article" aria-label={`대화 ${n + 1}`}>
                       {asked[o.suggestion_id] && (
                         <Card variant="muted" padding={3} className="mt-ask">
-                          <Text as="p" type="supporting" color="secondary">
-                            내 요청
-                          </Text>
-                          <Text as="p" className="mt-pre">
-                            {asked[o.suggestion_id]}
-                          </Text>
+                          {/* Label and request on their own lines with a gap (rehearsal 2026-12-01). */}
+                          <VStack gap={1}>
+                            <Text as="p" type="supporting" color="secondary">
+                              내 요청
+                            </Text>
+                            <Text as="p" className="mt-pre">
+                              {asked[o.suggestion_id]}
+                            </Text>
+                          </VStack>
                         </Card>
                       )}
                       {refused ? (
                         <Card variant="muted" padding={3}>
-                          <Text as="p" type="supporting" color="secondary">
-                            AI 답
-                          </Text>
-                          <Text as="p">{o.proposed.trim()}</Text>
+                          <VStack gap={1}>
+                            <Text as="p" type="supporting" color="secondary">
+                              AI 답
+                            </Text>
+                            <Text as="p">{o.proposed.trim()}</Text>
+                          </VStack>
                         </Card>
                       ) : (
                         <>
@@ -306,12 +311,15 @@ export default function Writer({
                 {sending?.kind === "chat" && (
                   <VStack gap={2}>
                     <Card variant="muted" padding={3} className="mt-ask">
-                      <Text as="p" type="supporting" color="secondary">
-                        내 요청
-                      </Text>
-                      <Text as="p" className="mt-pre">
-                        {sending.text}
-                      </Text>
+                      {/* Label and request on their own lines with a gap (rehearsal 2026-12-01). */}
+                      <VStack gap={1}>
+                        <Text as="p" type="supporting" color="secondary">
+                          내 요청
+                        </Text>
+                        <Text as="p" className="mt-pre">
+                          {sending.text}
+                        </Text>
+                      </VStack>
                     </Card>
                     <Spinner size="sm" label="AI가 답을 쓰는 중이에요." />
                   </VStack>
