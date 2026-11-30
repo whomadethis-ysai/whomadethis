@@ -140,6 +140,14 @@ interface Made {
     skipped_typing: number; skipped_selection: number; budget_rejects: number; empty: number};
 }
 
+/** A submitted session with PRE and its Chapter evidence computed, not yet frozen (no JOB, no deadline). */
+interface Prepared {
+  sid: string; url: string; member: string; created_at: string;
+  evidence: {manifest: {chapters: {chapter_id: string}[]}; manifest_sha256: string; schema: string; coverage: unknown};
+  digest: string;
+  real_size?: Made["real_size"];
+}
+
 /** POST /sessions (v7, consent) and the lease; the same body for both profiles but the topic. */
 async function startSession(topic: string, onSid: (sid: string) => void) {
   const created_at = new Date().toISOString();
@@ -164,7 +172,7 @@ async function startSession(topic: string, onSid: (sid: string) => void) {
   return {sid, url: `/sessions/${sid}`, clientId, created_at};
 }
 
-async function makeSession(index: number, member: string, onSid: (sid: string) => void): Promise<Made> {
+async function makeSession(index: number, member: string, onSid: (sid: string) => void): Promise<Prepared> {
   const { sha256Json, eventContentHash } = await sdk("hash.ts");
 
   const paragraphs = TEXTS[index % TEXTS.length];
@@ -188,14 +196,17 @@ async function makeSession(index: number, member: string, onSid: (sid: string) =
   event.content_sha256 = eventContentHash(event);
   const sent = await api("POST", `${url}/events`, {client_id: clientId, base_seq: 0, events: [event]});
   if (sent.last_seq !== 1) die(`이벤트 저장 뒤 last_seq가 ${sent.last_seq}입니다.`);
-  return finishSession({sid, url, clientId, created_at, member}, doc, paragraphs.join("\n"), 1);
+  return prepareSession({sid, url, clientId, created_at, member}, doc, paragraphs.join("\n"), 1);
 }
 
-/** submit → PRE → evidence (as the editor's ChapterReview) → freeze → Chapter reviews → first wait. */
-async function finishSession(
+/** submit → PRE → evidence (as the editor's ChapterReview). Freezing is separate (freezeSession) so that
+ * every session of a run is frozen back to back: the JOB deadline starts at the freeze, and creating the
+ * sessions one after another would otherwise leave the first ones too close to their deadline to be
+ * claimed once the run resumes the queue. */
+async function prepareSession(
   s: {sid: string; url: string; clientId: string; created_at: string; member: string},
   doc: unknown, text: string, finalSeq: number,
-): Promise<Made> {
+): Promise<Prepared> {
   const { sha256Json } = await sdk("hash.ts");
   const { replay } = await sdk("replay.ts");
   const { editorSchema } = await sdk("schema.ts");
@@ -219,6 +230,12 @@ async function finishSession(
   const evidence = chapterEvidence(raw.events, ai.requests, restored.doc.toJSON(), session.final_seq, "chapter-evidence-v2");
   if (evidence.coverage.missing_ids.length) die("증거 대사에 빠진 항목이 있습니다.");
   const digest = sha256Json(evidence);
+  return {sid, url, member, created_at, evidence, digest};
+}
+
+/** freeze (JOB + deadline) → Chapter reviews → first wait. */
+async function freezeSession(p: Prepared): Promise<Made> {
+  const {sid, url, member, created_at, evidence, digest} = p;
   const frozen = await api("POST", `${url}/chapters`, {
     manifest: evidence.manifest, evidence_sha256: digest, evidence_schema: evidence.schema, coverage: evidence.coverage,
   });
@@ -240,6 +257,7 @@ async function finishSession(
   return {
     sid, member, chapters: evidence.manifest.chapters.length, created_at, frozen_at, reviewed_at,
     first_wait: {...wait, at: new Date().toISOString()},
+    ...(p.real_size ? {real_size: p.real_size} : {}),
   };
 }
 
@@ -462,8 +480,8 @@ async function makeRealSize(entry: PlanSession, member: string, onSid: (sid: str
   await flush();
   const chars = doc.chars();
   if (chars < MIN_CHARS || chars > 700) die(`${entry.id}: 글자 수 ${chars}자가 ${MIN_CHARS}–700 밖입니다.`);
-  const made = await finishSession({sid, url, clientId, created_at, member}, doc.json(), doc.text(), lastSeq);
-  return {...made, real_size: {plan: entry.id, chars, events: lastSeq, ...counts}};
+  const prepared = await prepareSession({sid, url, clientId, created_at, member}, doc.json(), doc.text(), lastSeq);
+  return {...prepared, real_size: {plan: entry.id, chars, events: lastSeq, ...counts}};
 }
 
 // --- commands -------------------------------------------------------------------------------
@@ -500,28 +518,46 @@ async function create(count: number) {
   // Every created sid (also a half-made one) is kept for the withdraw_member cleanup.
   const created: string[] = [];
   const state = {api: API, member: me.member_id, profile: PROFILE, started_at: new Date().toISOString(), sessions: made, created_sids: created};
+  // 1) Prepare every session (writing, submit, PRE, evidence). No JOB exists yet, so no deadline runs.
+  const prepared: Prepared[] = [];
   for (let i = 0; i < count; i++) {
     try {
       const onSid = (sid: string) => { created.push(sid); saveState(state); };
       const one = PROFILE === "real-size"
         ? await makeRealSize(plan![i], me.member_id, onSid)
         : await makeSession(i, me.member_id, onSid);
-      made.push(one);
-      saveState(state);
-      const w = one.first_wait;
-      if (PROFILE === "default" && one.chapters !== 5) console.log(`주의: 글뭉치가 ${one.chapters}개입니다(예상 5개).`);
+      prepared.push(one);
       if (one.real_size) {
         const r = one.real_size;
         console.log(`  ${r.plan}  chars=${r.chars}  events=${r.events}  ai=${r.ai}  건너뜀: 타이핑 ${r.skipped_typing}` +
           ` 선택 ${r.skipped_selection} 예산 거절 ${r.budget_rejects} 빈 후보 ${r.empty}`);
       }
-      console.log(`세션 ${i + 1}/${count}  sid=${one.sid}  chapters=${one.chapters}  첫 대기=${w.status}` +
-        (w.status === "waiting" ? ` progress=${w.progress_percent}% deadline=${w.deadline_at}` : ""));
+      console.log(`준비 ${i + 1}/${count}  sid=${one.sid}  chapters=${one.evidence.manifest.chapters.length}(동결 전)`);
     } catch (error) {
       saveState(state);
       if (error instanceof ApiFailure) die(`세션 ${i + 1} 만들기 실패: ${error.message}`);
       throw error;
     }
+  }
+  // 2) Freeze them back to back so that every JOB deadline starts within seconds of the others.
+  for (const [i, one] of prepared.entries()) {
+    try {
+      const frozen = await freezeSession(one);
+      made.push(frozen);
+      saveState(state);
+      const w = frozen.first_wait;
+      if (PROFILE === "default" && frozen.chapters !== 5) console.log(`주의: 글뭉치가 ${frozen.chapters}개입니다(예상 5개).`);
+      console.log(`세션 ${i + 1}/${count}  sid=${frozen.sid}  chapters=${frozen.chapters}  첫 대기=${w.status}` +
+        (w.status === "waiting" ? ` progress=${w.progress_percent}% deadline=${w.deadline_at}` : ""));
+    } catch (error) {
+      saveState(state);
+      if (error instanceof ApiFailure) die(`세션 ${i + 1} 동결 실패: ${error.message}`);
+      throw error;
+    }
+  }
+  if (made.length > 1) {
+    const at = made.map(s => Date.parse(s.frozen_at));
+    console.log(`동결 간격: 첫 세션과 마지막 세션 ${((Math.max(...at) - Math.min(...at)) / 1000).toFixed(1)}초`);
   }
   if (made.some(s => s.first_wait.status !== "waiting")) {
     console.log("주의: 첫 대기 응답이 waiting이 아닌 세션이 있습니다(이미 deadline·게시?).");

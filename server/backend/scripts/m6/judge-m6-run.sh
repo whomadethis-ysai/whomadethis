@@ -230,8 +230,8 @@ if [ "$DRY_RUN" = 1 ]; then
      is_test가 아닌 세션의 포인터가 하나라도 있으면 멈춤(묻지 않음). 다른 테스트 세션 포인터만
      있으면 yes를 물음(resume하면 그 JOB도 처리됨)
   3. 세션 ${COUNT}개(--profile $PROFILE): POST /sessions(v7, 동의 true) → lease → events(default는 합성 글 1건, real-size는 계획의 타이핑·AI 요청) → submit →
-     survey/pre → GET doc·ai로 증거 계산 → POST /chapters(동결, JOB·큐 포인터) →
-     chapter-reviews(글뭉치마다) → judge-preparation(첫 대기). 만든 세션 ID는 바로 state.json에 남고,
+     survey/pre → GET doc·ai로 증거 계산까지 모든 세션을 먼저 준비한 뒤, 세션마다 POST /chapters(동결, JOB·큐 포인터) →
+     chapter-reviews(글뭉치마다) → judge-preparation(첫 대기)을 연달아 함(deadline이 몇 초 안에 함께 시작). 만든 세션 ID는 바로 state.json에 남고,
      중간에 멈춰도 종료 처리가 cleanup.txt를 씀
   3b. 실제 DynamoDB면 m6_stats.py --check-is-test: 만든 세션이 모두 META is_test=true가 아니면 멈춤
   3c. resume 바로 전에 --check-queue 다시(테스트 아닌 포인터가 생겼으면 멈춤)
