@@ -9,7 +9,7 @@ import { chooseAuthorClaim, completeChapter, login, sessionId, startWriting, TEX
 import { coveragePercent, proposedAdditionalSlots, slots, type SyntheticCall } from "./judge-preparation-fixture";
 import { FIXED, SCREEN } from "./labels";
 
-test.use({baseURL: "http://localhost:3003/v/junhyun-review/"});
+test.use({baseURL: "http://localhost:3003/v/continue/"});
 
 const chapters = ["C01", "C02", "C03", "C04", "C05"];
 const preparationChunk = /\/_next\/static\/chunks\/[^/]*JudgePreparation[^/]*\.js(?:\?|$)/i;

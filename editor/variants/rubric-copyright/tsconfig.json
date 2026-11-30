@@ -33,12 +33,10 @@
     ".next-mock/dev/types/**/*.ts",
     ".next-mock-3012/types/**/*.ts",
     ".next-mock-3012/dev/types/**/*.ts",
-    ".next-onboarding-test/types/**/*.ts",
-    ".next-onboarding-test/dev/types/**/*.ts",
-    ".next-onboarding-official/types/**/*.ts",
-    ".next-onboarding-official/dev/types/**/*.ts",
-    ".next-onboarding-preview/types/**/*.ts",
-    ".next-onboarding-preview/dev/types/**/*.ts"
+    ".next-onboarding-link/types/**/*.ts",
+    ".next-onboarding-link/dev/types/**/*.ts",
+    ".next-onboarding-link-preview/types/**/*.ts",
+    ".next-onboarding-link-preview/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

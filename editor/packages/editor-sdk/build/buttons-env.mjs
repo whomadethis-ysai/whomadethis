@@ -42,8 +42,25 @@ export function previewVersion(env = process.env) {
   return v;
 }
 
-/** Where the variant is served: /v/<variant> (main build) or /p/<variant>/<version> (preview). */
+/**
+ * Public path names of the study editors (lead decision 2026-11-30): participants see
+ * /v/continue/ (이어쓰기형) and /v/chat/ (대화형). The folder name stays the variant id everywhere
+ * else (NEXT_PUBLIC_VARIANT, session records, buttons.yaml, preview paths /p/<variant>/<version>/).
+ * A variant name always has a hyphen (or is _template), so these names cannot collide with one.
+ * Same table as src/session.ts PUBLIC_VARIANT_PATHS (test/public-paths.test.ts).
+ */
+export const PUBLIC_VARIANT_PATHS = Object.freeze({ "junhyun-review": "continue", "rubric-copyright": "chat" });
+
+/** The shared study onboarding (editor/apps/onboarding), outside every variant. */
+export const ONBOARDING_BASE_PATH = "/onboarding";
+
+/** Main build path of a variant: /v/<public name>, or /v/<variant> when it has none. */
+export function variantMainPath(variant) {
+  return `/v/${PUBLIC_VARIANT_PATHS[variant] ?? variant}`;
+}
+
+/** Where the variant is served: /v/<public name> (main build) or /p/<variant>/<version> (preview). */
 export function variantBasePath(variant, env = process.env) {
   const v = previewVersion(env);
-  return v ? `/p/${variant}/${v}` : `/v/${variant}`;
+  return v ? `/p/${variant}/${v}` : variantMainPath(variant);
 }

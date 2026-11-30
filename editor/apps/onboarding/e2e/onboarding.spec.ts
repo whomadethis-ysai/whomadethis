@@ -3,18 +3,18 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { ConsentRecord, OnboardingRecord, OnboardingVariant } from "@whomade/editor-sdk";
-import { methods, mockConsent, writingOrder } from "../app/onboarding/content";
+import { methods, mockConsent, writingOrder } from "../app/content";
 
 const base = "http://localhost:3017";
-const onboardingURL = base + "/v/rubric-copyright/onboarding/";
-const preview = "http://localhost:3019";
-const previewBase = "/p/rubric-copyright/onboarding-review/";
+const onboardingURL = base + "/onboarding/";
 const version = "study-consent-v3";
 const digest = createHash("sha256").update(mockConsent).digest("hex");
 const officialText = readFileSync("../../../contract/consent/study-consent-v3.txt", "utf8");
 const officialDigest = createHash("sha256").update(officialText).digest("hex");
 const officialURL = onboardingURL.replace(":3017", ":3018");
 const order = ["rubric-copyright", "junhyun-review"] as const;
+// Public editor paths (SDK PUBLIC_VARIANT_PATHS), written out so a change shows up here too.
+const PUBLIC_VARIANT_PATHS = { "rubric-copyright": "chat", "junhyun-review": "continue" } as const;
 
 function emptyState(): { consent: ConsentRecord | null; onboarding: OnboardingRecord | null } {
   return {consent:null, onboarding:null};
@@ -24,11 +24,10 @@ async function mockAPI(page: Page, state = emptyState(), expectedDigest = digest
   const calls: string[] = [];
   const faults: {saveConsent: boolean; saveChoice: boolean; holdConsent?: Promise<void>} = {saveConsent:false, saveChoice:false};
   const otherState = emptyState();
-  let choiceFailure: "consent_required" | "variant_not_allowed" | undefined;
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   page.on("request", (request) => {
-    if (!["localhost:3017", "localhost:3018", "localhost:3019"].includes(new URL(request.url()).host)) {
+    if (!["localhost:3017", "localhost:3018"].includes(new URL(request.url()).host)) {
       errors.push("Unexpected external request");
     }
   });
@@ -47,11 +46,6 @@ async function mockAPI(page: Page, state = emptyState(), expectedDigest = digest
     const memberId = account === "Bearer synthetic-onboarding" ? "fixture-user1" : "fixture-user2";
     const records = memberId === "fixture-user1" ? state : otherState;
     if (path === "/me") return route.fulfill({json:{member_id:memberId}});
-    if (path === "/sessions" && method === "POST" && choiceFailure) {
-      return route.fulfill({status:403,json:{error:{code:choiceFailure, details:{
-        rule:choiceFailure === "consent_required" ? "consent_missing" : "onboarding_variant_mismatch",
-      }}}});
-    }
     if (path === "/participant/consent" && method === "GET") {
       expect(searchParams.get("consent_version")).toBe(version);
       return route.fulfill({ json: records });
@@ -79,7 +73,7 @@ async function mockAPI(page: Page, state = emptyState(), expectedDigest = digest
     errors.push(`${method} ${path} unexpected`);
     return error(404, "not_found");
   });
-  return { calls, errors, faults, state, failTopic(code: typeof choiceFailure) { choiceFailure = code; } };
+  return { calls, errors, faults, state };
 }
 
 async function capture(page: Page, name: string) {
@@ -205,9 +199,9 @@ for (const entry of browserCases) {
     }
     await capture(page, `${entry.width}-05-${entry.method}-start`);
     expect(mock.state.onboarding?.chosen_variant).toBe(entry.method);
-    await page.route(`**/v/${entry.method}/`, (route) => route.fulfill({ body: "<title>Editor destination test</title>" }));
+    await page.route(`**/v/${PUBLIC_VARIANT_PATHS[entry.method]}/`, (route) => route.fulfill({ body: "<title>Editor destination test</title>" }));
     await page.getByRole("button", { name: "시작" }).click();
-    await expect(page).toHaveURL(new RegExp(`/v/${entry.method}/$`));
+    await expect(page).toHaveURL(new RegExp(`/v/${PUBLIC_VARIANT_PATHS[entry.method]}/$`));
     expect(mock.calls.some((call) => call.includes("/sessions"))).toBe(false);
     expect(mock.errors).toEqual([]);
   });
@@ -250,7 +244,7 @@ test("실패 재시도, 중복 방지 및 409에서 서버 최초 선택 복원"
   expect(mock.state).toEqual(original);
   await capture(page,"390-choice-conflict");
   for (let i = 0; i < 5; i++) await page.getByRole("button", {name:"다음"}).click();
-  const editorURL = base + "/v/junhyun-review/";
+  const editorURL = base + "/v/continue/";
   await page.route(editorURL, route => route.fulfill({body:"Editor destination"}));
   await page.getByRole("button", {name:"시작", exact:true}).click();
   await expect(page).toHaveURL(editorURL);
@@ -375,30 +369,6 @@ test("계정 ID, 나가기, 다른 계정 동의 체크와 선택 초안 격리"
   expect(mock.errors).toEqual([]);
 });
 
-for (const choice of ["대화형 글쓰기", "이어쓰기형 글쓰기"] as const) {
-  test(`preview: ${choice}를 운영 주소로 보내지 않는다`, async ({page}) => {
-    await mockAPI(page);
-    await page.goto(preview + previewBase + "onboarding/");
-    await signIn(page);
-    await agree(page);
-    await page.getByRole("radio", {name:choice}).check();
-    await page.getByRole("button", {name:"다음"}).click();
-    const count = choice === "대화형 글쓰기" ? 4 : 6;
-    for (let i = 1; i < count; i++) await page.getByRole("button", {name:"다음"}).click();
-    const start = page.getByRole("button", {name:"시작"});
-    if (count === 6) {
-      await expect(start).toBeDisabled();
-      await expect(page.getByText("현재 미리보기에서 열 수 없어요.",{exact:false})).toBeVisible();
-      await expect(page).toHaveURL(preview + previewBase + "onboarding/");
-      await capture(page,"preview-unavailable");
-    } else {
-      await page.route(preview + previewBase, route => route.fulfill({body:"Preview editor"}));
-      await start.click();
-      await expect(page).toHaveURL(preview + previewBase);
-    }
-  });
-}
-
 test("동일 문서의 persisted pageshow가 에디터 이동 잠금을 해제", async ({page}) => {
   await page.setViewportSize({width:390, height:844});
   const mock = await mockAPI(page, emptyState(), officialDigest);
@@ -409,7 +379,7 @@ test("동일 문서의 persisted pageshow가 에디터 이동 잠금을 해제",
   await page.getByRole("button", {name:"다음"}).click();
   for (let i = 0; i < 3; i++) await page.getByRole("button", {name:"다음"}).click();
   const original = structuredClone(mock.state);
-  const editorURL = base.replace(":3017", ":3018") + "/v/rubric-copyright/";
+  const editorURL = base.replace(":3017", ":3018") + "/v/chat/";
   let navigations = 0;
   // A 204 navigation retains the same Document and React refs, like BFCache restoration.
   await page.route(editorURL, route => {
@@ -441,21 +411,6 @@ test("동일 문서의 persisted pageshow가 에디터 이동 잠금을 해제",
   await capture(page, "approved-390-pageshow");
   expect(mock.errors).toEqual([]);
 });
-
-for (const code of ["consent_required","variant_not_allowed"] as const) {
-  for (const url of [base + "/v/rubric-copyright/", preview + previewBase]) {
-    test(`대화형 Topic ${code} → 현재 배포의 온보딩 (${new URL(url).port})`, async ({page}) => {
-      const mock = await mockAPI(page);
-      mock.failTopic(code);
-      await page.goto(url);
-      await page.getByLabel("토큰",{exact:true}).pressSequentially("synthetic-onboarding");
-      await page.getByRole("button",{name:"들어가기"}).click();
-      await page.getByLabel("주제",{exact:true}).fill("합성 Topic");
-      await page.getByRole("button",{name:"쓰기 시작"}).click();
-      await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"})).toHaveAttribute("href",new URL("onboarding/",url).pathname);
-    });
-  }
-}
 
 test("나가기 전 시작한 동의 저장이 다른 계정 화면으로 반영되지 않는다", async ({page}) => {
   const mock = await mockAPI(page);

@@ -9,7 +9,11 @@
  *   node scripts/smoke-routes.mjs <variant> --base https://<site> [--sha <git sha>] [--preview <version>]
  *
  * --preview <version>: check the preview build at /p/<variant>/<version>/ instead (SPEC 8.7).
+ * A main build is at /v/<public name>/ (SDK PUBLIC_VARIANT_PATHS); `onboarding` is the study
+ * onboarding app at /onboarding/.
  */
+import { ONBOARDING_BASE_PATH, variantMainPath } from "../packages/editor-sdk/build/buttons-env.mjs";
+
 const args = process.argv.slice(2);
 const variant = args[0];
 const opt = (name) => {
@@ -23,7 +27,7 @@ if (!variant || !base) {
   console.error("usage: node scripts/smoke-routes.mjs <variant> --base <site url> [--sha <git sha>]");
   process.exit(2);
 }
-const path = preview ? `/p/${variant}/${preview}` : `/v/${variant}`;
+const path = preview ? `/p/${variant}/${preview}` : variant === "onboarding" ? ONBOARDING_BASE_PATH : variantMainPath(variant);
 const root = `${base}${path}`;
 
 async function once() {
@@ -39,7 +43,7 @@ async function once() {
   const bare = await fetch(root, { redirect: "manual" });
   const loc = bare.headers.get("location") ?? "";
   if (bare.status !== 301 || !loc.endsWith(`${path}/`)) problems.push(`${path} → ${bare.status} ${loc}`);
-  const asset = html.match(/["'](\/[vp]\/[^"']+\/_next\/static\/[^"']+?\.(?:js|css))["']/)?.[1];
+  const asset = html.match(/["']((?:\/[vp]\/[^"']+|\/onboarding)\/_next\/static\/[^"']+?\.(?:js|css))["']/)?.[1];
   if (!asset) problems.push("no _next/static file referenced by the page");
   else {
     const a = await fetch(base + asset);

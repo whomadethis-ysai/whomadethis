@@ -223,6 +223,7 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 |---|---|---|---|---|---|---|
 | `/api/*` | VPC origin(ALB) | Managed-CachingDisabled | Managed-AllViewerExceptHostHeader | 없음 | GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE | 없음 |
 | `/v/*` | S3(OAC) | Managed-CachingOptimized | 없음 | `cowrite-variant-headers` | GET, HEAD | `rewrite-index` |
+| `/onboarding*` | S3(OAC) | Managed-CachingOptimized | 없음 | `cowrite-variant-headers` | GET, HEAD | `rewrite-index` (본 연구 공통 온보딩) |
 | 기본(`*`) | S3(OAC) | Managed-CachingOptimized | 없음 | `cowrite-variant-headers` | GET, HEAD | 없음 (루트는 쓰지 않음) |
 
 - `/api/*`에서 `Authorization`이 전달되는 근거: 캐싱을 끈 경우 AllViewer·AllViewerExceptHostHeader 오리진 요청 정책으로 Authorization 헤더를 전달할 수 있습니다(AWS re:Post 지식 센터).
@@ -874,7 +875,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
 ### 5.15 참가자 동의·온보딩 (계약 2.26.0)
 
-본 연구 참가자가 공통 진입(토큰 로그인) 뒤 동의하고 글쓰기 방식을 고르는 흐름의 서버 기록입니다(`app/routes/participant.py`). 화면은 `editor/variants/rubric-copyright/app/onboarding/`입니다(참가자에게는 study 루트 주소만 알리고, 루트가 `/v/rubric-copyright/onboarding/`으로 넘김). 세션과 무관한 참가자 단위 기록이고, 자기 기록만 읽고 씁니다(5.1).
+본 연구 참가자가 공통 진입(토큰 로그인) 뒤 동의하고 글쓰기 방식을 고르는 흐름의 서버 기록입니다(`app/routes/participant.py`). 화면은 `editor/apps/onboarding/`(`/onboarding/`)입니다(참가자에게는 study 루트 주소만 알리고, 루트가 `/onboarding/`으로 넘김. 고른 에디터는 `/v/continue/`·`/v/chat/`, 루트 `AGENTS.md` 7.7). 세션과 무관한 참가자 단위 기록이고, 자기 기록만 읽고 씁니다(5.1).
 
 - **흐름:** 토큰 로그인 → 동의(서버에 저장) → 글쓰기 방식 선택(`rubric-copyright` = 대화형, `junhyun-review` = 이어쓰기형. 보이는 순서는 클라이언트가 50:50으로 섞음) → 튜토리얼 → 에디터. 국외 처리 동의는 따로 받지 않습니다(정식 IRB 연구가 아님). 동의문은 AI 처리(글쓰기 중 AI 요청, 제출한 글의 글 형식 분류·AI 단독 초안, 기계평가에 동의한 경우의 평가)가 AWS의 국외 클라우드에서 이뤄지고 기록은 서울 리전에 저장된다고 개괄적으로만 알립니다. 특정 국가·리전은 적지 않습니다(기계평가의 Nova 2 Lite는 `global.` 프로필이라 처리 리전이 정해지지 않음)(6.4).
 - **동의하지 않음:** 들어오지 않는 것뿐입니다. 서버에 보내지도 기록하지도 않고 토큰도 그대로 둡니다. `agreed: false`는 `400 invalid_request`입니다. 표시 순서와 고른 방식은 동의 뒤에 생기므로 기록합니다.

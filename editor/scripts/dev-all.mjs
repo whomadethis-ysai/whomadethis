@@ -12,6 +12,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { variantMainPath } from "../packages/editor-sdk/build/buttons-env.mjs";
 
 const editor = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(editor, "..");
@@ -111,5 +112,5 @@ say(`${variant}을(를) 켜는 중이에요…`);
 // By folder, not package name: _template's package is named "template".
 start(variant, "pnpm", ["--filter", `./variants/${variant}`, mock ? "dev:mock" : "dev"], editor);
 for (let i = 0; i < 120 && !(await listening(port)); i++) await new Promise((r) => setTimeout(r, 500));
-say(`준비됐어요: http://localhost:${port}/v/${variant}/  ${mock ? "(mock: 영문·숫자 아무 토큰)" : "(토큰: dev-member1)"}`);
+say(`준비됐어요: http://localhost:${port}${variantMainPath(variant)}/  ${mock ? "(mock: 영문·숫자 아무 토큰)" : "(토큰: dev-member1)"}`);
 say("끄려면 Ctrl+C");
