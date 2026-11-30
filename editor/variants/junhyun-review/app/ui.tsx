@@ -148,6 +148,14 @@ export function ToolIcon({ id, stage }: { id: string; stage: string }) {
  */
 export function useScrollToTop(key: unknown) {
   useEffect(() => {
-    window.scrollTo(0, 0);
+    // The browser must not put back an old position (Back/Forward, reload), and the first layout
+    // of the new screen must not leave it scrolled down (rehearsal 2026-11-30): go to the top now
+    // and once more after the next paint. Nothing later, so a participant who starts scrolling
+    // right away is not pulled back up.
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+    const top = () => window.scrollTo(0, 0);
+    top();
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(top); });
+    return () => cancelAnimationFrame(frame);
   }, [key]);
 }

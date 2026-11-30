@@ -443,3 +443,29 @@ test("나가기 전 시작한 동의 저장이 다른 계정 화면으로 반영
     release();
   }
 });
+
+test("사용법에서 뒤로 가면 방식 선택으로, 단계마다 맨 위에서 테두리 없이 시작", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = await mockAPI(page);
+  await page.goto(onboardingURL);
+  await signIn(page);
+  await agree(page);
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  // The page moves focus to <main> for screen readers, without a visible ring (rehearsal 2026-11-30).
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("MAIN");
+  expect(await page.locator("main").evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+  await page.getByRole("radio", { name: "이어쓰기형 글쓰기" }).check();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.getByRole("button", { name: "다음" }).click();
+  await expect(page.getByRole("heading", { name: "이렇게 사용해요" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  // Back returns to the method choice, not to the page before the onboarding.
+  await page.goBack();
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page).toHaveURL(onboardingURL);
+  await page.getByRole("radio", { name: "대화형 글쓰기" }).check();
+  await page.getByRole("button", { name: "다음" }).click();
+  await expect(page.getByRole("heading", { name: "AI에게 요청하기" })).toBeVisible();
+  expect(mock.state.onboarding?.chosen_variant).toBe("junhyun-review" satisfies OnboardingVariant);
+  expect(mock.errors).toEqual([]);
+});

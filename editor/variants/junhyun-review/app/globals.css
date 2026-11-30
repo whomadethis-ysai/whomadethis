@@ -946,11 +946,14 @@ body {
 .jr-rating-scale {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   max-inline-size: 22rem;
   margin: 0;
   font-size: .875rem;
   color: var(--jr-copy-muted);
 }
+/* Measured by ScaleEnds: the row starts at option 1 and ends at option 5. */
+.jr-scale-ends { display: grid; gap: 6px; min-inline-size: 0; }
 
 .jr-flow-progress {
   width: min(calc(100% - 32px), 760px);

@@ -118,6 +118,9 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   }
 
   function showTutorial(method: OnboardingVariant) {
+    if ((window.history.state as { cowriteTutorial?: string } | null)?.cowriteTutorial !== method) {
+      window.history.pushState({ ...window.history.state, cowriteTutorial: method }, "", window.location.href);
+    }
     setVariant(method);
     setIndex(0);
     previousCard.current = 0;
@@ -182,6 +185,20 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     setStage("login");
   }
 
+  // The tutorial is its own browser history entry, so Back returns to the method choice instead of
+  // leaving the onboarding (rehearsal 2026-11-30: Back from "이렇게 사용해요" opened the last editor).
+  // Next's own history state is kept (spread), so its router sees the same page.
+  const stageRef = useRef<Stage>("checking");
+  stageRef.current = stage;
+  useEffect(() => {
+    function popped() {
+      const state = window.history.state as { cowriteTutorial?: string } | null;
+      if (stageRef.current === "tutorial" && !state?.cowriteTutorial) setStage("choice");
+    }
+    window.addEventListener("popstate", popped);
+    return () => window.removeEventListener("popstate", popped);
+  }, []);
+
   useEffect(() => {
     function pageShown(event: PageTransitionEvent) {
       if (event.persisted) started.current = false;
@@ -195,13 +212,17 @@ export default function Onboarding({ officialText }: { officialText: string }) {
       // Only run after consent is stored, when the choice screen is ready to show the cards.
       setDisplay(readDisplay(member));
     }
-    if (stage !== "checking" && (stage !== "choice" || display)) main.current?.focus();
+    if (stage !== "checking" && (stage !== "choice" || display)) {
+      // Each step starts at the top; focus moves for screen readers without scrolling or a ring.
+      window.scrollTo(0, 0);
+      main.current?.focus({ preventScroll: true });
+    }
   }, [stage, member, display]);
 
   useEffect(() => {
     if (stage === "tutorial" && previousCard.current !== index) {
       previousCard.current = index;
-      card.current?.focus();
+      card.current?.focus({ preventScroll: true });
     }
   }, [stage, index]);
 

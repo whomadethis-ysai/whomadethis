@@ -11,7 +11,7 @@ import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { hasJudgeRatingGuide } from "./judge-ui-version";
 import { PILOT_REPLAY_AVAILABLE, RESULTS_UI_VERSION } from "./results-ui-version";
 import { FieldState } from "./FieldState";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api, errorMessage as sdkErrorMessage, chapterEvidence, requestEvidence, replay, editorSchema, sha256Json, buildChapterReplay, verifiedReplayCandidates,
   CHAPTER_RUBRIC, CHAPTER_OPTIONS, chapterRubricVersion, storedChapterRubric, usesPilotChapterUI, usesIndependentSurveys, INVERSE_OWNERSHIP_RUBRIC,
@@ -24,6 +24,42 @@ const UNREACHABLE="서버에 연결하거나 기록을 확인하지 못했어요
 const errorMessage=(error:unknown)=>sdkErrorMessage(error,{
   fallback:"요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.",network:UNREACHABLE,unexpected:UNREACHABLE,
 });
+/**
+ * The two ends of a 1–5 scale, lined up with options 1 and 5 of the radio list inside (rehearsal
+ * 2026-11-30: a fixed-width row did not match the options on a wide screen, and "AI" sat at the far
+ * right). Measures the option items after layout and on resize; without a measurement (first paint)
+ * the ends stay side by side.
+ */
+function ScaleEnds({start, end, below = false, className = "", children}: {start: string; end: string; below?: boolean; className?: string; children: React.ReactNode}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [span, setSpan] = useState<{left: number; width: number} | null>(null);
+  useLayoutEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const measure = () => {
+      const item = (value: string) => {
+        const input = root.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`);
+        const list = root.querySelector('[role="radiogroup"]') ?? input?.parentElement?.parentElement;
+        return input && list ? [...list.children].find(child => child.contains(input)) ?? input : null;
+      };
+      const first = item("1"), last = item("5");
+      if (!first || !last) return;
+      const base = root.getBoundingClientRect(), a = first.getBoundingClientRect(), b = last.getBoundingClientRect();
+      const next = {left: Math.round(a.left - base.left), width: Math.round(b.right - a.left)};
+      setSpan(previous => previous && previous.left === next.left && previous.width === next.width ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+  const ends = <p className={`jr-rating-scale ${className}`} aria-hidden="true"
+    style={span ? {marginInlineStart: span.left, inlineSize: span.width, maxInlineSize: "none"} : undefined}>
+    <span>{start}</span><span>{end}</span>
+  </p>;
+  return <div ref={box} className="jr-scale-ends">{!below && ends}{children}{below && ends}</div>;
+}
+
 const ratingLabel=(value:ChapterRatingValue)=>CHAPTER_OPTIONS.find(option=>option.value===value)?.label??"판단을 확인할 수 없어요";
 const requestStatusLabel=(status:string)=>({processing:"응답 처리 중",pending:"제안 대기",accepted:"수락",rejected:"거절",dismissed:"닫음",abandoned:"종료",failed:"실패",empty:"후보 없음",stale:"만료",panel:"답변"}[status]??"기록된 상태");
 function ownershipLabel(value: number, inverse = false) {
@@ -128,7 +164,9 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
 
   useEffect(()=>{
     if(focusChapter.current){
-      chapterText.current?.focus();
+      // The next chapter is a new page for the participant: start it at the top (rehearsal 2026-11-30).
+      window.scrollTo(0,0);
+      chapterText.current?.focus({preventScroll:true});
       focusChapter.current=false;
     }
   },[index]);
@@ -403,23 +441,24 @@ export default function ChapterReview({sessionId,onReveal}:{sessionId:string;onR
               <p>{x.hint}</p>
               {/* Rehearsal 2026-11-30 (teammate): the line above the scores names its two ends; the
                   dimension name stays the group's accessible name. */}
-              <p className="jr-rating-scale" aria-hidden="true"><span>영향 적음 ←</span><span>→ 영향 큼</span></p>
+              <ScaleEnds start="영향 적음 ←" end="→ 영향 큼">
               <RadioList label={x.label} isLabelHidden orientation="horizontal" value={ratings[x.id]??""}
                 onChange={value=>updateDraft(previous=>({...previous,ratings:{...previous.ratings,[x.id]:value as ChapterRatingValue}}))}>
                 {CHAPTER_OPTIONS.map(({value,label})=><RadioListItem key={value} value={value} label={label.split(" · ")[0]}
                   aria-label={label} />)}
               </RadioList>
+              </ScaleEnds>
             </div>)}
             <div className="jr-ordinal-field">
               <p>1 완전히 내 글 같다 · 5 전혀 내 글 같지 않다</p>
-              <RadioList label="내 글이라는 느낌" orientation="horizontal" value={ownership}
-                onChange={value=>updateDraft(previous=>({...previous,ownership:value}))}>
-                {[1,2,3,4,5].map(value=><RadioListItem key={value} value={String(value)} label={String(value)}
-                  aria-label={ownershipLabel(value,true)} />)}
-              </RadioList>
-              {showOwnershipEndpoints && <div className="jr-ownership-endpoints">
-                <span>나</span><span>AI</span>
-              </div>}
+              {(() => {
+                const list = <RadioList label="내 글이라는 느낌" orientation="horizontal" value={ownership}
+                  onChange={value=>updateDraft(previous=>({...previous,ownership:value}))}>
+                  {[1,2,3,4,5].map(value=><RadioListItem key={value} value={String(value)} label={String(value)}
+                    aria-label={ownershipLabel(value,true)} />)}
+                </RadioList>;
+                return showOwnershipEndpoints ? <ScaleEnds start="나" end="AI" below className="jr-ownership-endpoints">{list}</ScaleEnds> : list;
+              })()}
             </div>
           </> : <>
           {CHAPTER_RUBRIC.map(x=><FieldState key={x.id} label={x.label} ready={ratings[x.id]!==undefined}>

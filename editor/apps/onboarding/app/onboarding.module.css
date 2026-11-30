@@ -53,3 +53,7 @@
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-secondary); }
 .dots .current { width: 10px; height: 10px; background: var(--color-accent); }
 @media (max-width: 560px) { .main .choices { grid-template-columns: minmax(0, 1fr); } }
+
+/* Focus moved by the page (each step, each tutorial card) is for screen readers: no ring. Keyboard
+   focus on controls keeps its ring above. */
+.main:focus, .main [tabindex="-1"]:focus { outline: none; }
