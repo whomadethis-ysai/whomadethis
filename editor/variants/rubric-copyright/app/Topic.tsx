@@ -104,6 +104,9 @@ export default function Topic({
               isLoading={busy}
               isDisabled={!topic.trim() || tooLong}
             />
+            {/* Study: before starting, go back and pick the other method (contract 2.31.0; rehearsal 2026-11-30). */}
+            {onboardingPath && <Button label="글쓰기 방식 다시 고르기" variant="secondary" size="lg"
+              onClick={() => window.location.assign(onboardingPath)} />}
           </VStack>
         </form>
       </CardPage>

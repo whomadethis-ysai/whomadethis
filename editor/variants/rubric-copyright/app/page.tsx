@@ -2,7 +2,6 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Link } from "@astryxdesign/core/Link";
 import { studyOnboardingPath, useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
 import { QuadrantResult } from "./Quadrant";
@@ -53,7 +52,8 @@ export default function Page() {
               <QuadrantResult sessionId={s.sid} />
               <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
               {/* The study lets a participant write with either method, one at a time (contract 2.31.0). */}
-              {studyOnboardingPath() && <Link href={studyOnboardingPath()!}>다른 방식으로 쓰기</Link>}
+              {studyOnboardingPath() && <Button label="다른 방식으로 쓰기" variant="secondary"
+                onClick={() => window.location.assign(studyOnboardingPath()!)} />}
             </VStack>
           </CardPage>
         </>

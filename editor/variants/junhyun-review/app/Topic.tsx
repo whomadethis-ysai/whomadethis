@@ -208,6 +208,9 @@ export default function Topic({
                     쓰기를 시작하려면 입력을 확인해 주세요. {missingFields.join(", ")}
                   </p>
                 )}
+                {/* Study: before starting, go back and pick the other method (contract 2.31.0; rehearsal 2026-11-30). */}
+                {onboardingPath && <Button label="글쓰기 방식 다시 고르기" variant="secondary" size="lg"
+                  onClick={() => window.location.assign(onboardingPath)} />}
               </div>
               {resume && <Link href={resume}>쓰던 글 이어 쓰기</Link>}
             {onboarding && (onboardingPath

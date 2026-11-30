@@ -583,6 +583,8 @@ test("study one writing at a time from Chapter Topic: session_in_progress (contr
       .toHaveAttribute("href","/v/chat/?sid=11111111-2222-3333-4444-555555555555");
     await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"})).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
+    // Before starting, the other method is one button away (rehearsal 2026-11-30).
+    await expect(page.getByRole("button",{name:"글쓰기 방식 다시 고르기"})).toBeVisible();
   } finally {
     await backend.close();
   }

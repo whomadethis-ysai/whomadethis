@@ -107,6 +107,8 @@ export async function finishResearchFlow(page: Page) {
   await chooseAuthorClaim(page);
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  // Study: another writing with the other method starts from the onboarding (contract 2.31.0).
+  await expect(page.getByRole("button", { name: "다른 방식으로 쓰기" })).toBeVisible();
   // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   return pct;
