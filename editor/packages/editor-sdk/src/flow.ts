@@ -182,6 +182,22 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
     return () => window.removeEventListener("popstate", onPop);
   }, [inSession]);
 
+  // Browser back from the topic screen to an entry that names a session (?sid=, the screen
+  // "새 글 쓰기" left): reopen that session, so Back returns to its done screen like it does from
+  // a page the participant navigated to (rehearsal 2026-12-01).
+  const onTopic = screen.name === "topic";
+  useEffect(() => {
+    if (!onTopic) return;
+    const onPop = () => {
+      const s = sidFromUrl();
+      if (!s) return;
+      setCurrentSessionId(s);
+      setSid(s);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [onTopic]);
+
   return {
     screen,
     resultsUiVersion,
@@ -213,8 +229,18 @@ export function useResearchFlow(resumePostFor?: (version: string | undefined) =>
     postDone: () => (sid ? refresh(sid) : undefined),
     /** The writer found the session already closed: go where the server state says. */
     closedTo: (s: SessionState) => setView(viewFor(s.status)),
-    /** "새 글 쓰기": forget the current session and go to the topic screen. */
-    newWriting: reset,
+    /**
+     * "새 글 쓰기": forget the current session and go to the topic screen, as a new browser history
+     * entry: Back returns to the session just finished (its ?sid= entry below).
+     */
+    newWriting: () => {
+      if (sid) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("sid");
+        window.history.pushState({}, "", url);
+      }
+      reset();
+    },
     /**
      * The screen's back button, or null where going back is not allowed: POST → results, and
      * PRE → writing (`api.reopen`; rejects if the server refused, then shows the server's screen).

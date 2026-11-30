@@ -109,6 +109,11 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   // Study: another writing with the other method starts from the onboarding (contract 2.31.0).
   await expect(page.getByRole("button", { name: "다른 방식으로 쓰기" })).toBeVisible();
+  // "새 글 쓰기" is a history entry: Back returns to this done screen (rehearsal 2026-12-01).
+  await page.getByRole("button", { name: "새 글 쓰기" }).click();
+  await expect(page.getByRole("button", { name: SCREEN.startButton })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
   // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   return pct;
