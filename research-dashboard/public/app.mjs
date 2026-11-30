@@ -213,8 +213,8 @@ function totals() {
 }
 function overview(query) {
   return [totals(),node("section",{class:"panel"},node("h2",{},"실험 및 프로토콜"),
-    p("실험 ID, 변형, 프로토콜, 화면·공개 범위, 분석·루브릭·과제 버전을 구분합니다.","lead"),
-    table(["분석 단위","실험 · 변형 · 프로토콜 · 화면 · 공개 범위 · 연구 버전"],report.strata.map((value,i)=>[`코호트 ${i+1}`,formatCohort(value)]))),
+    p("실험 ID, 변형, 프로토콜, 화면·공개 범위, 분석·루브릭·과제 버전과 Judge 방법을 구분합니다. B6 같은 V1 밖 Judge 방법은 따로 된 코호트입니다.","lead"),
+    table(["분석 단위","실험 · 변형 · 프로토콜 · 화면 · 공개 범위 · 연구 버전 · Judge 방법(V1 외)"],report.strata.map((value,i)=>[`코호트 ${i+1}`,formatCohort(value)]))),
     node("section",{class:"panel"},node("h2",{},"연구 영역별 측정 범위"),table(["영역","현재 분석 상태","확인된 관측","미해결 항목"],
       visibleAreas(query).map(area=>[link(area.id+" "+area.name,areaRoute(area.id)),badge(area.data),area.evidence.join(" · ") || "없음",area.missing])))];
 }

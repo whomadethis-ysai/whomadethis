@@ -120,7 +120,7 @@ describe("api.judgePreparation", () => {
     expect(calls[0].init?.method).toBe("POST");
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({});
     expect((calls[0].init?.headers as Record<string, string>)["X-Contract-Version"]).toBe(CONTRACT_VERSION);
-    expect(CONTRACT_VERSION).toBe("2.29.0");
+    expect(CONTRACT_VERSION).toBe("2.30.0");
     expect(calls[0].init?.signal).toBe(controller.signal);
   });
 

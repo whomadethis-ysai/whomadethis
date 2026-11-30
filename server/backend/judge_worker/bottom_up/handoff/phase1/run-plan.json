@@ -1,0 +1,39 @@
+{
+  "budget_usd_ceiling": "3.00",
+  "call_settings": {
+    "api": "bedrock_converse",
+    "automatic_retries": 0,
+    "max_output_tokens": 8192,
+    "max_parallel_calls": 1,
+    "provider_seed": null,
+    "reasoning_setting": null,
+    "streaming": false,
+    "structured_output": "off",
+    "temperature": 0,
+    "timeout_ms": 150000,
+    "top_p": null
+  },
+  "candidate_levels": [
+    "B6",
+    "B8-B-move",
+    "B8-D-move"
+  ],
+  "eligible_corpus_manifest_sha256": "8c442fdfff33a94ab08ec6e4959dcf5936c1a6d5ca235e3f263a6b77f04b4d7e",
+  "frozen_at_utc": "2026-11-28T19:20:24Z",
+  "paid_run_approval_ref": "https://github.com/whomadethis-ysai/whomadethis/issues/106#issuecomment-7242855332",
+  "planned_calls": 72,
+  "privacy_approval_ref": "https://github.com/whomadethis-ysai/whomadethis/issues/106#issuecomment-7242855332 (synthetic-only scope)",
+  "private_only": true,
+  "prompt_levels": [
+    "P-anchor",
+    "P-noexample"
+  ],
+  "prompt_manifest_sha256": "4c1f03b1965e9ef4b7d2e87af4af94b4c10bdbbd030e8ff9dbf5f4e4d750352c",
+  "repeats": 1,
+  "run_id": "synthetic-phase1-20261129-v2",
+  "schedule_seed": 7201,
+  "schedule_sha256": "f807d15221036c8dff18933b664f266d361d78e73a5f3a66a671f92143d44507",
+  "schema": "cowrite-judge-crossed-plan-v2",
+  "settings_and_model_allowlist_sha256": "5a5f01d1a0fa5d1ad24880bb552bedb3948a97f50869ae320468287a8fb20f4e",
+  "status": "approved"
+}

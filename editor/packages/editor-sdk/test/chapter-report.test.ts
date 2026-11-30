@@ -172,3 +172,27 @@ it("rejects direct and symlinked output into the checkout", () => {
       .toThrow(/outside the Git checkout/);
   }
 });
+
+it("names the V1 method and packet format and fails closed on an unknown method or record version", () => {
+  const {metadata} = json("report/report.json");
+  expect(metadata).toMatchObject({judge_method: "judge-v1-2x2", packet_format: "V1", validator_version: null,
+    prompt_version: "chapter-judge-prompt-v1"});
+  const variant = (name: string, file: string, modify: (text: string) => string) => {
+    const judgeRun = path("method-" + name);
+    cpSync(fixture.judgeRun, judgeRun, {recursive: true});
+    writeFileSync(join(judgeRun, file), modify(readFileSync(join(judgeRun, file), "utf8")));
+    return () => buildResearchReport({...fixture, judgeRun, output: path("bad-method-" + name)});
+  };
+  const firstFinished = (text: string, add: Record<string, unknown>) => {
+    const lines = text.trim().split("\n");
+    const i = lines.findIndex(line => JSON.parse(line).event === "attempt_finished");
+    lines[i] = JSON.stringify({...JSON.parse(lines[i]), ...add});
+    return lines.join("\n") + "\n";
+  };
+  expect(variant("plan", "judge/plan.json", t => JSON.stringify({...JSON.parse(t), method: "judge-v9"})))
+    .toThrow(/unknown Judge method/);
+  expect(variant("record", "judge/attempts.jsonl", t => firstFinished(t, {record_version: "judge-call-record-v9"})))
+    .toThrow(/unknown Judge record version/);
+  expect(variant("v2", "judge/attempts.jsonl", t => firstFinished(t, {record_version: "judge-call-record-v2", method: "judge-b6-pnoexample-2x2"})))
+    .toThrow(/unknown Judge record version/);
+});

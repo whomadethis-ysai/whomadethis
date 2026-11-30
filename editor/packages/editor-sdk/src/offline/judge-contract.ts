@@ -21,7 +21,7 @@ export function validateModels(models: readonly JudgeModel[]): void {
   }
 }
 export interface JudgeInstructions {
-  prompt_version: "chapter-judge-prompt-v1"; source_sha256: string;
+  prompt_version: "chapter-judge-prompt-v1" | "chapter-judge-prompt-p-noexample-v1"; source_sha256: string;
   system: string; prompt_sha256: string;
   rubric_version: "chapter-contribution-v1"; rubric_sha256: string;
 }
@@ -32,6 +32,34 @@ export function approvedInstructions(source: string): JudgeInstructions {
   const rubric = system.slice(system.indexOf("Judge four"), system.indexOf("## User payload"));
   return {prompt_version: "chapter-judge-prompt-v1", source_sha256: APPROVED_PROMPT_SHA256,
     system, prompt_sha256: sha256Text(system), rubric_version: "chapter-contribution-v1", rubric_sha256: sha256Text(rubric)};
+}
+/** One Judge method per JOB (judge_worker.json job.method). V1 stays the default everywhere. */
+export const JUDGE_METHODS = {V1: "judge-v1-2x2", B6: "judge-b6-pnoexample-2x2"} as const;
+export type JudgeMethod = typeof JUDGE_METHODS[keyof typeof JUDGE_METHODS];
+export const isJudgeMethod = (value: unknown): value is JudgeMethod =>
+  value === JUDGE_METHODS.V1 || value === JUDGE_METHODS.B6;
+/** Both methods carry the same rubric text ("Judge four" up to "## User payload"). */
+export const APPROVED_RUBRIC_SHA256 = "1bda0dd248ed6e7cd5449140e459b4eb1fbab465784e4aa5cfe73e56664aae0e";
+/**
+ * Approved system prompt per method. V1 slices JUDGE_PROMPT_V1.md exactly as approvedInstructions;
+ * B6 sends the whole frozen P-noexample file (judge_worker/bottom_up/handoff/prompts, #106 11/29).
+ */
+export const PROMPTS = {
+  [JUDGE_METHODS.V1]: {source_sha256: APPROVED_PROMPT_SHA256, system: "slice-v1", prompt_version: "chapter-judge-prompt-v1"},
+  [JUDGE_METHODS.B6]: {source_sha256: "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7", system: "whole-file",
+    prompt_version: "chapter-judge-prompt-p-noexample-v1"},
+} as const;
+export function approvedInstructionsFor(method: JudgeMethod, source: string): JudgeInstructions {
+  const entry = PROMPTS[method];
+  if (!entry) throw Error("unknown_method");
+  if (sha256Text(source) !== entry.source_sha256) throw Error("approved prompt source hash mismatch");
+  const instructions = entry.system === "slice-v1" ? approvedInstructions(source) : (() => {
+    const rubric = source.slice(source.indexOf("Judge four"), source.indexOf("## User payload"));
+    return {prompt_version: entry.prompt_version, source_sha256: entry.source_sha256, system: source,
+      prompt_sha256: sha256Text(source), rubric_version: "chapter-contribution-v1" as const, rubric_sha256: sha256Text(rubric)};
+  })();
+  if (instructions.rubric_sha256 !== APPROVED_RUBRIC_SHA256) throw Error("approved rubric hash mismatch");
+  return instructions;
 }
 export function verifyInstructions(value: JudgeInstructions, approvedSource: string): void {
   const expected = approvedInstructions(approvedSource);

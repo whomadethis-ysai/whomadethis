@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blind_case_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "blinded_judgment_text_ref": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "blinded_judgment_text_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "neutral_evidence_view_ref": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "neutral_evidence_view_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "review_instrument_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "review_order": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "cowrite-blind-case-v1"
+    }
+  },
+  "required": [
+    "schema",
+    "blind_case_id",
+    "neutral_evidence_view_ref",
+    "neutral_evidence_view_sha256",
+    "blinded_judgment_text_ref",
+    "blinded_judgment_text_sha256",
+    "review_instrument_sha256",
+    "review_order"
+  ],
+  "title": "blind-case",
+  "type": "object"
+}

@@ -40,6 +40,8 @@ from app.judge_job import (
     CALL_COST_FIELDS,
     CALL_END_STATUSES,
     LATE_STATUS,
+    METHOD,
+    METHOD_B6,
     STOP_MARGIN_SEC,
     VALIDATED_STATUS,
     attempt_end_request,
@@ -110,8 +112,19 @@ DETERMINISTIC = frozenset(
         "price_cards",
         "settings",
         "call_history",
+        # B6 JOBs (judge-b6-pnoexample-2x2): the vendored adapter cannot build B0 or its B6 wire
+        # fails the integrity check, a rebuilt wire differs from the one a CALL pinned, or the
+        # JOB names a method the Runner does not know. b0_build/b6_integrity only when the adapter
+        # printed its own {"error"} line: an adapter child that timed out or died without it is
+        # adapter_timeout/adapter_unavailable, left out here so runner_crash retries the lease.
+        "b0_build",
+        "b6_integrity",
+        "wire_drift",
+        "unknown_method",
     }
 )
+# A B6 JOB's call_record (the Runner's judge-call-record-v2); a V1 record has no record_version.
+B6_RECORD_VERSION = "judge-call-record-v2"
 # classify_loss -> the stop reason the Runner gets, and the ATTEMPT outcome.
 LOSS_STOP = {
     "withdrawn": "cancel",
@@ -152,6 +165,11 @@ class Lease:
     @property
     def chapters(self) -> int:
         return int(self.job["chapters"]["N"])
+
+    @property
+    def method(self) -> str:
+        """The JOB's Judge method (claim_kind leased it only when supported)."""
+        return self.job.get("method", {}).get("S", METHOD)
 
 
 @dataclass
@@ -228,6 +246,9 @@ class Session:
         # Slots whose answer this shell already took after `stop` under a valid lease (CALL
         # after_stop=true): never called again, in this lease or the next (#83 decision 11/27).
         self.consumed: set[tuple[str, str, int]] = set()
+        # B6: unit -> SHA-256 of the wire its CALLs were sent (every lease of the JOB), so a
+        # Runner whose rebuilt wire differs is stopped before any call (wire_drift).
+        self.wire_pins: dict[str, str] = {}
         self.session_reserved = Decimal(0)
         self.control = Control()
         self.runner: Runner | None = None
@@ -328,6 +349,7 @@ class Session:
         calls = list_calls(lease.member, lease.sid)
         used: dict[str, int] = {}
         prior: list[dict] = []
+        drift = False
         for item in calls:
             unit, model, repeat, try_ = call_slot(item)
             name = slot_name((unit, model, repeat))
@@ -336,8 +358,16 @@ class Session:
             self.session_reserved += usd(item["reserved_usd"]["N"])
             if item.get("after_stop", {}).get("BOOL"):
                 self.consumed.add((unit, model, repeat))
+            if lease.method == METHOD_B6 and "wire_sha256" in item:
+                wire = item["wire_sha256"]["S"]
+                drift = self.wire_pins.setdefault(unit, wire) != wire or drift
             if "call_record" in item and item["status"]["S"] in CALL_END_STATUSES:
                 prior.append(json.loads(item["call_record"]["S"]))
+        if drift:
+            # Two CALLs of one unit sent different wires: nothing of this JOB can be resumed.
+            obs.alarm("wire_drift", sid=lease.sid)
+            self._close_job("job_failed")
+            return False
         self.control = read_control()
         export = self.work_dir / "export"
         self.deps.exporter(export, lease.member, lease.sid)
@@ -715,7 +745,14 @@ class Session:
 
     def _on_invoke(self, message: dict) -> None:
         try:
-            inv = parse_invoke(message, self.invs, self.clock.mono())
+            inv = parse_invoke(
+                message,
+                self.invs,
+                self.clock.mono(),
+                method=self.lease.method,
+                prices=self.cfg.prices,
+                pins=self.wire_pins,
+            )
         except ProtocolViolation as violation:
             self._violation(violation.code)
             return
@@ -1131,6 +1168,7 @@ class Session:
             or record.get("attempt_id") != inv.attempt_id
             or status not in CALL_END_STATUSES
             or (status == VALIDATED_STATUS) != isinstance(record.get("judgment"), dict)
+            or not self._record_version_ok(inv, record)
         ):
             self._violation("record_mismatch")
             return
@@ -1150,6 +1188,18 @@ class Session:
             self._cost_only(inv, usage_fields(inv.answer, raw))
             return
         self._finish(inv, status, fields)
+
+    def _record_version_ok(self, inv: Invocation, record: dict) -> bool:
+        """A V1 JOB's record has no record_version (its keys stay as they were); a B6 JOB's is
+        judge-call-record-v2 of this JOB's method and names the wire this CALL was started with."""
+        if self.lease.method != METHOD_B6:
+            return "record_version" not in record
+        return (
+            record.get("record_version") == B6_RECORD_VERSION
+            and record.get("method") == self.lease.method
+            and inv.wire_sha256 is not None
+            and record.get("wire_sha256") == inv.wire_sha256
+        )
 
     def _on_result(self, message: dict) -> None:
         if self.finished or self.result is not None:

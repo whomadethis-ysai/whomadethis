@@ -1,0 +1,23 @@
+{
+  "original_evidence_text": {
+    "EV:document": "{\"source\":{\"sample\":\"D\",\"text\":[\"정원사는 새벽마다 씨앗 상자를 열었다. 흙이 마르면 물을 조금 부었다. 싹이 나오자 창가에 옮겼다.\"]}}",
+    "EV:synthetic:E1": "{\"source\":{\"sample\":\"E1\",\"text\":[\"정원사는 새벽마다 씨앗 상자를 열었다.\"]}}",
+    "EV:synthetic:E2": "{\"source\":{\"sample\":\"E2\",\"text\":[\"흙이 마르면 물을 조금 부었다. 싹이 나오자 창가에 옮겼다.\"]}}"
+  },
+  "packets": {
+    "SYNTHETIC-PHASE1-01": {
+      "bottom_up_sha256": "c802cd199a7e76fd81543be194c289d15822ec75d8c5e073ef1826e560715388",
+      "evidence_ids": {
+        "D": "EV:document",
+        "E1": "EV:synthetic:E1",
+        "E2": "EV:synthetic:E2"
+      },
+      "original_evidence_levels": {
+        "D": "global",
+        "E1": "direct",
+        "E2": "direct"
+      }
+    }
+  },
+  "source_kind": "synthetic-phase1-fixture-only"
+}

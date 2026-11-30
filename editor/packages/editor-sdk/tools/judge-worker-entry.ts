@@ -1,13 +1,16 @@
 /** Node subprocess. All privileged operations belong to the shell. */
 import { readFileSync } from "node:fs";
 import { setTimeout as setTimer, clearTimeout as clearTimer } from "node:timers";
-import { runWorker } from "./judge-worker-run";
+import { runWorker, type WorkerPrompts } from "./judge-worker-run";
 import { MAX_MESSAGE_BYTES, object, parseStart, REPLY_REASONS, STOP_REASONS,
   type Invoke, type Reply, type WorkerOutput } from "./judge-worker-protocol";
 
-declare const __JUDGE_WORKER_PROMPT__: string;
-const prompt = typeof __JUDGE_WORKER_PROMPT__ === "string" ? __JUDGE_WORKER_PROMPT__ :
-  readFileSync(new URL("../../../scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8");
+declare const __JUDGE_WORKER_PROMPTS__: WorkerPrompts;
+// The bundle embeds both prompts (build-judge-worker.mjs); tsx runs read the same two files.
+const prompts: WorkerPrompts = typeof __JUDGE_WORKER_PROMPTS__ === "object" ? __JUDGE_WORKER_PROMPTS__ : {
+  v1:readFileSync(new URL("../../../scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8"),
+  b6:readFileSync(new URL("../../../../server/backend/judge_worker/bottom_up/handoff/prompts/P-noexample.system.txt", import.meta.url), "utf8"),
+};
 
 const decoder = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
 const controller = new AbortController();
@@ -61,7 +64,7 @@ function receive(bytes: Buffer) {
   if (phase === "empty") {
     const start = parseStart(message);
     phase = "running";
-    void Promise.resolve().then(() => runWorker(start, prompt, {signal:controller.signal, stop, invoke, record:send}))
+    void Promise.resolve().then(() => runWorker(start, prompts, {signal:controller.signal, stop, invoke, record:send}))
       .then(result => {
         if (phase !== "running") return;
         send(result);
@@ -72,7 +75,8 @@ function receive(bytes: Buffer) {
         // Only our fixed diagnostic codes may be emitted, never exception data or paths.
         const code = error instanceof Error && ["packet_drift", "used_tries", "prior_call", "message_size",
           "price_cards", "job_binding", "prior_judgment", "export_scope", "settings", "call_history",
-          "missing_prior_success"].includes(error.message) ? error.message : "invalid_work";
+          "missing_prior_success", "b0_build", "b6_integrity", "wire_drift", "unknown_method",
+          "adapter_timeout", "adapter_unavailable"].includes(error.message) ? error.message : "invalid_work";
         fail(code);
       });
     return;

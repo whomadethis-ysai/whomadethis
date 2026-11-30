@@ -83,6 +83,42 @@ def test_m6_dry_run_shows_the_queue_gate_and_the_rollback(tmp_path):
     assert "--check-queue" in out and "묻지 않음" in out
     assert "--judge-enqueue-enabled false" in out and "paused=yes" in out
     assert not Path(tmp_path / "m6-runs").exists()  # a dry run writes nothing
+    assert "프로필     default" in out and "최초 40번" in out and "최대 80번" in out
+
+
+def _dry_run(tmp_path, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("M6_")}
+    env["HOME"] = str(tmp_path)
+    return subprocess.run(
+        ["bash", str(M6 / "judge-m6-run.sh"), "--dry-run", *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+    )
+
+
+def test_m6_dry_run_real_size_profile_counts_chapters_and_calls(tmp_path):
+    done = _dry_run(tmp_path, "--profile", "real-size", "--sessions", "5")
+    assert done.returncode == 0, done.stderr
+    out = done.stdout
+    assert "프로필     real-size" in out and "글뭉치 합 19개" in out
+    assert "최초 76번" in out and "최대 152번" in out
+    assert "1.11달러" in out and "--judge-session-budget-usd 1.50" in out
+    assert "--profile real-size" in out
+    two = _dry_run(tmp_path, "--profile", "real-size", "--sessions", "2")
+    assert two.returncode == 0 and "글뭉치 합 7개" in two.stdout and "최초 28번" in two.stdout
+    # The run itself passes the profile to the client (never the default by accident).
+    script = (M6 / "judge-m6-run.sh").read_text()
+    assert 'client create "$OUT" "$COUNT" --profile "$PROFILE"' in script
+    for args, message in [
+        (["--profile", "real-size", "--sessions", "6"], "1–5"),
+        (["--sessions", "3"], "1 또는 2"),
+        (["--profile", "huge"], "default 또는 real-size"),
+    ]:
+        bad = _dry_run(tmp_path, *args)
+        assert bad.returncode == 2 and message in bad.stderr
+    assert not Path(tmp_path / "m6-runs").exists()
 
 
 def _record(errors: list[str]) -> dict:

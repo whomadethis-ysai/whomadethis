@@ -8,7 +8,8 @@ import { auditSession, exportedProtocol } from "../editor/packages/editor-sdk/sr
 import { packetsFromVerifiedFiles, readVerifiedExport } from "../editor/packages/editor-sdk/tools/chapter-packet-export.ts";
 import { analyzeJudgeStudy } from "../editor/packages/editor-sdk/tools/judge-study-analysis.ts";
 import { verifyExportSession } from "../editor/scripts/verify-export-session.mts";
-import { approvedInstructions, MODEL_DEFAULTS, sealJudgment, validateJudgment } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
+import { APPROVED_RUBRIC_SHA256, approvedInstructions, isJudgeMethod, JUDGE_METHODS, MODEL_DEFAULTS, PROMPTS, sealJudgment, validateJudgment,
+  type JudgeMethod } from "../editor/packages/editor-sdk/src/offline/judge-contract.ts";
 import { sha256Json, sha256Text } from "../editor/packages/editor-sdk/src/hash.ts";
 import { displayRecordsFromExport } from "../editor/packages/editor-sdk/src/exposure.ts";
 import { readCoderSheet } from "./coder-input.mts";
@@ -35,6 +36,27 @@ export function validSurveyReason(row: {reason?: unknown; reason_tags?: unknown;
   return !pre || Boolean(row.reason || tags);
 }
 const approved = approvedInstructions(readFileSync(new URL("../editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md", import.meta.url), "utf8"));
+/**
+ * The exact prompt/rubric pair each Judge method may publish. V1 is sliced from JUDGE_PROMPT_V1.md as
+ * before; B6 sends the whole frozen P-noexample file, so its prompt hash is the SDK's pinned source hash.
+ */
+const APPROVED_PAIRS: Record<JudgeMethod, {prompt_sha256: string; rubric_sha256: string}> = {
+  [JUDGE_METHODS.V1]: {prompt_sha256: approved.prompt_sha256, rubric_sha256: approved.rubric_sha256},
+  [JUDGE_METHODS.B6]: {prompt_sha256: PROMPTS[JUDGE_METHODS.B6].source_sha256, rubric_sha256: APPROVED_RUBRIC_SHA256},
+};
+/** Cohort-key part of a non-V1 Judge method; V1 cohorts keep their key unchanged, so methods are never pooled. */
+export const JUDGE_METHOD_COHORTS: Record<string, string> = {[JUDGE_METHODS.B6]: "Judge B6 · P-noexample"};
+/** A projection without `method` is V1 (judgePublication writes the key only for other methods). */
+const projectionMethod = (artifact: {method?: unknown}) => Object.hasOwn(artifact, "method") ? artifact.method : JUDGE_METHODS.V1;
+/** The method named by the session's published projection, read only to pick the cohort; validation is below. */
+function publishedMethod(text: string | null): unknown {
+  try {
+    const projection = JSON.parse(JSON.parse(text ?? "null")?.RESULT?.projection ?? "null");
+    return projection && typeof projection === "object" ? projectionMethod(projection) : JUDGE_METHODS.V1;
+  } catch {
+    return JUDGE_METHODS.V1;
+  }
+}
 const protocols = new Set(["none", "keyword-adoption-v1", "keyword-adoption-v2", "keyword-chapter-v1", "keyword-chapter-v2"]);
 const parseRows = (input?: string | null) => (input ?? "").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 
@@ -91,8 +113,11 @@ function inspect(files: Map<string, string>, path: string) {
     record.isTest = meta.is_test === true;
     // Copyright variant has no keyword protocol. Never pool unrelated writing tasks, and keep test
     // sessions in their own cohort (the marker is added only for them, so other strata are unchanged).
+    // A non-V1 Judge method (B6) is its own cohort the same way; an unknown method too (it fails validation below).
+    const method = publishedMethod(read("judge_disclosure.json"));
     record.stratum = JSON.stringify([record.experiment, record.variant, record.protocol, record.ui,
       record.scope || record.channel, record.analysisVersion, record.rubricVersion, record.taskVersion,
+      ...(method !== JUDGE_METHODS.V1 ? [JUDGE_METHOD_COHORTS[String(method)] ?? `Judge ${String(method)}`] : []),
       ...(record.isTest ? [TEST_COHORT] : [])]);
     record.status = meta.status ?? "";
     record.events = parseRows(read("events.jsonl"));
@@ -185,8 +210,11 @@ function inspect(files: Map<string, string>, path: string) {
         if (projection) {
           const [built] = packetsFromVerifiedFiles(subset, "");
           const artifact = JSON.parse(projection.projection);
-          if (artifact.schema !== "chapter-judge-projection-v1" || !["mock", "bedrock"].includes(artifact.mode)
-            || artifact.prompt_sha256 !== approved.prompt_sha256 || artifact.rubric_sha256 !== approved.rubric_sha256) {
+          // Only the exact pair of the projection's own method; the sealed judgment is still V1 re-validated below.
+          const method = projectionMethod(artifact);
+          const pair = isJudgeMethod(method) ? APPROVED_PAIRS[method] : null;
+          if (artifact.schema !== "chapter-judge-projection-v1" || !["mock", "bedrock"].includes(artifact.mode) || !pair
+            || artifact.prompt_sha256 !== pair.prompt_sha256 || artifact.rubric_sha256 !== pair.rubric_sha256) {
             throw Error("Judge 버전이나 승인된 프롬프트·루브릭 불일치");
           }
           const ids = new Set(record.chapters.map(chapter => chapter.id));

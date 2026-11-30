@@ -1,0 +1,490 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": [
+            "final_text"
+          ]
+        },
+        {
+          "required": [
+            "final_layout"
+          ]
+        }
+      ]
+    },
+    {
+      "oneOf": [
+        {
+          "required": [
+            "final_provenance"
+          ]
+        },
+        {
+          "required": [
+            "provenance_groups"
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "ai_requests": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^A[1-9][0-9]*$": {
+          "additionalProperties": false,
+          "properties": {
+            "after_event": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "button_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "context": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^(before_cursor|after_cursor|selection|document|document_at_request)$": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "block": {
+                                "pattern": "^T[1-9][0-9]*$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "block"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 3,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "instruction": {
+              "type": "string"
+            },
+            "output": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "raw_responses": {
+              "items": {
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "response": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "proposed"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "proposed_candidate"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "candidates": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "at_event": {
+                                "pattern": "^E[1-9][0-9]*$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "at_event"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "original": {
+                      "type": "string"
+                    },
+                    "proposed": {
+                      "type": "string"
+                    },
+                    "proposed_candidate": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "original",
+                    "candidates"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stage": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "status": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "after_event",
+            "button_id",
+            "stage",
+            "output",
+            "status",
+            "context",
+            "raw_responses"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "chapters": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^C[0-9]+$": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "citation_rule": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "context_blocks": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^T[1-9][0-9]*$": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "evidence": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(D|[EA][1-9][0-9]*)$": {
+          "maxItems": 4,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "maximum": 4,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "evidence_columns": {
+      "const": [
+        "level_index",
+        "chapters",
+        "inserted_text_survives",
+        "quote_or_source"
+      ]
+    },
+    "evidence_levels": {
+      "const": [
+        "unattributed",
+        "operational",
+        "direct",
+        "candidate",
+        "global"
+      ]
+    },
+    "final_layout": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "chapter": {
+                "pattern": "^C[0-9]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "chapter"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "final_provenance": {
+      "items": {
+        "maxItems": 7,
+        "minItems": 7,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "final_text": {
+      "type": "string"
+    },
+    "optimization": {
+      "const": "B6"
+    },
+    "other_evidence": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "maxItems": 4,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 4,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          {
+            "items": {
+              "pattern": "^E[1-9][0-9]*(?:-E[1-9][0-9]*)?$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "provenance_groups": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "representation": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "schema": {
+      "const": "chapter-bottom-up-optimization-v1"
+    },
+    "target_chapter": {
+      "pattern": "^C[0-9]+$",
+      "type": "string"
+    },
+    "timeline": {
+      "items": {
+        "anyOf": [
+          {
+            "maxItems": 5,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": [
+                  "array",
+                  "string"
+                ]
+              },
+              {
+                "type": [
+                  "array",
+                  "object",
+                  "null"
+                ]
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "edits"
+                ]
+              },
+              {
+                "required": [
+                  "edit_stream"
+                ]
+              }
+            ],
+            "properties": {
+              "accepted_candidate_text": {
+                "type": "string"
+              },
+              "ai_action": {
+                "type": "object"
+              },
+              "edit_stream": {
+                "type": "string"
+              },
+              "edits": {
+                "type": "array"
+              },
+              "first_event": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "net_edit": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "type": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "first_event",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "timeline_columns": {
+      "maxItems": 5,
+      "minItems": 4,
+      "prefixItems": [
+        {
+          "const": "first_event"
+        },
+        {
+          "const": "type"
+        },
+        {
+          "const": "edits_or_stream"
+        },
+        {
+          "const": "human_net_edit_or_ai_action"
+        },
+        {
+          "const": "accepted_candidate_text"
+        }
+      ],
+      "type": "array"
+    },
+    "unit": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "ai_requests",
+    "timeline",
+    "evidence",
+    "evidence_levels",
+    "evidence_columns",
+    "schema",
+    "optimization",
+    "unit",
+    "target_chapter",
+    "chapters",
+    "citation_rule"
+  ],
+  "title": "b6-packet",
+  "type": "object"
+}

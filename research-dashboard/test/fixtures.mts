@@ -105,6 +105,28 @@ export function fixture(kind: "rich" | "empty" | "failed" = "rich", executionMod
   return {root,anchor:anchorFor(root),dispose:()=>rmSync(root,{recursive:true,force:true})};
 }
 
+const B6_PROMPT_SHA256 = "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7";
+/**
+ * Republish the projections of the named sessions (`member/sid`) as B6 (judge-b6-pnoexample-2x2) runs:
+ * `method` and the P-noexample prompt hash, as judgePublication writes them. The sealed judgments are
+ * unchanged because B6 seals on the V1 packet with V1 EV: ids. `prompt` overrides the prompt hash
+ * (e.g. the V1 one) to build a mismatched pair; `method` overrides the method key (null leaves it out = V1).
+ */
+export function republishAsB6(root: string, sessions: string[], opts: {prompt?: string; method?: string | null} = {}) {
+  for (const session of sessions) {
+    const folder = join(root, ...session.split("/"));
+    const disclosure = read(folder,"judge_disclosure.json");
+    const projection = {...JSON.parse(disclosure.RESULT.projection), method:opts.method ?? "judge-b6-pnoexample-2x2",
+      prompt_sha256:opts.prompt ?? B6_PROMPT_SHA256};
+    if (opts.method === null) delete projection.method;
+    disclosure.RESULT = {...disclosure.RESULT, projection:JSON.stringify(projection), projection_sha256:sha256Json(projection)};
+    save(folder,"judge_disclosure.json",disclosure);
+  }
+  writeManifest(root);
+  return anchorFor(root);
+}
+export const V1_PROMPT_SHA256 = prompt.prompt_sha256;
+
 // Make the human rubric conflict while retaining the independently sealed Bedrock projection.
 export function changeFixtureRubric(root: string, oneChapter = false) {
   const folder = join(root, ...(oneChapter ? ["u01","synthetic-01"] : ["u04","synthetic-04"]));

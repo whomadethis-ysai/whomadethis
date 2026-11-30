@@ -1,0 +1,30 @@
+{
+  "budget_policy": "Reserve conservative per-call worst case including input/output, keep unknown billing reserved, stop before any dispatch that could exceed ceiling; no retry; record not_attempted.",
+  "budget_usd_ceiling": "3.00",
+  "call_settings": {
+    "api": "bedrock_converse",
+    "automatic_retries": 0,
+    "max_output_tokens": 8192,
+    "max_parallel_calls": 1,
+    "provider_seed": null,
+    "reasoning_setting": null,
+    "streaming": false,
+    "structured_output": "off",
+    "temperature": 0,
+    "timeout_ms": 150000,
+    "top_p": null
+  },
+  "models": {
+    "M-0000000000000001": {
+      "model_id": "global.amazon.nova-2-lite-v1:0",
+      "provider": "aws_bedrock",
+      "region": "ap-northeast-2"
+    },
+    "M-0000000000000002": {
+      "model_id": "deepseek.v3.2",
+      "provider": "aws_bedrock",
+      "region": "us-east-1"
+    }
+  },
+  "price_snapshot_status": "team_lead_must_bind_verified_rates_before_dispatch"
+}

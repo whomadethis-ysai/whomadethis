@@ -1,0 +1,41 @@
+{
+  "candidate_order": [
+    "B6",
+    "B8-B-move",
+    "B8-D-move"
+  ],
+  "candidates": {
+    "B6": {
+      "packet_schema": "contracts/b6-packet.schema.json",
+      "packet_schema_sha256": "df4b369f053195c70392ee88fc3fcc9dc259e79774cd6a91d850157582ff9a86",
+      "shared_normalization": "chapter-bottom-up-packet-v1",
+      "wire_order": "canonical"
+    },
+    "B8-B-move": {
+      "packet_schema": "contracts/b8-b-move-packet.schema.json",
+      "packet_schema_sha256": "5a9679e3e0ca1cbc68481c566665810ed0c5526c3f9799e5167e74424be131a1",
+      "shared_normalization": "chapter-bottom-up-packet-v1",
+      "wire_order": "presentation_order"
+    },
+    "B8-D-move": {
+      "packet_schema": "contracts/b8-d-move-packet.schema.json",
+      "packet_schema_sha256": "39c1762297335f0c6d9faed15645d521ec4cf84801bead224fada10d05c4899e",
+      "shared_normalization": "chapter-bottom-up-packet-v1",
+      "wire_order": "presentation_order"
+    }
+  },
+  "frozen_date": "2026-11-28",
+  "judgment_schema_sha256": "13e99908ec438c4bde5ab9158cb0ade3f199bbe66b01b1a409496eb9868bebb0",
+  "prior_prompts_manifest_sha256": "4d8d4514718d350a0f96bd1988ca7168d167104803f8a8c2714622649a55bcca",
+  "production_status": "research_only",
+  "prompts_manifest_sha256": "4c1f03b1965e9ef4b7d2e87af4af94b4c10bdbbd030e8ff9dbf5f4e4d750352c",
+  "schema": "cowrite-frozen-presentations-v1",
+  "source_sha256": {
+    "code/bottom_up.py": "6fa83b7554ff26ebe9871a8b00c7f13736644aa8d04a2b958c239bea4d4428d0",
+    "code/handoff_cli.py": "f1c39003ed1c70ffb6e2d601cf675bc969f35eee3201ce5369ee04c833541772",
+    "code/optimization/b8/b8_formats.py": "eca682208242d69833e5a3941e05a9d0faad18ea11ed891a8b81aaba9d6eb221",
+    "code/optimization/context-audit/context_formats.py": "1cf8a7caa45c8f5e7b94692166f41604e220133954dd985ef7d1c0bb9d390ea2",
+    "code/optimization/representations.py": "8f151fc05fe03719cbfd9464b831222f4cf8377b6db352431964318a3ec04f2e",
+    "code/packet_replay.py": "07d030c01936e548b6ebd76978f372c83c79b741e4371070a8a4f6f0131de553"
+  }
+}

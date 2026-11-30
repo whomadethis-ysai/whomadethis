@@ -37,10 +37,9 @@ ROOT = Path(__file__).resolve().parents[3]
 EDITOR = ROOT / "editor"
 BUNDLE = EDITOR / "dist/judge-worker-entry.mjs"
 COMPUTE = EDITOR / "packages/editor-sdk/test/fixtures/judge-worker/compute-evidence.mts"
-SCENARIOS = [
-    json.loads(line)
-    for line in (ROOT / "contract/judge-worker/scenarios.jsonl").read_text().splitlines()
-]
+# The V1 cases; lines with a "method" (B6, judge-b6-pnoexample-2x2) are the SDK's B6 pins.
+SCENARIO_LINES = (ROOT / "contract/judge-worker/scenarios.jsonl").read_text().splitlines()
+SCENARIOS = [case for case in map(json.loads, SCENARIO_LINES) if "method" not in case]
 DIMENSIONS = ("content", "structure", "expression", "word")
 PRICES = [
     {

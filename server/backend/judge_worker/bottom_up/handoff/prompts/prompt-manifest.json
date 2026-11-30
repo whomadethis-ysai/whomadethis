@@ -1,0 +1,25 @@
+{
+  "arms": {
+    "P-anchor": {
+      "file": "P-anchor.system.txt",
+      "sha256": "ee9e46f65731fc7dad0eb188c78d7a6bb3b86de2c8b5d17fb92f8335063f1e33"
+    },
+    "P-neutral": {
+      "file": "P-neutral.system.txt",
+      "sha256": "9f79159e1038e76dcbe2684bc8171a7527c9db4040ecb3e5242c0ba3ec848618"
+    },
+    "P-noexample": {
+      "file": "P-noexample.system.txt",
+      "sha256": "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7"
+    }
+  },
+  "historical_v1_runtime_system_sha256": "6580e43f563832257c3fade3d4accc2f21e978352ddcf563d8b298ee02ebe246",
+  "historical_v1_source_sha256": "4d5061285a8a3b03046e0f7bb6bd1827427f50f6655fe795f1b338a07fc5287d",
+  "note": "P-anchor and P-neutral retain v1 bytes for rating-only diagnostic. Phase 1 compares P-anchor vs P-noexample; only the entire illustrative output section is replaced by a field/type specification, keeping the common rubric and input adapter byte-identical. The common instruction about examples is retained for comparison and has no example in P-noexample.",
+  "phase1_arms": [
+    "P-anchor",
+    "P-noexample"
+  ],
+  "rubric_sha256": "1bda0dd248ed6e7cd5449140e459b4eb1fbab465784e4aa5cfe73e56664aae0e",
+  "schema": "cowrite-factorial-prompts-v2"
+}

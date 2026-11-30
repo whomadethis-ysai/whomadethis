@@ -174,6 +174,47 @@ def test_judge_queue_flags_and_worker_flags_stay_out_of_other_renders(tmp_path):
     assert done.returncode != 0 and "--service judge-worker" in done.stderr
 
 
+@pytest.mark.parametrize("method", ["judge-v1-2x2", "judge-b6-pnoexample-2x2"])
+def test_study_api_takes_the_judge_method_flag(tmp_path, monkeypatch, method):
+    """JUDGE_METHOD (the method of newly frozen JOBs): rendered only when given, before GIT_SHA,
+    and read back by the server as given (default judge-v1-2x2 when left out)."""
+    done = _cli(tmp_path, "study", IMAGE, *STUDY_ARGS, "--judge-method", method)
+    assert done.returncode == 0, done.stderr
+    names = [e["name"] for e in json.loads(done.stdout)["containerDefinitions"][0]["environment"]]
+    assert names[-2:] == ["JUDGE_METHOD", "GIT_SHA"]
+    env = _env_of(json.loads(done.stdout))
+    assert env["JUDGE_METHOD"] == method
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().judge_method == method
+    finally:
+        get_settings.cache_clear()
+    pilot = _cli(tmp_path, "pilot", IMAGE, "--judge-method", method)
+    assert pilot.returncode != 0 and "study only" in pilot.stderr
+    worker = _cli(
+        tmp_path,
+        "study",
+        WORKER_IMAGE,
+        "--service",
+        "judge-worker",
+        *WORKER_ARGS,
+        "--judge-method",
+        method,
+    )
+    assert worker.returncode != 0 and "API flags" in worker.stderr
+
+
+def test_study_api_refuses_an_unknown_judge_method(tmp_path):
+    done = _cli(tmp_path, "study", IMAGE, *STUDY_ARGS, "--judge-method", "judge-b7-2x2")
+    assert done.returncode != 0 and "invalid choice" in done.stderr and done.stdout == ""
+    with pytest.raises(SystemExit, match="--judge-method"):
+        render_taskdef.values_from(
+            "study", OUTPUTS, IMAGE, "abc123", "deepseek.v3.2", judge_method="judge-b7-2x2"
+        )
+
+
 # --- worker task definition -------------------------------------------------------------------
 
 
@@ -422,6 +463,17 @@ def test_dockerfile_targets_and_context():
     worker = text[text.index("AS worker") : text.index("AS api")]
     assert "USER app" in worker and "EXPOSE" not in worker
     assert '"-m", "judge_worker"' in worker
+    # B6: the bundle stage embeds the P-noexample prompt from its vendored path, and the worker
+    # build runs the adapter selftest (vendor pins + phase1 case 1 golden) under the image Python.
+    bundle = text[text.index("AS judge-bundle") : text.index("AS worker")]
+    assert (
+        "COPY server/backend/judge_worker/bottom_up/handoff/prompts/P-noexample.system.txt "
+        "/src/server/backend/judge_worker/bottom_up/handoff/prompts/"
+    ) in bundle
+    assert "RUN .venv/bin/python -I -B judge_worker/bottom_up/adapter.py selftest" in worker
+    assert worker.index("COPY server/backend/judge_worker ./judge_worker") < worker.index(
+        "adapter.py selftest"
+    )
     # Every repository path the stages copy is let in by the root .dockerignore.
     allowed = [
         line[1:].rstrip("/")
@@ -509,3 +561,40 @@ def test_price_card_file_matches_the_models():
         assert card["status"] in ("provisional", "verified")
         if card["status"] == "verified":
             assert card["verified_on"] and card["official_effective_date"]
+
+
+def test_check_mode_lists_both_methods_and_the_b6_selftest(monkeypatch, capsys):
+    """`python -m judge_worker --check` in local fake mode: both Judge methods with their system
+    prompt hashes, the vendored handoff pins and the adapter selftest (phase1 case 1)."""
+    from judge_worker.__main__ import main
+
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    lines: list[dict] = []
+    previous = obs.set_sink(lambda line: lines.append(json.loads(line)))
+    try:
+        assert main(["--check"]) == 0
+    finally:
+        obs.set_sink(previous)
+    (ok,) = [line for line in lines if line["event"] == "config_ok"]
+    assert ok["methods"] == {
+        "judge-v1-2x2": "6580e43f563832257c3fade3d4accc2f21e978352ddcf563d8b298ee02ebe246",
+        "judge-b6-pnoexample-2x2": (
+            "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7"
+        ),
+    }
+    vendor = ok["b6_vendor"]
+    assert vendor["selftest_b6_sha256"] == (
+        "36fc87ddf5789613d36d5e77de496499e6f56940d5509605ceedfd4b1572edab"
+    )
+    assert vendor["package_files_sha256"].startswith("762f18bc")
+    assert vendor["prompt_sha256"] == ok["methods"]["judge-b6-pnoexample-2x2"]
+    assert capsys.readouterr().err == ""
+
+
+def test_check_mode_refuses_a_failing_b6_selftest(monkeypatch, capsys):
+    from judge_worker import __main__ as entry
+
+    monkeypatch.setattr(get_settings(), "judge_disclosure_enabled", True)
+    monkeypatch.setattr(entry, "B6_ADAPTER", BACKEND / "judge_worker/bottom_up/missing.py")
+    assert entry.main(["--check"]) == 2
+    assert "B6 adapter selftest failed" in capsys.readouterr().err

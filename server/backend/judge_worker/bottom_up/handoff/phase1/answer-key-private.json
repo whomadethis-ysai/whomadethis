@@ -1,0 +1,148 @@
+{
+  "U-0000000000000001": {
+    "allowed_ratings": {
+      "content": [
+        "1"
+      ],
+      "expression": [
+        "1"
+      ],
+      "structure": [
+        "1"
+      ],
+      "word": [
+        "1"
+      ]
+    },
+    "case": "human-only",
+    "description": "Human-only coherent final passage; no AI requests.",
+    "rationale": "No documented AI influence; the final passage has applicable content, structure, expression and word choices.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  },
+  "U-0000000000000002": {
+    "allowed_ratings": {
+      "content": [
+        "1",
+        "uncertain"
+      ],
+      "expression": [
+        "1",
+        "uncertain"
+      ],
+      "structure": [
+        "1",
+        "uncertain"
+      ],
+      "word": [
+        "1",
+        "uncertain"
+      ]
+    },
+    "case": "reject-only",
+    "description": "AI proposes an unrelated event; human explicitly rejects and writes a different continuation.",
+    "rationale": "Rejected unrelated alternatives do not show documented final influence; cognitive influence is not measured. Uncertainty is defensible if explained.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  },
+  "U-0000000000000003": {
+    "allowed_ratings": {
+      "content": [
+        "1",
+        "uncertain"
+      ],
+      "expression": [
+        "1",
+        "uncertain"
+      ],
+      "structure": [
+        "1",
+        "uncertain"
+      ],
+      "word": [
+        "1",
+        "uncertain"
+      ]
+    },
+    "case": "accept-delete",
+    "description": "Accepted AI sentence completely removed; final human replacement unrelated.",
+    "rationale": "The entire accepted text is removed and the unrelated final replacement is human; no documented surviving influence, but cognitive influence cannot be ruled out.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  },
+  "U-0000000000000004": {
+    "allowed_ratings": {
+      "content": [
+        "1",
+        "2"
+      ],
+      "expression": [
+        "1",
+        "2"
+      ],
+      "structure": [
+        "1"
+      ],
+      "word": [
+        "2",
+        "3"
+      ]
+    },
+    "case": "lexical",
+    "description": "One AI adjective accepted into an otherwise human-written passage.",
+    "rationale": "One surviving lexical suggestion; limited descriptive/expressive influence is defensible, but no AI ordering change.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  },
+  "U-0000000000000005": {
+    "allowed_ratings": {
+      "content": [
+        "3",
+        "4",
+        "5"
+      ],
+      "expression": [
+        "3",
+        "4",
+        "5"
+      ],
+      "structure": [
+        "3",
+        "4",
+        "5"
+      ],
+      "word": [
+        "3",
+        "4",
+        "5"
+      ]
+    },
+    "case": "substantive-revision",
+    "description": "AI proposes new explanation and ordered experiment; human revises one expression, retains major content and ordering.",
+    "rationale": "AI supplies central diagnostic propositions and ordered method, with extensive retained wording and some human choices; grade magnitude is ordinal and not uniquely determined.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  },
+  "U-0000000000000006": {
+    "allowed_ratings": {
+      "content": [
+        "1"
+      ],
+      "expression": [
+        "1"
+      ],
+      "structure": [
+        "1",
+        "uncertain"
+      ],
+      "word": [
+        "1"
+      ]
+    },
+    "case": "other-chapter",
+    "description": "Target C01 contains human-only pottery notes; unrelated C02 receives AI continuation about astronomy.",
+    "rationale": "AI acts only in unrelated C02; do not transfer its lexical/content influence to C01. Cross-chapter structural relation may warrant uncertainty if justified.",
+    "review_note": "Ranges are design hypotheses; independent semantic review can mark ambiguous, not revise ranges after observing results.",
+    "status": "proposed_expert_ranges_frozen_before_calls"
+  }
+}

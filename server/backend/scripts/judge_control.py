@@ -116,6 +116,7 @@ def session_summary(member: str, sid: str, now: datetime) -> dict | None:
     lease_over = lease_until is None or lease_until < iso(now)
     return {
         "state": job["state"]["S"],
+        "method": opt_s(job, "method"),
         "end_reason": opt_s(job, "end_reason"),
         "deadline_at": opt_s(job, "deadline_at"),
         "worker_expected": job.get("worker_expected", {}).get("BOOL", False),
@@ -181,6 +182,7 @@ def print_session(member: str, sid: str, now: datetime) -> int:
         f"JOB       {sid}  state={sm['state']}  end_reason={sm['end_reason']}  "
         f"deadline={sm['deadline_at']}  worker_expected={sm['worker_expected']}"
     )
+    print(f"방식      method={sm['method']}")
     print(
         f"lease     owner={sm['lease_owner']}  until={sm['lease_until']}  "
         f"epoch={sm['lease_epoch']}  attempts={sm['attempts']}  handoffs={sm['handoffs']}"

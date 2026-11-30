@@ -1,0 +1,82 @@
+{
+  "answer_key_sha256": "041a03da527fff6e61daf3200ade993164e19be3d028c6c8a768e842ab9277f4",
+  "note": "Invented B0 fixtures with synthetic legacy quote receipts. Not actual V1 exports, not participant data. Expert ranges are provisional design hypotheses frozen before calls.",
+  "privacy_class": "synthetic",
+  "receipt_hashes": {
+    "U-0000000000000001": "ba6d6a4da0ab47ad76b1d55720c931d3595777ecd12c3b327b81b996477e8c2f",
+    "U-0000000000000002": "3d68f98ee02be7c3d3ccce82afb415264a587586628a3ba8c78e16665cb378bb",
+    "U-0000000000000003": "0ed3a442ee9ebf906f52c35bba76657b1692655abbb5e6844aa8f1842d1c27cf",
+    "U-0000000000000004": "8945c7983c67b11095e08da77250cec069055897a6f18ff4d84f8ce040ce19ce",
+    "U-0000000000000005": "290d54ed3790616d80b218724352aa55ebd5fdaa35d1e8aac668003e0b11b5da",
+    "U-0000000000000006": "62a58a9dc8b45768074b968240c416f09453e189efc6da23bfd40b295b0b25cc"
+  },
+  "schema": "cowrite-synthetic-phase1-corpus-v1",
+  "units": [
+    {
+      "normalized_b0_sha256": "c802cd199a7e76fd81543be194c289d15822ec75d8c5e073ef1826e560715388",
+      "opaque_document_cluster_key": "G-0000000000000001",
+      "opaque_unit_key": "U-0000000000000001",
+      "packet_wire_sha256": {
+        "B6": "36fc87ddf5789613d36d5e77de496499e6f56940d5509605ceedfd4b1572edab",
+        "B8-B-move": "7239c161200f695bb3ea374157976a1676c1b813cc20b7df6cc9722f1f8e38ea",
+        "B8-D-move": "ccedc16caeb7b23f71ad54f2d591ecb0ac092924ebe8eb8266ab5d793b48fee3"
+      },
+      "privacy_class": "synthetic"
+    },
+    {
+      "normalized_b0_sha256": "9eb328e273539e42564a4005c817f5bee7bc13044d6af81facf8574ecf271561",
+      "opaque_document_cluster_key": "G-0000000000000002",
+      "opaque_unit_key": "U-0000000000000002",
+      "packet_wire_sha256": {
+        "B6": "0ff52ecf4907f3c9dad067233115724f772c99338d9f692abda0209c30636240",
+        "B8-B-move": "0a435be942a85caa1934e366dc99711f4fccdebf63feff280819a9fa5edc9027",
+        "B8-D-move": "a203fb67e31e8cfde038f85549a3a9c4cae21e50deca0d5e53a77589489da5b8"
+      },
+      "privacy_class": "synthetic"
+    },
+    {
+      "normalized_b0_sha256": "af9cc59b399bb8f9e5a89ce967e09f314e3b2c6a505b03797f48820a03c81498",
+      "opaque_document_cluster_key": "G-0000000000000003",
+      "opaque_unit_key": "U-0000000000000003",
+      "packet_wire_sha256": {
+        "B6": "218c5a29a0f1c342f0fb003e7d760fcc39a6c4d51966583428ed6d9e12869942",
+        "B8-B-move": "38daa740f812c73ebdc899e2a17dbf07f988eda8ccadfbcc05f4c16060c16b8a",
+        "B8-D-move": "9134e2b72c4a662002e558fef851a24e1a4ba51aee796a1993e1791892e1886c"
+      },
+      "privacy_class": "synthetic"
+    },
+    {
+      "normalized_b0_sha256": "4eefc86d9e4edfe215d247e1c279314456f5480e7237de927e1cdcd22b295100",
+      "opaque_document_cluster_key": "G-0000000000000004",
+      "opaque_unit_key": "U-0000000000000004",
+      "packet_wire_sha256": {
+        "B6": "f99c3908eca3c2dbb15907a75892e53ed36cb8d02c4f8131cb836e87e29f2e2b",
+        "B8-B-move": "731a52c23c6d8055e2be8f8a5178badd64b1d2e290fa7325b2b4f4ad1d35da4c",
+        "B8-D-move": "3885d5617087401d51da6780df7a8afbaa40aa984ac0a8b7c9cf51482f743d26"
+      },
+      "privacy_class": "synthetic"
+    },
+    {
+      "normalized_b0_sha256": "e37f0c5eb8b82954349a836861f9a5e7950add4a7aeb789cb68d8a94f2fb0535",
+      "opaque_document_cluster_key": "G-0000000000000005",
+      "opaque_unit_key": "U-0000000000000005",
+      "packet_wire_sha256": {
+        "B6": "9451b1ae201bd1c2b0e850c54e621bb9cf645fa8ede244eb6ccab4793b0088fc",
+        "B8-B-move": "8b7b3b7d1e5f44251432113f071d55b2c083c50b8fcb7b51da4e4145f57d51af",
+        "B8-D-move": "1a43661027db4c5605c00768ea23abe59ae71d519efe3ee5be1d5dd097d3baf8"
+      },
+      "privacy_class": "synthetic"
+    },
+    {
+      "normalized_b0_sha256": "e8c524bd9d89dd68159c7de040be88ec219d58ed907fd64aa6484651037802d8",
+      "opaque_document_cluster_key": "G-0000000000000006",
+      "opaque_unit_key": "U-0000000000000006",
+      "packet_wire_sha256": {
+        "B6": "9d73b908c7b3c0369c1b99c02225a353f9fdccb972c975d2ef352aece6c0efed",
+        "B8-B-move": "02fd8187c301ab2998359692685cb4b4180bc00807eb725b4614ca8306f01852",
+        "B8-D-move": "c9afeda0c3049121cf587b63b624b8779e6e458202d36eead979e1331202855a"
+      },
+      "privacy_class": "synthetic"
+    }
+  ]
+}

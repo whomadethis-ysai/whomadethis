@@ -10,6 +10,8 @@ from pathlib import Path
 from app.config import REPO_ROOT, get_settings
 from app.hashing import json_sha256, str_sha256
 from app.judge_disclosure import active_disclosure, result_sk
+from app.judge_job import METHOD as V1_METHOD
+from app.judge_job import METHOD_B6 as B6_METHOD
 from app.judge_job import get_job
 from app.routes.chapters import chapter_state
 from app.store import get_client, get_item, iso, key, meta_sk, now_dt, opt_s, s, table
@@ -18,6 +20,12 @@ DIMS = {"content", "structure", "expression", "word"}
 RATINGS = {"1", "2", "3", "4", "5", "uncertain", "not_applicable"}
 # DynamoDB items are at most 400 KB; the RESULT keeps room for its other attributes.
 RESULT_MAX_BYTES = 350_000
+# The frozen B6 system prompt: its one copy in the repo, under the vendored handoff.
+B6_PROMPT = (
+    REPO_ROOT / "server/backend/judge_worker/bottom_up/handoff/prompts" / ("P-noexample.system.txt")
+)
+B6_PROMPT_SHA256 = "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7"
+RUBRIC_SHA256 = "1bda0dd248ed6e7cd5449140e459b4eb1fbab465784e4aa5cfe73e56664aae0e"
 MODELS = {
     "nova": ("global.amazon.nova-2-lite-v1:0", "ap-northeast-2"),
     "deepseek": ("deepseek.v3.2", "us-east-1"),
@@ -35,11 +43,29 @@ def approved_hashes():
     return str_sha256(system), str_sha256(rubric)
 
 
-def validate_entry(entry: dict, source_sha256: str) -> None:
+def approved_pair(method: str = V1_METHOD) -> tuple[str, str]:
+    """(prompt_sha256, rubric_sha256) a projection of this Judge method must carry. V1 is
+    approved_hashes(); B6 sends the whole frozen P-noexample file (one copy in the repo, under
+    the vendored handoff) with the same rubric text as V1 (#106 decision 11/29)."""
+    if method == V1_METHOD:
+        return approved_hashes()
+    if method != B6_METHOD:
+        raise ValueError("unknown Judge method")
+    system = B6_PROMPT.read_text(encoding="utf-8")
+    if str_sha256(system) != B6_PROMPT_SHA256:
+        raise ValueError("approved Judge instructions changed")
+    rubric = system[system.index("Judge four") : system.index("## User payload")]
+    if str_sha256(rubric) != RUBRIC_SHA256:
+        raise ValueError("approved Judge rubric changed")
+    return str_sha256(system), str_sha256(rubric)
+
+
+def validate_entry(entry: dict, source_sha256: str, method: str = V1_METHOD) -> None:
     """Every check of one participant-import entry against the approved instructions, the
     environment and the frozen session (ValueError on the first failure). It does not look at
     the Judge JOB: the CLI refuses a worker-managed session after this, and the worker (which
-    owns that JOB) calls it before build_result_item (contract 2.29.0)."""
+    owns that JOB) calls it before build_result_item with the JOB's method (contract 2.30.0).
+    A V1 projection names no method; any other method is named in the projection."""
     if not re.fullmatch("[0-9a-f]{64}", source_sha256):
         raise ValueError("trusted source file digest is required")
     member, sid, projection = entry["member"], entry["session"], entry["projection"]
@@ -49,7 +75,9 @@ def validate_entry(entry: dict, source_sha256: str) -> None:
         or projection["schema"] != "chapter-judge-projection-v1"
     ):
         raise ValueError("invalid Judge projection digest or schema")
-    if (projection["prompt_sha256"], projection["rubric_sha256"]) != approved_hashes():
+    if projection.get("method", V1_METHOD) != method:
+        raise ValueError("Judge method differs from the projection")
+    if (projection["prompt_sha256"], projection["rubric_sha256"]) != approved_pair(method):
         raise ValueError("Judge instructions or rubric hash mismatch")
     run_id = projection.get("run_id")
     if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 128:

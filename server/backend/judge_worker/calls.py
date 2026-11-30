@@ -8,17 +8,20 @@ ambiguous outcome a CALL read does not confirm) never reaches converse.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Protocol
 
 from app import judge_job
 from app.judge_job import (
     CALL_ROUNDS,
+    METHOD,
+    METHOD_B6,
     MODEL_KEYS,
     REPEATS,
     SLOT_MAX_TRIES,
@@ -40,6 +43,17 @@ ATTEMPT_ID = re.compile(r"^[A-Za-z0-9_.-]{1,160}:[12]$")
 # always accepts it in the start transaction.
 RESERVE_USD = re.compile(r"^(0|[1-9][0-9]{0,5})(\.[0-9]{1,12})?$")
 SlotKey = tuple[str, str, int]
+# SHA-256 of the system text an invoke must carry, per JOB method: the V1 slice of
+# JUDGE_PROMPT_V1.md and the whole frozen P-noexample file (publish_judge.approved_pair, the same
+# pair the publication is checked against).
+SYSTEM_SHA256 = {
+    METHOD: "6580e43f563832257c3fade3d4accc2f21e978352ddcf563d8b298ee02ebe246",
+    METHOD_B6: "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7",
+}
+# The Runner's reservation allowance on top of the request bytes (reserveJudgeRequest: one
+# token per UTF-8 byte of the request body, plus 256).
+RESERVE_ENVELOPE_TOKENS = 256
+PICO = Decimal("0.000000000001")
 
 
 class ProtocolViolation(Exception):
@@ -62,6 +76,7 @@ class Invocation:
     request: dict
     reserve: Decimal
     received_mono: float
+    wire_sha256: str | None = None  # B6 only: SHA-256 of the exact user message sent
     state: str = "new"  # new | held | refused | starting | started
     call_started: bool = False  # the fenced CALL Put committed
     conversed: bool = False
@@ -94,9 +109,50 @@ def _int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def parse_invoke(message: dict, seen: dict[int, Invocation], now_mono: float) -> Invocation:
+def _text(blocks: Any) -> str | None:
+    """The text of the first block of a Converse system/content list, or None."""
+    if not isinstance(blocks, list) or not blocks or not isinstance(blocks[0], dict):
+        return None
+    text = blocks[0].get("text")
+    return text if isinstance(text, str) else None
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def reserve_floor(system: str, wire: str, max_tokens: int, card: dict) -> Decimal:
+    """The least a B6 call may reserve: one input token per UTF-8 byte of the system text and the
+    exact wire plus the Runner's 256, and max_tokens of output, at the start's price card,
+    rounded down to 12 places. The Runner reserves from the whole request body, never less."""
+    tokens_in = (
+        len(system.encode("utf-8", "surrogatepass"))
+        + len(wire.encode("utf-8", "surrogatepass"))
+        + RESERVE_ENVELOPE_TOKENS
+    )
+    usd_ = (
+        tokens_in * Decimal(card["input_usd_per_million"])
+        + max_tokens * Decimal(card["output_usd_per_million"])
+    ) / Decimal(1_000_000)
+    return usd_.quantize(PICO, rounding=ROUND_FLOOR)
+
+
+def parse_invoke(
+    message: dict,
+    seen: dict[int, Invocation],
+    now_mono: float,
+    *,
+    method: str = METHOD,
+    prices: list[dict] | None = None,
+    pins: dict[str, str] | None = None,
+) -> Invocation:
     """Draft 3C step 2: a new id, a known slot, modelId/region equal to MODELS[slot.model_key],
-    an extra round only as try 2, and a positive decimal reserve_usd."""
+    the JOB method's approved system text, an extra round only as try 2, and a positive decimal
+    reserve_usd. A B6 invoke also keeps its unit's wire (`pins`, unit -> wire SHA-256, seeded from
+    the lease's CALLs: another wire for the same unit is wire_drift) and reserves at least
+    reserve_floor at the start's price card for the slot's model."""
+    if method not in SYSTEM_SHA256:
+        raise ProtocolViolation("unknown_method")
     ident = message.get("id")
     if not _int(ident) or ident in seen:
         raise ProtocolViolation("invoke_id")
@@ -140,6 +196,32 @@ def parse_invoke(message: dict, seen: dict[int, Invocation], now_mono: float) ->
         amount = usd(reserve, positive=True)
     except ValueError:
         raise ProtocolViolation("reserve_usd") from None
+    system = _text(body.get("system"))
+    if system is None or sha256_text(system) != SYSTEM_SHA256[method]:
+        raise ProtocolViolation("prompt_mismatch")
+    wire_sha256 = None
+    if method == METHOD_B6:
+        messages = body.get("messages")
+        first = messages[0] if isinstance(messages, list) and messages else None
+        wire = _text(first.get("content")) if isinstance(first, dict) else None
+        if wire is None:
+            raise ProtocolViolation("wire_drift")
+        wire_sha256 = sha256_text(wire)
+        if pins is not None and pins.get(unit, wire_sha256) != wire_sha256:
+            raise ProtocolViolation("wire_drift")
+        config = body.get("inferenceConfig")
+        max_tokens = config.get("maxTokens") if isinstance(config, dict) else None
+        model_id, region = MODEL_BY_KEY[model_key]
+        card = next(
+            (c for c in prices or () if (c.get("model_id"), c.get("region")) == (model_id, region)),
+            None,
+        )
+        if not _int(max_tokens) or max_tokens <= 0 or card is None:
+            raise ProtocolViolation("reserve_usd")
+        if amount < reserve_floor(system, wire, max_tokens, card):
+            raise ProtocolViolation("reserve_usd")
+        if pins is not None:
+            pins.setdefault(unit, wire_sha256)
     return Invocation(
         id=ident,
         slot=(unit, model_key, repeat),
@@ -151,6 +233,7 @@ def parse_invoke(message: dict, seen: dict[int, Invocation], now_mono: float) ->
         request=request,
         reserve=amount,
         received_mono=now_mono,
+        wire_sha256=wire_sha256,
     )
 
 
@@ -225,6 +308,7 @@ class CallTask:
                 independent_call_id=inv.independent_call_id,
                 packet_sha256=inv.packet_sha256,
                 reserved_usd=str(inv.reserve),
+                wire_sha256=inv.wire_sha256,
             ) + [control_reserve_item(control_day(now), inv.reserve, self.cap)]
             outcome = ddb.transact(items, clock=ctx.clock)
             if isinstance(outcome, ddb.Ambiguous):

@@ -1,5 +1,6 @@
 /** Private import artifacts are written by the verified runner, never by a participant client. */
 import { sha256Json } from "../src/hash";
+import { JUDGE_METHODS } from "../src/offline/judge-contract";
 import type { JudgeUnit, RunPlan, AttemptRecord } from "../src/offline/judge-runner";
 
 export function judgePublication(
@@ -35,6 +36,8 @@ export function judgePublication(
       evidence_sha256: first.source.frozen.evidence_sha256,
       final_doc_sha256: first.source.manifest.final_doc_sha256,
       prompt_sha256: result.plan.prompt_sha256, rubric_sha256: result.plan.rubric_sha256,
+      // V1 projections keep their exact bytes; any other method is named in the projection.
+      ...(result.plan.method && result.plan.method !== JUDGE_METHODS.V1 ? { method: result.plan.method } : {}),
       chapters,
     };
     return {member: target.member, session: target.session, projection, projection_sha256: sha256Json(projection)};

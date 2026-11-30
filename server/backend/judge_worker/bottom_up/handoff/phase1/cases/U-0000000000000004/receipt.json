@@ -1,0 +1,29 @@
+{
+  "original_evidence_text": {
+    "EV:document": "{\"source\":{\"sample\":\"D\",\"text\":[\"항구에 작은 배가 들어왔다. 선장은 돛을 내렸다. 부두 위에 은빛 물결이 반짝였다. 사람들은 짐을 옮겼다.\"]}}",
+    "EV:synthetic:A1": "{\"source\":{\"sample\":\"A1\",\"text\":[\"\",\"은빛\",\"푸른\"]}}",
+    "EV:synthetic:E1": "{\"source\":{\"sample\":\"E1\",\"text\":[\"항구에 작은 배가 들어왔다. 선장은 돛을 내렸다. 부두 위에\"]}}",
+    "EV:synthetic:E2": "{\"source\":{\"sample\":\"E2\",\"text\":[\"은빛\"]}}",
+    "EV:synthetic:E3": "{\"source\":{\"sample\":\"E3\",\"text\":[\"물결이 반짝였다. 사람들은 짐을 옮겼다.\"]}}"
+  },
+  "packets": {
+    "SYNTHETIC-PHASE1-04": {
+      "bottom_up_sha256": "4eefc86d9e4edfe215d247e1c279314456f5480e7237de927e1cdcd22b295100",
+      "evidence_ids": {
+        "A1": "EV:synthetic:A1",
+        "D": "EV:document",
+        "E1": "EV:synthetic:E1",
+        "E2": "EV:synthetic:E2",
+        "E3": "EV:synthetic:E3"
+      },
+      "original_evidence_levels": {
+        "A1": "candidate",
+        "D": "global",
+        "E1": "direct",
+        "E2": "candidate",
+        "E3": "direct"
+      }
+    }
+  },
+  "source_kind": "synthetic-phase1-fixture-only"
+}

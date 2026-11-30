@@ -293,7 +293,7 @@ publicButtonsJson(dir = process.cwd()): string        // buttons.yaml → NEXT_P
 ```
 
 - SDK 내부는 `camelCase`, API 경계에서 `snake_case`로 변환합니다(`survey`, `useCowriteEditor`). 저수준 `api`와 계약 타입(`Suggestion`, `Metrics`, `SessionState`, `AiRecord`)은 서버 필드 이름(`snake_case`) 그대로입니다.
-- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.29.0`) 헤더를 붙입니다.
+- 모든 요청에 `Authorization: Bearer <token>`, `X-Contract-Version`(`api.ts`의 `CONTRACT_VERSION`, `2.30.0`) 헤더를 붙입니다.
 - 세션 생성 시 `sdk_version`(SDK `package.json` 버전과 같은 상수 `0.1.0`), `sdk_tree_sha256`(빌드 시 `NEXT_PUBLIC_SDK_TREE_SHA256`, 개발 서버는 `"dev"`), `schema_version`(`schemaVersion()`: 스키마 노드·mark 정의 해시)을 보냅니다. 계약 2.27.0부터 변형 `build` 스크립트로 빌드한 사이트는 `build_git_sha`(빌드 커밋)와 `variant_tree_sha256`(변형 폴더 해시)도 보냅니다(server 5.16). `sdk_version`은 그대로 상수입니다.
 - SDK의 컴포넌트·훅은 클라이언트 전용(`'use client'`)입니다.
 - 로그인 토큰(로컬): `dev-member1`~`dev-member4`, `dev-lead`(서버 `APP_ENV=local`일 때만). mock 모드는 출력 가능한 ASCII 토큰(영문·숫자·기호, 공백 없음)이면 무엇이든 `member1`. 한글·중간 공백·빈 값은 요청 없이 401(`login()`, 실제 서버와 같음).
@@ -583,7 +583,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.0 버전
 
-- 계약 버전은 **2.29.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
+- 계약 버전은 **2.30.0**입니다. 서버 `server/backend/app/config.py`와 SDK `editor/packages/editor-sdk/src/api.ts`의 `CONTRACT_VERSION` 상수가 같은 값을 가집니다.
 - SDK는 모든 요청에 `X-Contract-Version` 헤더를 보내고, 서버는 major가 다르면 `400 contract_mismatch`로 거절합니다(server 5.2).
 - **major:** 호환이 깨지는 변경(필드·이벤트·상태·에러 코드의 이름이나 의미를 바꾸거나 지움, 필수 필드 추가, 검사를 더 엄격하게 함).
 - **minor:** 기존 클라이언트가 그대로 동작하는 추가(선택 필드, 새 이벤트 type·상태·mark·지표 키, 새 API).
@@ -1065,7 +1065,7 @@ CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main`
 
 | PR에서 바뀐 것 | 돌리는 것 |
 |---|---|
-| 문서만(`*.md`, `docs/`) | 없음. 예외: Judge 지시문 `editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md`는 SDK·서버·대시보드가 데이터로 읽으므로 editor 전체, 서버, 대시보드 |
+| 문서만(`*.md`, `docs/`) | 없음. 예외: Judge 지시문 `editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md`(V1 방법 `judge-v1-2x2`)는 SDK·서버·대시보드가 데이터로 읽으므로 editor 전체, 서버, 대시보드. B6 방법(`judge-b6-pnoexample-2x2`, 계약 2.30.0)의 vendoring한 `server/backend/judge_worker/bottom_up/handoff/`(지시문 `prompts/P-noexample.system.txt`, `*.py`, 해시가 고정된 `*.md`도 데이터)는 아직 `ci-scope.sh`에 줄이 없어 지금은 `*.md`는 아무 검사도, 그 밖(`*.txt`·`*.py`)은 서버 검사만 돎. 지시문을 읽고 어댑터를 띄우는 SDK 테스트(`judge-b6.test.ts`, `chapter-report-b6.test.ts`, `build:judge-worker` 번들)와 `f07f7bdc`를 고정한 대시보드 픽스처는 CI에서 빠지므로, 팀장이 `ci-scope.sh`의 `*.md` 줄 앞에 `server/backend/judge_worker/bottom_up/handoff/*) editor=all; server=true; dashboard=true ;;`를 더해야 함. 그 전에는 다시 vendoring할 때 `judge_worker/bottom_up/README.md` 5번의 로컬 명령을 돌림 |
 | `editor/variants/<변형>/`만 | 그 변형의 `pnpm check <변형>`, `pnpm e2e <변형> --mock` |
 | 그 밖의 `editor/`(SDK, 스크립트, lock 파일), 지운 변형 | editor 전체 |
 | `server/`(`server/infra/` 제외) | 서버 ruff·pytest |

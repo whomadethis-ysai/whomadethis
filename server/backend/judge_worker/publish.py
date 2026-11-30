@@ -170,7 +170,8 @@ def finish_session(session: Session, result: dict) -> None:
         if entry["projection"].get("run_id") != lease.run_id:
             raise ValueError("Judge run ID differs from the JOB")
         validate, build = _publisher(session)
-        validate(entry, import_sha)
+        # The projection must name this JOB's method (V1 names none) and its prompt pair.
+        validate(entry, import_sha, method=lease.method)
         item, result_sha = build(entry, import_sha, run_id=lease.run_id, now=session.clock.wall())
     except (ValueError, KeyError, TypeError) as exc:
         obs.alarm(

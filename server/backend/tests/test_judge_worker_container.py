@@ -38,6 +38,14 @@ IMAGE = os.environ.get("JW_CONTAINER_IMAGE", "")
 BACKEND = Path(__file__).resolve().parents[1]
 PRICES_IN_IMAGE = "/srv/server/backend/judge_worker/prices.verified.json"  # deploy-study.sh
 DDB = os.environ.get("JW_CONTAINER_DDB", "http://host.docker.internal:8001")
+VENV_PYTHON = "/srv/server/backend/.venv/bin/python"
+BOTTOM_UP_IN_IMAGE = "/srv/server/backend/judge_worker/bottom_up"
+B6_PROMPT_IN_IMAGE = f"{BOTTOM_UP_IN_IMAGE}/handoff/prompts/P-noexample.system.txt"
+# Frozen pins (judge_worker/bottom_up/VENDOR.json; #106 11/29) and the V1 system text hash.
+B6_PROMPT_SHA256 = "f07f7bdc02adf30bb16aaf4943463dd8190a27349af123acd8fa499aa1ff07b7"
+B6_PACKAGE_FILES_SHA256 = "762f18bcbf4e6638b96332ad6de731e8568df2d6d6d4f59ab44c15e534ff353f"
+B6_CASE1_SHA256 = "36fc87ddf5789613d36d5e77de496499e6f56940d5509605ceedfd4b1572edab"
+V1_SYSTEM_SHA256 = "6580e43f563832257c3fade3d4accc2f21e978352ddcf563d8b298ee02ebe246"
 
 pytestmark = pytest.mark.skipif(not IMAGE, reason="JW_CONTAINER_IMAGE is not set (opt-in)")
 
@@ -57,23 +65,68 @@ def test_image_layout():
         "-c",
         "id -u; node --version; test -s /srv/editor/dist/judge-worker-entry.mjs && echo bundle; "
         "test -s /srv/editor/scripts/experiments/issue15/JUDGE_PROMPT_V1.md && echo prompt; "
+        f"test -s {B6_PROMPT_IN_IMAGE} && echo b6prompt; "
         "cd /srv/server/backend && .venv/bin/python -c "
         "'from scripts.publish_judge import approved_hashes; "
         "from judge_worker.config import check_models; check_models(); "
         "print(len(approved_hashes()))'",
     )
     assert done.returncode == 0, done.stderr
-    uid, node, bundle, prompt, hashes = done.stdout.split()
+    uid, node, bundle, prompt, b6prompt, hashes = done.stdout.split()
     assert (
         uid != "0"
         and node.startswith("v24.")
-        and (bundle, prompt, hashes)
+        and (bundle, prompt, b6prompt, hashes)
         == (
             "bundle",
             "prompt",
+            "b6prompt",
             "2",
         )
     )
+
+
+def test_image_python_has_the_b6_runtime():
+    """The vendored B0/B6 code needs Python >=3.14 with PyYAML (the venv the adapter runs in)."""
+    done = _docker(
+        "run", "--rm", IMAGE, VENV_PYTHON, "-I", "-c",
+        "import sys, yaml; assert sys.version_info >= (3, 14); print('ok')",
+    )  # fmt: skip
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
+
+
+def test_b6_adapter_selftest_in_the_image():
+    """The vendored handoff in the image matches its pins and regenerates phase1 case 1's B6."""
+    done = _docker(
+        "run", "--rm", IMAGE,
+        VENV_PYTHON, "-I", "-B", f"{BOTTOM_UP_IN_IMAGE}/adapter.py", "selftest",
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout.splitlines()[-1])
+    assert out["b6_sha256"] == B6_CASE1_SHA256
+    assert out["prompt_sha256"] == B6_PROMPT_SHA256
+    assert out["package_files_sha256"] == B6_PACKAGE_FILES_SHA256
+
+
+def test_check_lists_both_methods_and_their_system_hashes():
+    """Local --check (fake transport): both Judge methods with their system prompt hashes, and the
+    vendored B6 pins with the selftest result. No AWS call."""
+    done = _docker(
+        "run", "--rm", "-e", "JUDGE_DISCLOSURE_ENABLED=true",
+        "-e", "DDB_ENDPOINT_URL=http://127.0.0.1:9",
+        IMAGE, "python", "-m", "judge_worker", "--check",
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    ok = json.loads(done.stdout.splitlines()[-1])
+    assert ok["event"] == "config_ok"
+    assert ok["methods"] == {
+        "judge-v1-2x2": V1_SYSTEM_SHA256,
+        "judge-b6-pnoexample-2x2": B6_PROMPT_SHA256,
+    }
+    vendor = ok["b6_vendor"]
+    assert vendor["package_files_sha256"] == B6_PACKAGE_FILES_SHA256
+    assert vendor["prompt_sha256"] == B6_PROMPT_SHA256
+    assert vendor["selftest_b6_sha256"] == B6_CASE1_SHA256
 
 
 def test_study_without_billable_settings_refuses_to_start():
@@ -120,7 +173,9 @@ def test_check_mode_needs_the_verified_price_file_in_the_image(tmp_path):
     if not (BACKEND / "judge_worker/prices.verified.json").exists():
         done = _docker("run", "--rm", *env, *check)
         assert done.returncode == 2 and "prices.verified.json" in done.stderr, done.stderr
-    cards = [{**card, "status": "verified", "verified_on": "2026-11-27"} for card in MOCK_PRICES]
+    verified = {"status": "verified", "verified_on": "2026-11-27"}
+    verified["official_effective_date"] = "2026-11-25"  # a verified card needs it (config.py)
+    cards = [{**card, **verified} for card in MOCK_PRICES]
     prices = tmp_path / "prices.verified.json"
     prices.write_text(json.dumps(cards))
     prices.chmod(0o644)

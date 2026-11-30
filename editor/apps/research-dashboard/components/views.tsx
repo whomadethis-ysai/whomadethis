@@ -258,11 +258,11 @@ export function Overview({ query }: { query: URLSearchParams }) {
       <Totals />
       <Panel title="실험 및 프로토콜">
         <Text as="p" color="secondary">
-          실험 ID, 변형, 프로토콜, 화면·공개 범위, 분석·루브릭·과제 버전을 구분합니다.
+          실험 ID, 변형, 프로토콜, 화면·공개 범위, 분석·루브릭·과제 버전과 Judge 방법을 구분합니다. B6 같은 V1 밖 Judge 방법은 따로 된 코호트입니다.
         </Text>
         <DataTable
           label="비교 코호트"
-          headers={["분석 단위", "실험 · 변형 · 프로토콜 · 화면 · 공개 범위 · 연구 버전"]}
+          headers={["분석 단위", "실험 · 변형 · 프로토콜 · 화면 · 공개 범위 · 연구 버전 · Judge 방법(V1 외)"]}
           cols={{ 1: WIDE }}
           rows={report.strata.map((value, i) => [`코호트 ${i + 1}`, formatCohort(value)])}
         />

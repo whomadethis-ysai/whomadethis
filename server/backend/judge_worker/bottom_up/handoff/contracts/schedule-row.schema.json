@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block_order": {
+      "maximum": 6,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "global_order": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "normalized_b0_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "opaque_document_cluster_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "opaque_model_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "opaque_unit_key": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "packet_wire_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "presentation": {
+      "enum": [
+        "B6",
+        "B8-B-move",
+        "B8-D-move"
+      ]
+    },
+    "privacy_class": {
+      "enum": [
+        "synthetic",
+        "consented_team",
+        "consented_participant"
+      ]
+    },
+    "prompt_arm": {
+      "enum": [
+        "P-anchor",
+        "P-neutral",
+        "P-noexample"
+      ]
+    },
+    "repeat_index": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "run_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schedule_id": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "schedule_id",
+    "run_id",
+    "opaque_unit_key",
+    "opaque_document_cluster_key",
+    "privacy_class",
+    "opaque_model_key",
+    "repeat_index",
+    "presentation",
+    "prompt_arm",
+    "block_order",
+    "global_order",
+    "packet_wire_sha256",
+    "normalized_b0_sha256"
+  ],
+  "title": "schedule-row",
+  "type": "object"
+}

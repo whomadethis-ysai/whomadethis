@@ -18,8 +18,9 @@ from botocore.stub import Stubber
 
 from app import blobs, judge_job
 from app.config import REPO_ROOT, get_settings
-from app.hashing import json_sha256
+from app.hashing import json_sha256, str_sha256
 from app.judge_job import (
+    METHOD_B6,
     call_item_key,
     cancel_job_items,
     claim_request,
@@ -36,6 +37,7 @@ from judge_worker import config as worker_config
 from judge_worker import ddb, obs
 from judge_worker import session as session_mod
 from judge_worker.calls import (
+    SYSTEM_SHA256,
     Began,
     Conversed,
     Invocation,
@@ -54,6 +56,7 @@ from judge_worker.transport import (
     map_exception,
     mock_converse,
 )
+from scripts.publish_judge import B6_PROMPT, approved_pair
 from tests.judge_worker_fakes import FakeClock, FakeExecutor, StubRunner
 from tests.judge_worker_invariants import check_invariants
 from tests.test_judge_disclosure import synthetic_publication
@@ -1881,3 +1884,239 @@ def test_heartbeat_touches_the_health_check_file(tmp_path, logs):
     bad = obs.Heartbeat("sha-test", lambda: now[0], file=tmp_path / "missing-dir" / "beat")
     assert bad.tick()
     assert any(line["event"] == "alarm" and line.get("kind") == "heartbeat_file" for line in logs)
+
+
+# --- B6 JOBs (judge-b6-pnoexample-2x2): system/wire pins, reserve floor, record v2 -------------
+
+
+def b6_wire(unit: str) -> str:
+    """A stand-in for the adapter's exact wire (the shell only hashes and sizes it)."""
+    return json.dumps({"schema": "chapter-bottom-up-optimization-v1", "unit": unit})
+
+
+@pytest.fixture
+def b6_job(client, monkeypatch, participants, control):  # noqa: F811
+    """The `job` fixture's session, frozen while JUDGE_METHOD names B6."""
+    monkeypatch.setattr(get_settings(), "judge_enqueue_enabled", True)
+    monkeypatch.setattr(get_settings(), "judge_method", METHOD_B6)
+    session, manifest, receipt = ready_to_wait(client, monkeypatch)
+    member, sid = participants[0], session.sid
+    units = [_unit(manifest, i) for i in range(len(manifest["chapters"]))]
+    assert get_job(member, sid)["method"]["S"] == METHOD_B6
+    return member, sid, manifest, receipt, units
+
+
+def b6_importer(job_fixture):
+    """importer() with the projection a B6 Runner builds: method named, P-noexample pair."""
+    make = importer(job_fixture)
+
+    def b6(records):
+        entries = make(records)
+        projection = entries[0]["projection"]
+        projection["method"] = METHOD_B6
+        projection["prompt_sha256"], projection["rubric_sha256"] = approved_pair(METHOD_B6)
+        entries[0]["projection_sha256"] = json_sha256(projection)
+        return entries
+
+    return b6
+
+
+def b6_runner(job_fixture, **kw) -> dict:
+    return {"method": METHOD_B6, "wire": b6_wire, "import_for": b6_importer(job_fixture), **kw}
+
+
+def violations(logs) -> list[str]:
+    return [
+        line["code"]
+        for line in logs
+        if line["event"] == "alarm" and line["kind"] == "protocol_violation"
+    ]
+
+
+def test_a_b6_job_pins_each_wire_and_publishes_v2_records(b6_job, tmp_path):
+    h = Harness(b6_job, tmp_path, runner_kw=b6_runner(b6_job))
+    end = h.run()
+    assert end.outcome == "published"
+    calls = h.calls()
+    assert len(calls) == 4 * len(h.units)
+    for call in calls:
+        assert call["wire_sha256"]["S"] == str_sha256(b6_wire(call["unit_id"]["S"]))
+        record = json.loads(call["call_record"]["S"])
+        assert (record["record_version"], record["method"], record["wire_sha256"]) == (
+            "judge-call-record-v2",
+            METHOD_B6,
+            call["wire_sha256"]["S"],
+        )
+    for request in h.transport.calls:
+        assert str_sha256(request["body"]["system"][0]["text"]) == SYSTEM_SHA256[METHOD_B6]
+    result = get_client().get_item(
+        TableName=table(), Key={"PK": s(f"M#{h.member}"), "SK": s(f"S#{h.sid}#JUDGE#RESULT")}
+    )["Item"]
+    assert json.loads(result["projection"]["S"])["method"] == METHOD_B6
+    assert_invariants(h)
+
+
+def test_v1_records_keep_no_record_version_and_calls_no_wire(job, tmp_path):
+    h = Harness(job, tmp_path, runner_kw={"import_for": importer(job)})
+    assert h.run().outcome == "published"
+    for call in h.calls():
+        assert "wire_sha256" not in call
+        assert "record_version" not in json.loads(call["call_record"]["S"])
+
+
+def test_an_unknown_method_is_never_claimed(job, tmp_path, monkeypatch, logs):
+    member, sid = job[0], job[1]
+    get_client().update_item(
+        TableName=table(),
+        Key=job_item_key(member, sid),
+        UpdateExpression="SET #m = :m",
+        ExpressionAttributeNames={"#m": "method"},
+        ExpressionAttributeValues={":m": s("judge-b7-2x2")},
+    )
+    job_item = get_job(member, sid)
+    assert claim_kind(job_item, datetime.now(UTC)) is None
+    assert claim_kind({**job_item, "method": s(METHOD_B6)}, datetime.now(UTC)) == "first"
+    h = Harness(job, tmp_path)
+    pointer = judge_job.QueuePointer(member, sid, job_item["deadline_at"]["S"])
+    monkeypatch.setattr("judge_worker.queue.queue_candidates", lambda now, limit: [pointer])
+    monkeypatch.setattr("judge_worker.queue.queue_stale", lambda now, limit: [])
+    worker = Worker(h.cfg, h.deps)
+    assert worker.cycle() is False and worker.cycle() is False
+    assert [line["sid"] for line in logs if line["event"] == "unknown_method"] == [sid]
+    assert get_job(member, sid)["state"]["S"] == "queued" and h.runners == []
+
+
+@pytest.mark.parametrize("fixture", ["job", "b6_job"])
+def test_a_system_text_of_another_method_is_prompt_mismatch(request, tmp_path, logs, fixture):
+    """A V1 JOB refuses the P-noexample text and a B6 JOB the V1 slice, before any CALL."""
+    job_fixture = request.getfixturevalue(fixture)
+    other = METHOD_B6 if fixture == "job" else judge_job.METHOD
+    kw = {"method": other, "wire": b6_wire}
+    h = Harness(job_fixture, tmp_path, runner_kw=kw)
+    assert h.run().outcome == "job_failed"
+    assert h.calls() == [] and h.transport.calls == []
+    assert violations(logs) == ["prompt_mismatch"]
+
+
+def test_a_b6_reserve_below_the_wire_floor_is_refused(b6_job, tmp_path, logs):
+    h = Harness(b6_job, tmp_path, runner_kw=b6_runner(b6_job, reserve="0.000001"))
+    assert h.run().outcome == "job_failed"
+    assert h.calls() == [] and h.transport.calls == []
+    assert violations(logs) == ["reserve_usd"]
+
+
+def test_the_reserve_floor_counts_the_system_and_the_wire_bytes():
+    clock = FakeClock(datetime.now(UTC))
+    runner = StubRunner(
+        lambda _m: None, clock, ["U:x:C01"], method=METHOD_B6, wire=lambda u: "한글 wire"
+    )
+    runner.spawn({"used_tries": {}})
+    message = runner.invokes[0]
+    model_id, region = MODEL_BY_KEY[message["slot"]["model_key"]]
+    card = next(c for c in MOCK_PRICES if (c["model_id"], c["region"]) == (model_id, region))
+    tokens = len(B6_PROMPT.read_bytes()) + len("한글 wire".encode()) + 256
+    floor = (
+        tokens * Decimal(card["input_usd_per_million"])
+        + 2048 * Decimal(card["output_usd_per_million"])
+    ) / Decimal(1_000_000)
+    floor = floor.quantize(Decimal("1e-12"), rounding="ROUND_FLOOR")
+    kw = {"method": METHOD_B6, "prices": MOCK_PRICES}
+    inv = parse_invoke({**message, "reserve_usd": str(floor)}, {}, 0.0, **kw)
+    assert inv.wire_sha256 == str_sha256("한글 wire")
+    below = str(floor - Decimal("1e-12"))
+    with pytest.raises(ProtocolViolation, match="reserve_usd"):
+        parse_invoke({**message, "reserve_usd": below}, {}, 0.0, **kw)
+    pins = {"U:x:C01": "0" * 64}
+    with pytest.raises(ProtocolViolation, match="wire_drift"):
+        parse_invoke({**message, "reserve_usd": str(floor)}, {}, 0.0, **kw, pins=pins)
+    # A V1 invoke has no floor, no wire pin and no price lookup.
+    v1 = StubRunner(lambda _m: None, clock, ["U:x:C01"])
+    v1.spawn({"used_tries": {}})
+    assert parse_invoke({**v1.invokes[0], "reserve_usd": "0.000001"}, {}, 0.0).wire_sha256 is None
+
+
+@pytest.mark.parametrize("same_wire", [True, False], ids=["resume", "wire-drift"])
+def test_a_b6_wire_is_pinned_across_leases(b6_job, tmp_path, logs, same_wire):
+    """Lease 1 crashes after three invokes (its CALLs keep their wire); lease 2 resumes with
+    the same wire and publishes, or rebuilds another wire and is stopped before any CALL."""
+    h = Harness(b6_job, tmp_path, runner_kw=b6_runner(b6_job, crash=(3, None)))
+    first = h.run()
+    assert first.outcome == "runner_crash" and first.reclaim
+    before = h.calls()
+    assert before and all("wire_sha256" in c for c in before)
+    wire = b6_wire if same_wire else (lambda unit: b6_wire(unit) + " ")
+    h.runner_kw = b6_runner(b6_job, wire=wire)
+    second = h.run("released")
+    if same_wire:
+        assert second.outcome == "published"
+        assert violations(logs) == []
+    else:
+        assert second.outcome == "job_failed"
+        assert violations(logs) == ["wire_drift"]
+        # No unit that already had a CALL was sent another wire; each unit keeps one wire.
+        pinned = {c["unit_id"]["S"] for c in before}
+        after = h.calls()
+        assert {c["SK"]["S"] for c in after if c["unit_id"]["S"] in pinned} == {
+            c["SK"]["S"] for c in before
+        }
+        wires: dict[str, set] = {}
+        for c in after:
+            wires.setdefault(c["unit_id"]["S"], set()).add(c["wire_sha256"]["S"])
+        assert all(len(v) == 1 for v in wires.values())
+    assert_invariants(h, crash_path=True)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: {k: v for k, v in r.items() if k != "record_version"},
+        lambda r: {**r, "record_version": "judge-call-record-v1"},
+        lambda r: {**r, "method": judge_job.METHOD},
+        lambda r: {**r, "wire_sha256": "0" * 64},
+    ],
+    ids=["no-version", "other-version", "other-method", "other-wire"],
+)
+def test_a_b6_record_that_differs_from_its_call_is_record_mismatch(b6_job, tmp_path, logs, change):
+    h = Harness(b6_job, tmp_path, runner_kw=b6_runner(b6_job, mutate_record=change))
+    assert h.run().outcome == "job_failed"
+    assert "record_mismatch" in violations(logs)
+    assert not [c for c in h.calls() if c["status"]["S"] == "succeeded"]
+
+
+def test_a_v1_record_with_a_record_version_is_record_mismatch(job, tmp_path, logs):
+    change = lambda r: {**r, "record_version": "judge-call-record-v2"}  # noqa: E731
+    h = Harness(job, tmp_path, runner_kw={"mutate_record": change})
+    assert h.run().outcome == "job_failed"
+    assert "record_mismatch" in violations(logs)
+
+
+def test_the_b6_diagnostics_close_job_failed_at_once(b6_job, tmp_path):
+    for code in ("b0_build", "b6_integrity", "wire_drift", "unknown_method"):
+        assert code in session_mod.DETERMINISTIC
+    h = Harness(b6_job, tmp_path, runner_kw={**b6_runner(b6_job), "crash": (0, "b0_build")})
+    assert h.run().outcome == "job_failed"
+    assert h.calls() == []
+
+
+@pytest.mark.parametrize("code", ["adapter_timeout", "adapter_unavailable"])
+def test_a_b6_adapter_child_that_did_not_answer_releases_for_a_retry(b6_job, tmp_path, code):
+    """A slow or killed adapter child (tools/bottom-up-adapter.ts) is transient: the JOB is not
+    closed job_failed; the lease is released for claim('released') like any runner_crash."""
+    assert code not in session_mod.DETERMINISTIC
+    entry = (REPO_ROOT / "editor/packages/editor-sdk/tools/judge-worker-entry.ts").read_text()
+    assert f'"{code}"' in entry  # the Runner may emit it as its diagnostic
+    h = Harness(b6_job, tmp_path, runner_kw={**b6_runner(b6_job), "crash": (0, code)})
+    end = h.run()
+    assert end.outcome == "runner_crash" and end.reclaim
+    assert get_job(h.member, h.sid)["state"]["S"] != "closed"
+
+
+def test_the_runner_child_gets_the_b6_adapter_and_this_python(monkeypatch):
+    from judge_worker import runner_ipc
+
+    env = runner_ipc.runner_env()
+    assert env["JUDGE_B6_PYTHON"] == sys.executable
+    assert Path(env["JUDGE_B6_ADAPTER"]) == REPO_ROOT / (
+        "server/backend/judge_worker/bottom_up/adapter.py"
+    )
+    assert Path(env["JUDGE_B6_ADAPTER"]).is_file()

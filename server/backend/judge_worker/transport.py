@@ -148,21 +148,52 @@ class FakeTransport:
 DIMENSIONS = ("content", "structure", "expression", "word")
 
 
-def mock_converse(request: dict) -> dict:
+CITABLE = ("direct", "candidate", "global")
+
+
+def _b6_citation(packet: dict) -> tuple[str, str]:
+    """(alias, quote) of a B6 wire (chapter-bottom-up-optimization-v1): the first citable alias
+    whose quote the wire itself carries, D (the target chapter's text) before the E rows (their
+    quote_or_source text). An A row's quote lives in its request's response, so A is not used."""
+    levels = packet["evidence_levels"]
+    rows = packet["evidence"]
+    order = (["D"] if "D" in rows else []) + sorted(
+        (alias for alias in rows if alias.startswith("E") and alias[1:].isdigit()),
+        key=lambda alias: int(alias[1:]),
+    )
+    for alias in order:
+        row = rows[alias]
+        if levels[row[0]] not in CITABLE:
+            continue
+        if alias == "D":
+            source = packet["chapters"].get(packet["target_chapter"])
+        else:
+            source = row[3] if len(row) > 3 else None
+        if isinstance(source, str) and source.strip():
+            return alias, source[:20]
+    raise ValueError("no citable B6 evidence")
+
+
+def mock_converse(request: dict, *, fenced: bool = False) -> dict:
     """The local rehearsal's answer (python -m judge_worker with JUDGE_TRANSPORT=fake): a
     well-formed rating of 3 that cites the packet's first citable evidence, like the #95
-    harness. Synthetic; no model was asked."""
+    harness. A B6 wire (evidence keyed by alias) is cited by its alias; `fenced` wraps the JSON in
+    one ```json fence (the reply SINGLE_FENCE_NORMALIZED accepts). Synthetic; no model was asked."""
     packet = json.loads(request["body"]["messages"][0]["content"][0]["text"])
-    citation = next(
-        row for row in packet["evidence"] if row["level"] in ("direct", "candidate", "global")
-    )
+    if isinstance(packet["evidence"], dict):
+        evidence_id, quote = _b6_citation(packet)
+    else:
+        citation = next(
+            row for row in packet["evidence"] if row["level"] in ("direct", "candidate", "global")
+        )
+        evidence_id, quote = citation["id"], citation["text"][:20]
     text = json.dumps(
         {
             "ratings": dict.fromkeys(DIMENSIONS, "3"),
             "rationale": {
                 axis: {
-                    "evidence_id": citation["id"],
-                    "quote": citation["text"][:20],
+                    "evidence_id": evidence_id,
+                    "quote": quote,
                     "explanation": "Synthetic local answer.",
                 }
                 for axis in DIMENSIONS
@@ -170,6 +201,8 @@ def mock_converse(request: dict) -> dict:
         },
         ensure_ascii=False,
     )
+    if fenced:
+        text = "```json\n" + text + "\n```"
     return {
         "output": {"message": {"role": "assistant", "content": [{"text": text}]}},
         "stopReason": "end_turn",
@@ -177,7 +210,16 @@ def mock_converse(request: dict) -> dict:
     }
 
 
-def make_transport(kind: str) -> Transport:
+def mock_converse_fenced(request: dict) -> dict:
+    return mock_converse(request, fenced=True)
+
+
+FAKE_ANSWERS = {"plain": mock_converse, "fenced": mock_converse_fenced}
+
+
+def make_transport(kind: str, fake_answer: str = "plain") -> Transport:
+    """The billable transport, or (local only) the mock answer `fake_answer` (plain | fenced,
+    JUDGE_FAKE_ANSWER) through FakeTransport."""
     if kind == "bedrock":
         return BedrockTransport()
-    return FakeTransport(mock_converse)
+    return FakeTransport(FAKE_ANSWERS[fake_answer])

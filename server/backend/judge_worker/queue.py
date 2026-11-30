@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from app.judge_job import (
     CLAIM_MARGIN_SEC,
     MAX_ATTEMPTS,
+    METHOD,
+    SUPPORTED_METHODS,
     JobConflict,
     QueuePointer,
     claim_request,
@@ -28,9 +30,18 @@ CANDIDATE_BATCH = 10
 MAX_RECLAIMS = 2  # per JOB and process: a crash loop ends at job_failed or the claim margin
 
 
+def job_method(job: dict) -> str:
+    """The JOB's Judge method (every frozen JOB names one; V1 when the attribute is absent)."""
+    return job.get("method", {}).get("S", METHOD)
+
+
 def claim_kind(job: dict | None, now: datetime) -> str | None:
-    """first (queued) / released (a clean hand-off) / expired (lease ran out, attempts left)."""
+    """first (queued) / released (a clean hand-off) / expired (lease ran out, attempts left).
+    A JOB whose method this worker does not support is never leased (claim-time allow-list):
+    it closes at its deadline like any JOB no worker takes."""
     if job is None or not job.get("worker_expected", {}).get("BOOL", False):
+        return None
+    if job_method(job) not in SUPPORTED_METHODS:
         return None
     state = job["state"]["S"]
     if state == "queued":
@@ -53,6 +64,7 @@ class Worker:
         self.clock = deps.clock
         self.dirty = False  # a work folder was left behind: never claim again in this process
         self.shutdown = False
+        self.unknown_methods: set[str] = set()  # job_keys already logged as unknown_method
 
     def _claim(self, member: str, sid: str, kind: str) -> Lease | None:
         out = ddb.update(
@@ -110,6 +122,11 @@ class Worker:
         pointers: list[QueuePointer] = queue_candidates(self.clock.wall(), CANDIDATE_BATCH)
         for pointer in pointers:
             job = get_job(pointer.member, pointer.sid)
+            if job is not None and job_method(job) not in SUPPORTED_METHODS:
+                job_key = job.get("job_key", {}).get("S", pointer.sid)
+                if job_key not in self.unknown_methods:
+                    self.unknown_methods.add(job_key)
+                    obs.log("unknown_method", sid=pointer.sid)
             kind = claim_kind(job, self.clock.wall())
             if kind is None:
                 continue

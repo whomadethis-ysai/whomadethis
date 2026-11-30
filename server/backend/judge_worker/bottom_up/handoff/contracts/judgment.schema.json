@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "content": {
+                "properties": {
+                  "evidence_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "quote": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "ratings": {
+            "properties": {
+              "content": {
+                "enum": [
+                  "uncertain",
+                  "not_applicable"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "content": {
+                "properties": {
+                  "evidence_id": {
+                    "const": null
+                  },
+                  "quote": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "structure": {
+                "properties": {
+                  "evidence_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "quote": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "ratings": {
+            "properties": {
+              "structure": {
+                "enum": [
+                  "uncertain",
+                  "not_applicable"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "structure": {
+                "properties": {
+                  "evidence_id": {
+                    "const": null
+                  },
+                  "quote": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "expression": {
+                "properties": {
+                  "evidence_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "quote": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "ratings": {
+            "properties": {
+              "expression": {
+                "enum": [
+                  "uncertain",
+                  "not_applicable"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "expression": {
+                "properties": {
+                  "evidence_id": {
+                    "const": null
+                  },
+                  "quote": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "word": {
+                "properties": {
+                  "evidence_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "quote": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "ratings": {
+            "properties": {
+              "word": {
+                "enum": [
+                  "uncertain",
+                  "not_applicable"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rationale": {
+            "properties": {
+              "word": {
+                "properties": {
+                  "evidence_id": {
+                    "const": null
+                  },
+                  "quote": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "ratings": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "enum": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "uncertain",
+            "not_applicable"
+          ]
+        },
+        "expression": {
+          "enum": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "uncertain",
+            "not_applicable"
+          ]
+        },
+        "structure": {
+          "enum": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "uncertain",
+            "not_applicable"
+          ]
+        },
+        "word": {
+          "enum": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "uncertain",
+            "not_applicable"
+          ]
+        }
+      },
+      "required": [
+        "content",
+        "structure",
+        "expression",
+        "word"
+      ],
+      "type": "object"
+    },
+    "rationale": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "explanation": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "evidence_id",
+            "quote",
+            "explanation"
+          ],
+          "type": "object"
+        },
+        "expression": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "explanation": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "evidence_id",
+            "quote",
+            "explanation"
+          ],
+          "type": "object"
+        },
+        "structure": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "explanation": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "evidence_id",
+            "quote",
+            "explanation"
+          ],
+          "type": "object"
+        },
+        "word": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "explanation": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "evidence_id",
+            "quote",
+            "explanation"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "content",
+        "structure",
+        "expression",
+        "word"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "ratings",
+    "rationale"
+  ],
+  "title": "judgment",
+  "type": "object"
+}
