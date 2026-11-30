@@ -1,4 +1,4 @@
-# CloudFront: /v/*, /p/* (preview builds) and default → site bucket (OAC), /api/* → VPC origin → internal ALB
+# CloudFront: /v/*, /onboarding*, /p/* (preview builds) and default → site bucket (OAC), /api/* → VPC origin → internal ALB
 # (server SPEC 4.1, 4.3, 4.4, 4.5). Default *.cloudfront.net domain, plus site_domain when set
 # (domain.tf).
 
@@ -153,6 +153,24 @@ resource "aws_cloudfront_distribution" "main" {
 
   ordered_cache_behavior {
     path_pattern               = "/v/*"
+    target_origin_id           = local.site_origin_id
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.variant.id
+    compress                   = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.rewrite_index.arn
+    }
+  }
+
+  # The study onboarding (editor/apps/onboarding, lead decision 2026-11-30): its own static site at
+  # /onboarding/, shared by both study editors. Same bucket, headers and index rewrite as /v/*.
+  ordered_cache_behavior {
+    path_pattern               = "/onboarding*"
     target_origin_id           = local.site_origin_id
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]

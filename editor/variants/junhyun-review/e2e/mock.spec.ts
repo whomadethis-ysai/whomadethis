@@ -250,7 +250,7 @@ test("mock: every Chapter is saved before any feedback", async ({page}) => {
 });
 
 test.describe("mock compatibility across reloads", () => {
-  test.use({ baseURL: "http://localhost:3003/v/junhyun-review/" });
+  test.use({ baseURL: "http://localhost:3003/v/continue/" });
   let sdkMock: Awaited<ReturnType<typeof startCompatMock>>;
   test.beforeAll(async () => { sdkMock = await startCompatMock(); });
   test.afterAll(async () => { await sdkMock?.close(); });
@@ -458,7 +458,7 @@ test.describe("mock compatibility across reloads", () => {
       await installCompatMock(page, sdkMock);
       await page.route("**/sessions/judge-consent", route => route.fulfill({json:{enabled, chapter_v6}}));
       const capability = page.waitForResponse(response => response.url().endsWith("/sessions/judge-consent"));
-      if (build === "off") await page.goto("http://localhost:3004/v/junhyun-review/");
+      if (build === "off") await page.goto("http://localhost:3004/v/continue/");
       else await page.goto("./");
       await page.getByLabel(SCREEN.tokenLabel).fill("anything");
       await page.getByRole("button", {name:SCREEN.loginButton}).click();
@@ -546,7 +546,7 @@ for (const code of ["consent_required", "variant_not_allowed"] as const) {
           rule:code === "consent_required" ? "onboarding_missing" : "onboarding_variant_mismatch",
         }}}});
       });
-      await page.goto("http://localhost:3003/v/junhyun-review/");
+      await page.goto("http://localhost:3003/v/continue/");
       await page.getByLabel(SCREEN.tokenLabel).fill("synthetic-onboarding");
       await page.getByRole("button",{name:SCREEN.loginButton}).click();
       await page.getByLabel(SCREEN.topicLabel).fill("합성 Topic");
@@ -554,7 +554,7 @@ for (const code of ["consent_required", "variant_not_allowed"] as const) {
       await page.getByLabel(SCREEN.intentLabel).fill("합성 연구 흐름");
       await page.getByRole("button",{name:SCREEN.startButton}).click();
       await expect(page.getByRole("link",{name:"연구 참여 안내로 이동"}))
-        .toHaveAttribute("href","/v/rubric-copyright/onboarding/");
+        .toHaveAttribute("href","/onboarding/");
       await expect(editor(page)).toHaveCount(0);
     } finally {
       await backend.close();

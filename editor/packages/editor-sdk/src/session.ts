@@ -310,11 +310,28 @@ export function studyOnboardingRecovery(error: unknown): string | null {
   return null;
 }
 
-/** Same-origin routes. A preview build only guarantees its own variant is deployed. */
+/**
+ * Public path names of the study editors under /v/ (lead decision 2026-11-30). The variant id
+ * stays the folder name everywhere else. Same table as build/buttons-env.mjs (test/public-paths.test.ts).
+ */
+export const PUBLIC_VARIANT_PATHS: Readonly<Record<OnboardingVariant, string>> = Object.freeze({
+  "junhyun-review": "continue",
+  "rubric-copyright": "chat",
+});
+
+/** The shared study onboarding (editor/apps/onboarding), outside every variant. */
+export const STUDY_ONBOARDING_PATH = "/onboarding/";
+
+/**
+ * Same-origin routes: no destination = the shared onboarding, else the chosen editor's main
+ * build. A preview build only guarantees its own variant is deployed and has no onboarding, so it
+ * links only to itself.
+ */
 export function studyOnboardingPath(destination?: OnboardingVariant, current = VARIANT, preview = PREVIEW): string | null {
-  const target = destination ?? "rubric-copyright";
-  if (target !== "rubric-copyright" && target !== "junhyun-review") return null;
-  if (preview && (target !== current || !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(preview))) return null;
-  const base = preview ? `/p/${target}/${preview}` : `/v/${target}`;
-  return destination ? `${base}/` : `${base}/onboarding/`;
+  if (destination === undefined) return preview ? null : STUDY_ONBOARDING_PATH;
+  if (!Object.hasOwn(PUBLIC_VARIANT_PATHS, destination)) return null;
+  if (preview) {
+    return destination === current && /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(preview) ? `/p/${destination}/${preview}/` : null;
+  }
+  return `/v/${PUBLIC_VARIANT_PATHS[destination]}/`;
 }

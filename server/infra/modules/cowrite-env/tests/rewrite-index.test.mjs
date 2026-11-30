@@ -39,3 +39,11 @@ test("preview builds under /p/ get the same treatment (editor SPEC 8.7)", () => 
   assert.equal(res.statusCode, 301);
   assert.equal(res.headers.location.value, "/p/seung-wmt/try-tab/?sid=abc");
 });
+
+test("the study onboarding at /onboarding/ gets the same treatment", () => {
+  assert.equal(handler(request("/onboarding/")).uri, "/onboarding/index.html");
+  assert.equal(handler(request("/onboarding/_next/static/a.js")).uri, "/onboarding/_next/static/a.js");
+  const res = handler(request("/onboarding", { stage: { value: "tutorial" } }));
+  assert.equal(res.statusCode, 301);
+  assert.equal(res.headers.location.value, "/onboarding/?stage=tutorial");
+});

@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { variantMainPath } from "../packages/editor-sdk/build/buttons-env.mjs";
 
 const editor = join(dirname(fileURLToPath(import.meta.url)), "..");
 const variantsDir = join(editor, "variants");
@@ -341,7 +342,7 @@ let failed = false;
 for (const variant of variants) {
   const vdir = join(variantsDir, variant);
   const pkgName = JSON.parse(readFileSync(join(vdir, "package.json"), "utf8")).name;
-  const base = `http://localhost:${PORT}/v/${variant}/`;
+  const base = `http://localhost:${PORT}${variantMainPath(variant)}/`;
   // Labels are TypeScript; Node 24 strips the types on import.
   const labels = await import(pathToFileURL(join(vdir, "e2e", "labels.ts")).href);
   // The variant's own Playwright (same version the e2e uses).

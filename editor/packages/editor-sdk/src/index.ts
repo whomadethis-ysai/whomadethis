@@ -34,6 +34,8 @@ export {
   restoreLogin,
   studyOnboardingRecovery,
   studyOnboardingPath,
+  PUBLIC_VARIANT_PATHS,
+  STUDY_ONBOARDING_PATH,
   setCurrentSessionId,
   reviewAI,
   survey,

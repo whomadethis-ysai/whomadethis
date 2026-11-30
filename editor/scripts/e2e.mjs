@@ -4,6 +4,7 @@
  *   pnpm e2e <variant> --mock   # mock tests only: no server, port 3001 only (start here)
  *   pnpm e2e <variant>          # mock + live: live needs the API on :8010 and port 3000 free
  *   pnpm e2e                    # the template (_template)
+ *   pnpm e2e onboarding --mock  # the study onboarding app (apps/onboarding, mock tests only)
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -14,8 +15,9 @@ import { fileURLToPath } from "node:url";
 const editor = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const variant = args.find((a) => !a.startsWith("--")) ?? "_template";
-const mock = args.includes("--mock");
-const dir = join(editor, "variants", variant);
+// The onboarding app has only mock tests (it answers its own API calls).
+const mock = args.includes("--mock") || variant === "onboarding";
+const dir = variant === "onboarding" ? join(editor, "apps", "onboarding") : join(editor, "variants", variant);
 
 if (!existsSync(join(dir, "playwright.config.ts"))) {
   console.error(`변형 ${variant}이(가) 없거나 playwright.config.ts가 없어요.`);

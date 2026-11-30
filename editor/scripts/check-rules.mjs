@@ -11,12 +11,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { variantBasePath } from "../packages/editor-sdk/build/buttons-env.mjs";
 
 
-/** Where the built variant is served: preview builds (COWRITE_PREVIEW_VERSION) under /p/. */
+/** Where the built variant is served: /v/<public name>, preview builds (COWRITE_PREVIEW_VERSION) under /p/. */
 function siteBase(variant) {
-  const v = process.env.COWRITE_PREVIEW_VERSION;
-  return v ? `/p/${variant}/${v}` : `/v/${variant}`;
+  return variantBasePath(variant);
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");

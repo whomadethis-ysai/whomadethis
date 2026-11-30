@@ -14,7 +14,7 @@ import {
   type OnboardingRequest, type OnboardingVariant, type ParticipantConsentState,
 } from "@whomade/editor-sdk";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Header, Loading, PageTitle } from "../ui";
+import { Header, Loading, PageTitle } from "./ui";
 import { methods, mockConsent, writingOrder } from "./content";
 import styles from "./onboarding.module.css";
 

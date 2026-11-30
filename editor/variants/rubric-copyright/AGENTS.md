@@ -4,7 +4,7 @@
 
 저작권 비교 변형의 정식 판입니다(결과 v9, 팀장 결정 2026-11-25). 미리보기 `seungwoo-rubric-copyright`(브랜치 `preview/seungwoo-rubric-copyright/v5`, 결과 v1)의 화면을 이 이름으로 옮겼고, 예전 `rubric-copyright` 화면(결과 v1–v8)은 `editor/archive/variants/rubric-copyright/`에 보관합니다(빌드·검사·배포하지 않음. 그 `AGENTS.md`는 v1–v8의 기록). 연구 환경(`APP_ENV=study`)에서도 이 변형을 씁니다.
 
-파일럿에 다음 배포가 나가면 `/v/rubric-copyright/`가 이 화면으로 바뀝니다. 그때 진행 중이던 예전 세션(결과 v1–v8)도 이 화면에서 이어지며, 세션의 `buttons.yaml`은 META에 저장된 것을 그대로 씁니다. 화면은 세션의 `results_ui_version`을 읽어(`app/results-version.ts` `usesEarlierRules`: v1–v8, 또는 버전이 없는 세션) 그 세션에는 예전 화면의 PRE·POST 항목을 묻고(AI 기여도·공동 저자·이유 선택 없음, 자유 글 이유 필수 "왜 그렇게 생각했나요?"·"그렇게 생각한 이유", 등록 예상 앞 문장, 예전 PRE 안내) 결과 화면에서 PRE를 읽거나 ②를 보여 주지 않습니다. 결과 화면의 다른 부분(①·③–⑤ 배치, 문구)은 결과 v9 화면이므로, 이런 세션은 분석 때 이어 쓴 시점(배포 뒤 `results_shown_at`·`post_submitted_at`)으로 따로 볼 수 있게 둡니다. 서버는 설문 항목·`GET survey/pre`에서 변형·버전을 보지 않으므로 이 구분은 화면이 지킵니다(live E2E `a session stored as rubric-copyright-results-v8 …`).
+참가자 주소는 `/v/chat/`입니다(2026-11-30부터, 옛 `/v/rubric-copyright/`는 새 주소로 넘김. 본 연구 공통 온보딩은 이 변형 밖의 `editor/apps/onboarding`, 루트 `AGENTS.md` 7.7). 파일럿에 다음 배포가 나가면 `/v/rubric-copyright/`가 이 화면으로 바뀝니다. 그때 진행 중이던 예전 세션(결과 v1–v8)도 이 화면에서 이어지며, 세션의 `buttons.yaml`은 META에 저장된 것을 그대로 씁니다. 화면은 세션의 `results_ui_version`을 읽어(`app/results-version.ts` `usesEarlierRules`: v1–v8, 또는 버전이 없는 세션) 그 세션에는 예전 화면의 PRE·POST 항목을 묻고(AI 기여도·공동 저자·이유 선택 없음, 자유 글 이유 필수 "왜 그렇게 생각했나요?"·"그렇게 생각한 이유", 등록 예상 앞 문장, 예전 PRE 안내) 결과 화면에서 PRE를 읽거나 ②를 보여 주지 않습니다. 결과 화면의 다른 부분(①·③–⑤ 배치, 문구)은 결과 v9 화면이므로, 이런 세션은 분석 때 이어 쓴 시점(배포 뒤 `results_shown_at`·`post_submitted_at`)으로 따로 볼 수 있게 둡니다. 서버는 설문 항목·`GET survey/pre`에서 변형·버전을 보지 않으므로 이 구분은 화면이 지킵니다(live E2E `a session stored as rubric-copyright-results-v8 …`).
 
 ## 아이디어 (한두 줄)
 

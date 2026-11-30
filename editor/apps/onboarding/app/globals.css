@@ -1,0 +1,460 @@
+/*
+ * Default template: screens built with Astryx (Meta's design system, neutral theme,
+ * https://github.com/meta/astryx). The SDK's --cw-* defaults already match the neutral palette;
+ * override them in a :root block here to restyle.
+ * Every screen part is an Astryx component (app/ui.tsx has the shared ones). This file holds only
+ * theme values and page layout; restyle parts through [data-astryx-theme] --color-* / :root --cw-*.
+ * Astryx styles live in cascade layers (reset, astryx-base, astryx-theme); everything below is
+ * unlayered, so the SDK's CoWrite components and these rules always win over the Astryx reset.
+ *
+ * Research rule: while writing, human and AI text must look the same.
+ * Never style [data-origin] inside the editor (origin is shown only on the results screen).
+ */
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+
+/* Korean first: Figtree (the theme's font) has no Hangul and is not loaded (no external fonts). */
+/* The theme sets its tokens on every [data-astryx-theme] element (html and the Theme wrapper). */
+[data-astryx-theme] {
+  --font-family-body: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-family-heading: var(--font-family-body);
+}
+
+body {
+  min-height: 100vh;
+  background: var(--color-background-body, #f1f1f1);
+  color: var(--color-text-primary, #000);
+  font-family: var(--font-family-body);
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- skip link: off-screen until focused (Astryx Link draws the text) ---------- */
+.mt-skip {
+  position: absolute;
+  left: 16px;
+  top: -48px;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: var(--radius-element, 10px);
+  background: var(--color-background-surface, #fff);
+}
+
+.mt-skip:focus {
+  top: 8px;
+}
+
+/* ---------- top navigation stays on screen ---------- */
+.mt-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--color-background-surface, #fff);
+  border-bottom: 1px solid var(--color-border, rgb(0 0 0 / 8%));
+}
+
+/* ---------- writing workspace: paper + tools side by side ---------- */
+.mt-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 24px 120px;
+}
+
+/* The paper card fills the column (grid stretches it). */
+.mt-paper {
+  display: grid;
+  min-height: calc(100vh - 220px);
+}
+
+.mt-paper-body {
+  padding: 48px clamp(20px, 6vw, 72px);
+}
+
+.mt-tools {
+  position: sticky;
+  top: 80px;
+  align-self: start;
+}
+
+/* ---------- chat panel (rubric-copyright family): scrolling history, plain card list ---------- */
+.mt-tools {
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+
+.mt-chat-log {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+
+.mt-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-pre {
+  white-space: pre-wrap;
+}
+
+/* Verdict bar (results copyright section, results v4): words over a 0–100% track with a 50%
+   midline and the provisional range as a band. A picture with no Astryx counterpart (root AGENTS.md
+   7.6): plain boxes, placed here, coloured only with theme tokens. The current word takes the
+   verdict's colour; the other two stay dim. */
+.mt-verdict {
+  display: grid;
+  gap: 8px;
+}
+
+.mt-verdict-words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  color: var(--color-icon-secondary);
+}
+
+.mt-verdict-half { text-align: center; }
+.mt-verdict-mine { text-align: end; }
+.mt-verdict-ai[data-on] { color: var(--color-text-blue); }
+.mt-verdict-half[data-on] { color: var(--color-text-purple); }
+.mt-verdict-mine[data-on] { color: var(--color-text-green); }
+
+.mt-verdict-scale {
+  position: relative;
+  padding-block: 6px;
+}
+
+.mt-verdict-track {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-background-muted);
+}
+
+.mt-verdict-band {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-icon-green);
+}
+
+.mt-verdict-mid {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  width: 2px;
+  background: var(--color-text-primary);
+}
+
+
+/* Sentence table: the number column only as wide as its numbers. */
+.mt-num {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* Results: participant text and AI solo draft side by side (stacked on narrow screens). */
+.mt-solo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.mt-figure {
+  margin: 0;
+}
+
+/* Four-cell grid (POST item and done screen): y-axis title on top, a tick column + two cells per
+   row, x-axis ticks and title below. Children are placed by area (Quadrant.tsx reading order:
+   y-title, y-high, cell, cell, y-low, cell, cell, x-low, x-high, x-title). */
+.mt-quad {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "ytitle ytitle ytitle"
+    "yhigh tl tr"
+    "ylow bl br"
+    ". xlow xhigh"
+    ". xtitle xtitle";
+  gap: 8px;
+  align-items: stretch;
+}
+
+.mt-quad-ytitle { grid-area: ytitle; margin-bottom: 4px; flex-wrap: wrap; }
+.mt-quad-yhigh { grid-area: yhigh; }
+.mt-quad-ylow { grid-area: ylow; }
+.mt-quad-xlow { grid-area: xlow; }
+.mt-quad-xhigh { grid-area: xhigh; }
+.mt-quad-xtitle { grid-area: xtitle; }
+.mt-quad-under_attribution { grid-area: tl; }
+.mt-quad-aligned_high { grid-area: tr; }
+.mt-quad-aligned_low { grid-area: bl; }
+.mt-quad-over_attribution { grid-area: br; }
+
+.mt-quad-yhigh,
+.mt-quad-ylow {
+  align-self: center;
+  max-width: 4.5em;
+  text-align: end;
+}
+
+.mt-quad-xlow,
+.mt-quad-xhigh {
+  text-align: center;
+}
+
+.mt-quad-cell {
+  min-width: 0;
+  min-height: 96px;
+}
+
+/* Marked cells (picked / computed) are bordered Astryx Cards (variant default) with public theme
+   tokens set for that card only: a 2px edge in the mark's dark colour (well over 3:1 against the
+   page and the other cells) and the mark's tint as the card fill. Badges name the mark too. */
+.mt-quad-on {
+  --border-width: 2px;
+  --color-border: var(--color-icon-blue);
+  --color-background-card: var(--color-background-blue);
+}
+
+.mt-quad-on.mt-quad-computed {
+  --color-border: var(--color-icon-purple);
+  --color-background-card: var(--color-background-purple);
+}
+
+/* Survey sections: a little more air above each section heading than between items. */
+.mt-survey-section + .mt-survey-section {
+  padding-top: 8px;
+}
+
+/*
+ * Reason checkboxes (Surveys.tsx ReasonItems, PRE and POST) under a finger. Each CheckboxListItem
+ * row already passes a tap on its surface to its checkbox. But the 24px box inside the row is a
+ * second, smaller target, and a phone browser's touch adjustment prefers the innermost target:
+ * a tap a few px inside a row's edge, in the box column, was moved onto the NEIGHBOURING row
+ * (Chrome mobile emulation: pointerdown and click on the next row; Astryx then swallowed the
+ * click, elsewhere the neighbour toggles). Taking the box out of hit-testing leaves one target
+ * per row, so every tap in a row toggles that row only. Hit-testing only: nothing changes size or
+ * look, keyboard and screen readers still use the checkbox itself, and a mouse keeps the box's
+ * own hover (fine pointers are untouched). E2E "mock: phone touch …".
+ */
+@media (pointer: coarse) {
+  .mt-reasons .astryx-checkbox-input,
+  .mt-reasons .astryx-checkbox-input * {
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .mt-quad {
+    gap: 6px;
+  }
+
+  .mt-quad-yhigh,
+  .mt-quad-ylow {
+    max-width: 3em;
+  }
+
+  .mt-quad-cell {
+    min-height: 80px;
+  }
+}
+
+@media (max-width: 720px) {
+  .mt-solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- writing body (SDK EditorContent). Never style [data-origin] here. ---------- */
+.mt-editor {
+  position: relative;
+  max-width: 680px;
+}
+
+.mt-editor .tiptap {
+  min-height: 320px;
+  outline: none;
+  font-size: 1.1875rem;
+  line-height: 1.9;
+  color: var(--color-text-primary, #000);
+  caret-color: var(--cw-action);
+}
+
+/* The theme's prose defaults size every <p>; the writing body keeps its own size. */
+.mt-editor .tiptap p {
+  margin: 0 0 0.85em;
+  font: inherit;
+  color: inherit;
+}
+
+.mt-editor[data-state="waiting"] .tiptap {
+  color: var(--color-text-secondary, #474747);
+}
+
+/* Sits exactly over the first line of the empty editor, in the same type. */
+.mt-placeholder {
+  position: absolute;
+  inset: 0 auto auto 0;
+  font-size: 1.1875rem;
+  line-height: 1.9;
+  pointer-events: none;
+}
+
+.mt-notice {
+  min-height: 1.5em;
+}
+
+/* ---------- bottom bar: count and submit, fixed to the window ---------- */
+.mt-bar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 10;
+  background: var(--color-background-surface, #fff);
+  border-top: 1px solid var(--color-border, rgb(0 0 0 / 8%));
+}
+
+.mt-bar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 24px;
+}
+
+.mt-meter {
+  width: 180px;
+}
+
+/* ---------- narrow windows ---------- */
+@media (max-width: 960px) {
+  .mt-work {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    padding: 16px 16px 140px;
+  }
+}
+
+/* Chat panel goes under the editor on narrow screens. */
+@media (max-width: 720px) {
+  .mt-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mt-tools {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .mt-chat-log {
+    max-height: 60vh;
+  }
+
+  .mt-paper {
+    min-height: 0;
+  }
+
+  .mt-paper-body {
+    padding: 28px 20px;
+  }
+
+  .mt-bar-inner {
+    padding: 12px 16px;
+  }
+
+  .mt-meter {
+    width: 96px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---------- results v9 (from the seungwoo-rubric-copyright preview) ---------- */
+/* Space between a folded section's trigger and its content. */
+.mt-fold {
+  padding-top: 16px;
+}
+
+/* ② 내 예상과 비교: one row per measure — name, a 0–100% track, the value. A comparison picture
+   with no Astryx counterpart (root AGENTS.md 7.6): plain boxes, theme tokens only, aria-hidden; the
+   name and value next to each bar are the text. */
+.mt-cmp {
+  display: grid;
+  gap: 12px;
+}
+
+.mt-cmp-row {
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr) 7.5em;
+  grid-template-areas: "name track value";
+  gap: 12px;
+  align-items: center;
+}
+
+.mt-cmp-name { grid-area: name; }
+.mt-cmp-value { grid-area: value; text-align: end; }
+
+.mt-cmp-track {
+  grid-area: track;
+  position: relative;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-background-muted);
+}
+
+.mt-cmp-fill {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--radius-full, 9999px);
+}
+
+.mt-cmp-self { background: var(--color-icon-blue); }
+.mt-cmp-chars { background: var(--color-icon-purple); }
+.mt-cmp-copyright { background: var(--color-icon-green); }
+
+/* Phone width: name and value on one line, the bar under them. */
+@media (max-width: 480px) {
+  .mt-cmp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name value"
+      "track track";
+    gap: 6px 12px;
+  }
+}
+
+/* A range like "60–80%" stays on one line. */
+.mt-nowrap {
+  white-space: nowrap;
+}
+
+/* Four-cell axis notes (preview v5): the horizontal note sits centred under its title. */
+.mt-quad-note {
+  text-align: center;
+}
+
+.mt-survey-answer {
+  position: relative;
+  padding-inline-end: 1.5rem;
+}
+.mt-survey-answer-mark {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  color: var(--cw-ok);
+  pointer-events: none;
+}
