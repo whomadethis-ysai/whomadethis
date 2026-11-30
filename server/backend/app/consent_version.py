@@ -35,6 +35,9 @@ APPROVED_CONSENTS: dict[str, str] = {
     # v2 (11/30): v6 is the study final with Judge disclosure off, so the machine-evaluation
     # wording of v1 is dropped (lead decision, issue #106).
     "study-consent-v2": "76e2eb8e14af505dce6770eda71178e7b7a41b190b1ca16461f24cf3edb0ec30",
+    # v3 (11/30): v2 plus one sentence allowing post-study machine evaluation of submitted text
+    # and writing records, so the Judge may run on study sessions after the study.
+    "study-consent-v3": "fc05767e959c0ef98cdcd042ff3c0bc40bfb4e966576230fa523adae1a4f9592",
 }
 
 # The study's test accounts by default (the lead and team members, not participants).
