@@ -605,7 +605,7 @@ describe("coder sheet", () => {
       input: { automatic_suspect: true, fast_bursts: 2, ime_free_hangul_events: 1 },
     }]);
     expect(typed[1].split(",").slice(-4)).toEqual(["true", "2", "1", ""]);
-    // A study rehearsal code (user1–user4) and a test account say why they are not participants.
+    // A study rehearsal code (user1–user10) and a test account say why they are not participants.
     const rehearsal = copyrightSummaryRows([{
       member: "user3", session: "s", analysis: s.analysis(), records: s.records,
       input: { automatic_suspect: false, fast_bursts: 0, ime_free_hangul_events: 0, test_reasons: ["rehearsal_member", "smoke_topic"] },

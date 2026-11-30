@@ -52,7 +52,7 @@
  * "study", and `member_id` one of the default STUDY_TEST_MEMBERS: sessions those accounts made
  * before 2.26.0 have no META mark; pilot members are the team itself, so not outside the
  * study), `rehearsal_member` (a study export and `member_id` one of STUDY_REHEARSAL_MEMBERS,
- * user1–user4: participant codes the team keeps for rehearsals and tests, which take the
+ * user1–user10: participant codes the team keeps for rehearsals and tests, which take the
  * participant flow and so get no META mark; lead decision 2026-11-30, #131), `smoke_topic` (the
  * topic starts with "[smoke]", what server scripts/smoke.py writes).
  *
@@ -79,9 +79,9 @@ export const IME_FREE_HANGUL_SHARE = 0.5;
 export const DEFAULT_STUDY_TEST_MEMBERS: readonly string[] = ["lead", "member1", "member2", "member3", "member4"];
 /**
  * Participant codes kept for team rehearsals and tests in the study (lead decision 2026-11-30):
- * participants start at user5. Their sessions are excluded from every study analysis.
+ * participants start at user11. Their sessions are excluded from every study analysis.
  */
-export const STUDY_REHEARSAL_MEMBERS: readonly string[] = ["user1", "user2", "user3", "user4"];
+export const STUDY_REHEARSAL_MEMBERS: readonly string[] = ["user1", "user2", "user3", "user4", "user5", "user6", "user7", "user8", "user9", "user10"];
 /** Topic prefix of the sessions server scripts/smoke.py writes. */
 export const SMOKE_TOPIC_PREFIX = "[smoke]";
 

@@ -17,7 +17,7 @@ import { INITIAL_DOC, baseExtensions } from "../src/schema";
 import type { CowriteEvent } from "../src/types";
 
 const T0 = Date.parse("2026-11-20T10:00:00.000Z");
-const ctx = { member_id: "user5", env: "study" }; // a participant code (user1–user4 are rehearsal codes)
+const ctx = { member_id: "user11", env: "study" }; // a participant code (user1–user10 are rehearsal codes)
 
 /** One event at `ms` after T0; human_input carries chars like the recorder writes them. */
 function ev(seq: number, ms: number, inserted = 0, deleted = 0, type: CowriteEvent["type"] = "human_input"): CowriteEvent {
@@ -163,11 +163,12 @@ describe("input audit is_test (check S11)", () => {
     expect(testReasons({ is_test: true }, ctx)).toEqual(["meta_is_test"]);
     expect(testReasons({}, { member_id: "member2", env: "study" })).toEqual(["test_member"]);
     expect(testReasons({ topic: "[smoke] 2026-11-20" }, ctx)).toEqual(["smoke_topic"]);
-    // Study rehearsal codes (user1–user4, 2026-11-30) take the participant flow, so no META mark.
+    // Study rehearsal codes (user1–user10, 2026-11-30) take the participant flow, so no META mark.
     for (const member of STUDY_REHEARSAL_MEMBERS) {
       expect(testReasons({}, { member_id: member, env: "study" })).toEqual(["rehearsal_member"]);
     }
-    expect(testReasons({}, { member_id: "user5", env: "study" })).toEqual([]);
+    expect(testReasons({}, { member_id: "user11", env: "study" })).toEqual([]);
+    expect(testReasons({}, { member_id: "user10", env: "study" })).toEqual(["rehearsal_member"]);
     expect(testReasons({}, { member_id: "user14", env: "study" })).toEqual([]);
     expect(testReasons({}, { member_id: "user1", env: "pilot" })).toEqual([]);
     expect(testReasons({ is_test: true, topic: "  [smoke] x" }, { member_id: "lead", env: "study" }))

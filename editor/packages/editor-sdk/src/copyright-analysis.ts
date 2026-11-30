@@ -1409,7 +1409,7 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "input_fast_bursts",
   "input_ime_free_hangul",
   // Why the row is not a participant's (the same audit's test_reasons, space-separated): META
-  // is_test, a study test account, a study rehearsal code user1–user4 (2026-11-30, #131), a smoke
+  // is_test, a study test account, a study rehearsal code user1–user10 (2026-11-30, #131), a smoke
   // topic. Empty when none holds or without the audit. Leave rows with any reason out of the study's analysis.
   "input_test_reasons",
 ] as const;
