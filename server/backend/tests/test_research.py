@@ -80,7 +80,7 @@ def test_nobody_may_read_by_default(anon, local_store, member):
     assert get_settings().research_viewers == []
     resp = anon.get(URL, headers={"Authorization": f"Bearer dev-{member}"})
     assert _error(resp) == (403, "research_forbidden")
-    assert resp.headers["X-Contract-Version"] == "2.30.0"
+    assert resp.headers["X-Contract-Version"] == "2.31.0"
 
 
 def test_a_member_outside_the_list_is_refused_before_the_store_is_read(
@@ -108,7 +108,7 @@ def test_a_listed_member_gets_the_stored_bytes_as_they_are(client, anon, viewers
         assert resp.headers["content-type"] == "application/json"
         assert resp.headers["content-length"] == str(len(RAW))
         assert resp.headers["cache-control"] == "no-store"
-        assert resp.headers["X-Contract-Version"] == "2.30.0"
+        assert resp.headers["X-Contract-Version"] == "2.31.0"
     assert _error(anon.get(URL, headers={"Authorization": "Bearer dev-member2"})) == (
         403,
         "research_forbidden",

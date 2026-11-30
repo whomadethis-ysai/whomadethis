@@ -35,7 +35,7 @@ import {
 } from "@whomade/editor-sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
-import { ColumnPage, Header, Loading } from "./ui";
+import { ColumnPage, Header, Loading, useScrollToTop } from "./ui";
 
 const STAGE_LABEL: Record<Stage, string> = {
   idea: "아이디어",
@@ -182,6 +182,8 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
     seeded?: boolean; chapter?: boolean; judgeActive?: boolean;
     onMetricsBlocked?: (error: ApiError) => boolean; onRevealed: () => void;
   }) {
+  // The results replace the chapter review on the same screen: start them at the top too.
+  useScrollToTop(sessionId);
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState(false);
   const [ownError,setOwnError]=useState(false);
@@ -346,6 +348,7 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
       <Header step={3} memberId={memberId} />
       <ColumnPage>
         <p role="status" className="mt-hint">사전 평가 저장됨</p>
+        <p className="jr-next-guide">결과를 끝까지 살펴본 뒤 맨 아래 <strong>후속 평가하기</strong>를 누르면 마지막 단계(4/4)로 넘어가요.</p>
         <Card padding={6} elevation="low">
         <VStack gap={3}>
           {/* Title and notice are fixed by SPEC 6 — do not change the wording. */}
@@ -418,7 +421,7 @@ function OfficialResults({ memberId, sessionId, onReassess, onMetricsBlocked, on
         {judgeFailure === "storage" && <Banner status="error" title="최초 공개 화면을 브라우저에 보존할 수 없어요." />}
         <div className="jr-results-next">
           <Button
-            label="재평가하기"
+            label="후속 평가하기"
             aria-describedby="results-reassess-hint"
             variant="primary"
             size="lg"

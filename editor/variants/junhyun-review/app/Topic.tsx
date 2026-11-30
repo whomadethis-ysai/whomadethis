@@ -7,7 +7,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC, studyOnboardingPath, studyOnboardingRecovery } from "@whomade/editor-sdk";
+import { VARIANT, api, createSession, SEED_QUESTION, INDEPENDENT_POST_UI_VERSION, INDEPENDENT_JUDGE_UI_VERSION, INVERSE_OWNERSHIP_RUBRIC, studyOnboardingPath, studyOnboardingRecovery, studySessionInProgress } from "@whomade/editor-sdk";
 import { useEffect, useId, useState } from "react";
 import { CardPage, Header, PageTitle } from "./ui";
 import { FieldState } from "./FieldState";
@@ -35,6 +35,8 @@ export default function Topic({
   const [error, setError] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState(false);
   const onboardingPath = studyOnboardingPath();
+  // Study: one writing at a time (409 session_in_progress, contract 2.31.0): link to the unfinished one.
+  const [resume, setResume] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [judgeConsent, setJudgeConsent] = useState(false);
   const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof api.judgeConsentStatus>>>();
@@ -66,6 +68,7 @@ export default function Topic({
     setBusy(true);
     setError(null);
     setOnboarding(false);
+    setResume(null);
     try {
       const consented = canOfferJudgeConsent && judgeConsent;
       const { sessionId } = await createSession({
@@ -84,9 +87,11 @@ export default function Topic({
       });
       onStart(sessionId);
     } catch (err) {
+      const busyWith = studySessionInProgress(err);
+      setResume(busyWith?.path ?? null);
       const recovery = studyOnboardingRecovery(err);
       setOnboarding(!!recovery);
-      setError(recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setError(busyWith?.message ?? recovery ?? "글을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(false);
     }
@@ -204,7 +209,8 @@ export default function Topic({
                   </p>
                 )}
               </div>
-              {onboarding && (onboardingPath
+              {resume && <Link href={resume}>쓰던 글 이어 쓰기</Link>}
+            {onboarding && (onboardingPath
                 ? <Link href={onboardingPath}>연구 참여 안내로 이동</Link>
                 : <p role="status">이 미리보기에는 연구 참여 안내가 연결되어 있지 않아요.</p>)}
             </VStack>

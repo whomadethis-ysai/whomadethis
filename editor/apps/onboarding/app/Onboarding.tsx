@@ -72,7 +72,9 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   const [checked, setChecked] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
-  const [choiceNotice, setChoiceNotice] = useState("");
+  // The first choice already stored for this consent version (contract 2.31.0: later writings may
+  // use either method, so a returning participant picks again without a new record).
+  const [recorded, setRecorded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [display, setDisplay] = useState<Display | null>(null);
   const [variant, setVariant] = useState<OnboardingVariant | null>(null);
@@ -87,7 +89,7 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   const card = useRef<HTMLHeadingElement>(null);
   const previousCard = useRef(0);
 
-  function restore(state: ParticipantConsentState, digest: string, attempted?: string) {
+  function restore(state: ParticipantConsentState, digest: string, attempted?: OnboardingVariant) {
     if (!state.consent) { setStage("consent"); return; }
     if (state.consent.consent_version !== VERSION || state.consent.consent_text_sha256 !== digest) {
       setStage("unapproved");
@@ -97,16 +99,26 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     restoreChoice(state.onboarding, attempted);
   }
 
-  function restoreChoice(record: NonNullable<ParticipantConsentState["onboarding"]>, attempted?: string) {
+  /**
+   * A stored first choice: with a method just picked (`attempted`) go on to its tutorial, else
+   * offer both methods again in the stored order. Either method may start the next writing.
+   */
+  function restoreChoice(record: NonNullable<ParticipantConsentState["onboarding"]>, attempted?: OnboardingVariant) {
     const chosen = ONBOARDING_VARIANTS.find((item) => item === record.chosen_variant);
     if (record.consent_version !== VERSION || !chosen || !validOrder(record.display_order)) {
       setError("저장된 글쓰기 방식을 확인하지 못했어요. 연구 담당자에게 문의해 주세요.");
       setStage("error");
       return;
     }
-    setChoiceNotice(attempted && attempted !== chosen
-      ? `처음 고른 ${methods[chosen].name}로 진행돼요.` : "");
-    setVariant(chosen);
+    setRecorded(true);
+    setDisplay({ display_order: record.display_order, shown_at: record.shown_at ?? new Date().toISOString() });
+    if (attempted) { showTutorial(attempted); return; }
+    setVariant(null);
+    setStage("choice");
+  }
+
+  function showTutorial(method: OnboardingVariant) {
+    setVariant(method);
     setIndex(0);
     previousCard.current = 0;
     setStage("tutorial");
@@ -156,7 +168,7 @@ export default function Onboarding({ officialText }: { officialText: string }) {
     setToken("");
     setHash("");
     setError("");
-    setChoiceNotice("");
+    setRecorded(false);
     setChecked(false);
     setMissing(false);
     setDisplay(null);
@@ -266,19 +278,22 @@ export default function Onboarding({ officialText }: { officialText: string }) {
   async function choose(event: FormEvent) {
     event.preventDefault();
     if (!variant || !display || !member || locked.current) return;
+    // The first choice is stored once; a later writing only picks its method.
+    if (recorded) { showTutorial(variant); return; }
+    const picked = variant;
     const request = pending.current ?? { consent_version: VERSION, ...display, chosen_variant: variant, chosen_at: new Date().toISOString() };
     pending.current = request;
     await save(async (current) => {
       try {
         const stored = await api.putParticipantOnboarding(request);
-        if (current()) restoreChoice(stored, request.chosen_variant);
+        if (current()) restoreChoice(stored, picked);
       } catch (err) {
         if (!current()) return;
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
         const server = await api.getParticipantConsent(VERSION);
         if (!current()) return;
         if (!server.onboarding) throw err;
-        restore(server, hash, request.chosen_variant);
+        restore(server, hash, picked);
       }
     }, "방식을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
   }
@@ -333,7 +348,8 @@ export default function Onboarding({ officialText }: { officialText: string }) {
         </form>
       </Card>}
       {stage === "choice" && display && <form className={styles.stack} onSubmit={choose}>
-        <PageTitle title="글쓰기 방식을 선택해 주세요" />
+        <PageTitle title="글쓰기 방식을 선택해 주세요"
+          lead={recorded ? "같은 참여 코드로 두 방식 모두, 여러 편 쓸 수 있어요. 쓰던 글이 있으면 사후 평가까지 마친 뒤 새 글을 시작할 수 있어요." : undefined} />
         <RadioList label="글쓰기 방식" isLabelHidden controlClassName={styles.choices} width="100%"
           value={variant ?? ""} isDisabled={busy} onChange={(selected) => {
             const method = ONBOARDING_VARIANTS.find((item) => item === selected);
@@ -355,7 +371,6 @@ export default function Onboarding({ officialText }: { officialText: string }) {
       </form>}
       {stage === "tutorial" && activeMethod && <div className={styles.stack}>
         <PageTitle title="이렇게 사용해요" lead={activeMethod.name} />
-        {choiceNotice && <p role="status">{choiceNotice}</p>}
         <div className={styles.guideDeck}>
           {activeMethod.cards.map((instruction, position) => (
             <Card key={instruction.title} padding={6} className={styles.guide} aria-hidden={position !== index || undefined}>

@@ -97,13 +97,18 @@ export async function finishResearchFlow(page: Page) {
   await expect(page.getByRole("heading", { name: FIXED.resultsTitle })).toBeVisible();
   await expect(page.locator(".cw-word-ai, .cw-word-ai_edited").first()).toBeVisible();
   const pct = await page.getByRole("row", { name: FIXED.sourceRow }).textContent();
+  await expect(page.getByText("맨 아래 후속 평가하기를 누르면", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.postRating))).toHaveValue("");
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
   await page.getByLabel(SCREEN.postReason).fill("결과가 비슷했다");
   await chooseAuthorClaim(page);
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   return pct;
 }
 

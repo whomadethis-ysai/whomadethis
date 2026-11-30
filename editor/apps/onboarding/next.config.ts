@@ -8,7 +8,7 @@ import { ONBOARDING_BASE_PATH } from "@whomade/editor-sdk/build";
 // records no writing, has no buttons.yaml and no preview builds, and is served at /onboarding/
 // (the site root forwards here). The consent version is the one the study server requires
 // (REQUIRED_CONSENT_VERSION); the text comes from contract/consent/, approved by hash.
-const CONSENT_VERSION = "study-consent-v3";
+const CONSENT_VERSION = "study-consent-v4";
 
 const nextConfig: NextConfig = {
   output: "export",

@@ -323,6 +323,22 @@ export const PUBLIC_VARIANT_PATHS: Readonly<Record<OnboardingVariant, string>> =
 export const STUDY_ONBOARDING_PATH = "/onboarding/";
 
 /**
+ * The study's one-writing-at-a-time rule (contract 2.31.0): POST /sessions refused with
+ * 409 session_in_progress names the participant's unfinished session. Returns the message and
+ * the page that reopens it (`/v/<public name>/?sid=<id>`; null in a preview build, which only
+ * serves its own variant), or null for any other error.
+ */
+export function studySessionInProgress(error: unknown, preview = PREVIEW): { message: string; path: string | null } | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== "session_in_progress") return null;
+  const message = "쓰던 글이 있어요. 그 글을 사후 평가까지 마친 뒤 새 글을 시작할 수 있어요.";
+  const sid = error.details.session_id;
+  const variant = error.details.variant;
+  if (preview || typeof sid !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(sid) || typeof variant !== "string" ||
+    !Object.hasOwn(PUBLIC_VARIANT_PATHS, variant)) return { message, path: null };
+  return { message, path: `/v/${PUBLIC_VARIANT_PATHS[variant as OnboardingVariant]}/?sid=${encodeURIComponent(sid)}` };
+}
+
+/**
  * Same-origin routes: no destination = the shared onboarding, else the chosen editor's main
  * build. A preview build only guarantees its own variant is deployed and has no onboarding, so it
  * links only to itself.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Center } from "@astryxdesign/core/Center";
@@ -79,7 +80,7 @@ export function Loading({ label }: { label: string }) {
 /** One centred card (login, topic, surveys, done, errors). `<main>` is the page's landmark. */
 export function CardPage({ children }: { children: React.ReactNode }) {
   return (
-    <main>
+    <main className="mt-page">
       <Center axis="horizontal" paddingInline={4} paddingBlockStart={10} paddingBlockEnd={10}>
         <Card padding={8} elevation="low" width="100%" maxWidth={560}>
           {children}
@@ -92,7 +93,7 @@ export function CardPage({ children }: { children: React.ReactNode }) {
 /** A wider reading column (results). */
 export function ColumnPage({ children }: { children: React.ReactNode }) {
   return (
-    <main>
+    <main className="mt-page">
       <Center axis="horizontal" paddingInline={4} paddingBlockStart={10} paddingBlockEnd={10}>
         <VStack gap={6} width="100%" maxWidth={760}>
           {children}
@@ -156,4 +157,15 @@ export function LengthMeter({ count, min, max, scale }: { count: number; min: nu
       />
     </HStack>
   );
+}
+
+/**
+ * Each new screen starts at the top. The flow swaps screens without a page load, so the browser
+ * kept the old scroll position: after a long screen's last button the next one opened scrolled
+ * down (rehearsal 2026-11-30: the thank-you card and the results' next step were out of view).
+ */
+export function useScrollToTop(key: unknown) {
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [key]);
 }

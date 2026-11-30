@@ -2,18 +2,20 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useResearchFlow } from "@whomade/editor-sdk";
+import { Link } from "@astryxdesign/core/Link";
+import { studyOnboardingPath, useResearchFlow } from "@whomade/editor-sdk";
 import Login from "./Login";
 import { QuadrantResult } from "./Quadrant";
 import Results from "./Results";
 import { PostSurvey, PreSurvey } from "./Surveys";
 import Topic from "./Topic";
-import { CardPage, Header, Loading, PageTitle, StepProgress } from "./ui";
+import { CardPage, Header, Loading, PageTitle, StepProgress, useScrollToTop } from "./ui";
 import Writer from "./Writer";
 
 export default function Page() {
   const f = useResearchFlow();
   const s = f.screen;
+  useScrollToTop(s.name);
 
   switch (s.name) {
     case "booting":
@@ -50,6 +52,8 @@ export default function Page() {
               {/* After POST only: the cell picked in POST next to the computed one (loaded from the server). */}
               <QuadrantResult sessionId={s.sid} />
               <Button label="새 글 쓰기" variant="primary" onClick={f.newWriting} />
+              {/* The study lets a participant write with either method, one at a time (contract 2.31.0). */}
+              {studyOnboardingPath() && <Link href={studyOnboardingPath()!}>다른 방식으로 쓰기</Link>}
             </VStack>
           </CardPage>
         </>

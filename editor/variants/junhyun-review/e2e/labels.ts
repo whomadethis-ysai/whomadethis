@@ -48,7 +48,7 @@ export const SCREEN = {
   savedReview: "이 사건의 평가를 저장했어요",
 
   // results → re-assessment (POST) → done
-  reassessButton: "재평가하기",
+  reassessButton: "후속 평가하기",
   postUnchanged: "그대로예요",
   postRating: "지금 생각하는 내 기여도", // PercentField label
   postReason: "그렇게 생각한 이유",

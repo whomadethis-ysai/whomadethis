@@ -13,9 +13,10 @@ POST /sessions copies the consent and onboarding fields into the new session MET
     consent_not_approved / consent_text_mismatch.
   - With REQUIRED_CONSENT_VERSION set, POST /sessions of a member outside STUDY_TEST_MEMBERS needs
     that version's consent with the approved hash and its onboarding record (403 consent_required,
-    details.rule consent_missing / consent_text_mismatch / onboarding_missing), and the session's
-    variant must be the chosen one (403 variant_not_allowed, details.rule
-    onboarding_variant_mismatch).
+    details.rule consent_missing / consent_text_mismatch / onboarding_missing), and no unfinished
+    session of theirs (409 session_in_progress, contract 2.31.0). Either writing method may be
+    started, any number of times, one session at a time (lead decision 2026-11-30): the
+    onboarding record keeps the first choice for analysis, each session's META its own variant.
 """
 
 from fastapi import APIRouter, Depends, Query
@@ -33,6 +34,7 @@ from app.store import (
     now_iso,
     onboarding_sk,
     opt_s,
+    pk,
     query_prefix,
     s,
     table,
@@ -138,15 +140,51 @@ def _gate_refused(rule: str, version: str) -> ApiError:
     )
 
 
+def unfinished_session(member_id: str) -> dict | None:
+    """The member's newest session that has not reached post_done ({session_id, variant, status}),
+    or None. Reads the member's partition (sessions are under M#<member>), META items only."""
+    client, newest = get_client(), None
+    args = {
+        "TableName": table(),
+        "KeyConditionExpression": "PK = :pk AND begins_with(SK, :s)",
+        "ExpressionAttributeValues": {":pk": s(pk(member_id)), ":s": s("S#")},
+        "ProjectionExpression": "SK, #st, variant, created_at",
+        "ExpressionAttributeNames": {"#st": "status"},
+    }
+    while True:
+        page = client.query(**args)
+        for item in page.get("Items", []):
+            if not item["SK"]["S"].endswith("#META"):
+                continue
+            status = item.get("status", {}).get("S", "")
+            if status == "post_done":
+                continue
+            created = item.get("created_at", {}).get("S", "")
+            if newest is None or created > newest[0]:
+                newest = (
+                    created,
+                    {
+                        "session_id": item["SK"]["S"].split("#")[1],
+                        "variant": item.get("variant", {}).get("S", ""),
+                        "status": status,
+                    },
+                )
+        if "LastEvaluatedKey" not in page:
+            return newest[1] if newest else None
+        args["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
 def session_meta_fields(member_id: str, variant: str) -> dict:
     """META attributes linking a new session to the consent (and onboarding) it starts under,
     after the study's gate (POST /sessions, right after the STUDY_VARIANTS check).
 
     Gate (APP_ENV=study, REQUIRED_CONSENT_VERSION set, member not in STUDY_TEST_MEMBERS), in this
     order: that version's consent (403 consent_required, rule consent_missing), stored with the
-    approved hash (rule consent_text_mismatch), its onboarding (rule onboarding_missing), and the
-    session's variant is the chosen method (403 variant_not_allowed, rule
-    onboarding_variant_mismatch). The linked consent is then the required version.
+    approved hash (rule consent_text_mismatch), its onboarding (rule onboarding_missing), and no
+    session of the member before post_done (409 session_in_progress with the newest such session's
+    session_id, variant and status: the participant finishes it, up to the POST survey, before
+    starting another). The session may use either method, not only the first choice. The linked
+    consent is then the required version.
 
     Otherwise nothing is refused: the required version's consent when present, else the latest
     consent; {} when the member has none (nothing to copy, like sessions before 2.26.0)."""
@@ -161,18 +199,13 @@ def session_meta_fields(member_id: str, variant: str) -> dict:
         onboarding = get_item(member_id, onboarding_sk(required))
         if onboarding is None:
             raise _gate_refused("onboarding_missing", required)
-        chosen = onboarding["chosen_variant"]["S"]
-        if variant != chosen:
+        unfinished = unfinished_session(member_id)
+        if unfinished is not None:
             raise ApiError(
-                403,
-                "variant_not_allowed",
-                "this is not the writing method the participant chose",
-                {
-                    "variant": variant,
-                    "chosen_variant": chosen,
-                    "consent_version": required,
-                    "rule": "onboarding_variant_mismatch",
-                },
+                409,
+                "session_in_progress",
+                "finish the session in progress (up to the POST survey) before starting another",
+                unfinished,
             )
         return _meta_fields(consent, onboarding)
     consent = (get_item(member_id, consent_sk(required)) if required else None) or latest_consent(
