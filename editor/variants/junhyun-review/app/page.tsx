@@ -8,12 +8,13 @@ import Login from "./Login";
 import Results from "./Results";
 import { PostSurvey, PreSurvey, SurveyComparison } from "./Surveys";
 import Topic from "./Topic";
-import { CardPage, Header, PageTitle, Loading } from "./ui";
+import { CardPage, Header, PageTitle, Loading, useScrollToTop } from "./ui";
 import Writer from "./Writer";
 
 export default function Page() {
   const f = useResearchFlow(usesServerComputedChange);
   const s = f.screen;
+  useScrollToTop(s.name);
 
   switch (s.name) {
     case "booting":

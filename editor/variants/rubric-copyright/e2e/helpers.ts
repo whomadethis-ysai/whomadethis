@@ -242,7 +242,10 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp, onRes
   // A results v9 session (solo prompt with {{form}}, as since v5): the solo sentence names what the prompt was given.
   await expect(solo).toContainText(SCREEN.soloNote);
   await expect(solo.getByText(SCREEN.soloIntro, { exact: true })).toBeVisible();
+  await expect(page.getByText("맨 아래 후속 평가하기를 누르면", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
+  // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await expect(page.getByLabel(SCREEN.postUnchanged)).toBeChecked();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("75");
@@ -253,6 +256,8 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp, onRes
   await answerQuadrant(page, "aligned_high");
   await page.getByRole("button", { name: SCREEN.postSubmit, exact: true }).click();
   await expect(page.getByRole("heading", { name: SCREEN.doneHeading })).toBeVisible();
+  // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   return rangeText;
 }
 

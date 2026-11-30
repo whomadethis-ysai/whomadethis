@@ -314,6 +314,7 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
       <Header memberId={memberId} />
       <ColumnPage>
         <StepProgress step={3} />
+        <p className="mt-next-guide">결과를 끝까지 살펴본 뒤 맨 아래 <strong>후속 평가하기</strong>를 누르면 마지막 단계(4/4)로 넘어가요.</p>
         <VerdictSummary state={analysis} onRetry={loadAnalysis} />
 
         {(versionState.status === "error" || showPre) && (

@@ -8,12 +8,13 @@ import { QuadrantResult } from "./Quadrant";
 import Results from "./Results";
 import { PostSurvey, PreSurvey } from "./Surveys";
 import Topic from "./Topic";
-import { CardPage, Header, Loading, PageTitle, StepProgress } from "./ui";
+import { CardPage, Header, Loading, PageTitle, StepProgress, useScrollToTop } from "./ui";
 import Writer from "./Writer";
 
 export default function Page() {
   const f = useResearchFlow();
   const s = f.screen;
+  useScrollToTop(s.name);
 
   switch (s.name) {
     case "booting":
