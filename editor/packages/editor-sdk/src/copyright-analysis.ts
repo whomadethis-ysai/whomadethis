@@ -1134,7 +1134,7 @@ export interface CopyrightSheetSession {
    * verify-sessions runs; `pnpm copyright-sheet` computes it from the events). Absent elsewhere:
    * the input_* columns stay empty.
    */
-  input?: Pick<InputAudit, "automatic_suspect" | "fast_bursts" | "ime_free_hangul_events">;
+  input?: Pick<InputAudit, "automatic_suspect" | "fast_bursts" | "ime_free_hangul_events"> & Partial<Pick<InputAudit, "test_reasons">>;
 }
 
 /** The export a coder sheet was made from and the code that made it (scripts/copyright-sheet.mts). */
@@ -1408,6 +1408,10 @@ export const COPYRIGHT_SUMMARY_COLUMNS = [
   "input_automatic_suspect",
   "input_fast_bursts",
   "input_ime_free_hangul",
+  // Why the row is not a participant's (the same audit's test_reasons, space-separated): META
+  // is_test, a study test account, a study rehearsal code user1–user4 (2026-11-30, #131), a smoke
+  // topic. Empty when none holds or without the audit. Leave rows with any reason out of the study's analysis.
+  "input_test_reasons",
 ] as const;
 
 /** One row per session with the counts, range, K4 hint and prompt stats. */
@@ -1504,6 +1508,7 @@ export function copyrightSummaryRows(sessions: readonly CopyrightSheetSession[])
         input ? String(input.automatic_suspect) : "",
         input?.fast_bursts ?? "",
         input?.ime_free_hangul_events ?? "",
+        (input?.test_reasons ?? []).join(" "),
       ]
         .map(csvCell)
         .join(",");

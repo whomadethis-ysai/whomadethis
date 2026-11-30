@@ -574,37 +574,43 @@ describe("coder sheet", () => {
     // The quote filter columns (solo_instructions_*) come after it, empty without a solo draft, then
     // the contract 2.21.0 columns (variant from meta, survey items), empty here, and is_test last.
     // Without meta.json the session state and provenance columns (check S10) stay empty too.
-    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false,,,${",".repeat(12)}`);
+    expect(summary[1]).toBe(`member1,s1,2,1,1,0,0,0.5000,0.5000,2,1,true,false,false,1,true,0,0,0,1,0,7,${",".repeat(25)}copyright-analysis-v5,,,,,${",".repeat(11)},false,,,${",".repeat(13)}`);
     // The contract 2.27.0 exposure columns come after is_test, empty without display records or times.
-    expect(summary[0].split(",")).toHaveLength(80);
+    expect(summary[0].split(",")).toHaveLength(81);
     // A study test account's session (contract 2.26.0, meta is_test) is marked before the exposure columns.
     const tested = copyrightSummaryRows([{ member: "lead", session: "s1", analysis: s.analysis(), records: s.records, meta: { is_test: true } }]);
-    const tail = summary[0].split(",").slice(-16, -3);
+    const tail = summary[0].split(",").slice(-17, -4);
     expect(tail.slice(0, 4)).toEqual(["is_test", "server_results_shown_at", "server_post_opened_at", "exposure_uncertain"]);
-    expect(tested[1].split(",").at(-16)).toBe("true");
+    expect(tested[1].split(",").at(-17)).toBe("true");
     // Session state at export, then provenance (check S10), last.
     expect(tail.slice(4)).toEqual([
       "status", "channel", "reopen_count", "contract_version", "sdk_tree_sha256", "replay_status",
       "export_manifest_sha256", "export_git_sha", "sheet_git_sha",
     ]);
     // A meta.json without the keys an older session lacks gets the server's defaults.
-    expect(tested[1].split(",").slice(-12, -3)).toEqual(["", "main", "0", "", "", "unverified", "", "", ""]);
+    expect(tested[1].split(",").slice(-13, -4)).toEqual(["", "main", "0", "", "", "unverified", "", "", ""]);
     const state = copyrightSummaryRows([{
       member: "m", session: "s", analysis: s.analysis(), records: s.records,
       meta: { status: "post_done", channel: "preview-rubric-copyright-v9", reopen_count: 2, contract_version: "2.28.0", sdk_tree_sha256: "a".repeat(64), replay_status: "verified" },
       provenance: { export_manifest_sha256: "b".repeat(64), export_git_sha: "c".repeat(40), sheet_git_sha: null },
     }]);
-    expect(state[1].split(",").slice(-12, -3)).toEqual([
+    expect(state[1].split(",").slice(-13, -4)).toEqual([
       "post_done", "preview-rubric-copyright-v9", "2", "2.28.0", "a".repeat(64), "verified", "b".repeat(64), "c".repeat(40), "",
     ]);
     // The typing audit (check S11) last: empty without it, else automatic_suspect, fast bursts, IME-free Hangul events.
-    expect(summary[0].split(",").slice(-3)).toEqual(["input_automatic_suspect", "input_fast_bursts", "input_ime_free_hangul"]);
-    expect(summary[1].split(",").slice(-3)).toEqual(["", "", ""]);
+    expect(summary[0].split(",").slice(-4)).toEqual(["input_automatic_suspect", "input_fast_bursts", "input_ime_free_hangul", "input_test_reasons"]);
+    expect(summary[1].split(",").slice(-4)).toEqual(["", "", "", ""]);
     const typed = copyrightSummaryRows([{
       member: "m", session: "s", analysis: s.analysis(), records: s.records,
       input: { automatic_suspect: true, fast_bursts: 2, ime_free_hangul_events: 1 },
     }]);
-    expect(typed[1].split(",").slice(-3)).toEqual(["true", "2", "1"]);
+    expect(typed[1].split(",").slice(-4)).toEqual(["true", "2", "1", ""]);
+    // A study rehearsal code (user1–user4) and a test account say why they are not participants.
+    const rehearsal = copyrightSummaryRows([{
+      member: "user3", session: "s", analysis: s.analysis(), records: s.records,
+      input: { automatic_suspect: false, fast_bursts: 0, ime_free_hangul_events: 0, test_reasons: ["rehearsal_member", "smoke_topic"] },
+    }]);
+    expect(rehearsal[1].split(",").slice(-4)).toEqual(["false", "0", "0", "rehearsal_member smoke_topic"]);
     // A display record two days after the results were first served (a late revisit) is flagged
     // even though the tab-local time agrees with it (contract 2.27.0, src/exposure.ts).
     const late = copyrightSummaryRows([{
@@ -613,7 +619,7 @@ describe("coder sheet", () => {
       surveys: { post: { results_shown_at: "2026-11-27T10:00:01.000Z" } },
       display: { results_shown: { kind: "results_shown", shown_at: "2026-11-27T10:00:00.000Z" } },
     }]);
-    expect(late[1].split(",").slice(-15, -12)).toEqual(["2026-11-27T10:00:00.000Z", "", "true"]);
+    expect(late[1].split(",").slice(-16, -13)).toEqual(["2026-11-27T10:00:00.000Z", "", "true"]);
     expect(rows[0]).toContain("rubric-copyright와 seungwoo-rubric-copyright 두 변형의 세션이 함께 있어요.");
     // Why an ai_edited sentence is edited, last in the sentence sheet (copyright-analysis-v4).
     const edited = new Session().ask(p).insert(p, 0).remove("바다, ");
@@ -736,7 +742,7 @@ describe("coder sheet", () => {
     // so ownership 4 (PRE) is over_attribution and 2 (POST) aligned_low.
     // sheet_git_sha, last, is this checkout's commit (empty without git): checked below.
     // The typing audit columns (check S11) come after it: checked below.
-    expect(sessions[1].split(",").slice(0, -4).join(",") + ",").toBe(
+    expect(sessions[1].split(",").slice(0, -5).join(",") + ",").toBe(
       "member1,s-ok,2,0,1,0,1,0.0000,0.5000,2,1,true,false,false,1,true,0,0,0,1,1,6,," +
       "v1,하나다. 둘이다. 끝.,overlap-char3-jaccard-lcs-v1,0.1333,0.4000,4," +
       "칼럼·논설문,1인칭,form-probe-v1/ok," +
@@ -748,10 +754,11 @@ describe("coder sheet", () => {
       // Session state at export with the server defaults, then the provenance (check S10).
       `post_done,main,0,,,unverified,${anchor},${"e".repeat(40)},`,
     );
-    const sheetSha = sessions[1].split(",").at(-4)!;
+    const sheetSha = sessions[1].split(",").at(-5)!;
     expect(sheetSha === "" || /^[0-9a-f]{40}$/.test(sheetSha)).toBe(true);
     // Typing audit (check S11, auditHumanInput as verify-sessions), last: these fixture events are not automatic.
-    expect(sessions[1].split(",").slice(-3)).toEqual(["false", "0", "0"]);
+    // member1 in a study export is a test account, so the last column says why.
+    expect(sessions[1].split(",").slice(-4)).toEqual(["false", "0", "0", "test_member"]);
     // seungwoo-rubric-copyright sessions are in the sheet too, with their survey items last.
     const sw = sessions[2];
     expect(sw.startsWith("member3,s-sw,1,1,0,0,0,1.0000,1.0000,")).toBe(true);
