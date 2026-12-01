@@ -454,7 +454,11 @@ def test_members_export_leaves_everyone_else_out(sess, tmp_path, capsys):
     assert export_mod.main(["--out", str(out), "--members", "member2"]) == 0
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["members"] == ["member2"]
-    assert set(manifest["sessions"]) == {f"member2/{other.sid}"}
+    # The table is shared across the test run, so member2 may have sessions from other tests.
+    assert f"member2/{other.sid}" in manifest["sessions"]
+    assert all(base.startswith("member2/") for base in manifest["sessions"])
+    full_sessions = json.loads((full / "manifest.json").read_text())["sessions"]
+    assert set(manifest["sessions"]) == {b for b in full_sessions if b.startswith("member2/")}
     assert not (out / "member1").exists()
     assert {p.split("/")[0] for p in manifest["files"]} == {"member2"}
     # The kept session is byte for byte what the full export wrote.
