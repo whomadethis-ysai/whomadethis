@@ -28,6 +28,7 @@ uv sync
 uv run python -m scripts.create_table          # 테이블 생성 (이미 있으면 그대로)
 uv run uvicorn app.main:app --port 8010         # API: http://localhost:8010/api/v1
 uv run pytest                                   # DynamoDB Local이 켜져 있어야 함 (테스트용 테이블을 따로 만들고 지움)
+JUDGE_WORKER_TESTS=1 uv run pytest             # Judge 워커 테스트(test_judge_worker_*·test_judge_b6_*)까지. 본 연구가 워커를 쓰지 않아 기본은 빼고 돌림(팀장 결정 2026-12-01, tests/conftest.py). editor/node_modules와 워커 번들(pnpm --filter @whomade/editor-sdk build:judge-worker)이 필요. SDK의 B6 테스트도 같은 변수(vitest.config.ts)
 uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json(파일 sha256, 세션별 event_count, exported_at·env·table·git_sha). --out은 새 폴더나 빈 폴더만(아니면 거절)
