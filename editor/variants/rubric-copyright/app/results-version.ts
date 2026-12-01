@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 
 /** sessionStorage mark: ③ showed the AI solo draft in this tab (Results → POST, #124). */
 export const soloSeenKey = (sessionId: string) => `cowrite:solo_seen:${sessionId}`;
+/** sessionStorage mark: the participant pressed ③'s "읽어봤어요" (rehearsal 2026-12-01; screen only, not recorded). */
+export const soloReadKey = (sessionId: string) => `cowrite:solo_read:${sessionId}`;
 
 /**
  * A stored results UI version on rubric-copyright's scale, or null for anything else.

@@ -36,7 +36,7 @@ import { variantHooks } from "./hooks";
 import ExpectationCompare, { type PreState } from "./Compare";
 import { CopyrightDetails, VerdictSummary, loadCopyrightAnalysis, verdictOf, type AnalysisState } from "./Copyright";
 import SoloComparison, { type SoloStatus } from "./Solo";
-import { isPreviewVersion, soloSeenKey, usesEarlierRules, useSessionVersionState, type SessionVersion } from "./results-version";
+import { isPreviewVersion, soloReadKey, soloSeenKey, usesEarlierRules, useSessionVersionState, type SessionVersion } from "./results-version";
 import { ColumnPage, Header, Loading, StepProgress } from "./ui";
 
 /**
@@ -234,6 +234,26 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
   useEffect(() => {
     if (solo === "done") markOnce(soloSeenKey(sessionId));
   }, [solo, sessionId]);
+  // ③'s "읽어봤어요" (rehearsal 2026-12-01): 후속 평가하기 waits for it while the draft is shown or
+  // loading; a failed draft does not block (nothing to read). Kept for this tab, so coming back
+  // from POST or reloading does not ask again.
+  const [soloRead, setSoloRead] = useState(() => {
+    try {
+      return sessionStorage.getItem(soloReadKey(sessionId)) !== null;
+    } catch {
+      return false;
+    }
+  });
+  const markSoloRead = useCallback(() => {
+    markOnce(soloReadKey(sessionId));
+    setSoloRead(true);
+  }, [sessionId]);
+  const nextBlock =
+    solo === "loading"
+      ? "AI 단독 초안을 불러오는 중이에요. 다 보이면 읽고 ‘읽어봤어요’를 눌러 주세요."
+      : solo === "done" && !soloRead
+        ? "위의 AI 단독 초안 비교를 읽고 ‘읽어봤어요’를 누르면 넘어갈 수 있어요."
+        : null;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!m) return;
@@ -314,7 +334,7 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
       <Header memberId={memberId} />
       <ColumnPage>
         <StepProgress step={3} />
-        <p className="mt-next-guide">결과를 끝까지 살펴본 뒤 맨 아래 <strong>후속 평가하기</strong>를 누르면 마지막 단계(4/4)로 넘어가요.</p>
+        <p className="mt-next-guide">결과를 끝까지 살펴보고 AI 단독 초안 비교의 <strong>읽어봤어요</strong>를 누른 뒤, 맨 아래 <strong>후속 평가하기</strong>를 누르면 마지막 단계(4/4)로 넘어가요.</p>
         <VerdictSummary state={analysis} onRetry={loadAnalysis} />
 
         {(versionState.status === "error" || showPre) && (
@@ -328,7 +348,7 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
           />
         )}
 
-        <SoloComparison sessionId={sessionId} onStatus={setSolo} />
+        <SoloComparison sessionId={sessionId} onStatus={setSolo} read={soloRead} onRead={markSoloRead} />
 
         <Card padding={6} elevation="low">
           <section aria-labelledby="why-title">
@@ -415,6 +435,8 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
             label="후속 평가하기"
             variant="primary"
             size="lg"
+            isDisabled={nextBlock !== null}
+            aria-describedby={nextBlock ? "next-block" : undefined}
             onClick={() => {
               // results_shown must not be lost by leaving (#124). Settled: send it again (the SDK
               // skips a record already sent or in flight, and re-asks one whose retries ran out,
@@ -433,6 +455,11 @@ export default function Results({ sessionId, memberId, onReassess }: { sessionId
             }}
           />
         </HStack>
+        {nextBlock && (
+          <Text as="p" id="next-block" type="supporting" color="secondary">
+            {nextBlock}
+          </Text>
+        )}
       </ColumnPage>
     </>
   );

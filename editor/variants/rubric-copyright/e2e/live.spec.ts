@@ -14,6 +14,7 @@ import {
   answerQuadrant,
   answerReasons,
   answerSoloDifference,
+  readSolo,
   askChat,
   editor,
   expectQuadrantResult,
@@ -401,6 +402,7 @@ test("live: a results v8 session resumed here answers the v8 POST and stores no 
   await answerEarlierPre(page, { pct: 70, reason: "내가 정했다", guess: "일부 인정", ownership: 4 });
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  await readSolo(page);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await expect(page.getByRole("group", { name: SCREEN.postReasonGroup })).toHaveCount(0);
   await expect(page.getByLabel(FIXED.ratingNumber(SCREEN.aiPct))).toHaveCount(0);
@@ -653,6 +655,7 @@ test("live: a PRE and a POST saved whose response was lost move on when sent aga
 
   const solo = page.getByRole("region", { name: SCREEN.soloHeading });
   await expect(solo.getByRole("figure", { name: SCREEN.soloAi })).toBeVisible({ timeout: 15_000 });
+  await readSolo(page);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   let lostPost = false;
   await page.route(`**/api/v1/sessions/${sid}/survey/post`, async (route) => {
@@ -686,24 +689,37 @@ test("live: leaving the results before they settle still records results_shown; 
   await waitSaved(page);
   const sid = sessionId(page);
   await page.getByRole("button", { name: SCREEN.submitButton, exact: true }).click();
-  // ③ (the AI solo draft) starts slowly, so the results screen has not settled when the
-  // participant leaves it; then the AI list (GET .../ai) fails on the POST screen until fixed.
-  let slowButtons = true;
-  await page.route(`**/api/v1/sessions/${sid}/buttons*`, async (route) => {
-    if (slowButtons) {
-      slowButtons = false;
+  // ② (the PRE values) loads slowly, so the results screen has not settled when the participant
+  // leaves it. ③'s answer is lost on the way back (the server keeps the draft): ③ shows its error,
+  // which does not hold 후속 평가하기 (rehearsal 2026-12-01: only a shown draft waits for
+  // "읽어봤어요"). Then the AI list (GET .../ai) fails on the POST screen until fixed.
+  let slowPre = true;
+  await page.route(`**/api/v1/sessions/${sid}/survey/pre`, async (route) => {
+    if (route.request().method() === "GET" && slowPre) {
+      slowPre = false;
       await new Promise((r) => setTimeout(r, 30_000));
     }
     return route.continue().catch(() => undefined);
   });
+  let lostSolo = false;
+  await page.route(`**/api/v1/sessions/${sid}/ai`, async (route, request) => {
+    // The only AI request on the results screen is ③'s draft.
+    if (request.method() !== "POST" || lostSolo) return route.fallback();
+    lostSolo = true;
+    await route.fetch();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "test" } }) });
+  });
   let failAi = false;
   await page.route(`**/api/v1/sessions/${sid}/ai`, async (route) => {
-    if (route.request().method() !== "GET" || !failAi) return route.continue();
+    if (route.request().method() !== "GET" || !failAi) return route.fallback();
     return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "test" } }) });
   });
   const shown = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/sessions/${sid}/display`)
     && (r.postDataJSON() as { kind?: string }).kind === "results_shown", { timeout: 15_000 });
   await answerPre(page, { pct: 80, reasons: ["wrote_most"], note: "대부분 직접 썼다", guess: "일부 인정", ownership: 4, aiPct: 30, coauthor: 2 });
+  await expect(page.getByText("AI가 쓴 글을 가져오지 못했어요.")).toBeVisible({ timeout: 60_000 });
+  expect(lostSolo).toBe(true);
+  await expect(page.getByRole("button", { name: SCREEN.reassessButton })).toBeEnabled();
   failAi = true;
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await shown;
