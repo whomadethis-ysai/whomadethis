@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -205,13 +206,13 @@ export default function SoloComparison({
 
         {state.status === "done" && (
           <HStack>
-            <Button
-              label={READ_LABEL}
-              variant="secondary"
-              icon={read ? <Icon icon="check" size="sm" /> : undefined}
-              isDisabled={read}
-              onClick={onRead}
-            />
+            {/* Before: a solid green button (globals.css .mt-read-button); after: the same green
+                "완료" badge with a check as the answered survey items (Surveys.tsx). */}
+            {read ? (
+              <Badge variant="success" icon={<Icon icon="check" size="sm" />} label={READ_LABEL} />
+            ) : (
+              <Button label={READ_LABEL} variant="primary" className="mt-read-button" onClick={onRead} />
+            )}
           </HStack>
         )}
       </VStack>

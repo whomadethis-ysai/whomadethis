@@ -197,12 +197,23 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   const readButton = solo.getByRole("button", { name: SCREEN.soloRead });
   const next = page.getByRole("button", { name: SCREEN.reassessButton });
   await expect(readButton).toBeEnabled();
-  await expect(readButton.locator("svg")).toHaveCount(0);
+  // Green before (theme's green token on this button) and a green "완료"-style badge with a check after.
+  const green = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-icon-green)";
+    document.querySelector("[data-astryx-theme]")!.appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  });
+  expect(await readButton.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(green);
   await expect(next).toBeDisabled();
   await expect(page.getByText(SCREEN.readFirst)).toBeVisible();
   await readButton.click();
-  await expect(readButton).toBeDisabled();
-  await expect(readButton.locator("svg")).toHaveCount(1);
+  await expect(readButton).toHaveCount(0);
+  const readBadge = solo.getByText(SCREEN.soloRead, { exact: true });
+  await expect(readBadge).toBeVisible();
+  await expect(readBadge.locator("xpath=..").locator("svg")).toHaveCount(1);
   await expect(next).toBeEnabled();
   await expect(page.getByText(SCREEN.readFirst)).toHaveCount(0);
   await expect(page.getByText(/Jaccard|겹침|aligned|over_attribution|under_attribution/)).toHaveCount(0);
@@ -613,7 +624,8 @@ test("mock: going back — PRE to writing, POST to results keeps every POST answ
   await expect(results).toBeVisible();
   await expectSoloDraft(page, "바닷가 여행");
   // "읽어봤어요" was pressed before POST: kept for this tab, not asked again.
-  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.soloRead })).toBeDisabled();
+  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.soloRead })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByText(SCREEN.soloRead, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   const reasons = page.getByRole("group", { name: SCREEN.postReasonGroup });
   await expect(reasons.getByRole("checkbox", { name: SCREEN.reasonOptions.idea_topic })).toBeChecked();
