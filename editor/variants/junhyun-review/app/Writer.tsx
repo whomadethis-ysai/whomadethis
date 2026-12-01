@@ -27,6 +27,9 @@ import { MobileContinue, visibleViewport } from "./MobileContinue";
 
 
 /** CoAuthor keys (Lee et al., CHI 2022, Table 1), shown next to the editor as in the paper. */
+// Room kept around the caret when the editor scrolls it into view: the sticky header above and the
+// bottom bar (.mt-bar, about 100px when it wraps on a phone) below, so the line being typed stays visible.
+const BAR_ROOM = { top: 80, right: 5, bottom: 120, left: 5 };
 const SHORTCUTS: [string[], string][] = [
   [["tab"], "AI 제안 받기"],
   [["up", "down"], "제안 고르기"],
@@ -52,7 +55,7 @@ function SeedWriter({
   const [buttonAttempt,setButtonAttempt]=useState(0);
   const [buttonStatus,setButtonStatus]=useState<"loading"|"ready"|"error">("loading");
   const continueButton = buttons.find((b) => b.output === "continue") ?? null;
-  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true });
+  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, continueButton, reviewEnabled: true, scrollMargin: BAR_ROOM });
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {

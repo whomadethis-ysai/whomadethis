@@ -11,6 +11,12 @@ from pathlib import Path
 
 import pytest
 
+# Judge worker tests (the worker process, its B6 adapter and the Node Runner bundle) are not run by
+# default: the study does not use the Judge worker (lead decision 2026-12-01), and they need the
+# editor's node_modules and worker bundle next to the server venv. JUDGE_WORKER_TESTS=1 runs them.
+if os.environ.get("JUDGE_WORKER_TESTS") != "1":
+    collect_ignore_glob = ["test_judge_worker_*.py", "test_judge_b6_*.py"]
+
 TMP = Path(tempfile.mkdtemp(prefix="whomadethis-test-"))
 BUTTONS_DIR = TMP / "variants"
 (BUTTONS_DIR / "_template").mkdir(parents=True)

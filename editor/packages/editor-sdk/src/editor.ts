@@ -312,8 +312,16 @@ export function useCowriteEditor({
   hooks,
   continueButton,
   reviewEnabled = false,
+  scrollMargin,
 }: {
   sessionId: string;
+  /**
+   * Room kept between the caret and the window edges (px): ProseMirror scrolls once the caret comes
+   * this close to an edge (scrollThreshold) and then leaves this much room (scrollMargin). Give the
+   * height of a bar fixed to the window (e.g. {top: 80, right: 5, bottom: 120, left: 5}) so the
+   * line being typed does not end up under it. Left out: ProseMirror's defaults (0 and 5), as before.
+   */
+  scrollMargin?: number | { top: number; right: number; bottom: number; left: number };
   /** Opt-in draft gate. The session must also opt in at creation. */
   reviewEnabled?: boolean;
   hooks?: VariantHooks;
@@ -675,6 +683,7 @@ export function useCowriteEditor({
       immediatelyRender: false,
       editorProps: {
         attributes: { spellcheck: "false" },
+        ...(scrollMargin === undefined ? {} : { scrollMargin, scrollThreshold: scrollMargin }),
         handleKeyDown: (_view, event) => keyRef.current(event),
         handleDOMEvents: {
           copy: (view) => (syncSelectionFromDom(view), false),

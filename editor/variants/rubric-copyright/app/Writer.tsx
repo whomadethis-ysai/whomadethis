@@ -29,6 +29,9 @@ import { useEffect, useRef, useState } from "react";
 import { variantHooks } from "./hooks";
 import { CardPage, Header, LengthMeter, Loading, StepProgress } from "./ui";
 
+// Room kept around the caret when the editor scrolls it into view: the sticky header above and the
+// bottom bar (.mt-bar, about 100px when it wraps on a phone) below, so the line being typed stays visible.
+const BAR_ROOM = { top: 80, right: 5, bottom: 120, left: 5 };
 const SCALE = 770; // length bar scale, so the 700 maximum is not the very end
 /** buttons.yaml ids (both are instruction buttons). */
 const CHAT_ID = "chat";
@@ -47,7 +50,7 @@ export default function Writer({
   onClosed: (session: SessionState) => void;
   onLogout: () => void;
 }) {
-  const cw = useCowriteEditor({ sessionId, hooks: variantHooks });
+  const cw = useCowriteEditor({ sessionId, hooks: variantHooks, scrollMargin: BAR_ROOM });
   const [buttons, setButtons] = useState<AIButton[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
