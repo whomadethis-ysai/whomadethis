@@ -10,7 +10,7 @@ export * from "./types";
 export { auditChapterSession, CHAPTER_PROTOCOL } from "./chapter";
 export { AI_AUDIT_VERSION, aiMarkedSpan, auditAiRecords, skippedAiAudit, type AiAcceptCheck, type AiAudit } from "./ai";
 export {
-  auditHumanInput, BURST_GAP_MS, DEFAULT_STUDY_TEST_MEMBERS, FAST_INPUT_CPS, FAST_INPUT_MIN_CHARS, FIRST_EVENT_MIN_WINDOW_MS,
+  auditHumanInput, BURST_GAP_MS, DEFAULT_STUDY_TEST_MEMBERS, STUDY_REHEARSAL_MEMBERS, FAST_INPUT_CPS, FAST_INPUT_MIN_CHARS, FIRST_EVENT_MIN_WINDOW_MS,
   IME_FREE_HANGUL_SHARE, IME_FREE_MIN_CHARS, INPUT_AUDIT_VERSION, inputBursts, isImeFreeHangul, receivedTimesFromExport,
   SMOKE_TOPIC_PREFIX, testReasons, type InputAudit, type InputAuditContext, type InputBurst, type TestReason,
 } from "./input";

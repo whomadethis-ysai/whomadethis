@@ -45,8 +45,8 @@ APPROVED_CONSENTS: dict[str, str] = {
 
 # The study's test accounts by default (the lead and team members, not participants).
 DEFAULT_STUDY_TEST_MEMBERS = ["lead", "member1", "member2", "member3", "member4"]
-# Participant ids (user<n>, root AGENTS ch.2; user1-user4 are team rehearsal codes, participants
-# start at user5): never a test account, so rehearsals take the participant flow.
+# Participant ids (user<n>, root AGENTS ch.2; user1-user10 are team rehearsal codes, participants
+# start at user11): never a test account, so rehearsals take the participant flow.
 _PARTICIPANT_ID_RE = re.compile(r"^user\d+$")
 
 

@@ -51,7 +51,10 @@
  * STUDY_TEST_MEMBERS mark from contract 2.26.0), `test_member` (a study export, manifest `env`
  * "study", and `member_id` one of the default STUDY_TEST_MEMBERS: sessions those accounts made
  * before 2.26.0 have no META mark; pilot members are the team itself, so not outside the
- * study), `smoke_topic` (the topic starts with "[smoke]", what server scripts/smoke.py writes).
+ * study), `rehearsal_member` (a study export and `member_id` one of STUDY_REHEARSAL_MEMBERS,
+ * user1–user10: participant codes the team keeps for rehearsals and tests, which take the
+ * participant flow and so get no META mark; lead decision 2026-11-30, #131), `smoke_topic` (the
+ * topic starts with "[smoke]", what server scripts/smoke.py writes).
  *
  * Only seqs, counts and times go into the result (never participant text or the topic).
  */
@@ -74,10 +77,15 @@ export const IME_FREE_MIN_CHARS = 50;
 export const IME_FREE_HANGUL_SHARE = 0.5;
 /** server app/consent_version.py DEFAULT_STUDY_TEST_MEMBERS (team decision 2026-11-25). */
 export const DEFAULT_STUDY_TEST_MEMBERS: readonly string[] = ["lead", "member1", "member2", "member3", "member4"];
+/**
+ * Participant codes kept for team rehearsals and tests in the study (lead decision 2026-11-30):
+ * participants start at user11. Their sessions are excluded from every study analysis.
+ */
+export const STUDY_REHEARSAL_MEMBERS: readonly string[] = ["user1", "user2", "user3", "user4", "user5", "user6", "user7", "user8", "user9", "user10"];
 /** Topic prefix of the sessions server scripts/smoke.py writes. */
 export const SMOKE_TOPIC_PREFIX = "[smoke]";
 
-export type TestReason = "meta_is_test" | "test_member" | "smoke_topic";
+export type TestReason = "meta_is_test" | "test_member" | "rehearsal_member" | "smoke_topic";
 
 export interface InputBurst {
   first_seq: number;
@@ -220,6 +228,7 @@ export function testReasons(meta: ExportMeta, ctx: InputAuditContext): TestReaso
   const reasons: TestReason[] = [];
   if (meta.is_test === true) reasons.push("meta_is_test");
   if (ctx.env === "study" && DEFAULT_STUDY_TEST_MEMBERS.includes(ctx.member_id)) reasons.push("test_member");
+  if (ctx.env === "study" && STUDY_REHEARSAL_MEMBERS.includes(ctx.member_id)) reasons.push("rehearsal_member");
   if (typeof meta.topic === "string" && meta.topic.trimStart().startsWith(SMOKE_TOPIC_PREFIX)) reasons.push("smoke_topic");
   return reasons;
 }

@@ -593,7 +593,7 @@ CoAuthor(Lee et al., CHI 2022)를 따른 방식입니다. `junhyun-review`(키�
 
 ### 7.1 식별자와 공통 규칙
 
-- `member_id`: 팀원·팀장 계정 `member1`–`member4`, `lead`, 본 연구 참가자 `user5`부터(`user1`–`user4`는 팀 리허설·테스트용, 분석에서 뺌. 팀장이 토큰 발급, server 6.4)
+- `member_id`: 팀원·팀장 계정 `member1`–`member4`, `lead`, 본 연구 참가자 `user11`부터(`user1`–`user10`은 팀 리허설·테스트용, 분석에서 뺌. 팀장이 토큰 발급, server 6.4)
 - `variant`: `_template`, 또는 `<만든 사람>-<아이디어>` 형식 `^[a-z][a-z0-9]*(-[a-z0-9]+)+$`(소문자로 시작, 소문자·숫자, 하이픈 1개 이상. 예: `junhyun-review`, `rubric-copyright`). 서버는 형식만 검사하고, `editor/variants/<variant>/buttons.yaml`이 있어야 세션을 만들 수 있습니다(server 5.8). 본 연구(`study`)에서는 서버 설정 `STUDY_VARIANTS`에 있는 변형만 세션을 만들 수 있습니다(그 밖 `403 variant_not_allowed`, 계약 2.25.0, server 5.6). 쓰지 않는 변형은 `editor/archive/variants/<variant>/`로 옮겨 보관하고(빌드·검사·배포하지 않음), 그 이름은 세션 기록에 남아 있으므로 다시 쓰지 않습니다. 변형 이름은 에디터 폴더 이름에서 정해지고 세션 기록에 남습니다. 사용자 ID(`member_id`)와는 따로입니다(루트 `AGENTS.md` 2장 예외)
 - `topic`: 앞뒤 공백을 뺀 1~100자(세션 생성 시 필수)
 - `session_id`, `event_id`, `request_id`(= `suggestion_id`), `client_id`: UUID v4
