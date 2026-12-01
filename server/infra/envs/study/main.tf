@@ -91,6 +91,10 @@ module "env" {
   # unreviewed pages on the participants' origin (editor SPEC 8.5, README decision 5).
   enable_preview_deploy = false
 
+  # Study deploys come from release tags (GitHub Actions deploy-study.yml; the lead's local
+  # deploy-study.sh is the fallback): the lead's tag push, or Run workflow on main for a rollback.
+  release_tag_pattern = "study-v*"
+
   # Mail the lead on API 5xx, no healthy API task, and AI request failures (README "서버 경보").
   # Uses the Seoul SNS topic from account/alerts.tf: apply account first.
   enable_service_alarms = true

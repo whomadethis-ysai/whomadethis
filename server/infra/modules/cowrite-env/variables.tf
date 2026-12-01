@@ -177,6 +177,16 @@ variable "enable_service_alarms" {
   default     = false
 }
 
+variable "release_tag_pattern" {
+  description = "Release tags whose push (and main's workflow_dispatch, for rollback) may assume deploy-backend and deploy-variant-lead, e.g. study-v* (GitHub Actions deploy-study.yml). The variant role then also writes onboarding/* and the root index.html. Empty = main pushes only, as before (pilot)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([a-z]+-v\\*)?$", var.release_tag_pattern))
+    error_message = "release_tag_pattern is empty or like study-v*."
+  }
+}
+
 variable "enable_preview_deploy" {
   description = "Create the deploy-preview GitHub role (anyone with write access pushes preview/* to p/* and config/preview/*, no review; editor SPEC 8.7). Off for study: only the lead deploys the fixed final editor there (editor SPEC 8.5)."
   type        = bool

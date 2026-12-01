@@ -119,17 +119,24 @@ locals {
 
   github_role_subs = { for k, v in local.github_role_subs_all : k => v if k != "deploy-preview" || var.enable_preview_deploy }
 
+  # Release deploys (deploy-study.yml): the lead's push of a release tag, and the lead's
+  # Run workflow on main with an earlier tag (rollback). Empty pattern = none (pilot).
+  release_subs = var.release_tag_pattern == "" ? [] : [
+    "${local.github_sub_repo}:ref:refs/tags/${var.release_tag_pattern}:event_name:push:actor:${local.lead}",
+    "${local.github_sub_repo}:ref:refs/heads/main:event_name:workflow_dispatch:actor:${local.lead}",
+  ]
+
   github_role_subs_all = {
-    deploy-backend = [
+    deploy-backend = distinct(concat([
       "${local.github_sub_repo}:ref:refs/heads/main:event_name:push:actor:${local.lead}",
       "${local.github_sub_repo}:ref:refs/heads/main:event_name:workflow_dispatch:actor:${local.lead}", # rollback
-    ]
+    ], local.release_subs))
     infra-plan = [
       "${local.github_sub_repo}:pull_request:event_name:pull_request:actor:${local.lead}",
     ]
-    deploy-variant-lead = [
+    deploy-variant-lead = concat([
       "${local.github_sub_repo}:ref:refs/heads/*:event_name:push:actor:${local.lead}",
-    ]
+    ], local.release_subs)
     # Preview builds: anyone with write access pushes preview/<variant>/<version> (editor SPEC
     # 8.7); deleting the branch runs the cleanup from main's workflow file (a delete event's
     # ref is the default branch). The policy below only reaches p/* and config/preview/*.
@@ -344,6 +351,30 @@ data "aws_iam_policy_document" "deploy_variant_lead" {
       test     = "StringLike"
       variable = "s3:prefix"
       values   = ["config/*"]
+    }
+  }
+
+  # Release deploys also put the shared onboarding app and the site root page (deploy-study.sh).
+  dynamic "statement" {
+    for_each = var.release_tag_pattern == "" ? [] : [1]
+    content {
+      sid       = "ReleaseSiteObjects"
+      actions   = ["s3:PutObject", "s3:DeleteObject"]
+      resources = ["${aws_s3_bucket.this["site"].arn}/onboarding/*", "${aws_s3_bucket.this["site"].arn}/index.html"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.release_tag_pattern == "" ? [] : [1]
+    content {
+      sid       = "ReleaseListOnboarding"
+      actions   = ["s3:ListBucket"]
+      resources = [aws_s3_bucket.this["site"].arn]
+      condition {
+        test     = "StringLike"
+        variable = "s3:prefix"
+        values   = ["onboarding/*"]
+      }
     }
   }
 

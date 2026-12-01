@@ -20,7 +20,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 
 ### 환경과 배포 경로
 
-- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. 만들어진 인프라 위에 서버 이미지와 변형 화면(미리보기 포함)을 올리는 배포도 팀장 PC의 로컬 배포 스크립트(저장소 밖, 팀장 전용. 파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`)가 팀장 자격 증명으로 합니다. GitHub Actions 배포 워크플로(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 2026-11-27에 팀장이 꺼 두었고(`gh workflow disable`, server SPEC 3.2), PR 검사 워크플로 `check`만 돕니다.
+- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. 파일럿 배포(미리보기 포함)는 팀장 PC의 로컬 배포 스크립트 `deploy-local.sh`(저장소 밖)가 팀장 자격 증명으로 합니다. 본 연구 배포는 2026-12-01부터 릴리즈 태그 `study-v*`로 합니다: GitHub Actions `deploy-study.yml`(태그 push, 되돌리기는 Run workflow)과 팀장 PC의 `deploy-study.sh --local`(Actions 대신)이 같은 저장소 스크립트 `release/deploy-study.sh`를 부릅니다(아래 "본 연구 배포"). GitHub Actions 배포 워크플로(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 2026-11-27에 팀장이 꺼 두었고(`gh workflow disable`, server SPEC 3.2), PR 검사 워크플로 `check`만 돕니다.
 - 정상 배포의 새 태스크 정의는 로컬 배포 스크립트가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
 - 두 환경의 GitHub OIDC 배포 역할은 같은 신뢰 조건으로 남아 있지만, 배포 워크플로를 꺼 두었으므로 지금은 어떤 GitHub 이벤트도 배포하지 않습니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
 
@@ -91,7 +91,7 @@ SPEC대로 두고 코드는 바꾸지 않았습니다. 정하면 SPEC과 코드�
 4. **provider 버전 고정 표기:** SPEC 4.9는 "마이너로 고정(예: `~> 6.71`)"인데 `~> 6.71`은 6.x 전체를 허용합니다. 코드는 마이너 고정 뜻대로 `~> 6.72.0`을 썼습니다. SPEC 예시만 고치면 됩니다.
 5. **CSP가 막는 범위가 SPEC 4.3의 설명보다 좁습니다.** CSP(`connect-src`, `img-src`, `form-action`)는 fetch·이미지·폼 전송은 막지만 **페이지 이동**은 막지 못합니다. 변형 코드가 `location.href = "https://외부/?t=" + 토큰`처럼 이동하면 브라우저에 저장된 토큰이 외부로 나갈 수 있습니다. 코드는 SPEC의 CSP 문자열 그대로이고, 브라우저 설정만으로는 이동을 막을 방법이 없습니다. 파일럿은 팀원끼리라 감수할 수도 있지만, **본 연구 환경은 참여자 토큰이 걸려 있어 참여자를 받기 전에 정해야 합니다.** 방법: (가) 본 연구 환경에는 팀장이 리뷰한 최종 에디터만 올리고(변형 push 배포 없음) 위험을 문서로 남기기, (나) 토큰을 변형 코드가 읽지 못하는 구조로 바꾸기(예: 별도 origin의 인증 페이지 + 변형은 sandbox iframe, SDK 구조가 바뀌는 큰 일).
 6. **월 예산 100달러는 두 환경을 합친 금액입니다.** 환경 하나가 월 약 40달러라, 둘 다 켜 두면 기본 비용만 약 80달러여서 50%·80% 알림이 매달 울릴 수 있습니다. 금액을 올릴지, 그대로 둘지 정합니다(`account/budget.tf`).
-7. **(정함) 어떤 GitHub 이벤트가 어느 환경에 배포할지:** 없습니다. GitHub Actions 배포 워크플로는 파일럿 전용이었고, 2026-11-27부터 쓰지 않아 팀장이 꺼 두었습니다(server SPEC 3.2). 두 환경 모두 팀장 PC에서 로컬 배포 스크립트로 직접 배포합니다(파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`, 아래 "본 연구 배포"). 두 환경의 팀장 역할 신뢰 조건(SPEC 4.6: `main` push 등)은 코드 그대로입니다.
+7. **(정함) 어떤 GitHub 이벤트가 어느 환경에 배포할지:** 본 연구는 팀장의 `study-v*` 주석 태그 push(`deploy-study.yml`이 그 태그를 배포)와, `main`에서 팀장이 누른 Run workflow(이전 태그로 되돌리기)뿐입니다(`envs/study`의 `release_tag_pattern = "study-v*"`가 `deploy-backend`·`deploy-variant-lead` 신뢰 조건에 이 두 `sub`를 더하고, `deploy-variant-lead`에 `onboarding/*`·`index.html` 쓰기를 더함). 파일럿 배포 워크플로는 2026-11-27부터 꺼 두었고(server SPEC 3.2) 파일럿은 `deploy-local.sh`로 배포합니다. 그 밖의 팀장 역할 신뢰 조건(SPEC 4.6: `main` push 등)은 코드 그대로입니다.
 8. **`infra-plan` 역할이 다른 환경의 비밀 헤더 값을 볼 수 있습니다.** SPEC 4.6대로 관리형 ReadOnly를 붙였기 때문에, 한 환경의 `infra-plan` 자격 증명으로 다른 환경의 CloudFront 설정(`GetDistributionConfig`, origin 사용자 지정 헤더 값 포함)과 ALB 규칙(`DescribeRules`)을 조회할 수 있습니다. state 파일 경로는 S3 Deny로 막았지만 이 조회 경로는 남습니다. 이 역할은 팀장이 시작한 PR 실행만 받을 수 있고, 비밀 헤더만으로는 사용자 토큰 검사를 넘지 못해서 위험은 작습니다. 방법: (가) 이대로 두기, (나) ReadOnly를 plan에 필요한 조회만 담은 정책으로 바꾸고 다른 배포의 CloudFront 조회를 Deny(ALB `Describe*`는 리소스 단위로 막을 수 없어 완전히 막으려면 계정 분리 필요). 이 역할은 `infra-ci.yml`(10장 P3)이 생길 때 쓰이므로 그때 결정 1과 함께 정합니다.
 9. **`rewrite-index` 함수가 301에서 쿼리를 그대로 다시 붙이지 못합니다.** 같은 이름의 값은 하나만 남고(`?tag=a&tag=b` → `?tag=a`, `multiValue`를 쓰지 않음), 값을 다시 인코딩하지 않아 CloudFront가 디코딩한 값을 넘기면 `&`·`=`가 든 값이 깨질 수 있습니다(`?next=%2Fa%26b` → `?next=/a&b`). 코드는 SPEC 4.4 그대로입니다. 지금 변형들은 같은 이름의 쿼리를 쓰지 않습니다. 방법: (가) 그대로 두기, (나) `multiValue`와 `encodeURIComponent`를 쓰도록 SPEC과 함수를 고치고, CloudFront의 실제 값 형태를 `aws cloudfront test-function`으로 확인하기.
 10. **`rewrite-index` 함수는 마지막 경로 조각에 점이 있으면 파일로 봅니다.** `/v/x/v1.2`처럼 점이 든 페이지 경로는 301도 `index.html`도 붙지 않아 404가 납니다. SPEC 4.4 그대로이고, 지금 변형들에는 그런 경로가 없습니다. 방법: (가) 페이지 경로에 점을 쓰지 않는 규칙으로 두기(`editor/variants/AGENTS.md`), (나) 알려진 정적 파일 확장자만 파일로 보도록 함수를 고치기.
@@ -229,7 +229,20 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 
 ## 본 연구 배포 (study, 팀장 PC)
 
-본 연구 환경(`envs/study`, 사이트 `study.whomadethis.dev`)은 팀장이 저장소 밖의 로컬 배포 스크립트 `deploy-study.sh`로 배포합니다(study용 워크플로는 만들지 않았고, 파일럿 배포 워크플로도 2026-11-27부터 쓰지 않음). 이 스크립트가 이미지 push, 태스크 정의 등록, 서비스 갱신을 합니다. 이 문서는 그 스크립트가 쓰는 태스크 정의 명령과 본 연구에 필요한 값만 적습니다(루트 `AGENTS.md` 7.7, server SPEC 4.7·4.8·5.6).
+본 연구 환경(`envs/study`, 사이트 `study.whomadethis.dev`)은 **릴리즈 태그**로 배포합니다(2026-12-01, 루트 `AGENTS.md` 7.7). 주석 태그 `study-vX.Y[.Z]` 하나가 코드와 본 연구 설정 `release/study.env`를 함께 고정하고, 배포는 언제나 그 태그의 `release/deploy-study.sh`가 합니다(서버: 이미지 → 태스크 정의 → 서비스 → health `git_sha` 확인, 화면: 두 변형·온보딩·옛 주소 넘김·루트 페이지 `release/study-root/index.html`). 태그 커밋은 `main`이나 `release/study-*` 브랜치에 있어야 합니다.
+
+| 하려는 것 | 팀장 PC (`deploy-study.sh`, 저장소 밖) | GitHub에서 직접 |
+|---|---|---|
+| 지금 상태 | `--plan`: 서버 커밋과 그 태그, 최근 태그, 최근 30분 쓰는 사람 | |
+| 새 릴리즈 | `--release study-v1.1 [-m 메모] [--commit <sha>]`: 쓰는 사람 확인 → `origin/main`(또는 `release/study-*`의 커밋)에 주석 태그 → push → Actions 따라가기 | `git tag -a study-v1.1 -m … && git push origin study-v1.1` |
+| 되돌리기 | `--rollback study-v1.0 [--server \| --site]`: 쓰는 사람 확인 → Run workflow | Actions → deploy-study → Run workflow(`main`, tag, part) |
+| Actions가 안 될 때 | `--local study-v1.0 [--server \| --site]`: 태그 worktree에서 같은 스크립트를 팀장 자격 증명으로 | |
+| Judge 워커 | `--worker`(예전처럼 `main`에서, `deploy-study-worker.sh`) | |
+
+- 되돌리기는 이전 태그를 그 태그의 코드·설정·스크립트로 다시 배포하는 것입니다. 서버 이미지는 커밋마다 ECR에 남아 있어 다시 빌드하지 않고(새 태스크 정의 리비전, 몇 분), 화면은 그 태그로 다시 빌드합니다. 계약 major가 다른 태그로는 되돌리지 않습니다(화면이 서버 계약을 확인하고 멈춤). 데이터 형식이 바뀐 릴리즈를 되돌릴 때는 먼저 확인합니다.
+- 실험 중 `main`에 합친 다른 변경은 새 태그를 달기 전에는 study에 가지 않습니다. 급한 수정은 지금 태그에서 `release/study-v1` 브랜치를 따고(`git switch -c release/study-v1 study-v1.0`), 수정 PR을 그 브랜치로 합친 뒤 `--release study-v1.0.1 --commit <그 브랜치 커밋>`.
+- 태그 push 전에 쓰는 사람이 없는지 봅니다(`--release`·`--rollback`이 보여 주고 묻음). Actions는 DynamoDB를 읽지 않으므로 GitHub에서 직접 태그를 push할 때는 `--plan`으로 먼저 봅니다.
+- 이 아래의 태스크 정의 명령과 값은 그 스크립트가 쓰는 것입니다(server SPEC 4.7·4.8·5.6).
 
 - **운영 변형:** `junhyun-review`(Chapter v6)와 `rubric-copyright`(결과 v9) 두 개만. 서버 `STUDY_VARIANTS`에 없는 변형은 세션을 만들 수 없습니다(`403 variant_not_allowed`, 기본 `[]` = 아무도 시작 못 함). 변형 사이트도 이 두 개만 올립니다.
 - **모델:** `deepseek.v3.2`(us-east-1 온디맨드) 하나. `APP_ENV=study`는 `BEDROCK_MODEL_ID`가 비었거나 `app/model_catalog.py`에 없으면 서버가 시작하지 않고, 렌더 스크립트도 `--bedrock-model-id` 없이 거절합니다. 모델 선택(`--bedrock-model-choices`)은 파일럿 전용이라 거절됩니다. 서버는 이 모델을 카탈로그 리전(us-east-1)으로 부릅니다.
@@ -237,7 +250,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - **운영 대시보드의 AI 위젯:** `modules/cowrite-env/dashboard.tf`의 AWS/Bedrock 위젯(호출·오류 수, 응답 시간, 토큰 수)은 `region = var.region`(ap-northeast-2)을 읽습니다. 본 연구 모델은 us-east-1에서 호출되어 지표도 us-east-1에만 쌓이므로, `bedrock_model_id`를 `deepseek.v3.2`로 맞추기만 하면 AI 위젯이 비어 있고 "AI 호출 없음"으로 잘못 읽힐 수 있습니다. 위젯 리전을 모델의 카탈로그 리전에서 정하는 Terraform 변경(인프라 담당)이 들어가기 전까지는 대시보드의 AI 위젯을 보지 말고, us-east-1 CloudWatch의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)를 직접 확인합니다.
 - **Judge 공개(A/B):** 본 연구는 `JUDGE_DISCLOSURE_ENABLED`만으로 Chapter v6 A/B 동의를 받습니다(파일럿의 `JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). 변형 빌드도 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이어야 체크박스가 보입니다. 결과 게시(`scripts.publish_judge`)를 본 연구 테이블에 돌릴 때는 서버와 같은 `APP_ENV=study`, `JUDGE_DISCLOSURE_ENABLED=true`, `BEDROCK_MODEL_ID=deepseek.v3.2`가 필요합니다(`editor/packages/editor-sdk/JUDGE_RUNNER.md`).
 - **참가자와 동의(계약 2.26.0):** 참가자 ID는 `userN`이고 팀장이 PC의 `issue-study-tokens.sh`로 토큰을 발급해 해시 맵만 본 연구 SSM에 넣습니다. `--add <계정…>`은 기존 토큰을 모두 두고 새 계정만 더하고(이미 있는 계정은 거절), `--rotate <계정…>`은 그 계정의 토큰만 바꿉니다. 세션은 토큰이 아니라 계정 ID(`M#<member>`) 아래에 저장되므로 토큰을 더하거나 바꿔도 계정과 세션의 연결은 그대로입니다. 맵 전체를 바꾸는 `--replace-all`은 `REPLACE`를 입력해야 합니다(pilot은 `issue-pilot-tokens.sh`, 같은 사용법). 코드와 실제 사람의 대응표는 저장소 밖에 둡니다. 참가자는 공통 진입에서 동의하고 글쓰기 방식을 고릅니다(서버 `PUT /participant/consent`·`/participant/onboarding`, server SPEC 5.15). `REQUIRED_CONSENT_VERSION`(승인된 동의문 버전만)을 넣으면 그 버전에 동의하고 방식을 고르지 않은 참가자는 세션을 만들 수 없고(`403 consent_required`), 고른 방식과 다른 변형으로도 시작하지 못합니다(`403 variant_not_allowed`). 테스트 계정(`STUDY_TEST_MEMBERS`, 기본 `lead`·`member1`–`member4`)은 예외이고 그 세션에는 `is_test`가 붙습니다. 기본 `""`(강제 안 함)라 온보딩 화면이 나오기 전의 지금 흐름은 그대로이고, 화면을 올릴 때 그 화면의 동의문 버전을 넣어 새 리비전을 만듭니다. 동의 철회(기록 삭제) 도구는 아직 없습니다.
-- **`STUDY_ENV_OUTPUTS`:** 파일럿의 GitHub 변수 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 계정 값이 들어 있으므로 저장소 밖(팀장 PC)에만 둡니다.
+- **`STUDY_ENV_OUTPUTS`:** 파일럿의 GitHub 변수 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 저장소 변수(GitHub)로 두고 `deploy-study.yml`과 팀장 PC 스크립트가 함께 읽습니다(계정 ID가 들어 있어 저장소 파일에는 넣지 않음).
 
 태스크 정의 만들기(`server/backend`에서, 이미지를 본 연구 ECR에 `:<git sha>`로 push한 뒤):
 

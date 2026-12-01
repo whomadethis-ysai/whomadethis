@@ -1,0 +1,109 @@
+# Deploys a study release tag (study-vX.Y or study-vX.Y.Z) to study.whomadethis.dev.
+# - push of an annotated tag study-v*  → server, then site, from that tag.
+# - Run workflow (on main) with a tag → the same for an earlier tag: rollback (or redeploy).
+#   part: all (default), server (API only), site (editors, onboarding, redirects, root only).
+# The tag fixes the code and the study settings (server/infra/release/study.env) together, and
+# both jobs run that tag's server/infra/release/deploy-study.sh, the same script as the lead's
+# local fallback. The commit must be on main or a release/study-* branch (the script checks).
+# AWS lets only the lead's tag pushes and main dispatches assume the study deploy roles (OIDC
+# sub, server/infra iam.tf release_tag_pattern). Check that nobody is writing before you push a
+# tag (the lead's deploy-study.sh --release / --rollback does, then pushes or dispatches).
+# Account values come from the repository variable STUDY_ENV_OUTPUTS.
+name: deploy-study
+
+on:
+  push:
+    tags: ["study-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag to deploy (rollback: an earlier tag, e.g. study-v1.0)"
+        required: true
+      part:
+        description: "all / server / site"
+        type: choice
+        options: [all, server, site]
+        default: all
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-study
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  OUTPUTS: ${{ vars.STUDY_ENV_OUTPUTS }}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.t.outputs.tag }}
+      part: ${{ steps.t.outputs.part }}
+    steps:
+      - id: t
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PART: ${{ inputs.part }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tag=$GITHUB_REF_NAME; part=all
+          else
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run the rollback from main"; exit 1; }
+            tag=$INPUT_TAG; part=$INPUT_PART
+          fi
+          echo "$tag" | grep -Eq '^study-v[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "::error::not a study release tag: '$tag'"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository variable STUDY_ENV_OUTPUTS is not set"; exit 1; }
+          { echo "tag=$tag"; echo "part=$part"; } >> "$GITHUB_OUTPUT"
+          echo "### $GITHUB_EVENT_NAME: \`$tag\` ($part)" >> "$GITHUB_STEP_SUMMARY"
+
+  server:
+    needs: resolve
+    if: needs.resolve.outputs.part != 'site'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          fetch-depth: 0
+      - name: settings
+        id: cfg
+        run: |
+          git fetch -q --force origin '+refs/tags/*:refs/tags/*' '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/study-*:refs/remotes/origin/release/study-*'
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: deploy the server
+        run: server/infra/release/deploy-study.sh --tag "${{ needs.resolve.outputs.tag }}" --outputs "$RUNNER_TEMP/outputs.json" --server
+
+  site:
+    needs: [resolve, server]
+    if: always() && needs.resolve.result == 'success' && needs.resolve.outputs.part != 'server' && (needs.server.result == 'success' || needs.server.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          fetch-depth: 0
+      - name: settings
+        id: cfg
+        run: |
+          git fetch -q --force origin '+refs/tags/*:refs/tags/*' '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/study-*:refs/remotes/origin/release/study-*'
+          printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          echo "role=$(jq -r .github_actions_editor.DEPLOY_ROLE_ARN_LEAD "$RUNNER_TEMP/outputs.json")" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/editor-setup
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: deploy the site
+        run: server/infra/release/deploy-study.sh --tag "${{ needs.resolve.outputs.tag }}" --outputs "$RUNNER_TEMP/outputs.json" --site
