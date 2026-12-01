@@ -185,7 +185,8 @@ export async function expectSoloDraft(page: Page, topic: string) {
 export async function readSolo(page: Page) {
   const read = page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.soloRead });
   await read.click();
-  await expect(read).toBeDisabled();
+  await expect(read).toHaveCount(0);
+  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByText(SCREEN.soloRead, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: SCREEN.reassessButton })).toBeEnabled();
 }
 

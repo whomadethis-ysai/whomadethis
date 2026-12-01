@@ -471,3 +471,11 @@ body {
   background: var(--color-background-surface, #fff);
 }
 .mt-page { padding-block-end: calc(56px + env(safe-area-inset-bottom, 0px)); }
+
+/* ③ "읽어봤어요" (rehearsal 2026-12-01): the primary button in the theme's green for this button
+   only (public tokens, like .mt-quad-on), so it stands out from 후속 평가하기 (black). White on
+   --color-icon-green (#00490b) is well over 4.5:1. Once pressed it becomes the success badge. */
+.mt-read-button {
+  --color-accent: var(--color-icon-green);
+  --color-on-accent: #fff;
+}
