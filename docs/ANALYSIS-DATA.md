@@ -35,7 +35,7 @@
 **뺄 세션 걸러내기** (3.2–3.4)
 
 1. `manifest.json` `env`가 `study`인지 확인해요.
-2. `member_id`가 `lead`, `member1`–`member4`, `user1`–`user10`이면 빼요. `meta.json` `is_test`가 `true`이거나 `topic`이 `[smoke]`로 시작해도 빼요. 한 번에 거르려면 verify 결과 `input_audit.test_reasons[]`(코더 시트는 `input_test_reasons`)가 비어 있지 않은 세션을 빼요.
+2. `manifest.json` `members`가 있으면(본 연구 분석용 export) 이미 참가자 코드만 들어 있어요. 없으면 `member_id`가 `lead`, `member1`–`member4`, `user1`–`user10`인 세션을 빼요. `meta.json` `is_test`가 `true`이거나 `topic`이 `[smoke]`로 시작해도 빼요. 한 번에 거르려면 verify 결과 `input_audit.test_reasons[]`(코더 시트는 `input_test_reasons`)가 비어 있지 않은 세션을 빼요.
 3. `status`가 `writing`이면 빼요. 분석에 따라 `submitted`·`pre_done`·`revealed`도 빼요(3.3 표).
 4. 재현 검증이 `verified`이고 `integrity_flags`가 비어 있는 세션만 기본으로 넣어요.
 5. `input_audit.automatic_suspect` 같은 표시는 자동으로 빼지 말고 직접 확인해요(3.4).
@@ -108,6 +108,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `git_dirty` | bool 또는 null | `server/backend`에 커밋 안 된 변경이 있었는지 |
 | `files` | dict | `"<상대 경로>": "<sha256>"`. export 안의 모든 파일(이 파일 자신은 빼고) |
 | `sessions` | dict | `"<member>/<sid>": {"event_count": int}`. `event_count`는 그 세션 `events.jsonl`의 줄 수 |
+| `members` | list (있을 때만) | `--members`로 계정을 골라 만든 export에서 담은 계정 목록(정렬). 본 연구 분석용 export는 `user11`–`user30`. 없으면 모든 계정을 담은 export예요 |
 
 - `files`에 없는 파일·폴더가 있거나 해시·이벤트 수가 다르면 `pnpm verify-sessions`와 `pnpm copyright-sheet`가 거절해요(`.DS_Store`만 무시, 루트 AGENTS.md 7.3). 폴더 안에 파일을 더하거나 고치지 말아요.
 - `env`가 `study`일 때만 verify-sessions가 팀·리허설 계정을 테스트 세션으로 표시해요(3.1).
@@ -777,7 +778,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `is_test`는 계약 2.26.0 뒤에, `study`에서 테스트 계정이 만든 세션에만 붙어요. 그 전 세션에는 키가 없어요(dump에서도 29개 중 7개만 있음). 그래서 `is_test`만 보지 말고 `member_id`로도 거르세요(SPEC 5.15).
 - 리허설 코드 `user1`–`user10`은 참가자와 같은 동의·온보딩 흐름을 타요. 그래서 `is_test`가 붙지 않아요. 반드시 `member_id`로 거르세요(AGENTS.md 2장, 7.3 "점검 S11").
 - 한 번에 보려면: verify 결과의 `input_audit.is_test`·`input_audit.test_reasons[]`, 또는 코더 시트의 `is_test`·`input_test_reasons` 열을 쓰세요. 코더 시트 기준 규칙은 "`is_test`가 `true`이거나 `input_test_reasons`가 비어 있지 않은 행을 뺀다"예요(AGENTS.md 7.3 "점검 S11", editor/AGENTS.md `copyright-sheet` 줄).
-- export(`scripts/export.py`)는 `user1`–`user10`이나 테스트 계정을 걸러 내지 않아요. AGENTS.md 2장의 "항상 뺌"은 분석 때 지킬 규칙이에요. `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요.
+- 본 연구 분석용 export는 팀장이 `export-study.sh`로 만들고, `scripts.export --members user11-user30`으로 **참가자 코드만** 담아요(2026-12-01부터). 이 export에는 `user1`–`user10`과 테스트 계정 폴더가 없고, `manifest.json` `members`에 담긴 계정 목록이 있어요(1.1). `members`가 없는 export(옵션 없이 만든 전체 export, 예: 리허설 export)에는 모든 계정이 들어 있으니 `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요. 참가자 코드 안에서도 `is_test`·`[smoke]`·입력 표시는 그대로 확인해요.
 - 이 export(리허설 29세션)는 모두 `lead`, `member4`, `user1`, `user3`–`user6` 세션이에요(`manifest.json` `sessions` 키, `user2`는 없음). 즉 본 연구 분석 대상은 0개예요. 구조 확인용으로만 쓰세요.
 
 ### 3.3 상태와 검증으로 빼거나 나누는 세션
