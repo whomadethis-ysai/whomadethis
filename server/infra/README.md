@@ -6,7 +6,7 @@ AWS 인프라입니다. 설계는 `server/docs/SPEC.md` 3.2(배포 방식)와 4�
 
 ## 구성도
 
-SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코드를 바꾸면 그림도 함께 고칩니다. `pilot`과 `study`는 가운데 "환경 한 벌" 구성을 각각 한 벌씩 가집니다(서울 리전 `ap-northeast-2`, 이름은 `cowrite-<env>-…`).
+SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다(본 연구 릴리즈 `study-v1.1`, 2026-12-01 기준). 코드를 바꾸면 그림도 함께 고칩니다. `pilot`과 `study`는 가운데 "환경 한 벌" 구성을 각각 한 벌씩 가집니다(서울 리전 `ap-northeast-2`, 이름은 `cowrite-<env>-…`).
 
 ![CoWrite AWS 구성: CloudFront, 내부 ALB, Fargate와 데이터 저장소, 배포 경로](docs/cowrite-aws-architecture.drawio.svg)
 
@@ -20,9 +20,9 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다. 코
 
 ### 환경과 배포 경로
 
-- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. 파일럿 배포(미리보기 포함)는 팀장 PC의 로컬 배포 스크립트 `deploy-local.sh`(저장소 밖)가 팀장 자격 증명으로 합니다. 본 연구 배포는 2026-12-01부터 릴리즈 태그 `study-v*`로 합니다: GitHub Actions `deploy-study.yml`(태그 push, 되돌리기는 Run workflow)과 팀장 PC의 `deploy-study.sh --local`(Actions 대신)이 같은 저장소 스크립트 `release/deploy-study.sh`를 부릅니다(아래 "본 연구 배포"). GitHub Actions 배포 워크플로(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 2026-11-27에 팀장이 꺼 두었고(`gh workflow disable`, server SPEC 3.2), PR 검사 워크플로 `check`만 돕니다.
+- 인프라를 만들고 바꾸는 것(`apply`)은 팀장 PC에서만 합니다. 파일럿 배포(미리보기 포함)는 팀장 PC의 로컬 배포 스크립트 `deploy-local.sh`(저장소 밖)가 팀장 자격 증명으로 합니다. 본 연구 배포는 2026-12-01부터 릴리즈 태그 `study-v*`로 합니다: GitHub Actions `deploy-study.yml`(태그 push, 되돌리기는 Run workflow)과 팀장 PC의 `deploy-study.sh --local`(Actions 대신)이 같은 저장소 스크립트 `release/deploy-study.sh`를 부릅니다(아래 "본 연구 배포"). GitHub Actions 배포 워크플로(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 2026-11-27에 팀장이 꺼 두었고(`gh workflow disable`, server SPEC 3.2), 켜져 있는 것은 PR 검사 `check`와 본 연구 배포 `deploy-study`입니다.
 - 정상 배포의 새 태스크 정의는 로컬 배포 스크립트가 등록하고, Terraform은 서비스가 어느 태스크 정의를 쓰는지만 무시합니다(`aws_ecs_service.api`의 `ignore_changes = [task_definition]`). 처음 태스크 정의(`aws_ecs_task_definition.bootstrap`) 자체는 계속 Terraform이 관리하므로, `bootstrap_image_tag` 같은 입력을 바꾸면 apply가 새 리비전을 만듭니다. 다만 서비스는 그 리비전으로 바뀌지 않습니다.
-- 두 환경의 GitHub OIDC 배포 역할은 같은 신뢰 조건으로 남아 있지만, 배포 워크플로를 꺼 두었으므로 지금은 어떤 GitHub 이벤트도 배포하지 않습니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
+- GitHub 이벤트로 배포되는 것은 본 연구뿐입니다: study의 두 배포 역할(`deploy-backend`·`deploy-variant-lead`)은 팀장의 `study-v*` 태그 push와 `main`의 Run workflow를 신뢰하고, `deploy-study.yml`이 그 역할로 배포합니다. 파일럿의 배포 역할은 같은 신뢰 조건으로 남아 있지만 파일럿 배포 워크플로를 꺼 두어 쓰이지 않습니다(아래 결정 7). 팀원별 변형 배포 역할은 아직 없습니다.
 
 ## 환경 두 개
 
