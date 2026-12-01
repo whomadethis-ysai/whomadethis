@@ -103,6 +103,8 @@ export const SCREEN = {
   soloPurpose: "두 글을 비교하면 AI 혼자서도 쓸 수 있는 부분과 나 때문에 생긴 부분을 나눠 볼 수 있어요.",
   uniqueLabel: "내 글에만 있는 것:",
   whyToggle: "왜 비교하나요?",
+  soloRead: "읽어봤어요",
+  readFirst: "위의 AI 단독 초안 비교를 읽고 ‘읽어봤어요’를 누르면 넘어갈 수 있어요.", // under 후속 평가하기 until pressed // ③ end button (rehearsal 2026-12-01): disabled with a check once pressed
   whyText:
     '위의 글자 비율은 "누가 타자를 쳤는지"만 세요. 하지만 저작권은 "사람의 생각과 개성이 드러났는지"를 봐요. 내가 직접 쳤어도 AI가 혼자 쓸 수 있는 문장이면 내 개성이 적고, AI가 다듬었어도 내 기억에서 나온 장면이라면 내 기여예요.',
   whyNote: "AI는 쓸 때마다 글이 조금씩 달라져요. 이 비교는 참고용이고, 저작권 등록 기준은 아니에요.",

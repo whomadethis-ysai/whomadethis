@@ -181,6 +181,14 @@ export async function expectSoloDraft(page: Page, topic: string) {
   return (await section.getByRole("figure", { name: SCREEN.soloAi }).locator("p").textContent()) ?? "";
 }
 
+/** ③'s "읽어봤어요": 후속 평가하기 waits for it while the draft is shown (rehearsal 2026-12-01). */
+export async function readSolo(page: Page) {
+  const read = page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.soloRead });
+  await read.click();
+  await expect(read).toBeDisabled();
+  await expect(page.getByRole("button", { name: SCREEN.reassessButton })).toBeEnabled();
+}
+
 /** POST item "두 글이 얼마나 다르다고 느끼나요?" (1–5). */
 export async function answerSoloDifference(page: Page, value: number) {
   await page.getByRole("radiogroup", { name: SCREEN.soloDifferenceGroup }).getByText(String(value), { exact: true }).click();
@@ -243,6 +251,7 @@ export async function finishResearchFlow(page: Page, expectRange?: RegExp, onRes
   await expect(solo).toContainText(SCREEN.soloNote);
   await expect(solo.getByText(SCREEN.soloIntro, { exact: true })).toBeVisible();
   await expect(page.getByText("맨 아래 후속 평가하기를 누르면", { exact: false })).toBeVisible();
+  await readSolo(page);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   // Each new screen starts at the top (rehearsal 2026-11-30): the last button was at the end of a long page.
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);

@@ -15,6 +15,7 @@ import {
   expectQuadrantAxes,
   expectQuadrantResult,
   expectSoloDraft,
+  readSolo,
   expectStep,
   expectVerdict,
   finishResearchFlow,
@@ -191,6 +192,19 @@ test("mock: chat insert, refine, PRE/POST new items, results ①–⑤ in order 
   await why.click();
   await expect(solo.getByText(SCREEN.whyText, { exact: true })).toBeVisible();
   await expect(solo.getByText(SCREEN.whyNote, { exact: true })).toBeVisible();
+  // "읽어봤어요" at the end of ③: pressing it disables it and shows a check (rehearsal 2026-12-01).
+  // 후속 평가하기 stays off until it is pressed, and says why.
+  const readButton = solo.getByRole("button", { name: SCREEN.soloRead });
+  const next = page.getByRole("button", { name: SCREEN.reassessButton });
+  await expect(readButton).toBeEnabled();
+  await expect(readButton.locator("svg")).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await expect(page.getByText(SCREEN.readFirst)).toBeVisible();
+  await readButton.click();
+  await expect(readButton).toBeDisabled();
+  await expect(readButton.locator("svg")).toHaveCount(1);
+  await expect(next).toBeEnabled();
+  await expect(page.getByText(SCREEN.readFirst)).toHaveCount(0);
   await expect(page.getByText(/Jaccard|겹침|aligned|over_attribution|under_attribution/)).toHaveCount(0);
 
   // ④ open at first: the SDK fixed results and the sentence table; it can be closed.
@@ -407,6 +421,7 @@ test("mock: the four-cell item is POST only; the same cell picked and computed i
   await expect(page.getByText(SCREEN.quadrantHeading)).toHaveCount(0);
   await expect(page.getByText(SCREEN.computedMark)).toHaveCount(0);
   await expectSoloDraft(page, "바닷가 여행");
+  await readSolo(page);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await page.getByText(SCREEN.postUnchanged, { exact: true }).click();
   await page.getByLabel(FIXED.ratingNumber(SCREEN.postRating)).fill("90");
@@ -587,6 +602,7 @@ test("mock: going back — PRE to writing, POST to results keeps every POST answ
   await expect(page.getByRole("button", { name: SCREEN.preBack })).toHaveCount(0);
 
   await expectSoloDraft(page, "바닷가 여행");
+  await readSolo(page);
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   await answerReasons(page, SCREEN.postReasonGroup, ["idea_topic", "other"], { other: "다시 보니 그랬다", note: "메모" });
   await answerCopyright(page, "일부 인정", 2);
@@ -596,6 +612,8 @@ test("mock: going back — PRE to writing, POST to results keeps every POST answ
   await page.getByRole("button", { name: SCREEN.postBack }).click();
   await expect(results).toBeVisible();
   await expectSoloDraft(page, "바닷가 여행");
+  // "읽어봤어요" was pressed before POST: kept for this tab, not asked again.
+  await expect(page.getByRole("region", { name: SCREEN.soloHeading }).getByRole("button", { name: SCREEN.soloRead })).toBeDisabled();
   await page.getByRole("button", { name: SCREEN.reassessButton }).click();
   const reasons = page.getByRole("group", { name: SCREEN.postReasonGroup });
   await expect(reasons.getByRole("checkbox", { name: SCREEN.reasonOptions.idea_topic })).toBeChecked();
@@ -653,6 +671,7 @@ test.describe("mock: phone width (390px)", () => {
     for (const fold of [SCREEN.detailsFold, SCREEN.logFold]) await page.getByRole("region", { name: fold }).getByRole("button", { name: fold }).click();
     await expectNoHorizontalOverflow(page, "결과, ④⑤ 접음");
 
+    await readSolo(page);
     await page.getByRole("button", { name: SCREEN.reassessButton }).click();
     await expect(page.getByRole("radiogroup", { name: SCREEN.quadrantGroup })).toBeVisible();
     await expectStep(page, "post");
@@ -736,6 +755,7 @@ test.describe("mock: phone touch (390px, finger taps)", () => {
     // POST asks the solo-draft item once the results have shown the draft.
     await expectSoloDraft(page, "바닷가 여행");
 
+    await readSolo(page);
     await page.getByRole("button", { name: SCREEN.reassessButton }).click();
     await expectStep(page, "post");
     const post = await expectTapsToggleOnlyTheirRow(page, SCREEN.postReasonGroup);

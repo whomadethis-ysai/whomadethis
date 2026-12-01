@@ -63,6 +63,11 @@ const UNIQUE_LABEL = "내 글에만 있는 것:";
 const WHY_TOGGLE = "왜 비교하나요?";
 const WHY_TEXT =
   '위의 글자 비율은 "누가 타자를 쳤는지"만 세요. 하지만 저작권은 "사람의 생각과 개성이 드러났는지"를 봐요. 내가 직접 쳤어도 AI가 혼자 쓸 수 있는 문장이면 내 개성이 적고, AI가 다듬었어도 내 기억에서 나온 장면이라면 내 기여예요.';
+/**
+ * Rehearsal 2026-12-01: a button at the end so the comparison is not skipped. 후속 평가하기 stays
+ * off until it is pressed while the draft is shown (Results.tsx). Screen only, not recorded.
+ */
+const READ_LABEL = "읽어봤어요";
 const WHY_NOTE = "AI는 쓸 때마다 글이 조금씩 달라져요. 이 비교는 참고용이고, 저작권 등록 기준은 아니에요.";
 /** The two texts, named for how each was written. */
 const MINE_TITLE = "내가 AI와 함께 쓴 글";
@@ -84,7 +89,18 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 /** What ③ currently shows: the AI solo draft (done), its loading spinner or its error banner. */
 export type SoloStatus = State["status"];
 
-export default function SoloComparison({ sessionId, onStatus }: { sessionId: string; onStatus?: (status: SoloStatus) => void }) {
+export default function SoloComparison({
+  sessionId,
+  onStatus,
+  read,
+  onRead,
+}: {
+  sessionId: string;
+  onStatus?: (status: SoloStatus) => void;
+  /** "읽어봤어요" was pressed (kept by the results screen for this tab). */
+  read: boolean;
+  onRead: () => void;
+}) {
   const [state, setState] = useState<State>({ status: "loading" });
   // Reported to the results screen for the display record (contract 2.27.0).
   useEffect(() => onStatus?.(state.status), [onStatus, state.status]);
@@ -186,6 +202,18 @@ export default function SoloComparison({ sessionId, onStatus }: { sessionId: str
             </HStack>
           </VStack>
         </Collapsible>
+
+        {state.status === "done" && (
+          <HStack>
+            <Button
+              label={READ_LABEL}
+              variant="secondary"
+              icon={read ? <Icon icon="check" size="sm" /> : undefined}
+              isDisabled={read}
+              onClick={onRead}
+            />
+          </HStack>
+        )}
       </VStack>
     </Card>
   );
