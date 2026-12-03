@@ -44,6 +44,7 @@
 | [`AGENTS.md`](AGENTS.md), `editor/AGENTS.md`, `server/AGENTS.md` | 팀장과 AI | 저장소 전체 규칙, 정해 둔 것(결정과 이유), 실행 명령 |
 | `server/docs/SPEC.md`, `editor/docs/SPEC.md` | 팀장과 AI (팀원은 읽지 않아도 됨) | 서버·에디터 설계 상세 |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | 모두 | 큰 단계(로컬 → 배포 → 팀원 사용 → 변형 비교) |
+| [`docs/ANALYSIS-DATA.md`](docs/ANALYSIS-DATA.md) | 데이터를 분석하는 연구팀 | 본 연구 export 폴더의 파일·필드, 분석에서 뺄 세션과 코호트 기준, 시간 기준, 검증 결과·코더 시트 (`study-v1.1` 기준) |
 
 `CLAUDE.md` 파일들은 Claude Code가 같은 폴더의 `AGENTS.md`를 읽게 하는 한 줄짜리 연결 파일입니다.
 

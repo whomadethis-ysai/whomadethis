@@ -79,6 +79,7 @@ whomadethis/
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR도 main push도 바뀐 곳만. scripts/ci-scope.sh가 범위를 정함. 공통 설치·캐시는 actions/editor-setup), CODEOWNERS(팀장 리뷰)
 ├── docs/ROADMAP.md        # 전체 큰 흐름
+├── docs/ANALYSIS-DATA.md  # 분석용 데이터 사전: export 파일·필드, 제외·코호트·시간 기준(export·분석 규칙을 바꾸면 함께 고침)
 ├── contract/cases.json    # mock ↔ 서버 계약 표(상태 코드·오류 코드). SDK Vitest와 서버 pytest가 함께 돌림
 ├── contract/consent/      # 본 연구 동의문 원문 <버전>.txt (승인된 해시 표는 서버 app/consent_version.py·SDK src/consent.ts, 7.7)
 ├── research-dashboard/    # 읽기 전용 연구 대시보드 (팀장). 팀장 PC에서 export를 검증해 보고, 집계 전용 공유 스냅샷을 만들어 사이트 /dash/로 팀원과 공유 (7.7). Astryx 버전은 같은 서버의 /astryx/와 사이트 /dash/astryx/ (화면 코드는 editor/apps/research-dashboard)
