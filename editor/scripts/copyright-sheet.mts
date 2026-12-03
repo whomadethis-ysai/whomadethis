@@ -161,7 +161,18 @@ for (const { member, sid, dir } of sessionDirs(input)) {
   }
   // ai.jsonl also holds the RES#n rows (raw model answers); only REQ rows are requests
   // (same as audit/chapter.ts). A RES row would replace its request without the selection.
-  const rows = (jsonl(read("ai.jsonl")) as Record<string, unknown>[]).filter((row) => String(row.SK).endsWith("#REQ"));
+  // ai.jsonl is in SK (suggestion id) order, not in time order. k4Hint reads the order of the records as
+  // the order the AI answered in, so sort by started_at like the server's GET /ai (routes/ai.py) does:
+  // the results screen computed its K4 hint from that order (display.json results_shown.summary.k4).
+  const rows = (jsonl(read("ai.jsonl")) as Record<string, unknown>[])
+    .filter((row) => String(row.SK).endsWith("#REQ"))
+    .map((row, index) => ({ row, index }))
+    .sort((x, y) => {
+      const a = String(x.row.started_at ?? "");
+      const b = String(y.row.started_at ?? "");
+      return a < b ? -1 : a > b ? 1 : x.index - y.index;
+    })
+    .map(({ row }) => row);
   const records = rows.map(aiRecordFromExportRow);
   const instructionGuards = rows.map((row) => row.instruction_guard).filter((g): g is string => typeof g === "string");
   // The solo draft's form probe audit (contract 2.19.0), by suggestion id (SK S#<sid>#AI#<id>#REQ).
