@@ -32,6 +32,7 @@ JUDGE_WORKER_TESTS=1 uv run pytest             # Judge 워커 테스트(test_jud
 uv run ruff check . && uv run ruff format --check .
 uv run python -m scripts.show_session [<sid>] [--steps] [--member member1]   # 저장된 기록 확인 (기본: member1의 가장 최근 세션)
 uv run python -m scripts.export --out <폴더>                    # 모든 세션 내보내기 + manifest.json(파일 sha256, 세션별 event_count, exported_at·env·table·git_sha). --out은 새 폴더나 빈 폴더만(아니면 거절)
+uv run python -m scripts.export --out <폴더> --members user11-user30   # 그 계정의 세션·participant.json·Judge 기록만(쉼표 목록·범위). 나머지(테스트 계정·리허설 코드)는 파일에 없고 manifest에 "members"로 남김. 본 연구 분석용 export는 이것(팀장 export-study.sh)
 uv run python -m scripts.usage_report [--days 7] [--by day] [--json] [--include-smoke] [--channel main|preview|preview:<변형>/<버전>]   # 사용량 표(팀원별·변형별·채널별, smoke 제외). 스캔 전 예상 비용을 보여 주고 --max-cost(기본 0.05달러)를 넘으면 --yes 없이는 멈춤
 uv run python -m scripts.reconcile                              # 보고만: 24시간 넘은 writing 세션, 참조 없는 blob과 참조는 있는데 없는 blob(DATA_BUCKET이 있으면 그 버킷, 없으면 로컬 폴더. verification/은 보지 않음), 만료된 processing AI 요청
 uv run python -m scripts.reconcile --apply                      # 위 보고 + 만료된 processing AI 요청 정리(쓰기)

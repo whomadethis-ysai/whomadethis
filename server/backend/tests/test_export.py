@@ -418,3 +418,62 @@ def test_full_export_refuses_a_nonempty_out(sess, tmp_path, capsys):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert export(empty) and (empty / "manifest.json").exists()
+
+
+# --- --members: export only the listed members (study handover: user11-user30) ---
+
+
+def test_parse_members_ranges_and_lists():
+    assert export_mod.parse_members("user11-user13,user20, lead") == [
+        "lead",
+        "user11",
+        "user12",
+        "user13",
+        "user20",
+    ]
+    assert export_mod.parse_members("user11-user30") == [f"user{i}" for i in range(11, 31)]
+    for bad in ("", "user5-user3", "user1-member4", "User1", "user1,,user2", "a b"):
+        with pytest.raises(ValueError):
+            export_mod.parse_members(bad)
+
+
+def test_members_export_leaves_everyone_else_out(sess, tmp_path, capsys):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    other = Session.create(TestClient(app, headers={"Authorization": "Bearer dev-member2"}))
+    sess.send(payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+    other.send(payload={"steps": [], "chars": {"inserted": 1, "deleted": 0}})
+
+    full = tmp_path / "full"
+    export(full)
+    assert "members" not in json.loads((full / "manifest.json").read_text())  # unchanged shape
+
+    out = tmp_path / "only"
+    assert export_mod.main(["--out", str(out), "--members", "member2"]) == 0
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["members"] == ["member2"]
+    # The table is shared across the test run, so member2 may have sessions from other tests.
+    assert f"member2/{other.sid}" in manifest["sessions"]
+    assert all(base.startswith("member2/") for base in manifest["sessions"])
+    full_sessions = json.loads((full / "manifest.json").read_text())["sessions"]
+    assert set(manifest["sessions"]) == {b for b in full_sessions if b.startswith("member2/")}
+    assert not (out / "member1").exists()
+    assert {p.split("/")[0] for p in manifest["files"]} == {"member2"}
+    # The kept session is byte for byte what the full export wrote.
+    for rel in manifest["files"]:
+        assert (out / rel).read_bytes() == (full / rel).read_bytes(), rel
+
+    with pytest.raises(SystemExit) as stopped:
+        export_mod.main(
+            [
+                "--out",
+                str(tmp_path / "x"),
+                "--members",
+                "member2",
+                "--session",
+                f"member2/{other.sid}",
+            ]
+        )
+    assert stopped.value.code == 2 and "together" in capsys.readouterr().err

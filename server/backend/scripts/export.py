@@ -3,6 +3,12 @@
 Usage:
   uv run python -m scripts.export --out <new-or-empty-dir>
   uv run python -m scripts.export --out <new-or-empty-dir> --session <member>/<sid>
+  uv run python -m scripts.export --out <new-or-empty-dir> --members user11-user30
+
+--members exports only those members' sessions, participant.json and Judge worker records: a
+comma list of member ids and ranges "<prefix><n>-<prefix><m>" (e.g. "user11-user30,user35").
+Everyone else (test accounts, rehearsal codes) is left out of the files, and manifest.json records
+the list as "members" (sorted). Without it the export is byte for byte as before (no key).
 
 Writes <dir>/<member>/<sid>/{meta.json, events.jsonl, snapshots/<seq>.json, ai.jsonl,
 surveys.json, metrics.json}, plus the files of every entry in
@@ -241,12 +247,42 @@ def _export_one(member: str, sid: str, by_kind: dict[str, list[dict]], write: Wr
     return len(events)
 
 
-def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
+_RANGE = re.compile(r"([a-z]+)(\d+)-([a-z]+)(\d+)")
+_MEMBER = re.compile(r"[a-z][a-z0-9]*")
+
+
+def parse_members(spec: str) -> list[str]:
+    """--members: "user11-user30,user35" -> sorted unique ids. ValueError on a bad item."""
+    found: set[str] = set()
+    for item in (part.strip() for part in spec.split(",")):
+        if not item:
+            raise ValueError(f"--members has an empty item: {spec!r}")
+        ranged = _RANGE.fullmatch(item)
+        if ranged:
+            prefix, lo, prefix2, hi = ranged.groups()
+            if prefix != prefix2 or int(lo) > int(hi):
+                raise ValueError(f"--members range must be <p><n>-<p><m>, n <= m: {item!r}")
+            found.update(f"{prefix}{i}" for i in range(int(lo), int(hi) + 1))
+        elif _MEMBER.fullmatch(item):
+            found.add(item)
+        else:
+            raise ValueError(f"--members item is not a member id or range: {item!r}")
+    return sorted(found)
+
+
+def export(
+    out: Path, skipped: list[str] | None = None, members: list[str] | None = None
+) -> dict[str, str]:
     """Write the export; returns {relative path: sha256}. Sessions left out because they kept
     changing (module docstring) are printed and appended to `skipped` as "<member>/<sid>".
-    `out` must be new or empty (ValueError otherwise); nothing is left there on an error."""
+    `members` (None = everyone) limits the export to those members and is recorded in the
+    manifest as "members". `out` must be new or empty (ValueError otherwise); nothing is left
+    there on an error."""
     out = _check_destination(out)
     origin = export_origin(now_iso())
+    keep = None if members is None else set(members)
+    if keep is not None:
+        origin["members"] = sorted(keep)
     sessions: dict[tuple[str, str], list[dict]] = {}
     participants: dict[str, list[dict]] = {}
     worker: dict[tuple[str, str], list[dict]] = {}
@@ -254,7 +290,10 @@ def export(out: Path, skipped: list[str] | None = None) -> dict[str, str]:
         pk, sk = item["PK"]["S"], item["SK"]["S"]
         if pk.startswith("JW#"):  # JW#<member>#<sid> (app/judge_job.py); sids have no "#"
             member, sid = pk[3:].rsplit("#", 1)
-            worker.setdefault((member, sid), []).append(item)
+            if keep is None or member in keep:
+                worker.setdefault((member, sid), []).append(item)
+            continue
+        if pk.startswith("M#") and keep is not None and pk[2:] not in keep:
             continue
         if pk.startswith("M#") and sk.startswith(PARTICIPANT_PREFIXES):
             participants.setdefault(pk[2:], []).append(item)
@@ -377,10 +416,14 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--session", metavar="MEMBER/SID")
+    parser.add_argument("--members", metavar="LIST", help="e.g. user11-user30 (see above)")
     args = parser.parse_args(argv)
     try:
+        if args.session is not None and args.members is not None:
+            raise ValueError("--session and --members cannot be used together")
         if args.session is None:
-            files = export(args.out)
+            members = None if args.members is None else parse_members(args.members)
+            files = export(args.out, members=members)
         else:
             member, sid = args.session.split("/")
             files = export_session(args.out, member, sid)
