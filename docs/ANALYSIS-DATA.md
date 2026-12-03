@@ -15,6 +15,7 @@
 - 타입은 JSON 기준이에요: `str`, `int`, `float`, `bool`, `list`, `dict`, `null`.
 - 서버 시각은 모두 UTC ISO 문자열(밀리초, 끝에 `Z`)이에요. 그래서 문자열 비교가 곧 시각 비교예요(SPEC 6.1). 이벤트 `ts` 같은 클라이언트 시각은 4장을 보세요.
 - "있을 때만"인 필드는 키 자체가 없을 수 있어요. 값이 `null`인 것과 다르게 다뤄요.
+- "정규화 해시"는 값을 정규 JSON(RFC 8785: 키 정렬, 공백 없음, 한글 그대로)으로 쓴 UTF-8 바이트의 SHA-256이에요. Python으로는 `hashlib.sha256(json.dumps(값, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()`와 같아요(소수가 없는 값 기준). 파일 바이트를 그대로 해시한 값(`manifest.json` `files`)과는 달라서, 스냅샷 파일의 바이트 해시는 `final_doc_sha256`과 맞지 않아요. `buttons_sha256`·`task_text_sha256`·`proposed_sha256`처럼 글 하나의 해시는 그 글 UTF-8 바이트의 SHA-256이에요(continue의 `proposed_sha256`은 후보 글을 `\n`으로 이은 글의 해시). 이벤트·스냅샷·최종 문서 해시는 재현 검증(5.1)이 이미 확인하므로 직접 계산할 필요는 없어요.
 
 ## 빠른 시작
 
@@ -26,11 +27,11 @@
 | 최종 글은 | `meta.json` `final_text` 📝, 문서 구조는 `snapshots/<final_seq>.json` 📝 (1.3, 1.10) |
 | 자기평가(PRE·POST) 답은 | `surveys.json` (1.7) |
 | 결과 화면에 무엇을 보여 줬나 | `display.json` `results_shown.summary`, 저장된 지표는 `metrics.json` (1.8, 1.9) |
-| AI를 얼마나, 어떻게 썼나 | `ai.jsonl` `status`·`stage`, `metrics.json` `ai_suggestions`, 이벤트 `ai_accept` 등 (1.6, 1.4) |
+| AI를 얼마나, 어떻게 썼나 | `ai.jsonl` `status`·`stage`, `metrics.json` `ai_suggestions`, 이벤트 `ai_accept` 등 (1.6, 1.4). 대화형의 대화 버튼(`chat`)은 답이 패널 카드로 와서 `status`가 끝까지 `panel`이에요(결과 화면의 AI 단독 초안 `solo` 요청도 `panel`이라 `button_id`로 구분해요). 글에 넣었는지는 이벤트 `outline_copy`와 최종 스냅샷의 `prov` mark로 봐요. `ai.jsonl` 줄은 시간순이 아니에요. 요청 순서는 REQ 행의 `started_at`으로 정렬해요 |
 | 글뭉치(Chapter)별 평가는 | `chapter_manifest.json`, `chapter_reviews.json` (1.13, 1.14) |
 | 처음 고른 방식은 | `participant.json` `onboarding[].chosen_variant` (1.2, 2.5) |
-| 재현 검증·입력 속도 표시는 | verify 결과 `<session_id>.json` (5.1) |
-| 문장별 저작권 코딩 시트는 | `copyright-sheet.csv`, 세션 요약은 `copyright-sessions.csv` (5.2) |
+| 재현 검증·입력 속도 표시는 | verify 결과 `<session_id>.json` (5.1). export 폴더 밖에 따로 둔 결과 폴더에 있어요 |
+| 문장별 저작권 코딩 시트는 | `copyright-sheet.csv`, 세션 요약은 `copyright-sessions.csv` (5.2). 이것도 export 폴더 밖에 따로 둔 시트 폴더에 있어요 |
 
 **뺄 세션 걸러내기** (3.2–3.4)
 
@@ -108,7 +109,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `git_dirty` | bool 또는 null | `server/backend`에 커밋 안 된 변경이 있었는지 |
 | `files` | dict | `"<상대 경로>": "<sha256>"`. export 안의 모든 파일(이 파일 자신은 빼고) |
 | `sessions` | dict | `"<member>/<sid>": {"event_count": int}`. `event_count`는 그 세션 `events.jsonl`의 줄 수 |
-| `members` | list (있을 때만) | `--members`로 계정을 골라 만든 export에서, 넘긴 계정 목록 그대로(정렬). 세션이 없는 코드도 들어가요. 기본 `export-study.sh`는 `user11`–`user30`(20개)이고, 2026-12-03 첫 참가자 export는 완료한 17명만 넘겼어요. 범위는 이 목록으로 확인하세요. 없으면 모든 계정을 담은 export예요 |
+| `members` | list (있을 때만) | `--members`로 계정을 골라 만든 export에서, 넘긴 계정 목록 그대로(정렬). 세션이 없는 코드도 들어가요. 기본 `export-study.sh`는 `user11`–`user30`(20개)이고, 2026-12-03 첫 참가자 export는 완료한 17명만 넘겼어요. 범위는 이 목록으로 확인하세요. 없으면 모든 계정을 담은 export예요. 목록에 없는 코드는 쓰다 만 세션까지 통째로 빠져요. 그래서 완료한 참가자만 넘긴 export로는 중도 이탈을 볼 수 없어요 |
 
 - `files`에 없는 파일·폴더가 있거나 해시·이벤트 수가 다르면 `pnpm verify-sessions`와 `pnpm copyright-sheet`가 거절해요(`.DS_Store`만 무시, 루트 AGENTS.md 7.3). 폴더 안에 파일을 더하거나 고치지 말아요.
 - `env`가 `study`일 때만 verify-sessions가 팀·리허설 계정을 테스트 세션으로 표시해요(3.1).
@@ -164,12 +165,12 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 
 | 필드 | 타입 | 기록 시점 |
 |---|---|---|
-| `created_at` | str | 세션 생성 |
+| `created_at` | str | 세션 생성. 대화형은 주제를 입력하고 시작한 때, 이어쓰기형은 주제·키워드·의도를 입력하고 시작한 때예요. 시작 전 입력 시간은 `submitted_at − created_at`에 들어가지 않는데, 이어쓰기형은 키워드·의도를 정하는 시간까지 빠져요. 그래서 글쓰기 시간(4.4)을 두 방식 사이에 그대로 비교하지 않아요 |
 | `submitted_at` | str (있을 때만, 제출한 세션) | 제출 성공 |
 | `pre_submitted_at` | str (있을 때만) | PRE 설문 저장 |
 | `metrics_first_served_at` | str (있을 때만) | 지표를 처음 제공(→ `revealed`). 결과 노출 시각의 하한 |
 | `post_submitted_at` | str (있을 때만) | POST 설문 저장 |
-| `survey_comparison_first_viewed_at` | str (있을 때만) | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 시각 |
+| `survey_comparison_first_viewed_at` | str (있을 때만) | Chapter v6에서 PRE·POST 비교를 처음 화면에 보인 시각. 비교는 POST 뒤 참가자가 "작성 전후 평가 비교 보기" 버튼을 눌러야 보여요. 누르지 않은 세션에는 키가 없어요 |
 | `consent_agreed_at` | str (있을 때만) | 이 세션을 시작할 때의 동의 시각(아래 동의 복사본) |
 | `judge_consent_at`, `judge_assigned_at` | str (있을 때만) | Judge 공개 동의·A/B 배정 시각 |
 
@@ -180,12 +181,12 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 
 | 필드 | 타입 | 뜻 |
 |---|---|---|
-| `final_text` 📝 | str (있을 때만, 제출한 세션) | 제출한 최종 글의 평문 |
+| `final_text` 📝 | str (있을 때만, 제출한 세션) | 제출한 최종 글의 평문. 문단 사이는 줄바꿈(`\n`) 하나로 이어요 |
 | `final_seq` | int 또는 null | 제출 때의 마지막 이벤트 seq. 같은 번호의 `snapshots/<final_seq>.json`이 최종 문서예요. 제출 전에는 키가 있고 값이 `null`이에요(export가 채움) |
 | `final_doc_sha256` | str 또는 null | 최종 문서(JSON)의 정규화 해시. 제출 전에는 `null` |
 | `final_doc_s3_key` | str (있을 때만, 제출한 세션) | 서버 저장소의 최종 문서 키(export 밖에서는 쓸 일 없음) |
 | `last_seq` | int | 서버가 받은 마지막 이벤트 seq |
-| `submit_min_chars`, `submit_max_chars` | int | 제출 가능한 글자 수 범위. `rubric-copyright`는 120–700, `junhyun-review` Chapter는 400–700 |
+| `submit_min_chars`, `submit_max_chars` | int | 제출 가능한 글자 수 범위. `rubric-copyright`는 120–700, `junhyun-review` Chapter는 400–700. 글자 수는 문서의 글자만 세요(공백 포함, 문단 나눔 제외, 유니코드 코드 포인트 기준) |
 
 #### 버전과 빌드 해시
 
@@ -236,6 +237,11 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `role_prompt_version`, `role_prompt_sha256` | str | 역할 프롬프트 버전·해시 |
 | `adoption_targets`, `baseline_seq`, `baseline_doc_key`, `pilot_button_prompts` | (코드·SPEC, 리허설에 없음) | 예전 채택도·초안 확정·파일럿 프롬프트 세션용. 본 연구 Chapter v6에는 보통 없어요 |
 
+- 역할은 참가자가 고르지 않아요. 이어쓰기형 세션을 처음 만들 때 서버가 참가자(와 채널)마다 한 번 배정하고, 여러 편을 써도 같은 역할이에요. 배정 순서대로 3명을 한 블록으로 묶고, 블록마다 세 역할의 순서를 무작위로 섞어요(코드 `app/chapter_study.py`).
+- `role_assignment_id`는 `<experiment_id>#<channel>#<블록 번호>#<블록 안 자리>`예요(둘 다 0부터, 자리는 0–2). 번호는 같은 채널의 모든 계정(팀·리허설 계정 포함)이 함께 써요. 그래서 참가자 export에서는 번호가 비어 보일 수 있어요.
+- 역할의 뜻: `free`는 자유 공동작성, `ai_ideas_human_writes`는 AI가 낸 아이디어를 참고해 자기 문장으로 쓰기, `human_ideas_ai_writes`는 자기 논지·구성을 지키며 AI의 표현을 쓰기예요. 참가자가 본 문구는 `role_guidance`에 있어요. 참가자가 역할대로 쓰도록 강제하지는 않아서, 실제로 따랐는지는 이벤트와 지표로 확인해요.
+- `role_prompt`는 그 세션의 글쓰기 AI 요청마다 프롬프트 맨 앞에 붙어요(`rendered_prompt` = `role_prompt` + 키워드 씨앗 블록 + 버튼 프롬프트). 본 연구에서는 `role_prompt_version`이 세 역할 모두 같아요. 역할은 `study_role`이나 `role_prompt_sha256`으로 구분해요.
+
 #### Judge 공개 동의 세션 (있을 때만, SPEC 5.13)
 
 | 필드 | 타입 | 뜻 |
@@ -272,30 +278,30 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `paste_internal` | `steps`, `chars` | 에디터 안에서 복사한 글 붙여넣기·끌어 옮기기 | 있음 |
 | `paste_blocked` | `length` | 외부 붙여넣기를 막음 | 없음(SPEC) |
 | `drop_blocked` | (빈 dict) | 에디터 밖 글 끌어 놓기를 막음 | 없음(SPEC) |
-| `blur` / `focus` | (빈 dict) | 창 포커스 잃음·얻음 | 있음(payload는 `{}`) |
+| `blur` / `focus` | (빈 dict) | 창 포커스 잃음·얻음. 창이 포커스를 잃거나 탭이 가려지면 `blur`, 돌아오면 `focus`예요. 한 화면에서는 두 종류가 번갈아 남지만, 페이지를 새로 고치거나 그 탭이 기록하지 않는 동안의 것은 남지 않아요. 그래서 두 개수가 다르거나 `blur`가 연달아 나올 수 있어요. 다른 창을 본 것인지 브라우저 조작 때문인지는 기록으로 구분할 수 없어요. 이탈 지표로 쓰기 전에 `blur`–`focus` 간격 분포를 먼저 확인해요 | 있음(payload는 `{}`) |
 | `ai_accept` | `suggestion_id`, `base_seq`, `proposed_sha256`, `applied_sha256`, `steps`, `chars`, continue는 `candidate_index`·`candidate_sha256`도 | AI 제안 수락 | 있음 |
 | `ai_reject` | `suggestion_id`, `base_seq`, `proposed_sha256`, `reason`(선택: `esc`·`typed`·`cursor_moved`·`click_outside`·`new_request`·`typed_while_waiting`) | 제안 거절. continue에서는 "닫기"(→ `dismissed`) | 있음(`reason`은 `esc`·`click_outside`·`typed_while_waiting`) |
 | `ai_reopen` | `suggestion_id`, `base_seq`, `proposed_sha256` | 닫은 continue 후보 다시 열기 | 없음(SPEC) |
 | `ai_stale` | `suggestion_id`, `base_seq`, `proposed_sha256`, `reason`(`doc_changed`·`selection_changed`·`resumed`) | 적용할 수 없어 자동 폐기 | 있음(`reason`은 `resumed`만) |
 | `ai_error` | `request_id`, `http_status`, `code` | 응답을 받지 못함 | 없음(SPEC) |
-| `outline_copy` | `suggestion_id`, `text` 📝, `steps`, `chars`, 일부만 넣으면 `part_index`·`part_count` | 패널 카드의 AI 답을 본문에 넣음 | 있음(18줄 모두 `part_index`·`part_count` 있음) |
+| `outline_copy` | `suggestion_id`, `text` 📝, `steps`, `chars`, 일부만 넣으면 `part_index`·`part_count` | 패널 카드의 AI 답을 본문에 넣음. 한 문장만 넣을 때 커서가 문단 맨 앞이 아니고 바로 앞 글자가 공백이 아니면 사람 출처 공백 한 칸이 함께 들어가요. 그때는 `chars.inserted`가 `text` 길이보다 1 커요 | 있음(18줄 모두 `part_index`·`part_count` 있음) |
 | `label_mark` | `action`, `label`, `suggestion_id`, `steps`, `chars` | 작가가 직접 붙이는 "AI 영향" 표시 | 없음(SPEC) |
 | `client_recovery` | `reason`(`queue_lost`·`queue_corrupt`·`storage_full`), `detail` | 브라우저 보관 실패로 기록을 잃었음을 알림 | 없음(SPEC) |
-| `x_<name>` | 변형이 정함 | 변형 정의 이벤트. SDK가 만드는 것: `x_ai_navigate {suggestion_id, index}`(continue 후보 이동), `x_postprocess {suggestion_id, proposed, processed}` | `x_ai_navigate`만 있음 |
+| `x_<name>` | 변형이 정함 | 변형 정의 이벤트. SDK가 만드는 것: `x_ai_navigate {suggestion_id, index}`(continue 후보 이동), `x_postprocess {suggestion_id, proposed, processed}`. `x_ai_navigate`는 방향키(↑·↓)로 후보를 옮길 때만 남고, 후보를 눌러서 고르면 남지 않아요(2026-12-03 참가자 export에는 없었어요). 이 이벤트가 없으면 어떤 후보를 살펴봤는지는 알 수 없어요. 고른 후보는 `ai_accept`의 `candidate_index`로 봐요 | `x_ai_navigate`만 있음 |
 
 **payload 세부**
 
 | 필드 | 타입 | 뜻 |
 |---|---|---|
 | `payload.chars.inserted`, `payload.chars.deleted` | int | 문서를 바꾸는 이벤트의 넣은·지운 글자 수(SDK가 계산). 서버 지표는 이 값을 합해요 |
-| `payload.steps[]` | list of dict | ProseMirror step. 재현 검증이 이걸 재생해요 |
+| `payload.steps[]` | list of dict | ProseMirror step. 재현 검증이 이걸 재생해요. 직접 재생할 필요는 없어요. verify 결과가 `verified`인 세션은 `snapshots/<seq>.json`이 재생 결과와 같아요(5.1). 스냅샷 사이 시점의 문서가 필요하면 저장소의 SDK 재생 코드(`editor/packages/editor-sdk/src/replay.ts`)를 써요 |
 | `payload.steps[].stepType` | str | step 종류. 리허설에는 `replace`, `addMark`, `removeMark`가 있었어요 |
-| `payload.steps[].from`, `.to` | int | 문서 위치(ProseMirror 위치) |
+| `payload.steps[].from`, `.to` | int | 문서 위치(ProseMirror 위치). 문단의 열기·닫기가 각 1칸이고 글자는 UTF-16 단위로 세요 |
 | `payload.steps[].structure` | bool | 구조 step 표시(ProseMirror 내부 값) |
-| `payload.steps[].slice.content[]` 📝 | list | 넣은 내용. 텍스트 노드(`type`, `text` 📝, `marks[]`)나 문단 노드. 문단 노드는 `content[]` 안에 텍스트 노드가 있거나, 빈 문단이면 `content` 키가 없어요 |
+| `payload.steps[].slice.content[]` 📝 | list | 넣은 내용. 텍스트 노드(`type`, `text` 📝, `marks[]`)나 문단 노드. 문단 노드는 `content[]` 안에 텍스트 노드가 있거나, 빈 문단이면 `content` 키가 없어요. 지우기만 하는 `replace` step에는 `slice` 키 자체가 없어요 |
 | `payload.steps[].slice.openStart`, `.openEnd` | int | 조각의 열린 깊이(ProseMirror 내부 값) |
 | `payload.steps[].slice.content[].marks[]` | list | 글자 표시. `type`은 `prov`(출처), `attrs`는 아래 `prov` 속성 |
-| `payload.steps[].mark` | dict | mark만 바꾸는 step의 mark(`type`, `attrs`) |
+| `payload.steps[].mark` | dict | mark만 바꾸는 step의 mark(`type`, `attrs`). `addMark`는 그 범위에 있던 같은 종류(`prov`) mark를 새 것으로 바꿔요 |
 | `payload.suggestion_id` | str | 관련 AI 요청 ID(= `ai.jsonl`의 요청) |
 | `payload.base_seq` | int | 제안이 기준으로 삼은 seq |
 | `payload.proposed_sha256` | str | 서버가 준 제안 글의 해시(continue는 후보 묶음 해시) |
@@ -313,7 +319,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `origin` | str | `human` 또는 `ai`. 그 글자를 만든 쪽 |
 | `suggestion_id` | str 또는 null | AI 글자면 그 제안 ID |
 | `stage` | str 또는 null | AI 글자의 단계: `idea`, `structure`, `sentence`, `revision` |
-| `edited` | bool | AI 글자를 수락 뒤 사람이 고쳤으면 `true` |
+| `edited` | bool | AI 글자를 수락 뒤 사람이 고쳤으면 `true`. 고친 글자만이 아니라, 고친 자리에 이어진 같은 제안의 AI 글자 전체(같은 문단 안)에 붙어요. AI 글자를 지우거나 덮어쓸 때, 같은 제안의 AI 글자 사이에 글자를 넣을 때 붙어요. AI 글 앞뒤 경계에 친 글자나 문단 나눔으로는 붙지 않아요. 그래서 `true`인 글자 수는 "고친 글자 수"가 아니라 "고침이 닿은 AI 덩어리의 글자 수"예요 |
 | `after_ai` | bool | 사람 글자가 AI 글 바로 옆이나 안에서 입력됐으면 `true` |
 
 - 작가가 직접 붙이는 "AI 영향" 표시는 `prov`와 별개인 `influence` mark(`attrs.suggestion_id`)예요(SPEC 7.5.1). 리허설에는 없었어요.
@@ -332,17 +338,17 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 
 ### 1.6 `ai.jsonl` (AI 요청·응답)
 
-AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. 두 종류는 `SK`로 구분해요: `S#<sid>#AI#<suggestion_id>#REQ` / `S#<sid>#AI#<suggestion_id>#RES#<attempt>`(SPEC 6.1). 64 KB를 넘어 따로 보관한 원문도 export가 원래 필드 이름으로 채워 넣어요(루트 AGENTS.md 7.3). 이때 참조 필드 `<필드>_s3_key`·`<필드>_sha256`(예: `rendered_prompt_s3_key`·`rendered_prompt_sha256`, `raw_s3_key`·`raw_sha256`, `form_probe_raw_s3_key`·`form_probe_raw_sha256`)도 되살린 필드 옆에 그대로 남아요(코드 `store.py` `load_ai_item`). 리허설에는 없었어요.
+AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. 줄 순서는 `SK`(`suggestion_id`) 문자열 순이라 시간순이 아니에요. 요청 순서(첫 요청, n번째 요청, 요청 간격)를 볼 때는 REQ 행을 `started_at`으로 정렬하세요(서버가 화면에 요청 기록을 줄 때와 같은 기준). 두 종류는 `SK`로 구분해요: `S#<sid>#AI#<suggestion_id>#REQ` / `S#<sid>#AI#<suggestion_id>#RES#<attempt>`(SPEC 6.1). 64 KB를 넘어 따로 보관한 원문도 export가 원래 필드 이름으로 채워 넣어요(루트 AGENTS.md 7.3). 이때 참조 필드 `<필드>_s3_key`·`<필드>_sha256`(예: `rendered_prompt_s3_key`·`rendered_prompt_sha256`, `raw_s3_key`·`raw_sha256`, `form_probe_raw_s3_key`·`form_probe_raw_sha256`)도 되살린 필드 옆에 그대로 남아요(코드 `store.py` `load_ai_item`). 리허설에는 없었어요.
 
 **REQ 행 (요청과 상태)**
 
 | 필드 | 타입 | 뜻 |
 |---|---|---|
 | `PK`, `SK` | str | 키. `SK`에 `suggestion_id`가 들어 있어요 |
-| `status` | str | 제안 상태(SPEC 7.7): `accepted`, `rejected`, `dismissed`(continue 닫음), `stale`, `client_error`, `abandoned`, `panel`, `empty`, `failed`. 아직 해소되지 않은 요청은 `processing`(응답 대기)이나 `pending`(replace·continue 답이 와서 해소 대기)으로 남을 수 있어요(`writing` 세션, 도중에 멈춘 요청). 리허설 REQ 131개에는 `accepted` 47, `panel` 38, `dismissed` 34, `stale` 9, `abandoned` 3만 있었어요 |
+| `status` | str | 제안 상태(SPEC 7.7): `accepted`, `rejected`, `dismissed`(continue 닫음), `stale`, `client_error`, `abandoned`, `panel`, `empty`, `failed`. 아직 해소되지 않은 요청은 `processing`(응답 대기)이나 `pending`(replace·continue 답이 와서 해소 대기)으로 남을 수 있어요(`writing` 세션, 도중에 멈춘 요청). 리허설 REQ 131개에는 `accepted` 47, `panel` 38, `dismissed` 34, `stale` 9, `abandoned` 3만 있었어요. `panel`은 답을 패널 카드로 보여 준 요청이에요(`output: panel`). 수락·거절 이벤트가 없어 끝까지 `panel`이고 `resolved_seq`가 없어요. 카드를 본문에 넣었는지는 `outline_copy` 이벤트로 봐요(1.4). `accepted`는 수락한 순간의 상태예요. 수락 뒤 그 글을 모두 지워도 `accepted`로 남아요 |
 | `attempt` | int | 시도 번호(만료 뒤 재요청이 이어받으면 2) |
-| `button_id` | str | 누른 버튼 ID(`buttons_yaml`의 `id`) |
-| `stage` | str | 버튼 단계: `idea`, `structure`, `sentence`, `revision` |
+| `button_id` | str | 누른 버튼 ID(`buttons_yaml`의 `id`). 본 연구의 버튼: 대화형 `chat`(AI에게 요청: `idea`·`panel`·지시문), `refine`(이 부분 다듬기: `revision`·`replace`·지시문), `solo`(AI 혼자 쓴 글: `idea`·`panel`, `phase`가 `review`인 AI 단독 초안 요청). 이어쓰기형 `continue`(`sentence`·`continue`, 후보 5개) |
+| `stage` | str | 버튼 단계: `idea`, `structure`, `sentence`, `revision`. 버튼마다 고정된 값이에요(요청 내용을 보고 정하지 않음). 대화형 `chat`으로 문장을 통째로 받아도 `idea`예요. 받은 글의 실제 쓰임새를 나누는 데 쓰지 마세요 |
 | `output` | str | 버튼 출력 방식: `replace`, `panel`, `continue` |
 | `topic` 📝 | str | 요청 때의 주제 |
 | `selection` 📝 | str | JSON 문자열 `{"from": int, "to": int, "text": 선택한 글}`. 선택이 없거나 review 요청이면 문자열 `"null"`이에요(리허설 131개 중 119개가 `"null"`, 12개가 JSON 객체 문자열, JSON `null`은 없음). 글을 읽으려면 먼저 `json.loads`로 푸세요 |
@@ -350,10 +356,10 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `instruction` 📝 | str (있을 때만) | 참가자가 직접 쓴 요청 글(`instruction: true` 버튼, 대화형) |
 | `instruction_sha256` | str (있을 때만) | 요청 글의 해시 |
 | `instruction_guard` | str (있을 때만) | 앞에 붙인 고정 안내문 버전(예: `instruction-guard-v1`, 단독 초안은 `solo-guard-v1`) |
-| `request_document` 📝 | str (있을 때만) | 요청과 함께 보낸 문서 글 |
+| `request_document` 📝 | str (있을 때만) | 요청과 함께 보낸 문서 글. 지시문 버튼 요청(`instruction`이 있는 요청)이고 그때 보낸 문서가 비어 있지 않을 때만 있어요 |
 | `rendered_prompt` 📝 | str | 모델에 보낸 프롬프트 전체(참가자 글·요청 글이 들어 있음) |
-| `response` 📝 | str | 응답 JSON 문자열. `proposed`(제안 글), `original`, `proposed_sha256`, continue는 `candidates[]{text, sha256}` 등(코드 `routes/ai.py`) |
-| `proposed_sha256` | str | 제안 글의 해시(continue는 후보 묶음 해시) |
+| `response` 📝 | str | 응답 JSON 문자열. `proposed`(제안 글), `original`, `proposed_sha256`, continue는 `candidates[]{text, sha256}` 등(코드 `routes/ai.py`). continue 요청은 `proposed`가 첫 후보일 뿐이고 `original`은 빈 문자열이에요. 후보 전체는 `candidates[]`에서 읽어요. 후보 글은 모델 답마다 첫 문장만 쓰고(최대 200자), 비었거나 겹치는 것은 빼고, 커서 앞에 글이 있고 그 글이 공백으로 끝나지 않으면 앞에 공백 1자를 붙인 글이에요(코드 `continuation.py`). 그래서 후보 수가 `candidates` 설정보다 적을 수 있고, 앞 공백도 후보 글(해시)에 들어 있어요 |
+| `proposed_sha256` | str | 제안 글(UTF-8)의 sha256. continue는 후보 글을 `\n`으로 이은 문자열의 sha256이에요(`response.proposed`의 해시가 아님) |
 | `candidates` | int (있을 때만) | continue 버튼의 후보 수 설정 |
 | `base_seq` | int | 요청 때의 문서 seq |
 | `resolved_seq` | int (있을 때만) | 이 제안을 해소한 이벤트 seq(수락·거절·폐기) |
@@ -393,10 +399,10 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | 필드 | 타입 | 뜻 |
 |---|---|---|
 | `PK`, `SK` | str | 키(`...#RES#<attempt>`) |
-| `raw` 📝 | str (성공한 시도만) | 모델이 준 응답 원문. 실패한 시도의 RES 행에는 없어요 |
+| `raw` 📝 | str (성공한 시도만) | 모델이 준 응답 원문. 실패한 시도의 RES 행에는 없어요. continue 요청은 후보마다 한 번씩 부른 답(본 연구 5개)을 담은 JSON 배열 문자열이라 `json.loads`로 풀어요. 이때도 RES 행은 시도당 한 줄이에요 |
 | `error_code` | str (있을 때만, 실패한 시도) | 그 시도의 실패 이유 |
 | `model_id` | str | 모델 |
-| `latency_ms` | int | 응답 시간 |
+| `latency_ms` | int | 응답 시간(ms). continue는 동시에 부른 호출 중 가장 오래 걸린 값 하나예요 |
 | `created_at` | str | 기록 시각 |
 
 - review 요청(`phase: review`)은 지표·채택 대상에서 빠져요(루트 AGENTS.md 7.4).
@@ -412,9 +418,9 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `pre.self_pct` | int | "내 기여도" 0–100(Chapter v6는 5의 배수) |
 | `pre.reason` 📝 | str | 그렇게 답한 이유(자유 글, 최대 1000자). `reason_tags`가 있으면 빈 문자열일 수 있어요 |
 | `post.new_pct` | int | 결과를 본 뒤 다시 답한 "내 기여도" 0–100(Chapter v6는 5의 배수) |
-| `post.reason` 📝 | str | 다시 답한 이유 |
-| `post.liked` 📝 | str | 좋았던 점 |
-| `post.disliked` 📝 | str | 아쉬운 점 |
+| `post.reason` 📝 | str | 다시 답한 이유. 대화형 결과 v9는 이유를 `reason_tags`로 받고 이 칸은 선택이라 보통 빈 문자열이에요(누락이 아님). 이어쓰기형 v6는 필수라 항상 글이 있어요 |
+| `post.liked` 📝 | str | 좋았던 점(화면 문구 "이 에디터에서 좋았던 점"). 두 방식 모두 선택 문항이에요. 답하지 않으면 빈 문자열 `""`로 저장되니 결측으로 다루세요 |
+| `post.disliked` 📝 | str | 아쉬운 점(화면 문구 "불편했던 점"). `post.liked`와 같이 선택 문항이고, 답하지 않으면 빈 문자열이에요 |
 | `post.changed_computed` | bool | 서버 계산: `new_pct ≠ self_pct` |
 | `post.changed` | bool (Chapter v6에는 없음) | 참가자가 직접 고른 "바꿨는지". `changed_computed`와 다를 수 있고 둘 다 남겨요 |
 | `post.results_shown_at` | str 또는 null | 결과 화면 지표가 처음 그려진 **클라이언트** 시각(탭마다 따로). 기기 시계지만 UTC(끝이 `Z`)로 적혀요(4.1). 그 탭에 기록이 없으면(sessionStorage 막힘, 다른 탭에서 POST를 보냄 등) `null`. 서버는 형식을 검사하지 않아요(최대 64자 문자열) |
@@ -430,8 +436,8 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `coauthor` | int | 있음 | 있음 | "이 글을 발표할 때 AI를 공동 저자로 표기해야 한다" 1–5 |
 | `reason_tags` | list of str | 있음 | 있음 | 이유 여러 개 선택(1–7개, 겹치지 않음): `idea_topic`, `wrote_most`, `selected_arranged`, `edited_ai`, `directed_by_prompts`, `ai_wrote_most`, `other` |
 | `reason_other` 📝 | str (코드·SPEC, 리허설에 없음) | 선택 | 선택 | `reason_tags`에 `other`가 있을 때만 있는 자유 글(앞뒤 공백을 지운 1–200자) |
-| `solo_difference` | int | 없음 | 선택 | AI 단독 초안과 내 글이 "얼마나 다르다고 느끼나요?" 1 거의 같다 – 5 완전히 다르다 |
-| `self_quadrant` | str | 없음 | 있음 | 결과 화면에서 고른 내 칸: `aligned_high` / `over_attribution` / `under_attribution` / `aligned_low`(소유감 × 안내서 기준 범위) |
+| `solo_difference` | int | 없음 | 선택 | AI 단독 초안과 내 글이 "얼마나 다르다고 느끼나요?" 1 거의 같다 – 5 완전히 다르다. 저장된 단독 초안이 없거나, 단독 초안이 화면에 보이기 전에 POST로 넘어간 탭에서는 묻지 않아 키가 없어요 |
+| `self_quadrant` | str | 없음 | 있음 | POST에서 참가자가 직접 고른 내 칸(소유감 × 안내서 기준 범위). `aligned_high` 둘 다 높음(소유감 4–5, 인정 문장 절반 이상) / `over_attribution` 내 글 점수만 높음(소유감 4–5, 절반 미만) / `under_attribution` 인정 문장만 많음(소유감 1–3, 절반 이상) / `aligned_low` 둘 다 낮음(소유감 1–3, 절반 미만). 기록으로 계산한 칸(5.2 `cell_*_provisional`)은 같은 이름을 소유감 ≥ 4, 범위 중간값 (`min_ratio` + `max_ratio`) ÷ 2 ≥ 0.5(정확히 0.5면 높음)로 정해요 |
 | `registration_guess_changed_computed` | bool | 없음 | 있음 | 서버 계산: PRE와 다른지 |
 | `ownership_changed_computed` | bool | 없음 | 있음 | 같은 규칙 |
 | `ai_pct_changed_computed` | bool | 없음 | 있음 | 같은 규칙 |
@@ -449,7 +455,7 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 
 - v6의 PRE·POST는 서로 독립이에요. POST 화면은 PRE 값을 보여 주지 않고 `changed`를 받지 않아요. 그래서 POST에는 `changed`가 없고 `changed_computed`만 있어요.
 - `self_pct`·`new_pct`는 5% 간격 슬라이더라 5의 배수예요. 값 없이 시작해요.
-- 두 설문을 모두 낸 뒤에야 PRE·POST 비교를 보여 주고, 처음 본 시각이 `meta.json`의 `survey_comparison_first_viewed_at`과 `display.json`의 `comparison_shown`에 남아요.
+- PRE·POST 비교는 자동으로 뜨지 않아요. 두 설문을 모두 낸 뒤 완료 화면에서 참가자가 "작성 전후 평가 비교 보기"를 눌러야 보여요. 처음 본 시각이 `meta.json`의 `survey_comparison_first_viewed_at`과 `display.json`의 `comparison_shown`에 남아요. 두 기록이 모두 없으면 누르지 않은 것으로 보세요(기록 저장이 실패해도 화면은 그대로 보여 주므로, 드물게 봤는데 기록이 없을 수 있어요).
 
 ### 1.8 `metrics.json` (결과 화면 지표)
 
@@ -460,20 +466,20 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `formula_version` | str | 계산식 버전 |
 | `label` | str | 표시 이름("텍스트 출처 비율(임시 지표)") |
 | `verification` | str | 계산할 때의 `replay_status`(거의 항상 `unverified`) |
-| `text_source.human_pct` | float 또는 null | (사람 어절 + AI를 고친 어절 × 0.5) ÷ 전체 어절 × 100. 전체가 0어절이면 `null` |
-| `text_source.words_total` | int | 전체 어절 수 |
-| `text_source.words[]` | list | 어절마다 `text` 📝(어절 글), `origin`(`human`/`ai`/`ai_edited`), `stage`(`ai`·`ai_edited` 어절만. `human` 어절에는 키가 없음) |
+| `text_source.human_pct` | float 또는 null | (사람 어절 + AI를 고친 어절 × 0.5) ÷ 전체 어절 × 100, 소수 1자리 반올림. 높을수록 사람 쪽이에요. 전체가 0어절이면 `null`. 어절 단위에 0.5 가중이라 글자 비율(`residual.human_chars` ÷ (`human_chars` + `ai_chars`))과 다른 값이에요. AI 글을 한 곳만 고쳐도 그 덩어리의 AI 어절이 모두 0.5점이 돼요(아래 `ai_chars_edited`). 참가자가 결과 화면에서 본 숫자는 이 값이에요 |
+| `text_source.words_total` | int | 전체 어절 수. 어절은 문서 전체를 공백과 문단 나눔에서 자른 단위예요 |
+| `text_source.words[]` | list | 어절마다 `text` 📝(어절 글), `origin`(`human`/`ai`/`ai_edited`), `stage`(`ai`·`ai_edited` 어절만. `human` 어절에는 키가 없음). 한 어절에 사람·AI 글자가 섞이면 과반으로 정해요: AI 글자가 어절 글자의 절반 이하면(동률 포함) `human`, 절반을 넘으면 AI 어절이에요. AI 어절은 그 AI 글자 중 `edited`가 하나라도 있으면 `ai_edited`, 없으면 `ai`이고, `stage`는 그 AI 글자에서 가장 많은 단계예요(코드 `metrics.py` `_word`) |
 | `residual.human_chars`, `residual.ai_chars` | int | 최종본의 사람·AI 글자 수(공백 제외) |
 | `direct_edit.inserted_chars`, `direct_edit.deleted_chars` | int | `human_input`으로 넣은·지운 글자 합 |
-| `history.undo_chars`, `history.redo_chars` | int | 되돌리기·다시 하기 글자 합 |
+| `history.undo_chars`, `history.redo_chars` | int | `undo`·`redo` 이벤트의 `chars.inserted` + `chars.deleted` 합. 되돌리며 다시 넣은 글자와 지운 글자를 모두 더한 값이에요 |
 | `paste.internal_chars` | int | 에디터 안 붙여넣기 글자 합 |
-| `post_ai_edit.ai_chars_edited` | int | 최종본에서 사람이 고친 AI 글자 수 |
+| `post_ai_edit.ai_chars_edited` | int | 최종본에서 `edited: true`인 AI 글자 수(공백 제외). 실제로 고친 글자 수가 아니에요. AI 글자를 지우거나 그 사이에 글자를 넣으면 그 자리에 이어진 같은 제안의 AI 글자(같은 문단 안) 전체가 `edited`가 되므로, 고침이 닿은 AI 덩어리의 크기예요(1.4 `edited`). 실제로 고친 양은 이벤트 `chars`나 AI 원문과 최종 글의 차이로 따로 재세요 |
 | `post_ai_edit.human_chars_after_ai` | int | 최종본에서 AI 글 옆·안에 친 사람 글자 수 |
 | `self_label.ai_influenced_chars` | int | 작가가 "AI 영향"으로 표시한 사람 글자 수 |
 | `ai_suggestions.requested` | int | AI 요청 수 |
 | `ai_suggestions.accepted`, `.rejected`, `.dismissed`, `.empty`, `.stale`, `.failed`, `.abandoned`, `.panel` | int | 상태별 개수(SPEC 7.7). 단 `failed`는 `failed`+`client_error`이고, `abandoned`에는 계산할 때 아직 `processing`·`pending`이던 제안도 들어가요(SPEC 7.6) |
-| `ai_suggestions.accept_rate` | float 또는 null | accepted ÷ (accepted + rejected + dismissed), 분모가 0이면 `null` |
-| `by_stage.ai_chars.idea`, `.structure`, `.sentence`, `.revision` | int | 최종본 AI 글자의 단계별 수 |
+| `ai_suggestions.accept_rate` | float 또는 null | accepted ÷ (accepted + rejected + dismissed), 0–1 비율(소수 3자리), 분모가 0이면 `null`. `panel` 요청은 분자·분모에 없어요. 그래서 대화형은 `chat` 답을 본문에 넣어도(`outline_copy`) 세지 않고, `refine`(다듬기) 제안을 수락하거나 거절한 적이 없는 세션은 `null`이에요. 대화형에서 AI 글을 넣었는지는 `by_stage.outline_copies`와 최종본 `prov` mark로 보고, 두 방식의 수락률을 그대로 비교하지 마세요. 수락 뒤 지운 글도 수락으로 세므로, 최종본에 남은 양은 최종 스냅샷 `prov` mark의 `suggestion_id`별 글자 수로 세요 |
+| `by_stage.ai_chars.idea`, `.structure`, `.sentence`, `.revision` | int | 최종본 AI 글자의 단계별 수(공백 제외). 단계는 버튼에 고정된 값이라(1.6 `stage`) 대화형 `chat`으로 넣은 글은 문장이어도 모두 `idea`예요. 단계별 쓰임새 분석에 그대로 쓰지 마세요 |
 | `by_stage.panel_responses` | int | 패널 답 수 |
 | `by_stage.outline_copies` | int | 패널 답을 본문에 넣은 횟수 |
 
@@ -486,9 +492,9 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 
 | 키 (`kind`) | 언제 | 리허설 |
 |---|---|---|
-| `results_shown` | 결과 화면이 값을 처음 그림. 보여 준 값 `summary` 포함 | 16개 |
+| `results_shown` | 결과 화면이 값을 처음 그림. 보여 준 값 `summary` 포함. 이어쓰기형은 지표를 불러오면 바로 기록해요. 대화형은 지표·분석·PRE·AI 단독 초안이 모두 불러와졌거나 실패한 뒤, 늦어도 지표가 보인 지 10초 뒤에 기록해요(변형 `app/Results.tsx` `DISPLAY_SETTLE_MS`). 그래서 대화형의 `shown_at`은 실제 첫 표시보다 몇 초(최대 10초쯤) 늦어요. 방식 사이에 결과를 본 시간을 견줄 때는 `metrics_first_served_at` 기준 값도 함께 보세요(4.3) | 16개 |
 | `post_opened` | POST 자기평가 화면을 처음 엶 | 15개 |
-| `comparison_shown` | Chapter v6 PRE·POST 비교를 처음 그림 | 5개 |
+| `comparison_shown` | Chapter v6 PRE·POST 비교를 처음 그림(참가자가 완료 화면에서 비교 보기를 눌렀을 때만, 1.7) | 5개 |
 
 **각 기록의 필드** (세 종류 공통)
 
@@ -523,17 +529,17 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `ai_chars_edited`, `human_chars_after_ai` | int | 둘 다 | AI 글 고침 관련 글자 수 |
 | `by_stage_ai_chars.idea`·`.structure`·`.sentence`·`.revision` | int | 둘 다 | 단계별 AI 글자 |
 | `outline_copies`, `panel_responses` | int | 둘 다 | 패널 답 넣기·패널 답 수 |
-| `accept_rate_pct_shown` | int 또는 null | `rubric-copyright` | 화면에 보인 수락률(%) |
+| `accept_rate_pct_shown` | int 또는 null | `rubric-copyright` | 화면에 보인 수락률(%): `metrics` `accept_rate` × 100의 반올림, `accept_rate`가 null이면 `null`(다듬기 제안을 수락·거절한 적이 없는 세션, 1.8) |
 | `analysis`, `analysis_version` | str | `rubric-copyright` | 저작권 분석 상태(`done` 등)와 버전 |
-| `range_min_pct`, `range_max_pct` | int | `rubric-copyright` | 안내서 기준 범위(%) |
-| `verdict`, `registration_by_range` | str | `rubric-copyright` | 화면에 보인 판정과 범위로 본 등록 예상 |
+| `range_min_pct`, `range_max_pct` | int | `rubric-copyright` | 안내서 기준 잠정 범위(%): 사람 글로 인정될 수 있는 문장의 비율이라 높을수록 내 몫이 커요. 하한 = 사람이 쓴 문장 ÷ 전체 문장, 상한 = (사람이 쓴 문장 + AI를 고친 문장 + 내 글을 AI가 다듬은 문장) ÷ 전체 문장, 각각 × 100의 반올림(시트 `min_ratio`·`max_ratio` × 100, 5.2) |
+| `verdict`, `registration_by_range` | str | `rubric-copyright` | `verdict`(화면의 잠정 결론): 하한이 50% 이상이면 `mine`(내 글), 상한이 50% 미만이면 `ai`(AI 글), 그 밖은 `half`(반반). `registration_by_range`(범위로 본 등록 예상, `registration_guess`와 같은 코드): 상한이 0이면 `none`, 하한이 100%면 `full`, 그 밖은 `partial`. 둘 다 반올림하기 전 비율로 정해요 |
 | `sentence_counts.total`·`.human`·`.ai_verbatim`·`.ai_edited`·`.human_polished` | int | `rubric-copyright` | 문장 분류별 수 |
 | `k4.offered`·`.inserted`·`.strict_subset`·`.order_changed`·`.k4_candidate` | int/bool | `rubric-copyright` | K4(AI 글 골라 배열) 계산값 |
 | `replay_error` | bool | `rubric-copyright` | 화면 쪽 재생 오류 여부 |
 | `pre_shown` | str | `rubric-copyright` | PRE 답을 보여 준 상태(`done`·`loading`·`error`·`not_shown`) |
 | `pre_self_pct`, `pre_registration_guess` | int, str | `rubric-copyright` | 결과 화면에 다시 보여 준 PRE 값 |
-| `self_vs_range` | str | `rubric-copyright` | 내 PRE 값과 기준 범위 비교 |
-| `solo` | str | `rubric-copyright` | AI 단독 초안의 상태: `done`·`loading`·`error`(변형 `Solo.tsx`). 결과를 기록할 때 아직 불러오는 중이면 `loading` |
+| `self_vs_range` | str | `rubric-copyright` | PRE `self_pct`를 범위(%)와 견준 값. 주어가 내 답이 아니라 기록으로 계산한 내 몫이라 방향에 주의하세요: 내 답이 상한보다 크면 `smaller`(화면 "내 생각보다 내 몫이 작게 나왔어요"), 하한보다 작으면 `larger`("내 생각보다 내 몫이 크게 나왔어요"), 그 사이(양 끝 포함)면 `similar`("내 생각과 비슷하게 나왔어요") |
+| `solo` | str | `rubric-copyright` | AI 단독 초안의 상태: `done`·`loading`·`error`(변형 `Solo.tsx`). 결과를 기록할 때 아직 불러오는 중이면 `loading`. 이때 다 불러온 뒤 화면이 다시 보낸 요약은 `differing_summaries[]`에 쌓이니(처음 3개만 내용이 남음), 그 뒤 상태는 그 `summary`의 `solo`로 보세요. 단독 초안이 화면에 보였는지는 `solo`가 `done`인 요약이 있는지로 보고, POST `solo_difference`가 있는지는 보조로만 쓰세요(표시 기록이 없는 탭에서는 초안을 보지 않아도 물을 수 있어요) |
 | `prov_note` | str | `rubric-copyright` | 출처 안내 문구 종류(`new`/`old`) |
 | `ai_dismissed` | int | `junhyun-review` | 닫은 이어쓰기 후보 수 |
 | `accept_rate_shown` | str 또는 null | `junhyun-review` | 화면에 보인 수락률 문자열(`"NN%"`). 수락률을 계산할 수 없으면(`metrics` `accept_rate`가 null) `null` |
@@ -553,10 +559,11 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `content[].content[]` | list | 텍스트 노드 |
 | `content[].content[].type` | str | `text` |
 | `content[].content[].text` 📝 | str | 글(사람 글과 AI 글이 섞여 있음) |
-| `content[].content[].marks[]` | list | `prov` mark(`type`, `attrs`의 `origin`·`suggestion_id`·`stage`·`edited`·`after_ai`, 1.4 표) |
+| `content[].content[].marks[]` | list | `prov` mark(`type`, `attrs`의 `origin`·`suggestion_id`·`stage`·`edited`·`after_ai`, 1.4 표). mark가 같은 이웃 글자는 한 텍스트 노드로 합쳐져 있어요. 글자별 출처를 셀 때는 노드의 `text`를 글자로 풀어 세요 |
 
 - 초기 문서는 모든 세션이 같아요: `{"type":"doc","content":[{"type":"paragraph"}]}`(SPEC 7.1).
-- 스냅샷 해시가 맞다는 것은 전송 중 손상이 없다는 뜻일 뿐이에요. 이벤트로 재현되는지는 verify-sessions가 따로 확인해요(SPEC 5.11).
+- 스냅샷 해시가 맞다는 것은 전송 중 손상이 없다는 뜻일 뿐이에요. 이벤트로 재현되는지는 verify-sessions가 따로 확인해요(SPEC 5.11). verify 결과가 `verified`인 세션은 이벤트를 직접 재생하지 않고 최종 스냅샷을 최종 문서로 써도 돼요(5.1).
+- 스냅샷 파일 바이트의 sha256은 `final_doc_sha256`과 달라요. 문서 해시는 파일 바이트가 아니라 정규화한 JSON(키 정렬, 공백 없음, 한글 그대로)의 sha256이에요.
 
 ### 1.11 `baseline.json`, `reviews.json` (`review_enabled` 세션)
 
@@ -607,6 +614,9 @@ PRE 뒤에 최종 글을 글뭉치(Chapter)로 나눠 확정한 기록이에요.
 | `receipt` 📝 | str | 확정 때 받은 내용(`manifest` 포함, 그래서 글뭉치 글이 들어 있음)의 JSON 문자열. 재전송 비교용 |
 | `segmentation_checked` | str | 서버가 나누기를 직접 다시 계산해 확인한 규칙 이름 |
 
+- 나누는 규칙(`document-grounded-v1`, 코드 `chapter_segment.py`): 목표 개수는 전체 글자 수 ÷ 130의 반올림(1–5개)이에요. 빈 문단을 뺀 문단 수가 목표 이상이면 문단을, 모자라면 문장(`.` `!` `?` 뒤 공백이나 문단 끝에서 끊음)을 단위로 삼고, 이웃한 단위를 길이가 비슷해지게 묶어요. 출처(사람/AI)는 보지 않아서 한 글뭉치에 사람 글과 AI 글이 섞여요. 문장 뒤 공백은 앞 글뭉치에 들어가요.
+- 글뭉치별 출처 비율은 파일에 없어요. `spans`의 `from_pm`–`to_pm`(또는 `paragraph_index`·`start_cp`·`end_cp`) 범위로 최종 스냅샷의 `prov` mark를 세어 구해요. 글자 기준 비율과 `human_pct` 식(어절, 0.5 가중, 1.8)은 값이 다르니 어느 식을 썼는지 함께 적으세요.
+
 ### 1.14 `chapter_reviews.json` (글뭉치별 자기평가, Chapter 세션)
 
 글뭉치마다 참가자가 매긴 평가 목록이에요. 결과 공개 전(`pre_done`)에 모두 매겨야 결과가 열려요.
@@ -625,9 +635,12 @@ PRE 뒤에 최종 글을 글뭉치(Chapter)로 나눠 확정한 기록이에요.
 | `chapter_id` | str | 평가한 글뭉치 |
 | `manifest_sha256` | str | 평가한 확정본(1.13과 같아야 함) |
 | `rubric_version` | str | 세션 루브릭과 같음(v6는 `chapter-contribution-ownership-inverse-v2`) |
-| `ratings.content`, `.structure`, `.expression`, `.word` | str | 네 측면의 AI 영향: `"1"`–`"5"`, `uncertain`, `not_applicable` |
-| `ownership` | int | 소유감 1–5. inverse-v2는 **1 = 나, 5 = AI**라 분석의 소유감 강도는 `6 − 원점수`(루트 AGENTS.md 7.5) |
+| `ratings.content`, `.structure`, `.expression`, `.word` | str | 그 글뭉치의 네 측면에 AI가 끼친 영향(높을수록 AI 영향이 큼): `content` 핵심 내용(관점·근거·주제), `structure` 전개·구성, `expression` 표현(비유·문구·문장 구성), `word` 단어 선택. 값은 문자열이에요: `"1"` 영향 없음, `"2"` 제한적 영향, `"3"` 일부 영향, `"4"` 큰 영향, `"5"` 결정적 영향, `uncertain` 판단 불가, `not_applicable` 해당 없음(코드 `CHAPTER_RUBRIC`·`CHAPTER_OPTIONS`. 화면에는 숫자와 양 끝 "영향 적음"·"영향 큼"이 보임) |
+| `ownership` | int | 소유감 1–5. inverse-v2는 **1 = 나, 5 = AI**라 분석의 소유감 강도는 `6 − 원점수`(루트 AGENTS.md 7.5). 화면 문구는 "1 완전히 내 글 같다 · 5 전혀 내 글 같지 않다"(양 끝 "나"·"AI")였어요. 역방향이라 점수와 `reason` 글의 방향이 어긋나 보이는 응답이 있을 수 있어요. 점수는 고치지 말고 표시해 두세요 |
 | `reason` 📝 | str | 이유(1–2000자, 앞뒤 공백 지움) |
+
+- `uncertain`·`not_applicable`은 숫자가 아니라서 평균을 낼 때 그대로 쓸 수 없어요. `not_applicable`은 `"1"`(영향 없음)과 뜻이 겹칠 수 있으니(예: AI 글이 없는 글뭉치), 결측으로 버리기 전에 처리 규칙을 먼저 정하세요.
+- 글뭉치별 % 기여도 문항은 없고 서열 척도뿐이에요. 출처 비율과 견주려면 글뭉치별 비율을 따로 계산하세요(1.13).
 
 ### 1.15 `judge_disclosure.json` (Judge 공개 동의 세션)
 
@@ -691,7 +704,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `events.jsonl`의 `redo`, `paste_blocked`, `drop_blocked`, `ai_reopen`, `ai_error`, `label_mark`, `client_recovery`, `x_postprocess`: 리허설 원본에 그 `type`의 줄이 없었어요. SPEC 7.2만 근거예요. `blur`·`focus`는 있었어요(payload `{}`). `undo`는 본 연구 참가자 export에서 확인했어요(payload `steps`·`chars`).
 - `ai.jsonl`의 `model_choice`·`temperature_sent`·`max_tokens_sent`·`client_gave_up`, `form_probe_error_code`·`form_probe_temperature_sent`·`form_probe_max_tokens_sent`, `<필드>_s3_key`·`<필드>_sha256`, 실패한 RES 행의 `error_code`, `judge_worker.json` `calls[]`의 `usage`·`after_stop`·`cost_reconciled_at`: 리허설 덤프에 없고 서버 코드·SPEC 6.1로만 확인했어요.
 - `payload.steps[].structure`의 뜻: ProseMirror 내부 값이라 따로 확인하지 않았어요. `stepType` 값은 원본 대조로 `replace`, `addMark`, `removeMark`를 확인했어요.
-- `display.json` `summary` 값 목록(코드로 확인): `verdict` `ai`·`half`·`mine`(변형 `Copyright.tsx`), `self_vs_range` `smaller`·`similar`·`larger`, `registration_by_range` `none`·`partial`·`full`(둘 다 SDK `copyright-compare.ts`, 범위가 없으면 `null`), `solo` `loading`·`error`·`done`(변형 `Solo.tsx`), `accept_rate_shown`은 `"NN%"` 또는 `null`(junhyun-review `app/Results.tsx`). 리허설에 없던 `larger`·`none`은 본 연구 참가자 export에 나왔어요.
+- `display.json` `summary` 값 목록(코드로 확인): `verdict` `ai`·`half`·`mine`(변형 `Copyright.tsx`), `self_vs_range` `smaller`·`similar`·`larger`, `registration_by_range` `none`·`partial`·`full`(둘 다 SDK `copyright-compare.ts`, 범위가 없으면 `null`), `solo` `loading`·`error`·`done`(변형 `Solo.tsx`), `accept_rate_shown`은 `"NN%"` 또는 `null`(junhyun-review `app/Results.tsx`). 리허설에 없던 `larger`·`none`은 본 연구 참가자 export에 나왔어요. 값마다의 기준과 방향은 1.9 표에 있어요.
 
 ---
 
@@ -715,6 +728,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `events.jsonl`과 `event_times.jsonl`은 `seq`로 1:1이에요. 줄 수도, 순서(seq 순)도 같아요(SPEC 5.11, AGENTS.md 7.3 "export에 서버 시각 파일 추가").
 - `snapshots/<seq>.json`은 그 `seq`까지 반영한 문서예요. `0.json`은 빈 시작 문서예요. 마지막 스냅샷은 보통 `meta.json` `final_seq`와 같은 번호예요.
 - `ai.jsonl`의 `base_seq`는 AI에 요청을 보낼 때의 문서 `seq`예요. `resolved_seq`는 그 제안을 수락·거절·폐기한 이벤트의 `seq`예요. `events.jsonl`의 같은 `seq` 줄과 이어져요(SPEC 7.7, AGENTS.md 7.3 "AI 기록 검사").
+- `ai.jsonl`의 줄 순서는 `SK` 문자열 순이에요(한 세션 안에서는 `suggestion_id` 순, `scripts/export.py`). 시간순이 아니에요. 요청 순서(첫 요청, n번째 요청, 요청 간격)를 볼 때는 REQ 행을 `started_at`으로 정렬하세요. 서버 `GET /ai`와 코더 시트도 `started_at`으로 정렬해요. 재시도로 이어받은 요청은 `started_at`이 이어받은 시각으로 바뀌어요(`routes/ai.py`).
 - verify 결과의 `checked_snapshots[]`, `first_mismatch_seq`, `input_audit.burst_list[].first_seq`·`last_seq`도 모두 이 `seq`예요.
 
 ### 2.3 `suggestion_id`로 잇기
@@ -741,6 +755,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 
 - 방식 이름: `rubric-copyright` = 대화형(공개 주소 `/v/chat/`), `junhyun-review` = 이어쓰기형(`/v/continue/`). (AGENTS.md 7.7)
 - `onboarding_display_order`는 화면에 두 방식을 보여 준 순서예요. 50:50 무작위예요(SPEC 5.15).
+- 첫 선택과 다른 방식을 쓴 세션은 `meta.json` `onboarding_chosen_variant` ≠ `variant`로 찾아요. 다시 들어와 고른 방식은 온보딩 기록에 남지 않고 그 세션의 `variant`로만 보여요. 그래서 첫 선택 방식을 한 번도 쓰지 않은 참가자, 첫 글이 첫 선택과 다른 참가자, 같은 방식만 여러 편 쓴 참가자가 있을 수 있어요. 이런 참가자의 어느 편을 쓸지(첫 편만 쓸지, 모든 편을 쓸지)는 정해진 규칙이 없어요. 분석 계획에서 정하세요. 어느 쪽이든 참가자 단위로 묶어요(2.4).
 - 동의문 버전이 바뀌어 다시 동의하면 그 버전의 온보딩 기록이 새로 생겨요. 그래서 `participant.json` `onboarding[]`에 기록이 여러 개일 수 있어요. 본 연구 분석에는 `consent_version`이 본 연구 값(3.6 표)인 기록을 쓰세요.
 - `participant.json`은 세션 폴더 옆(`<member_id>/participant.json`)에 있어요. 동의·온보딩 기록이 없는 계정(테스트 계정 등)에는 이 파일이 없어요(SPEC 5.15).
 
@@ -778,8 +793,8 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `is_test`는 계약 2.26.0 뒤에, `study`에서 테스트 계정이 만든 세션에만 붙어요. 그 전 세션에는 키가 없어요(dump에서도 29개 중 7개만 있음). 그래서 `is_test`만 보지 말고 `member_id`로도 거르세요(SPEC 5.15).
 - 리허설 코드 `user1`–`user10`은 참가자와 같은 동의·온보딩 흐름을 타요. 그래서 `is_test`가 붙지 않아요. 반드시 `member_id`로 거르세요(AGENTS.md 2장, 7.3 "점검 S11").
 - 한 번에 보려면: verify 결과의 `input_audit.is_test`·`input_audit.test_reasons[]`, 또는 코더 시트의 `is_test`·`input_test_reasons` 열을 쓰세요. 코더 시트 기준 규칙은 "`is_test`가 `true`이거나 `input_test_reasons`가 비어 있지 않은 행을 뺀다"예요(AGENTS.md 7.3 "점검 S11", editor/AGENTS.md `copyright-sheet` 줄).
-- 본 연구 분석용 export는 팀장이 `export-study.sh`로 만들고, `scripts.export --members <목록>`(기본 `user11-user30`)으로 **참가자 코드만** 담아요(2026-12-01부터). `manifest.json` `members`는 넘긴 목록 그대로예요(2026-12-03 첫 참가자 export는 완료한 17명). 이 export에는 `user1`–`user10`과 테스트 계정 폴더가 없고, `manifest.json` `members`에 담긴 계정 목록이 있어요(1.1). `members`가 없는 export(옵션 없이 만든 전체 export, 예: 리허설 export)에는 모든 계정이 들어 있으니 `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요. 참가자 코드 안에서도 `is_test`·`[smoke]`·입력 표시는 그대로 확인해요.
-- 이 export(리허설 29세션)는 모두 `lead`, `member4`, `user1`, `user3`–`user6` 세션이에요(`manifest.json` `sessions` 키, `user2`는 없음). 즉 본 연구 분석 대상은 0개예요. 구조 확인용으로만 쓰세요.
+- 본 연구 분석용 export는 팀장이 `export-study.sh`로 만들고, `scripts.export --members <목록>`(기본 `user11-user30`)으로 **참가자 코드만** 담아요(2026-12-01부터). `manifest.json` `members`는 넘긴 목록 그대로예요(2026-12-03 첫 참가자 export는 완료한 17명의 20세션이에요: 대화형 12, 이어쓰기형 8. 모두 `post_done`이고 verify 결과가 `verified`예요. 완료한 참가자만 담아서 중도 이탈은 이 자료로 볼 수 없어요). 이 export에는 `user1`–`user10`과 테스트 계정 폴더가 없고, `manifest.json` `members`에 담긴 계정 목록이 있어요(1.1). `members`가 없는 export(옵션 없이 만든 전체 export, 예: 리허설 export)에는 모든 계정이 들어 있으니 `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요. 참가자 코드 안에서도 `is_test`·`[smoke]`·입력 표시는 그대로 확인해요.
+- 사전을 만들 때 쓴 리허설 export(29세션)는 모두 `lead`, `member4`, `user1`, `user3`–`user6` 세션이에요(`manifest.json` `sessions` 키, `user2`는 없음). 즉 리허설 export에는 본 연구 분석 대상이 0개예요. 구조 확인용으로만 쓰세요. 이 사전에서 "dump"·"리허설"이라고 적은 관찰은 그 export 기준이에요. 참가자 export에서는 다를 수 있어요.
 
 ### 3.3 상태와 검증으로 빼거나 나누는 세션
 
@@ -813,6 +828,9 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 | IME 없는 한글 | `input_audit.ime_free_hangul_events`, 코더 시트 `input_ime_free_hangul` | 지운 글자 없이 50자 이상 한글이 한 번에 들어옴 | 같음 |
 | 노출 시점 불확실 | 코더 시트 `exposure_uncertain` | 4.3 참고. 코더 시트는 저작권 변형만 다뤄서 `junhyun-review` 세션에는 만들어진 표시가 없어요. `display.json`, `meta.json` `metrics_first_served_at`, `surveys.json` `post.results_shown_at`으로 4.3 규칙(SDK `exposureTiming`)을 직접 계산하세요 | SPEC 5.13, `editor/scripts/copyright-sheet.mts` |
 | 노출 시점 불명 | `surveys.json` `post.results_shown_at`, `post.post_opened_at` | `results_shown_at`이 없거나 `post_opened_at`보다 늦은 세션. 변화량 분석에 넣되 따로 표시해요. `exposure_uncertain`은 이 경우를 계산하지 않으니 직접 확인하세요 | SPEC 5.13 "분석 규칙" |
+| 긴 공백 | `events.jsonl` `ts` 간격 | 글쓰기 중 이벤트 사이가 기준(N초)보다 길게 빈 세션. 자리 비움이 글쓰기 시간(4.4)에 그대로 들어가요. 빼지 않고 시간 분석에서만 따로 표시해요. 도구가 계산해 주지 않으니 직접 계산하고, N은 4.4 활동 시간 기준과 같은 값을 쓰세요 | 제안(4.4) |
+| 사람 글자 0 | `metrics.json` `residual.human_chars` = 0 | 최종 글에 사람이 쓴 글자가 남지 않은 세션. 기록은 온전하니 빼지 않고 표시해요. 직접 확인하세요 | 제안 |
+| 역할과 행동이 다름 | `meta.json` `study_role`, `events.jsonl`의 `human_input` 줄 수, `metrics.json` `text_source.human_pct` | 이어쓰기형에서 배정 역할과 실제 쓰기가 다른 세션(예: `ai_ideas_human_writes`인데 직접 입력이 0건). 자동으로 빼지 않아요. 역할별 분석에서 따로 보세요 | 제안 |
 
 - 이 표시는 "의심"이에요. 종료 코드도 `replay_status`도 바꾸지 않아요. 표시된 세션은 직접 확인하고, 뺄지는 분석 계획에 따라 정하세요(AGENTS.md 7.3, SPEC 5.11).
 
@@ -837,6 +855,19 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `ai.jsonl` `server_git_sha`는 요청 때 서버 커밋이에요. 글을 쓰는 동안 배포가 바뀌면 META 값과 다를 수 있어요(SPEC 5.16).
 - `display.json`의 `build_git_sha`·`variant_tree_sha256`·`sdk_tree_sha256`은 결과 화면을 그린 빌드예요. 배포 뒤 다시 열면 META 값과 달라요. 재요청마다 `repeats[]`에도 남아요(AGENTS.md 7.3 "결과·POST 화면 표시는 서버가 기록").
 - `backend_version`(`0.2.0` 고정)과 `sdk_version`(`0.1.0` 고정)은 바뀌지 않아요. 코호트 구분에 쓰지 마세요(SPEC 5.16, SDK `session.ts`). 예외로 M6 합성 측정 세션은 `sdk_version`이 `m6-synthetic`, `sdk_tree_sha256`이 `0` 64개예요(리허설 `lead` 7개, 모두 `is_test`). 이런 세션은 3.2 규칙으로 이미 빠져요.
+
+**방식 사이 비교**
+
+방식은 참가자가 직접 골랐어요(무작위 배정이 아님). 두 방식의 차이를 배정 효과로 읽지 마세요. 측정마다 비교할 수 있는 정도가 달라요.
+
+| 측정 | 방식 사이 비교 | 이유 |
+|---|---|---|
+| 글자 수, `metrics.json` `residual`·`text_source.human_pct` | 그대로 비교 가능 | 서버가 두 방식을 같은 식으로 계산해요(`app/metrics.py`). 단 제출 범위가 대화형 120–700자, 이어쓰기형 400–700자로 달라요(3.6 표) |
+| 내 기여도 `self_pct`·`new_pct` | 주의 | 눈금이 대화형은 1%, 이어쓰기형은 5% 간격이에요. 대화형만 결과 화면에서 PRE 값을 다시 보여 줘요 |
+| 수락률 `accept_rate` | 그대로 비교하지 않음 | 대화형에서 패널 답을 본문에 넣은 것(`outline_copy`)은 수락으로 세지 않아요. 대화형 값은 다듬기 버튼만의 수락률이에요 |
+| 소유감 | 그대로 비교하지 않음 | 대화형은 세션 단위 PRE·POST `ownership`(1–5, 높을수록 내 글)이에요. 이어쓰기형은 결과 공개 전 글뭉치 단위 `chapter_reviews.json` 소유감(1 = 나, 5 = AI, 방향이 반대)뿐이고 세션 단위 문항이 없어요 |
+| 방식 전용 문항 | 대응 항목 없음 | 대화형 `ai_pct`·`coauthor`·`registration_guess`·`reason_tags`·`solo_difference`·`self_quadrant`, 이어쓰기형 `author_claim`(1.7) |
+| 시간 | 주의 | 결과 노출 시각(4.3)과 글쓰기 시간·PRE 뒤 구간(4.4)의 뜻이 방식마다 달라요 |
 
 ### 3.6 릴리즈 태그와 코드 버전
 
@@ -870,9 +901,9 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 | `server_git_sha`, `client_build_git_sha` | `c4b406e88fb6a1bc1b0bad32f17891762a02f3c1`(배포 전환 중에는 두 값이 다를 수 있음, 위) | 같음 | `deploy-study.sh` |
 | verify `input_audit.version` | `2` | `2` | SDK `audit/input.ts` `INPUT_AUDIT_VERSION` |
 
-참고 계산값(배포된 값과 대조 필요): 태그 `study-v1.1`의 추적 파일로 같은 방식의 해시를 직접 계산하면 `sdk_tree_sha256` = `fdc543986869b8a316da168528778bc9508ad1077106a4d06b0176543a3a3ec2`, `rubric-copyright`의 `variant_tree_sha256` = `dff63ee590326ec28e23e191fb7650981b4448f7fa3345bb5fa4003a5a09fc7d`, `junhyun-review`의 `variant_tree_sha256` = `4adaaf5f04c5d17c667b15325282feff2ab86115a6121113db6cd6536d47ae5e`예요. 배포 빌드 폴더에 추적되지 않은 파일이 있었다면 실제 값은 다를 수 있어요. 실제 데이터의 값을 기준으로 삼으세요.
+계산값(2026-12-03 참가자 export 20세션에서 확인): 태그 `study-v1.1`의 추적 파일로 같은 방식의 해시를 직접 계산하면 `sdk_tree_sha256` = `fdc543986869b8a316da168528778bc9508ad1077106a4d06b0176543a3a3ec2`, `rubric-copyright`의 `variant_tree_sha256` = `dff63ee590326ec28e23e191fb7650981b4448f7fa3345bb5fa4003a5a09fc7d`, `junhyun-review`의 `variant_tree_sha256` = `4adaaf5f04c5d17c667b15325282feff2ab86115a6121113db6cd6536d47ae5e`예요. 배포 빌드 폴더에 추적되지 않은 파일이 있었다면 실제 값은 다를 수 있어요. 실제 데이터의 값을 기준으로 삼으세요.
 
-리허설 export로 계산 방법을 대조했어요. 리허설에는 `study-v1.1`(`c4b406e…`) 빌드로 만든 세션이 없어서 위 세 값 자체는 아직 실제 데이터로 확인하지 못했어요. 대신 같은 방법(그 커밋의 추적 파일로 계산)으로 리허설 배포 세션 16개의 `client_build_git_sha` 커밋을 계산하면 `sdk_tree_sha256`·`variant_tree_sha256`이 모두 META 값과 같았어요. 알아 둘 점:
+리허설 export로 계산 방법을 대조했어요. 리허설에는 `study-v1.1`(`c4b406e…`) 빌드로 만든 세션이 없었어요. 위 세 값은 2026-12-03 참가자 export에서 확인했어요: 20세션 모두 위 값과 같고, `server_git_sha`·`client_build_git_sha`도 모두 `c4b406e…`예요. 리허설에서는 같은 방법(그 커밋의 추적 파일로 계산)으로 리허설 배포 세션 16개의 `client_build_git_sha` 커밋을 계산하면 `sdk_tree_sha256`·`variant_tree_sha256`이 모두 META 값과 같았어요. 알아 둘 점:
 
 - 두 트리 해시는 `server_git_sha`가 아니라 `client_build_git_sha`의 커밋을 따라가요(예: 서버 `5bb2d0d…`·화면 `c8efd10…` 세션의 `sdk_tree_sha256`은 `c8efd10…`에서 계산한 값과 같고 `5bb2d0d…` 값과는 달라요).
 - 커밋이 달라도 SDK를 안 고쳤으면 `sdk_tree_sha256`은 같아요. 리허설 값 `6a8f6af9…`(화면 `5bb2d0d…`·`93a118e…`), `52389f0d…`(`c8efd10…`), `c4ee33dd…`(`418ab8a…`·`6ee1a88…`, `3f7dac…`도 같은 값)이 그 예예요. `study-v1.1`의 `fdc54398…`은 리허설의 어느 값과도 달라 리허설 세션과 구분돼요.
@@ -934,20 +965,29 @@ SDK의 같은 규칙: `editor-sdk/src/exposure.ts` `exposureTiming`. 코더 시�
 
 이 표시가 있어도 노출 시간은 계산해요. 다만 해석에 주의하세요. 노출 시각의 하한은 `metrics_first_served_at`이에요(실제 표시보다 늦을 수 없음).
 
+방식마다 `results_shown`을 기록하는 때가 달라요. 대화형은 지표를 그린 뒤 분석·PRE 값·AI 단독 초안이 모두 끝나거나(실패 포함), 10초(`rubric-copyright` `Results.tsx` `DISPLAY_SETTLE_MS`)가 지나야 기록해요. 이어쓰기형은 지표를 받으면 바로 기록해요. 그래서 `results_shown.shown_at` − `metrics_first_served_at`이 대화형은 4–10초, 이어쓰기형은 2초 안쪽이에요(2026-12-03 참가자 export). 대화형만 노출 기준이 그만큼 늦고, "결과를 본 시간"(4.4)이 그만큼 짧게 나와요. 이 차이는 60초보다 작아서 `exposure_uncertain`에 걸리지 않아요. 방식 사이에 결과를 본 시간을 비교할 때는 두 방식 모두 시작점을 `metrics_first_served_at`으로 둔 값도 함께 계산하세요.
+
 ### 4.4 자주 쓰는 길이 계산
 
 서버 시각끼리 빼요. 아래 중 "결과를 본 시간"만 SPEC에 정해진 계산이고, 나머지는 같은 원칙(서버 시각끼리)으로 만든 제안이에요.
 
 | 길이 | 계산 | 근거 |
 |---|---|---|
-| 글쓰기 시간 | `submitted_at` − `created_at` | 제안(META 서버 시각) |
+| 글쓰기 시간 | `submitted_at` − `created_at` | 제안(META 서버 시각). 자리를 비운 시간이 들어가요(아래) |
+| 활동 글쓰기 시간 | 글쓰기 구간 `events.jsonl` `ts`의 이웃 간격 중 N초를 넘는 것은 N초로 자르고 모두 더함 | 제안. 한 세션 안의 간격이라 서버 시각이 아니라 `ts`로 재요(4.2). N은 분석 계획에서 하나로 정해요(아래) |
 | PRE 자기평가 시간 | `pre_submitted_at` − `submitted_at` | 제안(META 서버 시각) |
-| PRE 뒤 결과를 열기까지 | `metrics_first_served_at` − `pre_submitted_at` | 제안 |
+| PRE 뒤 결과를 열기까지 | `metrics_first_served_at` − `pre_submitted_at` | 제안. 대화형은 1초 안쪽이에요. 이어쓰기형은 이 사이에 글뭉치 확정과 글뭉치 평가(1.13, 1.14)가 있어 1분 30초에서 1시간 넘게 걸렸어요(2026-12-03 참가자 export). 같은 뜻이 아니니 방식 사이에 그대로 비교하지 마세요 |
+| 글뭉치 확정까지(이어쓰기형) | `chapter_manifest.json` `created_at` − `pre_submitted_at` | 제안 |
+| 글뭉치 평가 시간(이어쓰기형) | 마지막 `chapter_reviews.json[]` `created_at` − `chapter_manifest.json` `created_at` | 제안. 평가 사이에 쉰 시간도 들어가요 |
+| PRE→POST 간격 | `post_submitted_at` − `pre_submitted_at` | 제안 |
 | 결과를 본 시간 | `display.json` `post_opened.shown_at` − 노출 기준(4.3) | SPEC 5.13. 서버 기록이 없는 예전 세션만 `surveys.json` `post.post_opened_at` − `post.results_shown_at`(같은 탭의 클라이언트 값끼리) |
 | POST 시간 | `post_submitted_at` − `post_opened.shown_at` | 제안 |
 | AI 응답 시간 | `ai.jsonl` `latency_ms`, 또는 `completed_at` − `started_at` | dump |
 
 - 화면을 실제로 읽었는지는 알 수 없어요(SPEC 5.13). 탭을 열어 두고 자리를 비운 시간도 들어가요.
+- 글쓰기 시간도 같아요. 쓰다가 자리를 비운 시간이 그대로 들어가서, 몇 시간씩 빈 세션이 있으면 평균이 크게 올라가요. 평균 대신 중앙값을 쓰거나 활동 글쓰기 시간을 따로 재세요. 활동 시간은 한 세션 안의 간격이라 `ts`로 재요(4.2). 기준 N(예: 60초, 120초)에 따라 값이 달라지니 팀이 하나로 정해 같이 쓰고, 3.4의 "긴 공백" 표시에도 같은 값을 쓰세요.
+- `created_at`은 세션을 만든 시각이에요. 대화형은 주제를 입력한 뒤, 이어쓰기형은 주제·키워드·의도를 입력한 뒤예요(`keyword_seed`가 세션 생성 요청에 들어감, `app/routes/sessions.py`). 이어쓰기형의 재료 준비 시간(키워드·의도 입력)은 글쓰기 시간에 들어 있지 않아요. 방식 사이에 글쓰기 시간을 그대로 비교하지 마세요.
+- "결과를 본 시간"은 `metrics_first_served_at`에서 잰 값보다 대화형은 4–10초, 이어쓰기형은 2초 안쪽 짧게 나와요. 방식 사이 비교는 4.3 끝 문단을 보세요.
 - 한 세션 안 타이핑 간격은 `ts`로 재요. verify 결과의 `input_audit.burst_list[].duration_ms`도 `ts`로 잰 값이에요. 단 seq 1 첫 이벤트의 속도 하한은 `created_at`과 `received_at`(둘 다 서버 시계)으로 재요(AGENTS.md 7.3 "점검 S11").
 - 다시 고치기(`reopen`)가 있었다면 `submitted_at`은 마지막 제출 시각이에요(SPEC 7.8). 본 연구는 꺼져 있어요.
 
@@ -983,6 +1023,8 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 
 재현 검사 항목(SPEC 5.11): seq가 1부터 빠짐없이 이어지는지, 이벤트마다 `content_sha256`, step 적용 성공, 스냅샷 seq마다 문서 해시, 최종 seq와 최종 문서 해시, `ai_accept`의 `applied_sha256` = `proposed_sha256`(continue는 `candidate_sha256`).
 
+`status`가 `verified`인 세션은 `snapshots/<seq>.json`과 최종 문서가 이벤트를 재생한 결과와 같아요. 그래서 팀원이 이벤트를 직접 재생할 필요는 없고, 문서 상태는 스냅샷에서 읽으면 돼요.
+
 이 `status`가 서버 META의 `replay_status`로 기록돼요(팀장이 `scripts.reconcile --apply-verification`으로 기록. 기록 전 기본값은 `unverified`).
 
 #### `protocol_audit` (키워드 Chapter 프로토콜 검사)
@@ -1002,6 +1044,8 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `protocol_audit.checks.blob` | null | export에 evidence blob이 없어서 지금은 항상 null |
 
 재현이 실패한 세션은 다시 계산하지 않고 `status: failed`, `reason: replay_failed`, checks는 모두 false예요.
+
+`keyword-chapter-v2` 세션은 다른 검사보다 먼저 역할 값(`study_role`), 역할·실험 메타(`role_*` 필드와 그 해시), 설문의 `author_claim`을 검사해요. 이 검사는 `checks`에 키가 없어요. 실패하면 `status: failed`가 되고 이유는 `reason`에만 나와요(예: `invalid study role`). `status`가 `verified`면 이 검사도 통과한 거예요.
 
 #### `ai_audit` (AI 기록 검사, 점검 S9)
 
@@ -1048,7 +1092,7 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `input_audit.first_event_fast_bursts` | int | 첫 이벤트 하한 속도로 fast가 된 burst 수 |
 | `input_audit.fast_chars` | int | fast burst들의 순 글자 수 |
 | `input_audit.net_chars` | int | 모든 `human_input`의 순 글자 수 |
-| `input_audit.max_chars_per_second` | float 또는 null | burst 속도의 최댓값 |
+| `input_audit.max_chars_per_second` | float 또는 null | burst 속도(`chars_per_second`)의 최댓값. 잴 수 있는 burst가 없으면(`measured_bursts`가 0: 직접 입력이 없거나, 모든 burst가 이벤트 하나뿐이거나 길이가 0) `null` |
 | `input_audit.max_first_event_min_cps` | float/int 또는 null | 첫 이벤트 하한 속도의 최댓값 |
 | `input_audit.ime_free_hangul_events` | int | IME 없이 들어온 한글 이벤트 수(지운 글자 없이 50자 이상, 한글 비율 0.5 이상) |
 | `input_audit.ime_free_hangul_chars` | int | 그 이벤트들의 순 글자 수 |
@@ -1117,7 +1161,9 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 대화형(`rubric-copyright`) 글을 **사람이 문장 단위로 직접 분류(코딩)할 수 있게** 뽑은 표예요. 결과 화면의 "저작권 기준으로 내 글로 인정될 부분"은 기록으로 자동 계산한 **임시 분류**(`provisional_category`: 직접 씀 / AI 그대로 / AI를 고침 / 내 글을 AI가 다듬음)예요. 이 분류가 저작권 등록 안내서 기준에 맞는지 사람이 확인하려고 문장마다 행을 만들고, 코더가 기준 코드를 적을 빈 칸(`coder1_code`, `coder2_code`)을 둬요.
 
 - **쓰는 법:** 코더 두 명이 서로 보지 않고 `copyright-sheet.csv`의 문장마다 아래 코드 하나를 적어요. 두 코드의 일치도(예: 코헨 카파)는 코딩이 끝난 뒤 따로 계산해요. 저장소에 일치도 도구는 없어요. 그다음 임시 분류와 비교해요.
-- **설문만 분석할 때:** `copyright-sessions.csv` 하나로 대화형 세션의 요약 값과 PRE·POST 답을 바로 볼 수 있어요.
+- **AI 원문 찾기:** 시트에는 AI가 처음 준 글이 없어요. K2·K3·K7처럼 AI 원문과 견줘야 하는 행은 `suggestion_ids`의 id마다 그 세션 `ai.jsonl`에서 `SK`가 `S#<session_id>#AI#<id>#REQ`인 행을 찾고, `response`(JSON 문자열)를 풀어 `proposed`를 읽어요(1.6). 화면의 문장 카드는 `proposed`를 시트 문장과 같은 규칙으로 자른 조각이에요. 그래서 코더는 시트와 함께 export 폴더도 받아야 해요.
+- **코드를 적을 때:** 시트에는 문장 행만 있고 프롬프트 행은 없어요. 문장 행에는 K1–K7 중 하나를 적어요(`K1-p`는 프롬프트 글에 대한 코드이고, 지시문은 `ai_instructions` 열에 참고로 있어요). K4 힌트는 문장 행이 아니라 `copyright-sessions.csv`의 `k4_*` 열에 세션 단위로 있어요. 한 행에 사람 글과 AI 글이 섞였을 때 어느 코드를 고를지와 K2·K3·K7의 경계 예시는 시트 README와 이 문서에 없어요. 이 기준은 팀장이 정해요. 기준이 나온 뒤에 코딩을 시작하세요.
+- **설문만 분석할 때:** `copyright-sessions.csv` 하나로 대화형 세션의 요약 값과 PRE·POST 답을 볼 수 있어요. 단, 내 기여도(`self_pct`, `new_pct`)와 `changed`·`changed_computed` 열은 없어요. `surveys.json`(1.7)에서 가져오거나 `pct_sum_pre` − `ai_pct_pre`, `pct_sum_post` − `ai_pct_post`로 계산하세요. 기록으로 계산한 지표(`text_source.human_pct` 등)는 `metrics.json`(1.8)에 있어요.
 - **이어쓰기형은 없어요:** `junhyun-review` 세션은 `other_variant`로 빠져요. 이어쓰기형의 글뭉치 평가는 export의 `chapter_manifest.json`·`chapter_reviews.json`(1.13, 1.14)에서 봐요.
 - 기준: 문화체육관광부·한국저작권위원회, 「생성형 인공지능 활용 저작물의 저작권 등록 안내서」(2025.6). 최종 판단은 법원이 해요. 이 시트는 연구용 잠정 분류예요.
 
@@ -1144,16 +1190,16 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 
 - 1행: README 한 줄(K1–K7 코드 설명, `provisional_category`·`provisional_detail` 설명, 안내서 출처와 "최종 판단은 법원" 문구).
 - 2행: 열 이름.
-- 3행부터: 최종 문서의 문장마다 한 행.
+- 3행부터: 최종 문서의 문장마다 한 행. 문장은 마침표류(`.` `!` `?` `…`와 전각 `。` `！` `？`, 바로 뒤의 닫는 따옴표·괄호 포함)와 줄·문단 바꿈에서 끊어요. 마침표 없이 이어 쓴 글은 줄이 바뀔 때까지 한 행이에요.
 
 | 열 | 뜻 |
 |---|---|
 | `member` | 참가자 코드 |
 | `session` | 세션 id |
-| `sentence_index` | 세션 안 문장 번호 |
-| `paragraph_index` | 문단 번호 |
-| `sentence` 📝 | 문장 원문(참가자 글 또는 AI 글) |
-| `provisional_category` | 기록으로 계산한 임시 분류: `human`(직접 씀), `ai_verbatim`(AI 그대로), `ai_edited`(AI를 고침, 일부 지움 포함), `human_polished`(내 글을 AI가 다듬음) |
+| `sentence_index` | 세션 안 문장 번호(0부터, 문서 순서) |
+| `paragraph_index` | 문단 번호(0부터). 문단 안에서 줄만 바꾼 문장은 같은 번호예요 |
+| `sentence` 📝 | 문장 원문(참가자 글 또는 AI 글). 앞뒤 공백은 빠져 있어요. 행을 차례로 이어 붙이면 최종 글과 공백·줄바꿈만 달라요 |
+| `provisional_category` | 기록으로 계산한 임시 분류: `human`(직접 씀), `ai_verbatim`(AI 그대로), `ai_edited`(AI를 고침, 일부 지움 포함), `human_polished`(내 글을 AI가 다듬음). 분류는 문장 행 단위예요. AI가 다듬은 내 글이 없는 행에서 AI 글자와 직접 친 글자가 함께 있으면 `ai_edited`이고 `provisional_detail`에 `typed`가 붙어요. 마침표 없이 쓴 내 글 바로 뒤 같은 줄에 AI 카드를 넣으면 AI 글자를 하나도 고치지 않았어도 이렇게 돼요. AI 글자 자체를 고쳤는지는 최종 스냅샷 `prov`의 `edited`(1.4)로 따로 보세요 |
 | `provisional_label` | 위 분류의 한국어 이름 |
 | `suggestion_ids` | 이 문장에 연결된 AI 제안 id들(공백으로 이음) |
 | `ai_instructions` 📝 | 연결된 AI 요청에 참가자가 쓴 지시문(` \| `로 이음) |
@@ -1179,8 +1225,8 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 |---|---|
 | `sentences` | 전체 문장 수 |
 | `human`, `ai_verbatim`, `ai_edited`, `human_polished` | 분류별 문장 수 |
-| `min_ratio` | 인정 문장 비율의 하한: `human` 문장만 셈(소수 4자리) |
-| `max_ratio` | 상한: `ai_edited`·`human_polished`까지 셈(코더 판단 K3·K6이 필요한 문장) |
+| `min_ratio` | 인정 문장 비율의 하한(0–1, 소수 4자리): `human` ÷ `sentences`. `human` 문장만 셈 |
+| `max_ratio` | 상한(0–1): (`human` + `ai_edited` + `human_polished`) ÷ `sentences`. `ai_edited`·`human_polished`까지 셈(코더 판단 K3·K6이 필요한 문장) |
 
 **3) K4 힌트 (AI 글을 골라 배열했는지)**
 
@@ -1189,7 +1235,7 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `k4_offered` | 패널 답들이 제시한 문장 카드 수(거절 답 제외) |
 | `k4_inserted` | 넣은 카드 수(되돌린 것 포함) |
 | `k4_strict_subset` | 일부만 넣었는지(`true`/`false`) |
-| `k4_order_changed` | AI와 다른 순서로 넣었거나 최종 글에서 순서가 다른지 |
+| `k4_order_changed` | AI와 다른 순서로 넣었거나 최종 글에서 순서가 다른지. AI 순서는 요청 `started_at` 순이고, 한 답 안에서는 카드 순이에요. `ai.jsonl`(1.6)의 줄 순서가 아니에요(줄 순서는 SK 순이라 시간순이 아님). 화면 기록 `display.json` `results_shown.summary.k4`와 같은 기준이에요 |
 | `k4_candidate_hint` | 카드 2개 이상 + 일부만 + 순서 바뀜이 모두 맞음(K4 후보) |
 | `k4_present` | 최종 글에 그대로 남은 카드 수 |
 | `k4_strict_subset_present` | 최종 글 기준으로 일부만 남았는지 |
@@ -1225,9 +1271,9 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `ownership_pre`, `ownership_post` | "이 글은 내 글이다" 1–5 |
 | `registration_guess_pre`, `registration_guess_post` | 등록 예상 `full` / `partial` / `none` |
 | `solo_difference` | POST "두 글이 얼마나 다르다고 느끼나요?" 1–5 |
-| `cell_pre_provisional`, `cell_post_provisional` | 소유감(4 이상이 높음) × 범위 중간값(0.5 이상이 높음)으로 계산한 칸: `aligned_high` / `over_attribution` / `under_attribution` / `aligned_low` |
+| `cell_pre_provisional`, `cell_post_provisional` | 소유감(PRE 칸은 `ownership_pre`, POST 칸은 `ownership_post`. 4 이상이 높음) × 범위 중간값((`min_ratio` + `max_ratio`) ÷ 2, 0.5 이상이 높음)으로 계산한 칸. 소유감 높음·중간값 높음 = `aligned_high`, 소유감 높음·중간값 낮음 = `over_attribution`(화면 이름 "내 글 점수만 높음"), 소유감 낮음·중간값 높음 = `under_attribution`("인정 문장만 많음"), 둘 다 낮음 = `aligned_low`. 소유감 답이나 범위가 없으면 빈칸 |
 | `self_quadrant` | POST에서 참가자가 직접 고른 칸 |
-| `quadrant_match` | 고른 칸 = 계산한 POST 칸인지. 한쪽이 없으면 빈칸 |
+| `quadrant_match` | 고른 칸(`self_quadrant`) = 계산한 POST 칸(`cell_post_provisional`)인지(`true`/`false`). 한쪽이 없으면 빈칸. `false`는 참가자가 고른 칸과 계산이 다르다는 뜻이고, 기록 오류 표시가 아니에요 |
 
 **7) 세션에 기록된 연구 버전**
 
