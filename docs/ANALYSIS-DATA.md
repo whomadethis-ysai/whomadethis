@@ -108,7 +108,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `git_dirty` | bool 또는 null | `server/backend`에 커밋 안 된 변경이 있었는지 |
 | `files` | dict | `"<상대 경로>": "<sha256>"`. export 안의 모든 파일(이 파일 자신은 빼고) |
 | `sessions` | dict | `"<member>/<sid>": {"event_count": int}`. `event_count`는 그 세션 `events.jsonl`의 줄 수 |
-| `members` | list (있을 때만) | `--members`로 계정을 골라 만든 export에서 담은 계정 목록(정렬). 본 연구 분석용 export는 `user11`–`user30`. 없으면 모든 계정을 담은 export예요 |
+| `members` | list (있을 때만) | `--members`로 계정을 골라 만든 export에서, 넘긴 계정 목록 그대로(정렬). 세션이 없는 코드도 들어가요. 기본 `export-study.sh`는 `user11`–`user30`(20개)이고, 2026-12-03 첫 참가자 export는 완료한 17명만 넘겼어요. 범위는 이 목록으로 확인하세요. 없으면 모든 계정을 담은 export예요 |
 
 - `files`에 없는 파일·폴더가 있거나 해시·이벤트 수가 다르면 `pnpm verify-sessions`와 `pnpm copyright-sheet`가 거절해요(`.DS_Store`만 무시, 루트 AGENTS.md 7.3). 폴더 안에 파일을 더하거나 고치지 말아요.
 - `env`가 `study`일 때만 verify-sessions가 팀·리허설 계정을 테스트 세션으로 표시해요(3.1).
@@ -268,7 +268,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `type` | payload 키 | 뜻 | 리허설 |
 |---|---|---|---|
 | `human_input` | `steps`, `chars` | 직접 입력·삭제. 300ms 단위로 묶임 | 있음 |
-| `undo` / `redo` | `steps`, `chars` | 되돌리기·다시 하기 | 없음(SPEC) |
+| `undo` / `redo` | `steps`, `chars` | 되돌리기·다시 하기. 본 연구 참가자 export에는 `undo`가 있었어요(`redo`는 없음) | 없음(SPEC) |
 | `paste_internal` | `steps`, `chars` | 에디터 안에서 복사한 글 붙여넣기·끌어 옮기기 | 있음 |
 | `paste_blocked` | `length` | 외부 붙여넣기를 막음 | 없음(SPEC) |
 | `drop_blocked` | (빈 dict) | 에디터 밖 글 끌어 놓기를 막음 | 없음(SPEC) |
@@ -292,7 +292,7 @@ export 전체의 목차이자 무결성 기준이에요. 팀장의 `scripts.expo
 | `payload.steps[].stepType` | str | step 종류. 리허설에는 `replace`, `addMark`, `removeMark`가 있었어요 |
 | `payload.steps[].from`, `.to` | int | 문서 위치(ProseMirror 위치) |
 | `payload.steps[].structure` | bool | 구조 step 표시(ProseMirror 내부 값) |
-| `payload.steps[].slice.content[]` 📝 | list | 넣은 내용. 텍스트 노드(`type`, `text` 📝, `marks[]`)나 문단 노드(`content[]` 안에 텍스트 노드) |
+| `payload.steps[].slice.content[]` 📝 | list | 넣은 내용. 텍스트 노드(`type`, `text` 📝, `marks[]`)나 문단 노드. 문단 노드는 `content[]` 안에 텍스트 노드가 있거나, 빈 문단이면 `content` 키가 없어요 |
 | `payload.steps[].slice.openStart`, `.openEnd` | int | 조각의 열린 깊이(ProseMirror 내부 값) |
 | `payload.steps[].slice.content[].marks[]` | list | 글자 표시. `type`은 `prov`(출처), `attrs`는 아래 `prov` 속성 |
 | `payload.steps[].mark` | dict | mark만 바꾸는 step의 mark(`type`, `attrs`) |
@@ -533,10 +533,10 @@ AI 요청 하나는 REQ 한 줄과, 시도마다 RES 한 줄로 기록돼요. �
 | `pre_shown` | str | `rubric-copyright` | PRE 답을 보여 준 상태(`done`·`loading`·`error`·`not_shown`) |
 | `pre_self_pct`, `pre_registration_guess` | int, str | `rubric-copyright` | 결과 화면에 다시 보여 준 PRE 값 |
 | `self_vs_range` | str | `rubric-copyright` | 내 PRE 값과 기준 범위 비교 |
-| `solo` | str | `rubric-copyright` | AI 단독 초안의 상태 |
+| `solo` | str | `rubric-copyright` | AI 단독 초안의 상태: `done`·`loading`·`error`(변형 `Solo.tsx`). 결과를 기록할 때 아직 불러오는 중이면 `loading` |
 | `prov_note` | str | `rubric-copyright` | 출처 안내 문구 종류(`new`/`old`) |
 | `ai_dismissed` | int | `junhyun-review` | 닫은 이어쓰기 후보 수 |
-| `accept_rate_shown` | str | `junhyun-review` | 화면에 보인 수락률 문자열 |
+| `accept_rate_shown` | str 또는 null | `junhyun-review` | 화면에 보인 수락률 문자열(`"NN%"`). 수락률을 계산할 수 없으면(`metrics` `accept_rate`가 null) `null` |
 | `review` | str | `junhyun-review` | 평가 방식(`chapter`·`adoption`·`baseline`) |
 | `judge` | dict 또는 null | `junhyun-review` | Judge 표시. Judge가 꺼져 있으면 `null`, 켜져 있으면 `{arm, status, display_sha256}` 또는 `{failure}`(`load`·`receipt`·`conflict`·`storage`). 리허설에서는 모두 `null` |
 
@@ -688,10 +688,10 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 
 - `surveys.json`의 `pre.reason_other`·`post.reason_other`: 리허설에서 `other`를 고른 사람이 없어 덤프에 없어요. 서버 코드(`routes/surveys.py`)와 SPEC 5.13으로 확인했어요.
 - `meta.json`의 `integrity_flags`, `reopen_count`, `reopens`, `adoption_targets`, `baseline_seq`, `baseline_doc_key`, `pilot_button_prompts`, `ai.jsonl`의 `error_code`: 리허설 덤프에 없고 SPEC 6.1에서만 확인했어요.
-- `events.jsonl`의 `undo`·`redo`, `paste_blocked`, `drop_blocked`, `ai_reopen`, `ai_error`, `label_mark`, `client_recovery`, `x_postprocess`: 리허설 원본에 그 `type`의 줄이 없었어요. SPEC 7.2만 근거예요. `blur`·`focus`는 있었어요(payload `{}`).
+- `events.jsonl`의 `redo`, `paste_blocked`, `drop_blocked`, `ai_reopen`, `ai_error`, `label_mark`, `client_recovery`, `x_postprocess`: 리허설 원본에 그 `type`의 줄이 없었어요. SPEC 7.2만 근거예요. `blur`·`focus`는 있었어요(payload `{}`). `undo`는 본 연구 참가자 export에서 확인했어요(payload `steps`·`chars`).
 - `ai.jsonl`의 `model_choice`·`temperature_sent`·`max_tokens_sent`·`client_gave_up`, `form_probe_error_code`·`form_probe_temperature_sent`·`form_probe_max_tokens_sent`, `<필드>_s3_key`·`<필드>_sha256`, 실패한 RES 행의 `error_code`, `judge_worker.json` `calls[]`의 `usage`·`after_stop`·`cost_reconciled_at`: 리허설 덤프에 없고 서버 코드·SPEC 6.1로만 확인했어요.
 - `payload.steps[].structure`의 뜻: ProseMirror 내부 값이라 따로 확인하지 않았어요. `stepType` 값은 원본 대조로 `replace`, `addMark`, `removeMark`를 확인했어요.
-- `display.json` `summary`의 `verdict`, `self_vs_range`, `solo`, `registration_by_range`, `accept_rate_shown` 전체 값 목록: 코드로는 확인하지 않았어요(변형 `app/Results.tsx`가 만드는 키라는 것만 확인). 리허설 원본에 있던 값은 `verdict` `mine`·`half`·`ai`, `self_vs_range` `smaller`·`similar`, `solo` `done`·`loading`, `registration_by_range` `partial`·`full`, `accept_rate_shown`은 `"NN%"` 모양 문자열이에요. 이것이 전부라는 보장은 없어요.
+- `display.json` `summary` 값 목록(코드로 확인): `verdict` `ai`·`half`·`mine`(변형 `Copyright.tsx`), `self_vs_range` `smaller`·`similar`·`larger`, `registration_by_range` `none`·`partial`·`full`(둘 다 SDK `copyright-compare.ts`, 범위가 없으면 `null`), `solo` `loading`·`error`·`done`(변형 `Solo.tsx`), `accept_rate_shown`은 `"NN%"` 또는 `null`(junhyun-review `app/Results.tsx`). 리허설에 없던 `larger`·`none`은 본 연구 참가자 export에 나왔어요.
 
 ---
 
@@ -778,7 +778,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 - `is_test`는 계약 2.26.0 뒤에, `study`에서 테스트 계정이 만든 세션에만 붙어요. 그 전 세션에는 키가 없어요(dump에서도 29개 중 7개만 있음). 그래서 `is_test`만 보지 말고 `member_id`로도 거르세요(SPEC 5.15).
 - 리허설 코드 `user1`–`user10`은 참가자와 같은 동의·온보딩 흐름을 타요. 그래서 `is_test`가 붙지 않아요. 반드시 `member_id`로 거르세요(AGENTS.md 2장, 7.3 "점검 S11").
 - 한 번에 보려면: verify 결과의 `input_audit.is_test`·`input_audit.test_reasons[]`, 또는 코더 시트의 `is_test`·`input_test_reasons` 열을 쓰세요. 코더 시트 기준 규칙은 "`is_test`가 `true`이거나 `input_test_reasons`가 비어 있지 않은 행을 뺀다"예요(AGENTS.md 7.3 "점검 S11", editor/AGENTS.md `copyright-sheet` 줄).
-- 본 연구 분석용 export는 팀장이 `export-study.sh`로 만들고, `scripts.export --members user11-user30`으로 **참가자 코드만** 담아요(2026-12-01부터). 이 export에는 `user1`–`user10`과 테스트 계정 폴더가 없고, `manifest.json` `members`에 담긴 계정 목록이 있어요(1.1). `members`가 없는 export(옵션 없이 만든 전체 export, 예: 리허설 export)에는 모든 계정이 들어 있으니 `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요. 참가자 코드 안에서도 `is_test`·`[smoke]`·입력 표시는 그대로 확인해요.
+- 본 연구 분석용 export는 팀장이 `export-study.sh`로 만들고, `scripts.export --members <목록>`(기본 `user11-user30`)으로 **참가자 코드만** 담아요(2026-12-01부터). `manifest.json` `members`는 넘긴 목록 그대로예요(2026-12-03 첫 참가자 export는 완료한 17명). 이 export에는 `user1`–`user10`과 테스트 계정 폴더가 없고, `manifest.json` `members`에 담긴 계정 목록이 있어요(1.1). `members`가 없는 export(옵션 없이 만든 전체 export, 예: 리허설 export)에는 모든 계정이 들어 있으니 `member_id`나 `input_test_reasons`(verify 결과는 `input_audit.test_reasons`)로 직접 거르세요. 참가자 코드 안에서도 `is_test`·`[smoke]`·입력 표시는 그대로 확인해요.
 - 이 export(리허설 29세션)는 모두 `lead`, `member4`, `user1`, `user3`–`user6` 세션이에요(`manifest.json` `sessions` 키, `user2`는 없음). 즉 본 연구 분석 대상은 0개예요. 구조 확인용으로만 쓰세요.
 
 ### 3.3 상태와 검증으로 빼거나 나누는 세션
@@ -866,6 +866,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 | `experiment_id` | (없음) | `chapter-v2-study-v1` | `app/chapter_study.py` `experiment_id()` |
 | `role_assignment_policy_version` | (없음) | `participant-permuted-block-3-v1` | 같은 파일 `POLICY` |
 | `role_guidance_version` | (없음) | `chapter-v2-guidance-v1` | 같은 파일 `study_meta` |
+| `role_prompt_version` | (없음) | `chapter-v2-prompt-v1`(파일럿 아이디어 역할만 `chapter-v2-pilot-ideas-prompt-v1`) | 같은 파일 `study_meta` |
 | `server_git_sha`, `client_build_git_sha` | `c4b406e88fb6a1bc1b0bad32f17891762a02f3c1`(배포 전환 중에는 두 값이 다를 수 있음, 위) | 같음 | `deploy-study.sh` |
 | verify `input_audit.version` | `2` | `2` | SDK `audit/input.ts` `INPUT_AUDIT_VERSION` |
 
@@ -891,7 +892,7 @@ Judge(기계 평가) 공개에 동의한 세션(`meta.json`에 `judge_arm`이 �
 
 | 시계 | 형식 | 예 | 필드 |
 |---|---|---|---|
-| 서버 시계 | UTC, 밀리초 3자리, 끝이 `Z` | `2026-12-01T03:24:31.123Z` | `meta.json`의 모든 `*_at`(`created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `consent_agreed_at`, `survey_comparison_first_viewed_at` 등), `event_times.jsonl` `received_at`, `display.json` `shown_at`·`repeats[].at`, `ai.jsonl` `created_at`·`started_at`·`completed_at`·`processing_until`, `participant.json` `consent[].agreed_at`·`onboarding[].received_at`, `manifest.json` `exported_at` |
+| 서버 시계 | UTC, 밀리초 3자리, 끝이 `Z` | `2026-12-01T03:24:31.123Z` | `meta.json`의 모든 `*_at`(`created_at`, `submitted_at`, `pre_submitted_at`, `metrics_first_served_at`, `post_submitted_at`, `consent_agreed_at`, `survey_comparison_first_viewed_at` 등), `event_times.jsonl` `received_at`, `display.json` `shown_at`·`repeats[].at`·`differing_summaries[].at`, `chapter_manifest.json` `created_at`(글뭉치 확정), `chapter_reviews.json[]` `created_at`(글뭉치 평가 저장), `ai.jsonl` `created_at`·`started_at`·`completed_at`·`processing_until`, `participant.json` `consent[].agreed_at`·`onboarding[].received_at`, `manifest.json` `exported_at` |
 | 참가자 기기 시계 (현지 시간대) | 기기의 현지 시간대가 붙은 ISO 8601 | `2026-12-01T12:24:31.123+09:00` | `events.jsonl` `ts`(SDK `recorder.ts` `localIsoTimestamp`) |
 | 참가자 기기 시계 (UTC 표기) | UTC ISO 8601, 끝이 `Z`(`new Date().toISOString()`) | `2026-12-01T03:24:31.123Z` | `surveys.json` `post.results_shown_at`·`post.post_opened_at`(SDK `session.ts` `markOnce`), `participant.json` `onboarding[].shown_at`·`chosen_at`(온보딩 앱 `Onboarding.tsx`) |
 
@@ -1048,7 +1049,7 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `input_audit.fast_chars` | int | fast burst들의 순 글자 수 |
 | `input_audit.net_chars` | int | 모든 `human_input`의 순 글자 수 |
 | `input_audit.max_chars_per_second` | float 또는 null | burst 속도의 최댓값 |
-| `input_audit.max_first_event_min_cps` | float 또는 null | 첫 이벤트 하한 속도의 최댓값 |
+| `input_audit.max_first_event_min_cps` | float/int 또는 null | 첫 이벤트 하한 속도의 최댓값 |
 | `input_audit.ime_free_hangul_events` | int | IME 없이 들어온 한글 이벤트 수(지운 글자 없이 50자 이상, 한글 비율 0.5 이상) |
 | `input_audit.ime_free_hangul_chars` | int | 그 이벤트들의 순 글자 수 |
 | `input_audit.automatic_suspect` | bool | fast burst나 IME 없는 한글 이벤트가 하나라도 있으면 true |
@@ -1070,11 +1071,11 @@ export 폴더 하나를 만들면 팀장이 두 도구를 돌려요(verify-sessi
 | `net_chars` | int | 순 글자 수 합 |
 | `duration_ms` | int 또는 null | 마지막 `ts` − 첫 `ts`(ms, 클라이언트 시계). `ts`를 읽을 수 없으면 `null` |
 | `measured_chars` | int | 2번째 이벤트부터의 순 글자 수(`duration_ms` 안에 친 글자) |
-| `chars_per_second` | float 또는 null | `measured_chars` ÷ 초. 잴 수 없으면 null |
+| `chars_per_second` | float/int 또는 null | `measured_chars` ÷ 초. 잴 수 없으면 null |
 | `first_event_chars` | int | 첫 이벤트의 순 글자 수 |
 | `first_event_window_from` | str 또는 null | 첫 이벤트 시간 창의 시작: `previous_event` 또는 `session_created`(seq 1, META `created_at`과 `event_times.jsonl` 수신 시각 사용). seq 1이 아닌데 앞 이벤트가 export에 없으면 `null` |
 | `first_event_max_window_ms` | int 또는 null | 첫 이벤트 글자가 걸린 시간의 상한. 시간 창을 잴 수 없으면(시작·끝 시각이 없음, `event_times.jsonl` 없는 export, 끝이 시작보다 앞섬) `null` |
-| `first_event_min_cps` | float 또는 null | 첫 이벤트 속도의 하한. 시간 창이 없으면 `null` |
+| `first_event_min_cps` | float/int 또는 null | 첫 이벤트 속도의 하한. 시간 창이 없으면 `null` |
 | `first_event_fast` | bool | 하한 속도가 fast 기준 이상(10자 이상일 때) |
 | `ime_free_hangul` | int | burst 안의 IME 없는 한글 이벤트 수 |
 | `fast` | bool | burst 속도나 첫 이벤트 하한이 fast |
