@@ -59,7 +59,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다(본 
 | ├ `alarms.tf` | WAF 경보 3개 → SNS `cowrite-alerts`(us-east-1) → 메일. `enable_service_alarms`(기본 끔, study만 켬)면 서버 경보 3개 + 로그 지표 필터 1개 → 서울 `cowrite-alerts` → 메일(아래 "서버 경보") |
 | ├ `dashboard.tf` | 운영 대시보드 `cowrite-<env>`(CloudWatch): 경보 상태, 서버, API, 사이트, WAF, AI(`bedrock_model_id`가 있을 때), 데이터 지표. 비용 0원(무료 3개 안). 보는 법: AWS 콘솔·모바일 앱 CloudWatch > 대시보드 > `cowrite-<env>`. 모델을 바꿀 때는 `bedrock_model_arns`와 함께 `bedrock_model_id`도 바꿈 |
 | ├ `iam.tf` | ECS 역할 2개(태스크 역할의 데이터 버킷 권한은 아래 "데이터 버킷 prefix"), 팀장 역할 3개(`deploy-backend`, `infra-plan`, `deploy-variant-lead`) (4.6), 미리보기 역할 `deploy-preview`(누구나 `preview/*` push, `p/*`·`config/preview/*`만, editor SPEC 8.7) |
-| ├ `outputs.tf` | GitHub 저장소 변수(`PILOT_ENV_OUTPUTS` 등, 로컬 배포 스크립트가 `gh variable get`으로 읽음)로 등록할 값과 대시보드 주소(`dashboard_url`) |
+| ├ `outputs.tf` | 팀장 PC 로컬 파일과 저장소 시크릿(`PILOT_ENV_OUTPUTS` 등, 아래 `STUDY_ENV_OUTPUTS` 설명)으로 둘 값과 대시보드 주소(`dashboard_url`) |
 | └ `functions/rewrite-index.js`, `tests/` | CloudFront 함수와 단위 테스트 (4.4) |
 
 값 파일을 커밋하는 이유: 비밀 값이 없고(비밀 헤더는 Terraform이 만들고, 토큰은 SSM에 손으로 넣음), CI의 plan에도 필요하고, 바꿀 때 PR 리뷰와 이력이 남습니다.
@@ -225,7 +225,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - [ ] `aws cloudfront test-function`으로 `rewrite-index` 확인(`/v/x/` → `/v/x/index.html`, `/v/x/a` → 301).
 - [ ] 예산 알림 수신 테스트(SPEC 10장 I0, 5단계 뒤라 실제 비용이 생긴 상태): Cost Explorer에서 이번 달 실제 비용이 0.01달러를 넘었는지(크레딧이 있으면 크레딧 차감 전 비용) 먼저 확인합니다. 그다음 콘솔에서 금액 1달러, 실제 비용 1% 알림, 같은 수신 주소로 임시 예산을 만듭니다(크레딧이 있으면 이 임시 예산에서만 크레딧·환급을 빼고 계산). 비용 집계는 하루 몇 번 갱신되므로 메일은 몇 시간 뒤에 올 수 있습니다. 메일이 오면 임시 예산을 지웁니다. 메일이 오기 전에는 I0를 끝내지 않습니다.
 - [ ] 보안 그룹 규칙 할당량(ALB 그룹의 CloudFront prefix list가 규칙 여러 개를 차지함)에 걸리지 않았는지 확인합니다.
-- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output -json env`의 값은 GitHub 저장소 변수(파일럿 `PILOT_ENV_OUTPUTS`, server SPEC 4.7)로 등록하고, 로컬 배포 스크립트가 `gh variable get`으로 읽습니다.
+- [ ] 여기까지 통과하면 PR을 합칩니다. `terraform output -json env`의 값은 팀장 PC의 로컬 파일(`env-outputs/pilot.json`, server SPEC 4.7)에 두고 로컬 배포 스크립트가 읽습니다(워크플로가 읽는 시크릿도 함께 갱신, 아래 `STUDY_ENV_OUTPUTS` 설명).
 
 ## 본 연구 배포 (study, 팀장 PC)
 
@@ -250,7 +250,7 @@ terraform plan -detailed-exitcode    # 0 = 차이 없음
 - **운영 대시보드의 AI 위젯:** `modules/cowrite-env/dashboard.tf`의 AWS/Bedrock 위젯(호출·오류 수, 응답 시간, 토큰 수)은 `region = var.region`(ap-northeast-2)을 읽습니다. 본 연구 모델은 us-east-1에서 호출되어 지표도 us-east-1에만 쌓이므로, `bedrock_model_id`를 `deepseek.v3.2`로 맞추기만 하면 AI 위젯이 비어 있고 "AI 호출 없음"으로 잘못 읽힐 수 있습니다. 위젯 리전을 모델의 카탈로그 리전에서 정하는 Terraform 변경(인프라 담당)이 들어가기 전까지는 대시보드의 AI 위젯을 보지 말고, us-east-1 CloudWatch의 AWS/Bedrock 지표(ModelId `deepseek.v3.2`)를 직접 확인합니다.
 - **Judge 공개(A/B):** 본 연구는 `JUDGE_DISCLOSURE_ENABLED`만으로 Chapter v6 A/B 동의를 받습니다(파일럿의 `JUDGE_STANDARD_PILOT_ENABLED`는 보지 않음). 변형 빌드도 `NEXT_PUBLIC_JUDGE_DISCLOSURE=1`이어야 체크박스가 보입니다. 결과 게시(`scripts.publish_judge`)를 본 연구 테이블에 돌릴 때는 서버와 같은 `APP_ENV=study`, `JUDGE_DISCLOSURE_ENABLED=true`, `BEDROCK_MODEL_ID=deepseek.v3.2`가 필요합니다(`editor/packages/editor-sdk/JUDGE_RUNNER.md`).
 - **참가자와 동의(계약 2.26.0):** 참가자 ID는 `userN`이고 팀장이 PC의 `issue-study-tokens.sh`로 토큰을 발급해 해시 맵만 본 연구 SSM에 넣습니다. `--add <계정…>`은 기존 토큰을 모두 두고 새 계정만 더하고(이미 있는 계정은 거절), `--rotate <계정…>`은 그 계정의 토큰만 바꿉니다. 세션은 토큰이 아니라 계정 ID(`M#<member>`) 아래에 저장되므로 토큰을 더하거나 바꿔도 계정과 세션의 연결은 그대로입니다. 맵 전체를 바꾸는 `--replace-all`은 `REPLACE`를 입력해야 합니다(pilot은 `issue-pilot-tokens.sh`, 같은 사용법). 코드와 실제 사람의 대응표는 저장소 밖에 둡니다. 참가자는 공통 진입에서 동의하고 글쓰기 방식을 고릅니다(서버 `PUT /participant/consent`·`/participant/onboarding`, server SPEC 5.15). `REQUIRED_CONSENT_VERSION`(승인된 동의문 버전만)을 넣으면 그 버전에 동의하고 방식을 고르지 않은 참가자는 세션을 만들 수 없고(`403 consent_required`), 고른 방식과 다른 변형으로도 시작하지 못합니다(`403 variant_not_allowed`). 테스트 계정(`STUDY_TEST_MEMBERS`, 기본 `lead`·`member1`–`member4`)은 예외이고 그 세션에는 `is_test`가 붙습니다. 기본 `""`(강제 안 함)라 온보딩 화면이 나오기 전의 지금 흐름은 그대로이고, 화면을 올릴 때 그 화면의 동의문 버전을 넣어 새 리비전을 만듭니다. 동의 철회(기록 삭제) 도구는 아직 없습니다.
-- **`STUDY_ENV_OUTPUTS`:** 파일럿의 GitHub 변수 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 저장소 변수(GitHub)로 두고 `deploy-study.yml`과 팀장 PC 스크립트가 함께 읽습니다(계정 ID가 들어 있어 저장소 파일에는 넣지 않음).
+- **`STUDY_ENV_OUTPUTS`:** 파일럿의 `PILOT_ENV_OUTPUTS`와 같은 것으로, `terraform -chdir=server/infra/envs/study output -json env`의 출력입니다. 팀장 PC 스크립트는 로컬 파일(저장소 밖 `env-outputs/study.json`)을 읽고, `deploy-study.yml`은 같은 내용의 저장소 시크릿 `STUDY_ENV_OUTPUTS`를 읽습니다(저장소가 공개라 워크플로 로그에 계정 ID·버킷 이름이 찍히지 않게 함. 저장소 변수는 로그에 그대로 찍혀 2026-12-05에 지움. 파일럿의 `PILOT_ENV_OUTPUTS`도 같음). 값을 바꾸면 둘 다 갱신합니다: `cp "$OUT" <팀장 스크립트 폴더>/env-outputs/study.json`, `jq -c . "$OUT" | gh secret set STUDY_ENV_OUTPUTS`(`$OUT`은 아래 블록에서 `terraform output -json env`를 받은 파일. 시크릿은 한 줄 JSON으로 넣어야 로그 가림이 제대로 됨). 계정 ID가 들어 있어 저장소 파일에는 넣지 않습니다.
 
 태스크 정의 만들기(`server/backend`에서, 이미지를 본 연구 ECR에 `:<git sha>`로 push한 뒤):
 
@@ -362,7 +362,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 
 - 도메인 `whomadethis.dev`는 Route 53 콘솔에서 샀습니다(2026-11-15, 자동 갱신). 등록할 때 만들어진 공개 호스팅 영역 `whomadethis.dev`를 Terraform이 읽기만 합니다. 도메인과 호스팅 영역은 Terraform 밖에 둡니다: 등록자 개인정보를 코드·state에 넣지 않고, `destroy`가 도메인을 놓아 버리지 않게 하려는 것입니다.
 - 환경마다 `envs/<env>/main.tf`의 `site_domain`(`pilot.whomadethis.dev`, 본 연구는 만들 때 `study.whomadethis.dev`)을 정하면 `domain.tf`가 인증서(CloudFront용이라 `us-east-1`, provider `aws.us_east_1`)·검증 레코드·A/AAAA 별칭을 만들고 CloudFront에 주소를 붙입니다. 기존 `*.cloudfront.net` 주소(output `cloudfront_url`)도 계속 동작합니다.
-- 주소를 바꾸면 `terraform output -json env`를 GitHub 변수 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(로컬 배포 스크립트의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
+- 주소를 바꾸면 `terraform output -json env`를 팀장 PC의 `env-outputs/pilot.json`과 시크릿 `PILOT_ENV_OUTPUTS`에 다시 넣습니다(로컬 배포 스크립트의 health·경로 확인이 `site_url`을 씀). 브라우저에 저장된 로그인은 주소별이라 새 주소에서 토큰을 한 번 다시 넣습니다.
 
 ## 파일럿 환경 지우기 (최종 에디터를 정한 뒤, SPEC 6.4)
 

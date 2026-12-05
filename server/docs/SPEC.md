@@ -144,7 +144,8 @@ server/
 | 새 태스크 정의 리비전 | 리비전별로 설정까지 고정 | 이전 리비전 지정 | 채택 |
 
 - ECR 저장소는 **태그 변경 불가(immutable)**.
-- **배포 주체:** 2026-11-27부터 GitHub Actions를 쓰지 않습니다(무료 사용량 종료). 서버·변형·미리보기 배포는 모두 팀장 PC의 로컬 배포 스크립트(저장소 밖, 팀장 전용. 파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`)가 팀장의 `aws login` 자격 증명으로 합니다. `.github/workflows/backend-deploy.yml`·`deploy-variants.yml`·`deploy-preview.yml`·`cleanup-preview.yml`은 지우지 않고 남겨 두며, 로컬 스크립트가 같은 단계를 따릅니다. 파일의 트리거(`on:` main push·`preview/**` push·브랜치 삭제)와 인프라의 OIDC 배포 역할은 그대로라, 팀장이 저장소에서 꺼 두었습니다: `gh workflow disable backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`(2026-11-27, `gh workflow list --all`에서 모두 `disabled_manually`). PR 검사 `check`는 켜져 있습니다. 다시 켜진 채 사용량이 생기거나 요금제가 바뀌면 main에 합칠 때 로컬 배포와 같은 ECS 서비스·S3 경로에 두 배포가 겹치고, `preview/**` push는 editor SPEC 8.7의 팀장 확인·보관 태그 없이 브랜치 코드를 배포합니다. 다시 켜려면 로컬 스크립트와 겹치지 않게 먼저 정합니다. 배포 값은 그대로 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS` 등, 4.7)를 `gh variable get`으로 읽습니다.
+- **지금(2026-12-05):** 본 연구가 끝났고 파일럿 환경은 미리보기와 함께 운영을 마치고 내렸습니다(`terraform destroy` 완료, `envs/pilot` 코드는 기록). 저장소는 공개입니다. 파일럿 워크플로 4개(`backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`)는 자동 트리거를 지워 `workflow_dispatch`만 남긴 기록입니다. 배포 값(`terraform output -json env`)은 팀장 PC의 로컬 파일(저장소 밖 `env-outputs/pilot.json`·`study.json`)에 두어 로컬 스크립트가 읽고, 워크플로(`deploy-study.yml`)는 같은 내용의 저장소 시크릿(`STUDY_ENV_OUTPUTS`, 한 줄 JSON)을 읽으며 계정 ID·버킷·ALB·배포 ID를 로그에서 가립니다. 저장소 변수 `PILOT_ENV_OUTPUTS`·`STUDY_ENV_OUTPUTS`는 지웠습니다(변수는 공개 로그에 그대로 찍힘). 아래 "배포 주체"는 파일럿을 운영하던 때의 기록입니다.
+- **배포 주체(파일럿 운영 때):** 2026-11-27부터 파일럿 배포에는 GitHub Actions를 쓰지 않습니다(무료 사용량 종료. 본 연구는 2026-12-01부터 릴리즈 태그와 `deploy-study.yml`). 서버·변형·미리보기 배포는 모두 팀장 PC의 로컬 배포 스크립트(저장소 밖, 팀장 전용. 파일럿 `deploy-local.sh`, 본 연구 `deploy-study.sh`)가 팀장의 `aws login` 자격 증명으로 합니다. `.github/workflows/backend-deploy.yml`·`deploy-variants.yml`·`deploy-preview.yml`·`cleanup-preview.yml`은 지우지 않고 남겨 두며, 로컬 스크립트가 같은 단계를 따릅니다. 파일의 트리거(`on:` main push·`preview/**` push·브랜치 삭제)와 인프라의 OIDC 배포 역할은 그대로라, 팀장이 저장소에서 꺼 두었습니다: `gh workflow disable backend-deploy`·`deploy-variants`·`deploy-preview`·`cleanup-preview`(2026-11-27, `gh workflow list --all`에서 모두 `disabled_manually`). PR 검사 `check`는 켜져 있습니다. 다시 켜진 채 사용량이 생기거나 요금제가 바뀌면 main에 합칠 때 로컬 배포와 같은 ECS 서비스·S3 경로에 두 배포가 겹치고, `preview/**` push는 editor SPEC 8.7의 팀장 확인·보관 태그 없이 브랜치 코드를 배포합니다. 다시 켜려면 로컬 스크립트와 겹치지 않게 먼저 정합니다. 배포 값은 2026-12-05까지 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS` 등, 4.7)를 `gh variable get`으로 읽었습니다.
 - **서버 배포 순서(로컬 스크립트):** `origin/main`과 같은 깨끗한 `main` 체크아웃에서만 → 이미지 빌드·push(`:<git_sha>`, 이 커밋의 이미지가 이미 있으면 다시 빌드하지 않고 그대로 씀) → `scripts/render_taskdef.py`로 `taskdef.template.json`에 이미지·환경값 채움 → 새 리비전 등록 → `update-service` → 안정화 대기(`aws ecs wait services-stable` 뒤 rollout이 `COMPLETED`인지 확인, 자동 롤백이면 실패) → `/api/v1/health`의 `git_sha`가 배포한 커밋인지 확인. 배포 전에 최근 30분 사용 현황을 읽기만 해서 보여 주고 묻습니다.
 - 컨테이너 환경 변수 `GIT_SHA`로 커밋을 주입하고, `/api/v1/health`의 `git_sha`와 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16)에 남깁니다. `backend_version`은 어디서나 코드 상수 `BACKEND_VERSION`(4.7)이라 배포를 구분하지 못합니다.
 - **롤백·재배포:** 롤백은 팀장이 이전 태스크 정의 리비전으로 `aws ecs update-service --task-definition <family>:<리비전>`을 실행합니다. 저장소 변수만 바꿨을 때의 재배포는 로컬 스크립트의 서버 배포를 다시 돌립니다(같은 커밋의 이미지는 ECR 태그가 immutable이라 다시 빌드하지 않고 그대로 쓰고, 현재 저장소 변수로 새 리비전을 만듦). 예전 설계의 `workflow_dispatch`(`rollback`·`redeploy`)는 Actions와 함께 쓰지 않습니다.
@@ -172,7 +173,7 @@ Terraform은 서비스가 쓰는 태스크 정의를 바꾸지 않습니다. 다
 
 - `ignore_changes = [task_definition, desired_count]`는 `aws_ecs_service`의 이 두 속성에만 적용합니다. 서비스의 나머지 속성(네트워크, 로드밸런서, 회로 차단기)은 계속 Terraform이 관리합니다.
 - 부트스트랩 태스크 정의는 Terraform의 `aws_ecs_task_definition`(family `cowrite-<env>-api`, 환경마다 하나)으로 만들고, 배포(지금은 로컬 스크립트)도 같은 family에 새 리비전을 등록합니다. 태스크 정의 리비전은 등록 후 바뀌지 않으므로 Terraform이 관리하는 첫 리비전은 그대로 남고, 서비스는 `task_definition`을 무시하므로 plan에 차이가 나오지 않을 것으로 예상합니다. **[I0에서 배포 후 `terraform plan`으로 확인]**
-- 배포가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output(`terraform output -json env`)을 GitHub 저장소 변수(`PILOT_ENV_OUTPUTS`)로 등록하고, 로컬 스크립트가 읽습니다.
+- 배포가 쓰는 실행 역할·태스크 역할 ARN, 로그 그룹 이름은 Terraform output(`terraform output -json env`)을 팀장 PC의 로컬 파일(저장소 밖 `env-outputs/pilot.json`·`study.json`)에 두고 로컬 스크립트가 읽습니다(워크플로는 같은 내용의 저장소 시크릿. 2026-12-05까지는 저장소 변수 `PILOT_ENV_OUTPUTS`).
 - 오토스케일링은 쓰지 않습니다. desired count는 팀장만 실험 회차 전후에 바꾸고(4.10) Terraform은 무시하므로 둘이 충돌하지 않습니다.
 - 배포는 팀장 한 사람이 PC에서 한 번에 하나씩 돌립니다(Actions를 쓰던 때는 `concurrency: { group: backend-deploy, cancel-in-progress: false }`).
 
@@ -355,7 +356,7 @@ function handler(event) {
 | `SDK_ALLOWLIST_KEY` | `config/_sdk/allowlist.json` | — | 설정 버킷 안 경로(6.1 `sdk_unlisted`) |
 | `GIT_SHA` | 배포 시 주입 | ✅ | 기본 `local`. `/health`의 `git_sha`. 세션 META·AI REQ·METRICS의 `server_git_sha`(계약 2.27.0, 5.16. `local`이면 `""`). `backend_version`은 코드 상수 `BACKEND_VERSION`(`app/config.py`) |
 
-배포 값(배포 단계): Terraform output을 GitHub 저장소 변수 `PILOT_ENV_OUTPUTS`(JSON: ECR 저장소, ECS 클러스터·서비스, 실행·태스크 역할 ARN, 버킷, 사이트 주소)로 두고, 팀장의 로컬 배포 스크립트가 `gh variable get`으로 읽습니다(2026-11-27부터 Actions는 쓰지 않음). 저장소 간 PR이 없으므로 PAT 시크릿은 쓰지 않습니다.
+배포 값(배포 단계): Terraform output(JSON: ECR 저장소, ECS 클러스터·서비스, 실행·태스크 역할 ARN, 버킷, 사이트 주소)을 팀장 PC의 로컬 파일(저장소 밖 `env-outputs/pilot.json`·`study.json`)에 두고 팀장의 로컬 배포 스크립트가 읽습니다. `deploy-study.yml`은 같은 내용을 저장소 시크릿 `STUDY_ENV_OUTPUTS`로 읽고 로그에서 계정 ID 등을 가립니다(2026-12-05 저장소 공개. 그 전에는 저장소 변수 `PILOT_ENV_OUTPUTS`·`STUDY_ENV_OUTPUTS`를 `gh variable get`으로 읽었고, 지금은 지움). 저장소 간 PR이 없으므로 PAT 시크릿은 쓰지 않습니다.
 
 ### 4.8 Bedrock
 
@@ -853,7 +854,7 @@ review 버튼(7.3)의 답은 결과 화면에서 참가자 글과 비교하는 "
 
 ### 5.14 공유용 연구 대시보드 스냅샷 `GET /research/dashboard` (계약 2.23.0)
 
-팀원이 파일럿 사이트에서 연구 대시보드를 보게 하는 읽기 전용 API입니다. export와 검증은 계속 팀장 PC에서 하고 원자료는 팀장 PC를 떠나지 않습니다. 팀장이 거기서 만든 **집계 전용 스냅샷** 파일 하나만 데이터 버킷에 올리고, 서버는 그 파일을 그대로 돌려줍니다(내용을 만들거나 고치지 않음).
+팀원이 파일럿 사이트에서 연구 대시보드를 보게 하는 읽기 전용 API입니다(파일럿은 2026-12-05에 운영을 마쳐 지금은 쓰는 곳이 없음). export와 검증은 계속 팀장 PC에서 하고 원자료는 팀장 PC를 떠나지 않습니다. 팀장이 거기서 만든 **집계 전용 스냅샷** 파일 하나만 데이터 버킷에 올리고, 서버는 그 파일을 그대로 돌려줍니다(내용을 만들거나 고치지 않음).
 
 - **인증과 허용 목록:** 다른 API와 같은 Bearer 토큰으로 `member_id`를 정합니다(5.1, 실패는 `401 unauthorized`). 그 `member_id`가 설정 `RESEARCH_VIEWERS`(JSON 목록, 4.7)에 있을 때만 허용하고, 없으면 `403 research_forbidden`입니다. 기본값이 `[]`라 값을 넣기 전에는 아무도 볼 수 없습니다(`lead`도 목록에 넣어야 봄). 허용 검사를 저장소를 읽기 전에 하므로, 허용되지 않은 계정은 스냅샷이 있는지도 알 수 없습니다. 목록의 항목은 앞뒤 공백이 없는 비어 있지 않은 문자열이어야 하고(`app/research_viewers.py`), 아니면 서버가 시작하지 않습니다.
 - **읽는 곳:** blob 저장소(6.2)의 키 `research/dashboard/snapshot.json` 하나입니다. `DATA_BUCKET`이 있으면 S3, 없으면 `DATA_LOCAL_DIR` 아래 같은 키(기본 `server/.local-blobs/research/dashboard/snapshot.json`)입니다.
@@ -1024,7 +1025,7 @@ DynamoDB 항목 하나의 최대 크기는 400 KB입니다. 가장 큰 항목은
     - `--apply`가 아무것도 지우지 않고 멈추는 경우(종료 코드 2): 쓰는 중인 세션이 있음(SSM 토큰 맵에서 해시를 빼고 서버 캐시 5분 뒤 `--token-revoked`), 워커가 잡고 있거나 잡을 수 있는 Judge JOB이 있음(lease가 남은 `running`은 deadline이 지났어도, 또는 `worker_expected`이고 deadline 전인 열린 JOB(`queued`·`running`이고 lease 만료). 워커를 멈추거나 `JUDGECTL#study` CONTROL로 일시 정지한 뒤 `--judge-stopped`. 보고만 할 때도 주의를 보여 줌), 참조 blob이 접두사 밖(`--delete-outside-refs`), 다른 참가자·다른 세션의 접두사이거나 `..` 같은 키, `JW#` 항목의 참조가 그 세션의 `blobs/judge/<member>/<sid>/` 밖(항상 멈춤), 참조 blob을 저장소에서 찾지 못함(`DATA_BUCKET` 확인, 맞으면 `--allow-missing-blobs`. 이 참가자의 이전 실행이 끝나지 않았으면(`incomplete`·`started` 탈퇴 기록) blob이 이미 지워졌을 수 있어 멈추지 않음). 실제 테이블인데 `DATA_BUCKET`이 없으면 `--apply`와 상관없이 보고 전에 종료 코드 2로 멈춥니다. `--scan-check`는 테이블 키 전체를 스캔해 다른 곳에 남은 항목을 찾습니다(예상 비용·`--max-cost`는 usage_report와 같고 넘으면 `--accept-cost`). 키로 찾지 못한 `JW#<member>#<sid>`(그 세션을 `M#`·탈퇴 기록·큐 포인터 어디에서도 가리키지 않음)는 sid와 함께 "`--session <sid>`로 다시 실행하면 지웁니다"라고 알립니다.
     - Judge 자동 실행 세션의 운영 절차(계약 2.29.0): `uv run python -m scripts.judge_cancel --member <userN> --session <sid> --apply`(열린 JOB을 `closed`(`cancelled`)로 닫고 큐 포인터를 지움. 워커의 다음 fencing 쓰기가 실패해 멈춤) → `uv run python -m scripts.judge_control --show --member <userN> --session <sid>`에서 "탈퇴 준비 됨"(JOB 닫힘, lease 만료, 최근 80초 안에 시작한 호출 없음) 확인 → `withdraw_member --judge-stopped`. 세션이 여럿이거나 급하면 `judge_control --pause`로 워커 전체를 멈춤. 워커가 converse를 받은 뒤 S3에 원본을 쓰는 사이에 탈퇴가 끼면 고아 blob이 남을 수 있어(워커 역할에 삭제 권한 없음) 이 순서를 지킴.
     - PITR 백업, 팀장 PC의 export, 오프라인 Judge 실행기 파일은 도구가 지우지 못해 실행 끝에 안내합니다.
-- 파일럿의 AI(Nova 2 Lite `global` 추론 프로필)는 처리 리전이 서울로 고정되지 않습니다. 모델 공급자 쪽 데이터 사용 정책은 모델을 바꿀 때 팀장이 확인합니다.
+- AI(Bedrock DeepSeek V3.2, us-east-1. 처음 파일럿은 Nova 2 Lite `global` 추론 프로필)는 처리 리전이 서울이 아닙니다. 모델 공급자 쪽 데이터 사용 정책은 모델을 바꿀 때 팀장이 확인합니다.
 - 보존: 파일럿 단계가 끝나면(최종 에디터 확정 후) 팀 합의로 export 보관 여부를 정하고, 파일럿 환경(`infra/envs/pilot`)은 삭제합니다. 테이블에 삭제 보호가 켜져 있으므로 `envs/pilot`에서 `table_deletion_protection = false`로 먼저 apply한 뒤 destroy합니다. 버킷과 ECR 저장소는 비어 있지 않으면 지워지지 않으므로, export 보관을 확인한 뒤 비웁니다(순서는 `infra/README.md` "파일럿 환경 지우기"). 접근은 팀장만 합니다(예외는 아래 한 가지).
 - **접근의 예외 한 가지:** 공유용 집계 스냅샷(`research/dashboard/snapshot.json`, 5.14)은 `RESEARCH_VIEWERS`에 넣은 계정이 API로 읽을 수 있습니다. 집계 수치와 검증 상태만 담고 세션별 행·글·설문 이유 원문·가명·`member_id`·`session_id`는 담지 않으며, 기본은 아무도 볼 수 없습니다. 테이블, 데이터 버킷의 다른 객체, export 폴더에 접근하는 것은 그대로 팀장뿐입니다.
 

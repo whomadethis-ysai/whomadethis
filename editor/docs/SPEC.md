@@ -7,7 +7,7 @@
 
 **아직 없는 것 (배포 단계).** 아래는 설계만 있고 코드가 없습니다. 이 문서에서 이 부분을 다루는 절 제목에는 **(배포 단계)**를 붙입니다.
 
-- AWS 호스팅: S3 정적 사이트 + CloudFront(정적 라우팅, CSP 응답 헤더), 배포 값은 GitHub 저장소 변수 (4장)
+- AWS 호스팅: S3 정적 사이트 + CloudFront(정적 라우팅, CSP 응답 헤더), 배포 값은 팀장 PC의 로컬 파일과 저장소 시크릿 (4장)
 - 배포 워크플로 `deploy-variant.yml`·`deploy-template.yml`·`sdk-allowlist.yml`, 스크립트 `upload-variant.mjs`·`smoke-routes.mjs`, `build-info.json` (8.6)
 - 팀원별 배포 IAM 역할과 GitHub OIDC 신뢰 정책 (8.5)
 - 기계가 읽는 계약 원본 `server/contract/`, 그것으로 만드는 API 타입 생성·Ajv 스키마 검사, 두 SPEC 7장을 비교하는 `spec-sync-check.yml` (3장, 7장)
@@ -147,7 +147,7 @@ editor/
 | `NEXT_PUBLIC_BUILD_GIT_SHA`, `NEXT_PUBLIC_VARIANT_TREE_SHA256` | 빌드 (자동, 계약 2.27.0) | 변형 `build` 스크립트가 `scripts/build-info.mjs`로 넣음: 빌드한 git 커밋(소문자 hex 40자), 변형 폴더의 추적 파일 해시(`sdk-hash.mjs`와 같은 방식). SDK가 세션 생성 때 `build_git_sha`·`variant_tree_sha256`으로 보내 META `client_build_git_sha`·`variant_tree_sha256`에 남음(server 5.16). 개발 서버·직접 돌린 `next build`에서는 없고 SDK가 보내지 않음 |
 | `NEXT_DIST_DIR` | 로컬 개발 (자동) | mock 개발 서버의 빌드 폴더 `.next-mock`(일반 서버와 동시 실행) |
 
-**배포 값 (배포 단계)** — 팀장이 Terraform으로 만든 인프라의 값을 GitHub 저장소 변수(Variables)로 넣고, 팀장의 로컬 배포 스크립트가 `gh variable get`으로 읽습니다(2026-11-27부터 GitHub Actions는 쓰지 않음, server SPEC 3.2). 팀원에게 AWS 자격 증명은 주지 않습니다.
+**배포 값 (배포 단계)** — 팀장이 Terraform으로 만든 인프라의 값을 팀장 PC의 로컬 파일(저장소 밖)에 두고 팀장의 로컬 배포 스크립트가 읽습니다. 워크플로는 같은 내용의 저장소 시크릿을 읽습니다(2026-12-05 저장소 공개 전에는 저장소 변수(Variables)였고 지금은 지움, server SPEC 3.2). 팀원에게 AWS 자격 증명은 주지 않습니다.
 
 | 값 | 쓰는 곳 | 설명 |
 |---|---|---|
@@ -975,6 +975,8 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 **지금 있는 것:** `.github/CODEOWNERS`(`* @leo-im`)와 `.github/workflows/check.yml`. `main` 브랜치 보호(검사 통과·코드 소유자 리뷰 필수)는 GitHub 설정에서 켭니다(저장소 플랜이 허용할 때, 아래 참고). 아래 IAM 경계는 아직 없습니다.
 
+**지금(2026-12-05):** 저장소를 공개로 바꿔 Free에서도 보호가 강제됩니다. `main`은 팀장만 push·merge, PR과 검사 통과 필수, 강제 push·삭제 금지이고, `study-v*` 태그는 팀장만 만듭니다. 아래는 비공개였을 때의 한계입니다.
+
 **GitHub 플랜의 한계(GitHub 문서):** 비공개 저장소의 보호 브랜치, 필수 PR 리뷰, code owners 강제는 GitHub Pro·Team 이상 기능입니다. 비공개 저장소의 배포 보호 규칙(environment protection rules)도 Free에서는 쓸 수 없습니다. 저장소가 GitHub Free 비공개라면:
 
 - 쓰기 권한이 있는 팀원은 `main`을 포함한 모든 브랜치에 push할 수 있습니다.
@@ -1032,7 +1034,7 @@ pnpm new-variant <만든 사람>-<아이디어> [--owner <GitHub 사용자명>] 
 
 ### 8.7 미리보기 배포 (팀장 로컬 배포 스크립트, 예전 `deploy-preview.yml`·`cleanup-preview.yml`)
 
-팀원이 PR을 합치기 전에 같은 변형의 여러 버전을 파일럿 사이트에 올려 써 보는 길입니다.
+팀원이 PR을 합치기 전에 같은 변형의 여러 버전을 파일럿 사이트에 올려 써 보는 길입니다. 파일럿과 함께 2026-12-05에 운영을 마쳐 지금은 쓰지 않고, 아래는 운영하던 때의 설계입니다.
 
 - **브랜치 → 주소:** `preview/<변형>/<버전>`을 push하고 팀장에게 요청하면, 팀장이 로컬 배포 스크립트(`deploy-local.sh --preview <변형>/<버전>`)로 그 브랜치 머리 커밋의 그 변형 하나만 빌드해 `https://<사이트>/p/<변형>/<버전>/`에 올립니다. 버전은 소문자·숫자·하이픈 1~32자(앞뒤 하이픈 없음). 같은 브랜치에 다시 push한 뒤 다시 배포하면 덮어씁니다. 2026-11-26까지는 push만으로 `deploy-preview.yml`이 배포했지만 GitHub Actions를 쓰지 않으면서 팀장 배포로 바뀌었습니다(워크플로 파일은 남겨 두되 팀장이 꺼 둠. 켜져 있으면 push만으로 아래 확인 없이 배포되므로 server SPEC 3.2대로 `gh workflow disable`). 배포 역할 `deploy-preview`(S3 `p/*`·`config/preview/*`와 캐시 무효화만)도 쓰지 않으므로, 스크립트가 그 경계를 대신 지킵니다: 브랜치 코드는 팀장 `main` 체크아웃 밖의 임시 worktree에서 AWS 환경 변수 없이 설치·검사·빌드하고, 팀장 자격 증명으로 도는 `editor/scripts/`의 `upload-variant.mjs`·`smoke-routes.mjs`·`sdk-hash.mjs`·`build-info.mjs`는 브랜치 것이 `main`과 같을 때만 씁니다(다르면 `main`을 받아 다시 push). 브랜치 코드(설치 스크립트, `next build`)가 같은 worktree에서 돈 뒤라 디스크의 파일이 바뀌었을 수 있으므로, 업로드 직전에 네 파일을 `main` 커밋의 내용으로 다시 씁니다. 다만 브랜치 코드는 팀장 PC에서 팀장 사용자로 돌므로 이 경계는 실수와 단순한 바꿔치기를 막을 뿐, 자격 증명 캐시까지 막지는 못합니다(빌드 전 확인이 그래서 필요). 빌드 전에 `main`과 다른 파일을 보여 주고, `--yes`로도 건너뛸 수 없는 확인을 받습니다.
 - **보관 태그(점검 S12):** 미리보기를 배포할 때마다 업로드 전에 `archive/preview/<변형>/<버전>/<커밋 40자>`(annotated) 태그를 만들어 origin에 올립니다. 올리지 못하면 배포하지 않습니다. 미리보기 세션은 META `channel`(`preview:<변형>/<버전>`)과 `client_build_git_sha`(5.16)를 남기므로, 브랜치를 지운 뒤에도 이 태그로 그 화면 코드를 찾을 수 있습니다. 이미 배포된 커밋(`/p/<변형>/<버전>/build-info.json`의 `git_sha`)이 브랜치 머리와 다르고 태그가 없으면 그 커밋도 함께 태그합니다. 태그는 `editor/scripts/preview-archive.sh`(팀장 스크립트는 `main` 체크아웃의 것을 씀)로 만듭니다.
@@ -1115,7 +1117,7 @@ CI(`.github/workflows/check.yml`)는 PR은 PR 전체의 바뀐 파일로, `main`
 ## 11. TODO (팀장이 채울 값)
 
 - [ ] server SPEC 11장의 저장소·OIDC 항목(인프라 구축 전)
-- [ ] 4장 배포 값을 GitHub 저장소 변수에 등록(`MEMBER_GITHUB_USERS` 포함)
+- [ ] 4장 배포 값을 등록(`MEMBER_GITHUB_USERS` 포함. 2026-12-05부터는 팀장 PC 로컬 파일과 저장소 시크릿)
 - [ ] 팀원별 토큰 발급(SSM은 server 쪽)
 - [ ] 배포 IAM prefix를 변형 이름 규칙(`<만든 사람>-<아이디어>`)에 맞게 정하기(8.5)
 - [ ] 이 문서의 **아직 없음** 항목(ESLint, `doc_changed` 판정, `processing` 제안 정리, 저장소 정리 규칙 등)을 만들지, 설계에서 뺄지 정하기
