@@ -9,6 +9,33 @@ CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입
 
 본 연구는 2026년 12월 `study.whomadethis.dev`에서 진행했고, 지금은 분석 단계입니다.
 
+## 데모
+
+본 연구 사이트에서 녹화한 실제 화면입니다. AI 답은 본 연구 모델(DeepSeek V3.2)이 준 그대로입니다. 리허설 계정으로 녹화해 분석에는 들어가지 않습니다.
+
+<table>
+  <tr>
+    <th width="50%">💬 chat (대화형) · 약 50초</th>
+    <th width="50%">✍️ continue (이어쓰기형) · 약 50초</th>
+  </tr>
+  <tr>
+    <td><img src="docs/demo/chat.gif" alt="대화형 데모: AI와 대화하며 문장 카드를 본문에 넣고, 자기평가 뒤 저작권 기준 결과와 내 예상을 비교" width="100%"></td>
+    <td><img src="docs/demo/continue.gif" alt="이어쓰기형 데모: 키워드로 시작해 Tab으로 이어쓰기 후보를 고르고, 글뭉치별 평가 뒤 출처 결과를 확인" width="100%"></td>
+  </tr>
+  <tr>
+    <td valign="top">AI에게 요청 → 문장 카드를 본문에 넣기 → 자기평가 → 결과(잠정 결론, 내 예상과 비교, AI 단독 초안, 어절별 출처) → 재평가 → 4분면</td>
+    <td valign="top">주제·키워드로 시작 → Tab으로 후보 고르기 → 자기평가 → 글뭉치별 평가 → 결과(출처 비율, 어절별 출처, 작성 과정 Replay) → 재평가</td>
+  </tr>
+</table>
+
+<details>
+<summary><b>🚪 참여 과정</b>: 참여 코드 → 동의 → 방식 선택 → 사용법 (약 20초)</summary>
+<br>
+<p align="center"><img src="docs/demo/onboarding.gif" alt="참여 과정 데모: 참여 코드 입력, 동의, 글쓰기 방식 선택, 사용법" width="80%"></p>
+</details>
+
+녹화 방법과 장면별 설명은 [`docs/demo/README.md`](docs/demo/README.md)에 있습니다.
+
 ## 참가자가 겪는 흐름
 
 ```text
@@ -105,5 +132,6 @@ whomadethis/
 | [`AGENTS.md`](AGENTS.md), `editor/AGENTS.md`, `server/AGENTS.md` | 팀장과 AI | 저장소 규칙, 정해 둔 것과 이유, 실행 명령 |
 | `server/docs/SPEC.md`, `editor/docs/SPEC.md` | 팀장과 AI | 서버·에디터 설계 상세 |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | 모두 | 지금까지의 단계(로컬 → 배포 → 변형 비교 → 본 연구 → 분석) |
+| [`docs/demo/README.md`](docs/demo/README.md) | 모두 | 본 연구 사이트 데모 영상(참여 과정, chat, continue)과 녹화 방법 |
 
 `CLAUDE.md` 파일들은 Claude Code가 같은 폴더의 `AGENTS.md`를 읽게 하는 한 줄짜리 연결 파일입니다.
