@@ -10,9 +10,10 @@
 # (cleanup-preview.yml).
 name: deploy-preview
 
+# The pilot environment ended (2026-12-05): the automatic trigger is removed and this file is kept
+# as a record. Nothing below runs unless someone starts it by hand, and the pilot is gone.
 on:
-  push:
-    branches: ["preview/**"]
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -24,7 +25,7 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-2
-  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+  OUTPUTS: ${{ secrets.PILOT_ENV_OUTPUTS }}
 
 jobs:
   deploy:
@@ -53,10 +54,12 @@ jobs:
             echo "::error::variants/$variant/next.config.ts가 미리보기를 지원하지 않아요. 이 브랜치에 main을 받아(git pull origin main) 다시 push해 주세요"
             exit 1
           fi
-          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository secret PILOT_ENV_OUTPUTS is not set"; exit 1; }
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           role=$(jq -r '.github_actions_editor.DEPLOY_ROLE_ARN_PREVIEW // empty' "$RUNNER_TEMP/outputs.json")
-          [ -n "$role" ] || { echo "::error::PILOT_ENV_OUTPUTS has no DEPLOY_ROLE_ARN_PREVIEW (팀장: terraform apply 후 변수 갱신)"; exit 1; }
+          [ -n "$role" ] || { echo "::error::PILOT_ENV_OUTPUTS has no DEPLOY_ROLE_ARN_PREVIEW (팀장: terraform apply 후 시크릿 갱신)"; exit 1; }
           {
             echo "variant=$variant"
             echo "version=$version"

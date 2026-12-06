@@ -8,7 +8,7 @@
 #   ECR tags are immutable, so the same commit cannot be pushed again.
 # AWS lets only the lead's pushes and dispatches on main assume the deploy role (OIDC sub,
 # server/infra iam.tf); a teammate's run fails at the AWS login step.
-# Values come from the repository variable PILOT_ENV_OUTPUTS (`terraform output -json env` of
+# Values come from the repository secret PILOT_ENV_OUTPUTS (`terraform output -json env` of
 # server/infra/envs/pilot), PILOT_BEDROCK_MODEL_ID (empty = mock answers) and
 # PILOT_BEDROCK_MODEL_CHOICES (pilot-only model picker: "*" or comma-separated ids from
 # server/backend/app/model_catalog.py; empty = off). Every choice needs bedrock_model_arns in
@@ -21,12 +21,9 @@
 # revision's own list, a redeploy takes the variable again.
 name: backend-deploy
 
+# The pilot environment ended (2026-12-05): the automatic trigger is removed and this file is kept
+# as a record. Nothing below runs unless someone starts it by hand, and the pilot is gone.
 on:
-  push:
-    branches: [main]
-    paths:
-      - server/backend/**
-      - .github/workflows/backend-deploy.yml
   workflow_dispatch:
     inputs:
       action:
@@ -48,7 +45,7 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-2
-  OUTPUTS: ${{ vars.PILOT_ENV_OUTPUTS }}
+  OUTPUTS: ${{ secrets.PILOT_ENV_OUTPUTS }}
 
 jobs:
   deploy:
@@ -60,8 +57,10 @@ jobs:
       - name: settings
         id: cfg
         run: |
-          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository secret PILOT_ENV_OUTPUTS is not set"; exit 1; }
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           {
             echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
             echo "repo=$(jq -r .task_settings.ecr_repository_url "$RUNNER_TEMP/outputs.json")"
@@ -148,6 +147,8 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run the rollback on main"; exit 1; }
           case "$REVISION" in ''|*[!0-9]*) echo "::error::revision must be a number"; exit 1 ;; esac
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           {
             echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
             echo "cluster=$(jq -r .github_actions_backend.ECS_CLUSTER "$RUNNER_TEMP/outputs.json")"
@@ -191,8 +192,10 @@ jobs:
         id: cfg
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run the redeploy on main"; exit 1; }
-          [ -n "$OUTPUTS" ] || { echo "::error::repository variable PILOT_ENV_OUTPUTS is not set"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository secret PILOT_ENV_OUTPUTS is not set"; exit 1; }
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           {
             echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")"
             echo "repo=$(jq -r .task_settings.ecr_repository_url "$RUNNER_TEMP/outputs.json")"

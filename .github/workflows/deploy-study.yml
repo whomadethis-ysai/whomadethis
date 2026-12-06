@@ -8,7 +8,9 @@
 # AWS lets only the lead's tag pushes and main dispatches assume the study deploy roles (OIDC
 # sub, server/infra iam.tf release_tag_pattern). Check that nobody is writing before you push a
 # tag (the lead's deploy-study.sh --release / --rollback does, then pushes or dispatches).
-# Account values come from the repository variable STUDY_ENV_OUTPUTS.
+# Account values come from the repository secret STUDY_ENV_OUTPUTS (same JSON as the file the
+# lead's local scripts read; the repository variable of that name was removed 2026-12-05). Account id, buckets, ALB and distribution
+# are masked in the logs: this repository is public.
 name: deploy-study
 
 on:
@@ -35,7 +37,7 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-2
-  OUTPUTS: ${{ vars.STUDY_ENV_OUTPUTS }}
+  OUTPUTS: ${{ secrets.STUDY_ENV_OUTPUTS }}
 
 jobs:
   resolve:
@@ -57,7 +59,7 @@ jobs:
             tag=$INPUT_TAG; part=$INPUT_PART
           fi
           echo "$tag" | grep -Eq '^study-v[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "::error::not a study release tag: '$tag'"; exit 1; }
-          [ -n "$OUTPUTS" ] || { echo "::error::repository variable STUDY_ENV_OUTPUTS is not set"; exit 1; }
+          [ -n "$OUTPUTS" ] || { echo "::error::repository secret STUDY_ENV_OUTPUTS is not set"; exit 1; }
           { echo "tag=$tag"; echo "part=$part"; } >> "$GITHUB_OUTPUT"
           echo "### $GITHUB_EVENT_NAME: \`$tag\` ($part)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -76,6 +78,8 @@ jobs:
         run: |
           git fetch -q --force origin '+refs/tags/*:refs/tags/*' '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/study-*:refs/remotes/origin/release/study-*'
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           echo "role=$(jq -r .github_actions_backend.AWS_DEPLOY_ROLE_ARN "$RUNNER_TEMP/outputs.json")" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -99,6 +103,8 @@ jobs:
         run: |
           git fetch -q --force origin '+refs/tags/*:refs/tags/*' '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/study-*:refs/remotes/origin/release/study-*'
           printf '%s' "$OUTPUTS" > "$RUNNER_TEMP/outputs.json"
+          grep -oE '[0-9]{12}' "$RUNNER_TEMP/outputs.json" | sort -u | sed 's/^/::add-mask::/' || true
+          jq -r '[paths(scalars) as $p | select($p | map(tostring) | join(".") | test("bucket|alb_dns|distribution_id"; "i")) | getpath($p)] | unique[] | "::add-mask::" + tostring' "$RUNNER_TEMP/outputs.json"
           echo "role=$(jq -r .github_actions_editor.DEPLOY_ROLE_ARN_LEAD "$RUNNER_TEMP/outputs.json")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/editor-setup
       - uses: aws-actions/configure-aws-credentials@v4
