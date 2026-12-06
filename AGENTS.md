@@ -74,7 +74,7 @@
 
 ```text
 whomadethis/
-├── README.md              # 사람용 소개: 무엇인지, 지금 상태, 변형 만들기, 문서 안내
+├── README.md              # 사람용 소개: 연구 질문, 두 방식(continue·chat), 기록, AWS 구성, 실행, 문서 안내
 ├── AGENTS.md              # 이 문서 (작업 규칙 원본)
 ├── CLAUDE.md              # 한 줄: @AGENTS.md
 ├── .github/               # CI(workflows/check.yml: PR도 main push도 바뀐 곳만. scripts/ci-scope.sh가 범위를 정함. 공통 설치·캐시는 actions/editor-setup), CODEOWNERS(팀장 리뷰)
