@@ -135,3 +135,9 @@ whomadethis/
 | [`docs/demo/README.md`](docs/demo/README.md) | 모두 | 본 연구 사이트 데모 영상(참여 과정, chat, continue)과 녹화 방법 |
 
 `CLAUDE.md` 파일들은 Claude Code가 같은 폴더의 `AGENTS.md`를 읽게 하는 한 줄짜리 연결 파일입니다.
+
+## 라이선스
+
+이 저장소에는 오픈소스 라이선스가 없습니다. 수업 프로젝트와 연구 과정을 학습·참고용으로 공개한 것이며, 코드·문서·참가자 동의문·데모 영상을 복제·수정·재배포할 권리는 주지 않습니다. 재사용하고 싶다면 GitHub 이슈로 문의해 주세요.
+
+Copyright (c) 2026 Who made this team. All rights reserved.
