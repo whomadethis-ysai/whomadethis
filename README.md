@@ -1,4 +1,4 @@
-# whomadethis (CoWrite)
+# Who Made This?
 
 **AI와 함께 쓴 글에서 "내가 몇 % 썼다"는 느낌은 실제 기록과 얼마나 맞을까?**
 
