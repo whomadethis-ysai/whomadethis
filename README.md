@@ -1,4 +1,4 @@
-# whomadethis (CoWrite)
+# Who Made This?
 
 **AI와 함께 쓴 글에서 "내가 몇 % 썼다"는 느낌은 실제 기록과 얼마나 맞을까?**
 
@@ -7,7 +7,7 @@ CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입
 - 느낀 기여도와 기록된 출처가 얼마나 다른가
 - 실제 출처를 본 뒤 판단이 어떻게 바뀌는가
 
-본 연구는 2026년 12월 `study.whomadethis.dev`에서 진행했고, 지금은 분석 단계입니다.
+본 연구(유저 스터디)는 2026년 12월 `study.whomadethis.dev`에서 진행했고, 분석과 발표까지 모두 마쳤습니다.
 
 ## 데모
 
@@ -23,13 +23,13 @@ CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입
     <td><img src="docs/demo/continue.gif" alt="이어쓰기형 데모: 키워드로 시작해 Tab으로 이어쓰기 후보를 고르고, 글뭉치별 평가 뒤 출처 결과를 확인" width="100%"></td>
   </tr>
   <tr>
-    <td valign="top">AI에게 요청 → 문장 카드를 본문에 넣기 → 자기평가 → 결과(잠정 결론, 내 예상과 비교, AI 단독 초안, 저작권 기준 문장별 판정) → 재평가 → 4분면</td>
-    <td valign="top">주제·키워드로 시작 → Tab으로 후보 고르기 → 자기평가 → 글뭉치별 평가(작성 과정 Replay 재생) → 결과(출처 비율, 어절별 출처) → 재평가</td>
+    <td valign="top">AI에게 요청 → 문장 카드를 본문에 넣기 → "이 부분 다듬기" → 자기평가 → 결과(잠정 결론, 내 예상과 비교, AI 단독 초안, 저작권 기준 문장별 판정) → 재평가 → 4분면</td>
+    <td valign="top">주제·키워드로 시작 → Tab으로 후보 고르기 → 자기평가 → 글뭉치별 평가(작성 과정 Replay 전체 재생) → 결과(출처 비율, 어절별 출처, 글뭉치 Replay) → 재평가</td>
   </tr>
 </table>
 
 <details>
-<summary><b>🚪 참여 과정</b>: 참여 코드 → 동의 → 방식 선택 → 사용법 (약 20초)</summary>
+<summary><b>🚪 참여 과정</b>: 참여 코드 → 동의 → 방식 선택 → 사용법 (약 30초)</summary>
 <br>
 <p align="center"><img src="docs/demo/onboarding.gif" alt="참여 과정 데모: 참여 코드 입력, 동의, 글쓰기 방식 선택, 사용법" width="80%"></p>
 </details>
@@ -78,7 +78,7 @@ CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입
 
 - **화면:** Next.js 정적 사이트(온보딩, continue, chat)를 S3에 올리고 CloudFront로 내보냅니다. 화면은 공통 SDK(`editor/packages/editor-sdk`) 위에 만들어, 기록·출처·연구 흐름은 SDK가 맡고 변형은 화면만 가집니다.
 - **서버:** FastAPI(Python)를 ECS Fargate에서 돌립니다. 기록은 DynamoDB와 S3, AI 호출은 Bedrock입니다. API는 CloudFront를 거쳐서만 들어옵니다.
-- **배포:** 릴리즈 태그 `study-vX.Y` 하나가 코드와 본 연구 설정을 함께 고정하고, GitHub Actions가 그 태그를 배포합니다. 본 연구는 `study-v1.1`로 진행했습니다.
+- **배포:** 릴리즈 태그 `study-vX.Y` 하나가 코드와 본 연구 설정을 함께 고정하고, GitHub Actions가 그 태그를 배포하게 했습니다. 본 연구는 `study-v1.1`로 진행했습니다.
 - **인프라:** Terraform(`server/infra`). 그림의 번호별 설명과 배포 절차는 [`server/infra/README.md`](server/infra/README.md)에 있습니다.
 
 팀원이 변형을 만들어 써 보던 파일럿 환경은 2026-12-05에 내렸습니다.
@@ -131,7 +131,7 @@ whomadethis/
 | `editor/variants/<변형>/AGENTS.md` | 그 변형을 만든 사람 | 그 변형의 아이디어·가설·바꾼 것 |
 | [`AGENTS.md`](AGENTS.md), `editor/AGENTS.md`, `server/AGENTS.md` | 팀장과 AI | 저장소 규칙, 정해 둔 것과 이유, 실행 명령 |
 | `server/docs/SPEC.md`, `editor/docs/SPEC.md` | 팀장과 AI | 서버·에디터 설계 상세 |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 모두 | 지금까지의 단계(로컬 → 배포 → 변형 비교 → 본 연구 → 분석) |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 모두 | 지금까지의 단계(로컬 → 배포 → 변형 비교 → 본 연구 → 분석과 발표) |
 | [`docs/demo/README.md`](docs/demo/README.md) | 모두 | 본 연구 사이트 데모 영상(참여 과정, chat, continue)과 녹화 방법 |
 
 `CLAUDE.md` 파일들은 Claude Code가 같은 폴더의 `AGENTS.md`를 읽게 하는 한 줄짜리 연결 파일입니다.
