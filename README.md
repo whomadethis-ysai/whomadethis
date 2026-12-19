@@ -2,6 +2,12 @@
 
 *Agency, Transparency, and Authorship in Human–AI Collaborative Writing*
 
+> **In English.** CoWrite is a research editor for writing short pieces with AI. It records every edit and whether each character came from the writer or the AI, but keeps that hidden while you write. Writers first estimate how much of the text is theirs, then see what the record shows, and then estimate again.
+>
+> In a small exploratory study (15 participants, 17 AI co-written pieces, no comparison group), most writers rated their own share higher than the record did, and they pointed to their ideas and direction more often than to the text they typed. When they changed their estimate after seeing the result, it often moved toward the number on screen.
+>
+> Built with Next.js, TipTap/ProseMirror, FastAPI, DynamoDB, Amazon Bedrock and Terraform. The interface and the documents below are in Korean. The source is public for reading only; there is no open-source license.
+
 **AI와 함께 쓴 글에서 "내가 몇 % 썼다"는 느낌은 실제 기록과 얼마나 맞을까?**
 
 CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입니다. 참가자가 AI와 함께 짧은 글을 쓰는 동안 모든 편집과 AI 사용을 기록하고, 글자마다 사람이 썼는지 AI가 썼는지 표시해 둡니다. 글을 제출하면 먼저 스스로 평가한 기여도를 묻고(자기평가), 그다음 기록으로 계산한 실제 출처를 보여 준 뒤 다시 평가하게 합니다(재평가). 이렇게 해서 두 가지를 봅니다.
@@ -76,7 +82,7 @@ CoWrite는 이 질문을 확인하려고 만든 연구용 글쓰기 에디터입
 - **AI 요청과 응답:** 보낸 요청, AI가 준 답, 수락·거절·닫기를 모두 남기고, 실제로 넣은 글이 받은 답과 같은지 확인합니다.
 - **설문과 화면 노출:** 자기평가·재평가 응답과, 결과 화면을 언제 무엇을 보여 줬는지를 서버 시각으로 남깁니다.
 
-기록이 의심스러우면 조용히 정상 처리하지 않고 거절하거나 표시를 남깁니다. 분석용 export의 파일과 필드는 [`docs/ANALYSIS-DATA.md`](docs/ANALYSIS-DATA.md)에 있습니다. **참가자 데이터는 이 저장소에 없습니다.** 저장소의 예시·테스트 자료는 모두 지어낸 것입니다.
+기록이 의심스러우면 조용히 정상 처리하지 않고 거절하거나 표시를 남깁니다. 분석용 export의 파일과 필드는 [`docs/ANALYSIS-DATA.md`](docs/ANALYSIS-DATA.md)에 있습니다. **참가자 데이터는 이 저장소에 없습니다.** 저장소의 예시·테스트 자료는 지어냈거나 팀이 시험하며 쓴 글입니다.
 
 ## 시스템 구성
 
