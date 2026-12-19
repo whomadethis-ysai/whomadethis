@@ -2,7 +2,7 @@
 
 AWS 인프라입니다. 설계는 `server/docs/SPEC.md` 3.2(배포 방식)와 4장(인프라 계약)이고, 이 폴더는 그 설계를 그대로 옮긴 코드입니다. 에이전트는 요청이 없으면 고치지 않습니다.
 
-**상태:** 코드만 있고 아직 AWS에 만든 적이 없습니다(`plan`·`apply` 전). `terraform validate`와 함수 테스트만 확인했습니다.
+**상태(2026-12-19):** 본 연구 환경 `study`는 이 코드로 만들어 본 연구에 썼고 아직 켜져 있습니다(릴리즈 `study-v1.1`). 파일럿 환경 `pilot`은 2026-12-05에 내렸고 코드만 기록으로 남겼습니다. 아래의 파일럿 설명과 "처음 만들기" 절차는 그때의 기록입니다.
 
 ## 구성도
 
@@ -30,7 +30,7 @@ SPEC 4.1의 구성을 이 폴더의 코드 기준으로 그린 것입니다(본 
 
 | 환경 | 폴더 | 쓰는 사람 | 이름 예 |
 |---|---|---|---|
-| 파일럿 `pilot` | `envs/pilot/` | 팀원: 변형을 서로 써 보고 최종 에디터를 고름. 최종 에디터를 정하면 지움(SPEC 6.4, 아래 "파일럿 환경 지우기") | `cowrite-pilot` 테이블 |
+| 파일럿 `pilot` (2026-12-05 종료) | `envs/pilot/` | 팀원: 변형을 서로 써 보고 최종 에디터를 고름(SPEC 6.4, 아래 "파일럿 환경 지우기"대로 지움) | `cowrite-pilot` 테이블 |
 | 본 연구 `study` | `envs/study/` | 참여자: 최종 에디터로 실제 연구 | `cowrite-study` 테이블 |
 
 계정에 하나만 있는 것(GitHub OIDC 공급자, 계정 전체 월 예산)은 `account/`에서 한 번만 만듭니다.
@@ -196,7 +196,7 @@ terraform apply env.tfplan
 
 ### 6. 토큰 넣기 (P2 서버 연동 뒤)
 
-지금 서버 코드(부트스트랩 이미지)는 아직 SSM 토큰을 읽지 않습니다(SPEC 10장 P2). 그래서 이 단계는 P2 이미지를 배포할 때 합니다. 그 전에는 인증이 필요한 API가 모두 401입니다.
+처음 만들 때 쓰는 부트스트랩 이미지는 SSM 토큰을 읽지 않습니다(SPEC 10장 P2). 그래서 이 단계는 실제 서버 이미지를 배포할 때 합니다. 그 전에는 인증이 필요한 API가 모두 401입니다. 지금 배포된 서버는 SSM 토큰을 읽습니다.
 
 - [ ] 팀원 토큰을 만들어 해시만 SSM에 넣습니다. 토큰 원문은 각자에게 따로 전하고 저장소나 채팅 기록에 남기지 않습니다(발급 스크립트는 `docs/ROADMAP.md`의 할 일).
 
@@ -282,7 +282,7 @@ aws ecs register-task-definition --region ap-northeast-2 --cli-input-json "file:
 
 - **환경별 비용:** `Project`·`Env` 태그를 비용 할당 태그로 켰습니다(`account/cost.tf` `aws_ce_cost_allocation_tag`, #113). 켠 날 뒤의 비용만 태그로 나뉘고, Cost Explorer에서 `Env`(pilot·study·account)로 묶어 봅니다. 태그가 없는 비용(Route 53 도메인, 세금, 일부 공용 리소스)은 "태그 없음"으로 남습니다.
 
-- `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다. 예전 커밋의 `account/budget.tf`에는 주소가 직접 들어 있어 git 기록에 남아 있습니다.
+- `account/terraform.tfvars`(git 제외, `.gitignore`의 `*.tfvars`)에 `budget_alert_emails = ["<받을 주소>"]`를 둡니다. 없으면 plan이 멈춥니다.
 - 비용 이상 감지: 새 계정에는 AWS가 `Default-Services-Monitor`와 기본 구독(영향 100달러 **그리고** 40% 이상일 때만 알림)을 만들어 두고, 서비스 단위 모니터는 계정당 하나만 됩니다. 그래서 모니터는 만들지 않고 처음 한 번 가져옵니다: `terraform import aws_ce_anomaly_monitor.services <ARN>`(`aws ce get-anomaly-monitors --region us-east-1`로 확인, ARN에 계정 ID가 있어 코드의 import 블록에 넣지 않음). 우리 구독 `cowrite-daily`가 5달러 이상이면 알립니다. 기본 구독은 그대로 둡니다.
 - IAM Access Analyzer(외부 액세스): GitHub OIDC 역할 4개(`deploy-backend`, `deploy-variant-lead`, `infra-plan`, `deploy-preview`)가 "외부에서 맡을 수 있는 역할"로 나오는 것은 설계대로입니다(신뢰 정책의 `sub` 조건이 실제 경계, 4.6). 새 결과가 생기면 확인합니다.
 
